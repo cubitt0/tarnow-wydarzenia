@@ -54,7 +54,9 @@ PAGE_VERSION = 3  # bump when page_image() learns something: pages read before a
 
 def tidy_gallery(ev: Event) -> None:
     """After the poster is settled: it is not repeated among the extra pictures, and an event with no
-    poster of its own gets the first of them."""
+    poster of its own gets its listing's thumbnail, else the first of them."""
+    if not ev.image:
+        ev.image = ev.listing_image
     ev.images = [i for i in ev.images if not same_picture(i, ev.image, loose=True) and not logo_like(i)]
     if not ev.image and ev.images:
         ev.image = ev.images.pop(0)

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 import icalendar
 
 from tarnow_events.categorize import categorize, detect
-from tarnow_events.dedup import deduplicate, titles_match
+from tarnow_events.dedup import deduplicate, merge, titles_match
 from tarnow_events.ical_out import build_calendar
 from tarnow_events.models import TZ, Event, SourceRef
 from tarnow_events.sources.base import to_datetime
@@ -246,6 +246,41 @@ def test_page_image_prefers_og_image():
     html = '<html><head><meta property="og:image" content="/img/plakat.jpg"></head></html>'
     assert page_image(html, "https://x.pl/wydarzenie/1") == "https://x.pl/img/plakat.jpg"
     assert page_image("<html></html>", "https://x.pl/") is None
+
+
+def test_listing_posters_are_matched_to_ai_events_by_alt_text():
+    from tarnow_events.pictures import listing_images, listing_picture
+    html = """<html><body><img src="/logo.png" alt="Centrum Sztuki Mościce">
+    <div class="list">
+      <img src="/Imprezy/ImageData.ashx?id=66&amp;mode=thumb" alt="Mościce na fali-Karnet">
+      <img src="/Imprezy/ImageData.ashx?id=68&amp;mode=thumb" alt="Spotkanie-Mościce na fali">
+      <img src="/a.jpg" alt="Plakat"><img src="/b.jpg" alt="Plakat">
+      <img src="/pixel.gif" width="1" height="1" alt="Koncert noworoczny w Mościcach">
+    </div></body></html>"""
+    posters = listing_images(html, "https://bilety.csm.tarnow.pl/Imprezy/default.aspx")
+    pic = lambda t: listing_picture(t, posters)
+    assert pic("Mościce na fali – Karnet") == "https://bilety.csm.tarnow.pl/Imprezy/ImageData.ashx?id=66&mode=thumb"
+    assert pic("Spotkanie: Mościce na fali") .endswith("id=68&mode=thumb")
+    assert pic("Spotkanie - Mościce na fali w CSM").endswith("id=68&mode=thumb")  # the AI added words
+    assert pic("Mościce na fali") is None  # fits both posters equally
+    assert pic("Plakat") is None and pic("Koncert noworoczny w Mościcach") is None  # ambiguous alt; a pixel
+    assert pic("Centrum Sztuki Mościce") is None  # the logo
+    assert listing_images(html, "https://x.pl/", ".list") and "Centrum" not in str(listing_images(html, "https://x.pl/", ".list"))
+
+
+def test_listing_thumbnail_is_the_poster_only_when_nothing_better():
+    from tarnow_events.images import tidy_gallery
+    csm = ev("Spotkanie - Mościce na fali", T, src="csm", prio=80)
+    csm.listing_image = "https://bilety.csm.tarnow.pl/Imprezy/ImageData.ashx?id=68&mode=thumb"
+    kultura = ev("Mościce na fali – Festiwal ludzi morza", T, src="kultura", prio=60)
+    kultura.image = "https://kultura.tarnow.pl/wp-content/uploads/plakat.jpg"
+    merged = merge([csm, kultura])
+    tidy_gallery(merged)
+    assert merged.image == kultura.image  # the larger copy on another site wins over the higher-priority thumbnail
+    alone = ev("Mościce na fali - Karnet", T, src="csm", prio=80)
+    alone.listing_image = "https://bilety.csm.tarnow.pl/Imprezy/ImageData.ashx?id=66&mode=thumb"
+    tidy_gallery(alone)
+    assert alone.image == alone.listing_image
 
 
 def test_logo_repeated_across_pages_is_ignored(tmp_path):

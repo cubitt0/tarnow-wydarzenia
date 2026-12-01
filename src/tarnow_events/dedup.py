@@ -263,7 +263,8 @@ def merge(cluster: list[Event]) -> Event:
                 texts.append((sid, name, text))
     primary.source_texts = texts
     for other in cluster[1:]:
-        for f in ("description", "location_name", "address", "town", "lat", "lon", "image", "price", "tickets", "end"):
+        for f in ("description", "location_name", "address", "town", "lat", "lon", "image", "listing_image",
+                  "price", "tickets", "end"):
             if getattr(primary, f) in (None, "") and getattr(other, f) not in (None, ""):
                 setattr(primary, f, getattr(other, f))
         if primary.all_day and not other.all_day:

@@ -324,6 +324,7 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         d["sources"] = [asdict(r) for r in e.all_sources()]
         d.pop("source")
         d.pop("source_texts")  # input for describe.py, not data to publish
+        d.pop("listing_image")  # already the poster when it is used
         return d
 
     (out / "events.json").write_text(json.dumps([ev_json(e) for e in events], ensure_ascii=False, indent=1))

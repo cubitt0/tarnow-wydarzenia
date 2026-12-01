@@ -6,6 +6,9 @@ import html
 import re
 from urllib.parse import urljoin, urlsplit
 
+from selectolax.lexbor import LexborHTMLParser as HTMLParser
+from unidecode import unidecode
+
 
 def logo_like(img: str) -> bool:
     """A site's mark, not an event's picture: SVG (posters are photos; og:image cannot even be SVG) or "logo"
@@ -51,17 +54,76 @@ def content_images(text: str | None, base: str) -> list[str]:
     found: list[str] = []
     for tag in IMG_TAG.findall(text or ""):
         a = {m[0].lower(): html.unescape(m[1] or m[2] or m[3]) for m in _ATTR.findall(tag)}
-        if any(a.get(d, "").isdigit() and int(a[d]) < 150 for d in ("width", "height")) or "emoji" in a.get("class", ""):
-            continue
-        best, best_w = a.get("data-src") or a.get("data-lazy-src") or a.get("src") or "", 0
-        for cand in (a.get("data-srcset") or a.get("srcset") or "").split(","):
-            parts = cand.split()
-            if len(parts) == 2 and parts[1][:-1].isdigit() and parts[1].endswith("w") and int(parts[1][:-1]) > best_w:
-                best, best_w = parts[0], int(parts[1][:-1])
-        url = urljoin(base, best.strip()) if best.strip() and not best.startswith("data:") else None
-        if url and not logo_like(url) and not any(same_picture(url, f) for f in found):
+        url = _img_url(a, base)
+        if url and not any(same_picture(url, f) for f in found):
             found.append(url)
     return found[:MAX_IMAGES]
+
+
+def _img_url(a: dict, base: str) -> str | None:
+    """An <img>'s picture (attributes `a`), largest size of a srcset; None for icons, emoji, tracking pixels,
+    logos and inline data."""
+    if any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height")) \
+            or "emoji" in (a.get("class") or ""):
+        return None
+    best, best_w = a.get("data-src") or a.get("data-lazy-src") or a.get("src") or "", 0
+    for cand in (a.get("data-srcset") or a.get("srcset") or "").split(","):
+        parts = cand.split()
+        if len(parts) == 2 and parts[1][:-1].isdigit() and parts[1].endswith("w") and int(parts[1][:-1]) > best_w:
+            best, best_w = parts[0], int(parts[1][:-1])
+    best = best.strip()
+    if not best or best.startswith("data:"):
+        return None
+    url = urljoin(base, best)
+    return None if logo_like(url) else url
+
+
+def _words(text: str) -> tuple[str, ...]:
+    return tuple(re.sub(r"[^a-z0-9]+", " ", unidecode(text).lower()).split())
+
+
+def listing_images(page_html: str, base: str, selector: str | None = None) -> dict[tuple[str, ...], str]:
+    """The posters on an events listing, by the words of their alt text: a ticket shop's card shows
+    <img alt="Mościce na fali-Karnet">, while the AI reading the page's text only gets the title.
+    An alt used for different pictures (a "plakat" on every card) tells nothing and is left out."""
+    tree = HTMLParser(page_html)
+    roots = (tree.css(selector) if selector else []) or [tree.root]
+    found: dict[tuple[str, ...], str] = {}
+    ambiguous: set[tuple[str, ...]] = set()
+    for root in roots:
+        for node in root.css("img"):
+            a = node.attributes
+            key = _words(a.get("alt") or a.get("title") or "")
+            url = _img_url(a, base)
+            if not key or not url:
+                continue
+            if key in found and not same_picture(found[key], url):
+                ambiguous.add(key)
+            found.setdefault(key, url)
+    return {k: v for k, v in found.items() if k not in ambiguous}
+
+
+def _contains(longer: tuple[str, ...], shorter: tuple[str, ...]) -> bool:
+    n = len(shorter)
+    return any(longer[i:i + n] == shorter for i in range(len(longer) - n + 1))
+
+
+def listing_picture(title: str | None, posters: dict[tuple[str, ...], str]) -> str | None:
+    """The listing's poster for an event: alt text equal to its title, else one containing it or contained
+    in it (the AI shortens or adds a word) when the shorter has 3+ words. Two different posters fitting
+    equally well: none."""
+    words = _words(title or "")
+    if not words:
+        return None
+    if words in posters:
+        return posters[words]
+    fits = [(len(k), url) for k, url in posters.items()
+            if min(len(k), len(words)) >= 3 and (_contains(words, k) or _contains(k, words))]
+    if not fits:
+        return None
+    best = max(n for n, _ in fits)
+    urls = {url for n, url in fits if n == best}
+    return urls.pop() if len(urls) == 1 else None
 
 
 _IMG_EXT = re.compile(r"\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)", re.I)

@@ -50,6 +50,9 @@ class Event:
     image: str | None = None
     # More pictures from the description (a festival's programme, a price list): shown under it, the poster excluded.
     images: list[str] = field(default_factory=list)
+    # A listing card's thumbnail (html_ai): the poster only when no source and no page has a picture,
+    # since the same event's poster elsewhere is usually larger (CSM's 260×380 vs kultura.tarnow.pl's 753×1065).
+    listing_image: str | None = None
     price: str | None = None
     tickets: str | None = None  # where to buy tickets (a ticket shop's page for this event)
     categories: list[str] = field(default_factory=list)

@@ -7,6 +7,7 @@ import time
 from .. import http
 from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, gemini
 from ..htmltext import chunks, html_to_text
+from ..pictures import listing_images, listing_picture
 from .base import Source, absolutize
 from .jsonld import JsonLdSource, extract_jsonld_events
 
@@ -76,6 +77,8 @@ class HtmlAiSource(Source):
                 log.info("%s: no AI budget and no previous answer for %s", self.cfg.id, page)
                 continue
 
+            # The AI reads text only; the cards' posters are matched to its events by their alt text.
+            posters = listing_images(html, page, opts.get("selector"))
             for item in items:
                 ev = self.make_event(
                     title=item.get("title"),
@@ -90,4 +93,5 @@ class HtmlAiSource(Source):
                     categories=[item.get("category")] if item.get("category") else None,
                 )
                 if ev:
+                    ev.listing_image = listing_picture(item.get("title"), posters)
                     yield ev
