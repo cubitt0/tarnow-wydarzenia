@@ -521,6 +521,32 @@ def test_same_venue_same_time_merges_differently_worded_titles():
     assert len(andrz) == 1
 
 
+def test_same_slot_by_written_address_when_geocoding_failed():
+    # Both pinned to the town centre (Nominatim found neither), but the address is the same.
+    t = datetime(2026, 12, 1, 9, 0, tzinfo=TZ)
+    centre = dict(lat=50.0121, lon=20.9858)
+    a = ev("Kiermasz prac uczennic i uczniów Państwowego Liceum Sztuk Plastycznych im. Artura Grottgera w Tarnowie.",
+           t, src="it-tarnow", **centre)
+    a.address, a.location_name = "ul. Dabrowskiego 7", "Piwnica pod Gwiazdami"
+    b = ev("Kiermasz „Plastyka” w Piwnicy Pod Gwiazdami", t, src="ikc-tarnow", **centre)
+    b.address, b.location_name = "ul. Dąbrowskiego 7", "Piwnica Pod Gwiazdami"
+    # Same time, a shared word, but a different written venue: stays apart.
+    c = ev("Kiermasz świąteczny", t, src="tck", **centre)
+    c.address, c.location_name = "ul. Wałowa 26", "Tarnów"
+    out = deduplicate([a, b, c], {})
+    assert len(out) == 2
+    assert any({r.source_id for r in e.all_sources()} == {"it-tarnow", "ikc-tarnow"} for e in out)
+
+
+def test_clean_address_for_nominatim():
+    from tarnow_events.geo import clean_address
+    assert clean_address("ul. Krakowska 4 (parter), Tarnów") == "Krakowska 4, Tarnów"
+    assert clean_address("ul.Wałowa 26, Tarnów") == "Wałowa 26, Tarnów"
+    assert clean_address("Ulica Mickiewicza 8, Tarnów") == "Mickiewicza 8, Tarnów"
+    assert clean_address("pl. Kazimierza Wielkiego 1, Tarnów") == "pl. Kazimierza Wielkiego 1, Tarnów"
+    assert clean_address("os. Legionów 7, Tarnów") == "os. Legionów 7, Tarnów"
+
+
 def test_kino_marzenie_one_event_per_screening_with_ticket_link():
     from selectolax.lexbor import LexborHTMLParser as HTMLParser
     from tarnow_events.config import SourceConfig, Settings

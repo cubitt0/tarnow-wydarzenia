@@ -21,7 +21,7 @@ from datetime import timedelta
 from rapidfuzz import fuzz
 from unidecode import unidecode
 
-from .geo import KNOWN_TOWNS, haversine_km, norm_town
+from .geo import KNOWN_TOWNS, clean_address, haversine_km, norm_town
 from .models import TZ, Event, SourceRef
 from .pictures import same_picture
 
@@ -129,14 +129,35 @@ def _at_town_centre(lat: float, lon: float) -> bool:
     return any(haversine_km(lat, lon, *c) <= TOWN_CENTRE_KM for c in KNOWN_TOWNS.values())
 
 
+def _venue_key(text: str | None) -> str:
+    if not text:
+        return ""
+    t = unidecode(clean_address(text)).lower()
+    return " ".join(re.sub(r"[^\w\s]", " ", t).split())
+
+
+def same_venue_text(a: Event, b: Event) -> bool:
+    """The venue proven by its written address or name, when geocoding gave up on it.
+    "ul. Dabrowskiego 7" and "ul. Dąbrowskiego 7" match; a bare town name proves nothing."""
+    ta, tb = norm_town(a.town), norm_town(b.town)
+    if ta and tb and ta != tb:
+        return False
+    for f in ("address", "location_name"):
+        ka, kb = _venue_key(getattr(a, f)), _venue_key(getattr(b, f))
+        if ka and ka == kb and len(ka) >= 5 and norm_town(ka) not in KNOWN_TOWNS:
+            return True
+    return False
+
+
 def same_slot(a: Event, b: Event) -> bool:
     if a.all_day or b.all_day or not (a.in_main and b.in_main):
         return False  # cinemas run several screenings at once, in different halls
     if abs((a.start - b.start).total_seconds()) > SLOT_TOLERANCE_MIN * 60:
         return False
     if None in (a.lat, a.lon, b.lat, b.lon) or _at_town_centre(a.lat, a.lon) or _at_town_centre(b.lat, b.lon):
-        return False
-    if haversine_km(a.lat, a.lon, b.lat, b.lon) > SLOT_PLACE_KM:
+        if not same_venue_text(a, b):
+            return False
+    elif haversine_km(a.lat, a.lon, b.lat, b.lon) > SLOT_PLACE_KM:
         return False
     if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
         return False  # one source never lists the same event twice

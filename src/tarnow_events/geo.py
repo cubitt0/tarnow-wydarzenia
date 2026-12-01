@@ -123,6 +123,18 @@ def distance_from_tarnow(lat: float, lon: float) -> float:
     return haversine_km(TARNOW_LAT, TARNOW_LON, lat, lon)
 
 
+_STREET_PREFIX = re.compile(r"\bul(?:ica\b|\.)\s*", re.I)
+_PAREN_NOTE = re.compile(r"\s*\([^)]*\)")
+
+
+def clean_address(q: str) -> str:
+    """Nominatim finds nothing for "ul. Krakowska 4, Tarnów" but finds "Krakowska 4, Tarnów"; notes
+    like "(parter)" break it too. "pl.", "al.", "os." and "ks." are understood and stay."""
+    q = _PAREN_NOTE.sub("", q)
+    q = _STREET_PREFIX.sub("", q)
+    return " ".join(q.split()).strip(" ,")
+
+
 def norm_town(town: str | None) -> str | None:
     if not town:
         return None
@@ -148,7 +160,7 @@ class Geocoder:
         return self.query(f"{town}, Polska")
 
     def query(self, q: str) -> tuple[float, float] | None:
-        q = " ".join(q.split())
+        q = clean_address(q)
         with self._lock:
             row = self.db.execute("SELECT result FROM geo WHERE q = ?", (q,)).fetchone()
             if row is not None:
