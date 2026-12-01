@@ -1143,3 +1143,30 @@ def test_sources_logo_is_not_a_poster(tmp_path):
     b.image = "https://img.x.pl/1225/plakat.png"
     enrich_images([a, b], tmp_path, listing_urls=set())
     assert a.image is None and b.image == "https://img.x.pl/1225/plakat.png"
+
+
+def test_deeper_pages_address_source_icons_from_the_base(tmp_path):
+    from types import SimpleNamespace
+    from tarnow_events.pipeline import copy_source_icons
+    from tarnow_events.site import _favicon_js
+    js = _favicon_js("https://x.pl")
+    assert 'const ICON_BASE = "https://x.pl/ikony/";' in js and 'const ICON_BASE = "ikony/"' not in js
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.pl.png").write_bytes(b"png")
+    copy_source_icons(tmp_path / "src", tmp_path / "out", [SimpleNamespace(url="https://www.a.pl/feed")], [])
+    assert (tmp_path / "out" / "a.pl.png").read_bytes() == b"png"
+
+
+def test_short_link_stuck_on_a_bot_check_is_left_out(monkeypatch):
+    from types import SimpleNamespace
+    from tarnow_events import http
+    from tarnow_events.sources.tribe import TribeSource
+    src = TribeSource.__new__(TribeSource)
+    src.cfg = SimpleNamespace(id="it-tarnow")
+    pages = {"https://tiny.pl/x": "https://tiny.pl/x",  # Cloudflare's check answers in place
+             "https://bit.ly/y": "https://teatr.tarnow.pl/spektakl",
+             "https://fb.me/z": "https://www.facebook.com/login/?next=…"}
+    monkeypatch.setattr(http, "get", lambda url, **kw: SimpleNamespace(url=pages[url]))
+    assert src._resolve("https://tiny.pl/x") is None
+    assert src._resolve("https://bit.ly/y") == "https://teatr.tarnow.pl/spektakl"
+    assert src._resolve("https://fb.me/z") == "https://fb.me/z"  # Facebook's login wall: people get through

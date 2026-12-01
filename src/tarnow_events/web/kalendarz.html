@@ -945,19 +945,15 @@ function dayItems(k) { return EVENTS.filter(e => !inBox(e) && e.sk === k && visi
 
 // ================= small render helpers =================
 // FAV-JS-START (zrodla.html reuses this block, see site.py)
-// Source icons come from Google's favicon service. Sites whose icon Google does not know (it sits at a
-// non-standard path) are listed here by hand; the parent domain would be the wrong office (powiat ≠ miasto).
-const SITE_ICONS = {
-  "powiat.tarnow.pl": "https://powiat.tarnow.pl/images/szablon/favicon.ico",
-};
+// Source icons are our own copies (ikony/<host>.png, 64 px, from scripts/fetch_icons.sh): Google's favicon
+// service does not know many of these sites. A site added since has none yet: then Google for the host and each
+// parent domain (bilety.csm.tarnow.pl has no icon, csm.tarnow.pl does); the letter when none loads.
+const ICON_BASE = "ikony/";
 // Second-level domains that are not anyone's site: never fall back to their icon.
 const SHARED_SUFFIX = new Set(["com.pl", "org.pl", "net.pl", "edu.pl", "gov.pl", "info.pl", "biz.pl", "waw.pl"]);
 const GOOGLE_FAV = "https://www.google.com/s2/favicons?sz=32&domain=";
-// Icons to try in turn: the hand-picked one, then Google for the host and each parent domain
-// (bilety.csm.tarnow.pl has no icon, csm.tarnow.pl does); the letter when none loads.
 function favChain(host) {
-  if (SITE_ICONS[host]) return [SITE_ICONS[host], GOOGLE_FAV + encodeURIComponent(host)];
-  const out = [];
+  const out = [ICON_BASE + encodeURIComponent(host.toLowerCase().replace(/^www\./, "")) + ".png"];
   const parts = host.split(".");
   for (let i = 0; i < parts.length - 1; i++) {
     const h = parts.slice(i).join(".");

@@ -369,7 +369,7 @@ HEAD_JS = ('<script>try{const t=JSON.parse(localStorage.getItem("twc:theme"));'
            'if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch{}</script>')
 
 
-def _tail_js() -> str:
+def _tail_js(base: str) -> str:
     """Icon font ready → show icons; source favicons with the calendar's fallbacks; the share button."""
     from .site import _favicon_js  # site.py already extracts it from the calendar page
     return f"""<script>
@@ -378,7 +378,7 @@ try {{
   document.fonts.load('20px "Material Symbols Rounded"', "event").then(f => {{ if (f.length) ok(); }});
   document.fonts.ready.then(() => {{ if (document.fonts.check('20px "Material Symbols Rounded"', "event")) ok(); }});
 }} catch {{ document.documentElement.classList.add("icons"); }}
-{_favicon_js()}
+{_favicon_js(base)}
 {_lightbox()[1]}
 document.querySelectorAll(".fi[data-site]").forEach(t => t.insertAdjacentHTML("afterbegin", favHTML(t.dataset.site, t.dataset.name)));
 // Udostępnij: the system share sheet (phones, Windows, macOS, ChromeOS); where the browser has none, our panel.
@@ -455,7 +455,7 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
 {body}
 </main>
 <footer><div class="wrap"><a href="/">Kalendarz</a><a href="/zrodla.html">Źródła wydarzeń</a></div></footer>
-{_tail_js()}
+{_tail_js(base)}
 </body>
 </html>
 """

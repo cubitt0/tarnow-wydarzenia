@@ -4,6 +4,7 @@ Adding calendars lives in the calendar page's "Dodaj do swojego kalendarza" wiza
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
 from functools import cache
@@ -18,11 +19,13 @@ WEB = Path(__file__).parent / "web"
 
 
 @cache
-def _favicon_js() -> str:
-    """Source icons with the same fallbacks as the calendar (parent domain, hand-picked icons, letter)."""
+def _favicon_js(base: str) -> str:
+    """Source icons with the same fallbacks as the calendar (our copy, Google, parent domain, letter). The
+    calendar sits at the site's root; other pages are deeper, so they address the icons from the base URL."""
     page = (WEB / "kalendarz.html").read_text(encoding="utf-8")
     esc = re.search(r"^const esc = .*$", page, re.M).group(0)
     block = page.split("// FAV-JS-START", 1)[1].split("\n", 1)[1]  # from the line after the marker
+    block = block.replace('const ICON_BASE = "ikony/";', f"const ICON_BASE = {json.dumps(base + '/ikony/')};", 1)
     return esc + "\n" + block.split("// FAV-JS-END", 1)[0]
 
 
@@ -217,7 +220,7 @@ Niżej także źródła, które sprawdziliśmy, ale (jeszcze) nie używamy.</p>
 </main>
 <footer class="wrap"><a href="{escape(base)}/">Kalendarz</a></footer>
 <script>
-{_favicon_js()}
+{_favicon_js(base)}
 document.querySelectorAll(".fi[data-site]").forEach(t => t.insertAdjacentHTML("afterbegin", favHTML(t.dataset.site, t.dataset.name)));
 </script>
 </body></html>"""

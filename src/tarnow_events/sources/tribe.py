@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html as htmllib
+import logging
 from datetime import date, timedelta
 from urllib.parse import urlsplit
 
@@ -9,6 +10,8 @@ from ..categorize import detect, normalize
 from ..models import SourceRef
 from ..pictures import content_images
 from .base import Source, is_machine_url
+
+log = logging.getLogger(__name__)
 
 # Short links in the "event website" field: followed once per run to the page they point at.
 SHORTENERS = {"tiny.pl", "fb.me", "bit.ly", "tinyurl.com", "goo.gl", "t.ly", "shorturl.at"}
@@ -86,7 +89,16 @@ class TribeSource(Source):
         if url not in cache:
             try:
                 final = str(http.get(url, retries=0).url)
-                cache[url] = url if "/login" in final else final  # Facebook asks to log in: keep the short link
+                if "/login" in final:  # Facebook asks to log in: keep the short link, people get there
+                    cache[url] = url
+                elif (urlsplit(final).hostname or "").removeprefix("www.") in SHORTENERS:
+                    # Still on the shortener: a bot check (tiny.pl sits behind Cloudflare's), not the target.
+                    # A link nobody can tell the destination of is left out; the event's own page has the details.
+                    cache[url] = None
+                else:
+                    cache[url] = final
             except Exception:
                 cache[url] = None
+            if cache[url] is None:
+                log.info("%s: short link %s leads nowhere we can see, left out", self.cfg.id, url)
         return cache[url]

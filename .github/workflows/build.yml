@@ -1,4 +1,5 @@
 # Daily build around 12:00 Polish time (11:47 + queue): fetch every source, write the .ics feeds, publish on GitHub Pages.
+# Also by hand (Run workflow / `gh workflow run build.yml`) and on a push whose commit message has "[build]".
 # Free for public repos. Feeds end up at https://<user>.github.io/<repo>/wszystkie.ics
 name: build-feeds
 
@@ -9,10 +10,12 @@ on:
     # Minute 47, not :00: GitHub queues schedules at the top of the hour longest (runs came ~9 h late).
     - cron: "47 9 * * *"
     - cron: "47 10 * * *"
+  # By hand: Actions → build-feeds → Run workflow, or `gh workflow run build.yml`.
   workflow_dispatch:
+  # A push builds only when its (last) commit message says "[build]": every build fetches all sources
+  # and spends the day's AI and proxy budget, so code changes wait for noon unless asked otherwise.
   push:
     branches: [main]
-    paths: ["sources.yaml", "src/**", ".github/workflows/build.yml"]
 
 # Third-party actions are pinned to commit SHAs: a moved tag cannot inject code into the
 # job that holds GEMINI_API_KEY. The key is passed only to the 'Build feeds' step.
@@ -32,13 +35,17 @@ jobs:
       run: ${{ steps.check.outputs.run }}
     steps:
       - id: check
-        # Decided by which cron fired, not by the clock, so a delayed scheduled run still counts.
+        # Schedule: decided by which cron fired, not by the clock, so a delayed scheduled run still counts.
+        # Push: only with "[build]" in the commit message (passed via env, never pasted into the script).
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           offset=$(TZ=Europe/Warsaw date +%z)
           case "${{ github.event_name }}/${{ github.event.schedule }}/$offset" in
             schedule/"47 9 * * *"/+0200|schedule/"47 10 * * *"/+0100) echo run=true ;;
             schedule/*) echo run=false ;;
-            *) echo run=true ;;  # manual run or push
+            push/*) case "$MESSAGE" in *"[build]"*) echo run=true ;; *) echo run=false ;; esac ;;
+            *) echo run=true ;;  # manual run
           esac >> "$GITHUB_OUTPUT"
 
   build:

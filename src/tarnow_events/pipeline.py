@@ -355,6 +355,7 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # Site icon (Material "local_activity" ticket, same as the logo); PNG/ICO are pre-rendered from the SVG.
     for name in ("favicon.svg", "favicon.ico", "apple-touch-icon.png", "og-image.png"):
         (out / name).write_bytes((web / name).read_bytes())
+    copy_source_icons(web / "ikony", out / "ikony", configs, events)
     # The web calendar is a static page that reads calendar.json.
     page = (web / "kalendarz.html").read_text(encoding="utf-8")
     page = page.replace("<!--STATIC-LIST-->", home_list(events, pages, datetime.now(TZ)))
@@ -363,6 +364,23 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         page = page[:a] + FB_ADD_BUTTON.replace("{href}", escape(fb_form, quote=True)) + page[b:]
     (out / "index.html").write_text(apply_ads(page, out, settings.adsense_client, settings.adsense_slot),
                                     encoding="utf-8")
+
+
+def copy_source_icons(src: Path, dst: Path, configs, events) -> None:
+    """The sources' icons (kept in the repo by scripts/fetch_icons.sh) next to the pages. A host shown on the
+    site with no icon yet gets Google's in the browser; it is logged so the script can be run for it."""
+    import shutil
+    from urllib.parse import urlsplit
+
+    shutil.rmtree(dst, ignore_errors=True)
+    if src.is_dir():
+        shutil.copytree(src, dst)
+    shown = {urlsplit(c.url).hostname for c in configs} | {urlsplit(r.url).hostname for e in events for r in e.all_sources()}
+    from .sources.tribe import SHORTENERS
+    missing = sorted(h for h in {(h or "").lower().removeprefix("www.") for h in shown} - {""} - SHORTENERS
+                     if not (src / f"{h}.png").exists())
+    if missing:
+        log.info("source icons: %d hosts have none (scripts/fetch_icons.sh): %s", len(missing), " ".join(missing))
 
 
 # Facebook logo: Simple Icons (CC0), drawn in the text colour.
