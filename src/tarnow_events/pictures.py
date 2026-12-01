@@ -10,8 +10,12 @@ from urllib.parse import urljoin, urlsplit
 def logo_like(img: str) -> bool:
     """A site's mark, not an event's picture: SVG (posters are photos; og:image cannot even be SVG) or "logo"
     in the file name. Sites that put their logo in og:image (Gemini Park) still have the post's picture."""
-    name = urlsplit(img).path.lower().rsplit("/", 1)[-1]
-    return name.endswith(".svg") or "logo" in name
+    folder, _, name = urlsplit(img).path.lower().rpartition("/")
+    # Category icons a CMS puts on every news item of a kind (biecz.pl: /asp/pliki/_db_ikonki/kondolencje.png).
+    return name.endswith(".svg") or "logo" in name or bool(_ICON_FOLDER.search(folder))
+
+
+_ICON_FOLDER = re.compile(r"ikon|icon")
 
 
 # WordPress serves one upload under several names: plakat.jpg, plakat-743x1024.jpg, plakat-scaled.jpg,
@@ -58,3 +62,24 @@ def content_images(text: str | None, base: str) -> list[str]:
         if url and not logo_like(url) and not any(same_picture(url, f) for f in found):
             found.append(url)
     return found[:MAX_IMAGES]
+
+
+_IMG_EXT = re.compile(r"\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)", re.I)
+
+
+def feed_picture(entry, base: str) -> str | None:
+    """A feed item's own picture: an image enclosure or media:content (usually full size), else the first real
+    picture in its HTML (largest size), else media:thumbnail. `entry` is a feedparser entry or a dict like one."""
+    for m in [*(entry.get("enclosures") or []), *(entry.get("media_content") or [])]:
+        url = (m.get("href") or m.get("url") or "").strip()
+        kind = (m.get("type") or m.get("medium") or "").lower()
+        if url and (kind.startswith("image") or (not kind and _IMG_EXT.search(url))) and not logo_like(url):
+            return urljoin(base, url)
+    bodies = [c.get("value", "") for c in entry.get("content") or []] + [entry.get("summary") or ""]
+    for body in bodies:
+        if pics := content_images(body, base):
+            return pics[0]
+    for m in entry.get("media_thumbnail") or []:
+        if (url := (m.get("url") or "").strip()) and not logo_like(url):
+            return urljoin(base, url)
+    return None

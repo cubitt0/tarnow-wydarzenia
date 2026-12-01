@@ -49,7 +49,7 @@ def event_key(page: str) -> str:
 
 
 ARTICLE_TYPES = {"Article", "BlogPosting", "NewsArticle", "WebPage", "ImageObject"}
-PAGE_VERSION = 2  # bump when page_image() learns something: pages read before are read again for a picture
+PAGE_VERSION = 3  # bump when page_image() learns something: pages read before are read again for a picture
 
 
 def tidy_gallery(ev: Event) -> None:
@@ -116,7 +116,8 @@ def page_image(html: str, url: str) -> str | None:
         a = node.attributes
         src = a.get("src") or a.get("data-src") or a.get("data-lazy-src")
         small = any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height"))
-        if src and not src.startswith("data:") and not small:
+        # Elementor themes put SVG decorations before the post's picture (kultura.ciezkowice.pl).
+        if src and not src.startswith("data:") and not small and not logo_like(src):
             candidates.append(src)
             break
     pictures = [urljoin(url, c) for c in candidates]
@@ -197,7 +198,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             free += bool(ev.tickets)
 
     def wants(ev: Event) -> tuple[bool, bool]:
-        need_img = not ev.image or is_logo(ev.source.url, ev.image)
+        # A source's own picture can be the organiser's logo too (Bilety24: sokol-kino-mck-logotyp.png).
+        need_img = not ev.image or logo_like(ev.image) or is_logo(ev.source.url, ev.image)
         return need_img, not ev.tickets and not ev.cancelled
 
     def wants_text(ev: Event) -> bool:
@@ -256,7 +258,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             html = http.get(page, retries=0).text
             return page, {"i": page_image(html, page), "t": now, "k": page_ticket_candidates(html, page),
                           "pv": PAGE_VERSION, **page_hints(html)}
-        except Exception:
+        except Exception as e:
+            # Sites that refuse GitHub's IPs (proxied sources) land here: their pictures must come from the feed.
+            log.info("images: cannot read %s: %s", page, e)
             old = cache.get(page, {})
             return page, {"i": old.get("i"), "t": now, "k": old.get("k", []), "pv": PAGE_VERSION,
                           **{k: old[k] for k in ("h", "f", "n") if k in old}}

@@ -42,7 +42,7 @@ def main() -> None:
             print(json.dumps({
                 "title": ev.title, "start": ev.start.isoformat(), "all_day": ev.all_day,
                 "end": ev.end.isoformat() if ev.end else None, "where": ev.location_line(),
-                "url": ev.source.url, "cat": ev.categories,
+                "url": ev.source.url, "cat": ev.categories, "image": ev.image,
             }, ensure_ascii=False))
     elif args.cmd == "run":
         only = set(args.only.split(",")) if args.only else None

@@ -1098,3 +1098,48 @@ def test_known_venue_pin_beats_geocoder(tmp_path):
     e.location_name, e.address = "Piwnica pod Gwiazdami", "ul. Dabrowskiego 7"
     locate(e, SourceConfig(id="a", name="A", type="tribe", url="https://a.pl", town="Tarnów"), Geocoder(tmp_path, online=False), 50)
     assert (e.lat, e.lon) == (50.0120, 20.9928)
+
+
+def test_page_image_skips_svg_decorations():
+    from tarnow_events.images import page_image
+    html = ('<main><img src="/up/svg-decor-left.svg" width="691"><img src="/up/plakat-724x1024.png" width="724">'
+            '</main>')
+    assert page_image(html, "https://x.pl/a/") == "https://x.pl/up/plakat-724x1024.png"
+
+
+def test_feed_picture():
+    from tarnow_events.pictures import feed_picture
+    enclosure = {"enclosures": [{"href": "https://x.pl/pliki/plakat.jpg", "type": "image/jpeg"}],
+                 "summary": '<img src="https://x.pl/inne.jpg">'}
+    assert feed_picture(enclosure, "https://x.pl/a") == "https://x.pl/pliki/plakat.jpg"
+    pdf = {"enclosures": [{"href": "https://x.pl/regulamin.pdf", "type": "application/pdf"}]}
+    assert feed_picture(pdf, "https://x.pl/a") is None
+    wp = {"content": [{"value": '<img src="/up/logo.svg"><img src="/up/p-724x1024.png" '
+                                'srcset="/up/p-212x300.png 212w, /up/p.png 1414w">'}]}
+    assert feed_picture(wp, "https://x.pl/a") == "https://x.pl/up/p.png"
+    icon = {"summary": '<img src="https://x.pl/asp/pliki/_db_ikonki/kondolencje.png">'}
+    assert feed_picture(icon, "https://x.pl/a") is None
+    assert feed_picture({"media_thumbnail": [{"url": "https://x.pl/t.jpg"}]}, "https://x.pl/a") == "https://x.pl/t.jpg"
+
+
+def test_rss_events_get_the_items_picture(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from tarnow_events.sources.rss import RssSource
+    src = RssSource.__new__(RssSource)
+    src.cfg = SimpleNamespace(id="x")
+    entries = [{"link": f"https://x.pl/a/{i}", "title": f"A{i}", "summary": '<img src="https://x.pl/default.jpg">'}
+               for i in range(3)]
+    entries.append({"link": "https://x.pl/a/9", "title": "A9",
+                    "enclosures": [{"href": "https://x.pl/plakat9.jpg", "type": "image/jpeg"}]})
+    src._remember_articles(SimpleNamespace(entries=entries), tmp_path)
+    assert src._pictures == {"https://x.pl/a/9": "https://x.pl/plakat9.jpg"}  # the shared one is the default
+
+
+def test_sources_logo_is_not_a_poster(tmp_path):
+    from tarnow_events.images import enrich_images
+    a = ev("A", T, src="x", url="https://www.facebook.com/events/1")  # page not readable: nothing replaces it
+    a.image = "https://img.x.pl/1225/sokol-kino-mck-logotyp.png"
+    b = ev("B", T, src="x", url="https://www.facebook.com/events/2")
+    b.image = "https://img.x.pl/1225/plakat.png"
+    enrich_images([a, b], tmp_path, listing_urls=set())
+    assert a.image is None and b.image == "https://img.x.pl/1225/plakat.png"

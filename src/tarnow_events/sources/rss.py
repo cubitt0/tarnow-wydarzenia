@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import time
+from collections import Counter
 from datetime import datetime, timedelta
 
 import feedparser
@@ -15,6 +16,7 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, gemini
 from ..htmltext import html_to_text
 from ..models import TZ
+from ..pictures import feed_picture
 from ..categorize import is_junk
 from rapidfuzz import fuzz
 
@@ -34,6 +36,7 @@ DATE_HINT = re.compile(
 
 
 ARTICLE_DAYS = 45
+LOGO_REPEATS = 3
 
 
 class RssSource(Source):
@@ -149,11 +152,13 @@ class RssSource(Source):
             if ident in seen:
                 continue
             seen.add(ident)
+            url = self._article_url(item, articles)
             ev = self.make_event(
                 title=item.get("title"),
                 start=item.get("start"),
                 end=item.get("end"),
-                url=self._article_url(item, articles),
+                url=url,
+                image=self._pictures.get(url or ""),
                 description=item.get("description"),
                 location_name=item.get("location_name"),
                 address=item.get("address"),
@@ -180,10 +185,14 @@ class RssSource(Source):
                 body = e.get("content")[0].get("value", body)
             text = norm_title(clean_text(body) or "")[:20000]
             seen = store.get(link, [None, None, now])[2]
-            store[link] = [clean_text(e.get("title")) or "", text, seen]
+            store[link] = [clean_text(e.get("title")) or "", text, seen, feed_picture(e, link)]
         store = {k: v for k, v in store.items() if now - v[2] < ARTICLE_DAYS * 86400}
         path.write_text(json.dumps(store, ensure_ascii=False))
-        return [(t, link, text, seen) for link, (t, text, seen) in store.items()]
+        # The item's own picture, for the events read from it. One that 3+ articles share is the site's default.
+        pics = {link: v[3] for link, v in store.items() if len(v) > 3 and v[3]}
+        uses = Counter(pics.values())
+        self._pictures = {link: p for link, p in pics.items() if uses[p] < LOGO_REPEATS}
+        return [(v[0], link, v[1], v[2]) for link, v in store.items()]
 
     def _article_url(self, item: dict, articles: list[tuple[str, str, str, float]]) -> str | None:
         """The AI sometimes answers with the feed URL instead of the article's (also in answers

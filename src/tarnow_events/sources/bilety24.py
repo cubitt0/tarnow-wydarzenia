@@ -97,7 +97,8 @@ class Bilety24Source(Source):
                 if bg:
                     pm = re.search(r"url\(['\"]?([^'\")]+)", bg.attributes.get("style") or "")
                     if pm and not pm.group(1).rstrip("/").endswith("nf_repertoire_medium_scale"):
-                        poster = pm.group(1)
+                        # The card's thumbnail is 212×300; nf_repertoire_big is 848×1200 (original: up to 5000px, MBs).
+                        poster = pm.group(1).replace("/nf_repertoire_medium_scale/", "/nf_repertoire_big/")
                 cat_text = (cat.text() if cat else "") + " " + kind
                 is_film = "film" in cat_text.lower()
                 venue = None
