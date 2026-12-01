@@ -11,14 +11,21 @@ from .models import CATEGORIES, Event
 # a trailing space means the word must end there ("rock " is rock, not "Rocky").
 RULES: list[tuple[str, list[str]]] = [
     ("kino", ["kino", "seans", "film", "projekcj", "dkf", "pokaz filmu", "premiera filmu", "cinemarzenie", "pokaz specjalny"]),
-    ("sport", ["mecz", "turniej", "bieg ", "biegi", "biegu ", "biegow", "biegacz", "maraton", "polmaraton", "zawody", "zuzel", "speedway", "handball", "superliga", "pilka reczna", "futsal", "liga mezczyzn", "liga kobiet",
-               "liga", "rajd", "parkrun", "siatkow", "pilka", "pilkars", "koszykow", "triathlon", "nordic"]),
-    ("wystawy", ["wystaw", "wernisaz", "ekspozycj", "finisaz"]),
+    # Forms of "mecz", not "męczący" ("Kabaret Skeczów Męczących"): no bare "mecz" prefix.
+    ("sport", ["mecz ", "meczu", "mecze ", "meczow", "meczem", "meczach", "meczami", "turniej", "bieg ", "biegi", "biegu ", "biegow", "biegacz", "maraton", "polmaraton", "zawody", "zuzel", "speedway", "handball", "superliga", "pilka reczna", "futsal", "liga mezczyzn", "liga kobiet",
+               "liga", "rajd", "parkrun", "siatkow", "pilka", "pilkars", "koszykow", "triathlon", "nordic",
+               "boks", "bokser", "boxing", "kickbox", "mma ", "gole piesci", "freak fight"]),
+    # Forms of "wystawa", not of "wystawić" (a play is "wystawiany"): no bare "wystaw" prefix.
+    ("wystawy", ["wystawa", "wystawy", "wystawie ", "wystawe ", "wystaw ", "wystawow", "wystawach", "wystawami", "wystawom",
+                 "wystawienn", "wernisaz", "ekspozycj", "finisaz"]),
     ("teatr", ["spektakl", "teatr", "kabaret", "stand-up", "standup", "stand up", "monodram", "musical",
-               "operetk", "balet", "przedstawieni"]),
+               "operetk", "balet", "przedstawieni",
+               # A comedian's evening rarely says "stand-up": "wieczór komediowy", "mistrz roastów"; plays: "komedia".
+               "komedi", "roast", "comedy", "farsa", "farsy", "farsie", "burlesk", "ballet"]),
     ("koncerty", ["koncert", "recital", "jazz", "rock ", "rockow", "orkiestr", "filharmon", "chor ", "choru ",
                 "chorow", "opera ", "opery ", "operow", "symfoni", "kwartet", "trio ", "big band", "unplugged",
-                "hip-hop", "hip hop", "metal ", "metalow", "blues", "tribute", "punk ", "punkow", "muzyka z film", "muzyki z film", "muzyka filmow", "muzyki filmow", "zespol", "orkiestra", "koled", "piosenk", "muzyczn", "gala operow"]),
+                "hip-hop", "hip hop", "metal ", "metalow", "blues", "tribute", "punk ", "punkow", "muzyka z film", "muzyki z film", "muzyka filmow", "muzyki filmow", "zespol", "orkiestra", "koled", "piosenk", "muzyczn", "gala operow",
+                "szant", "muzyki elektroniczn", "muzyka elektroniczn"]),
     ("dzieci", ["dla dzieci", "dzieci", "rodzin", "bajk", "mikolaj", "ferie", "przedszkol", "malucha",
                 "maluchow", "familijn"]),
     ("festiwale", ["festiwal", "jarmark", "piknik", "dni miasta", "dni gminy", "kiermasz", "targi", "festyn",

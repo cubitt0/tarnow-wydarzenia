@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 import icalendar
 
-from tarnow_events.categorize import detect
+from tarnow_events.categorize import categorize, detect
 from tarnow_events.dedup import deduplicate, titles_match
 from tarnow_events.ical_out import build_calendar
 from tarnow_events.models import TZ, Event, SourceRef
@@ -1019,3 +1019,23 @@ def test_event_page_poster_switches_between_pictures():
     assert '"image":["https://a.pl/plakat.jpg","https://a.pl/program.jpg"]' in html
     e.images = []
     assert 'data-pics="' not in event_page("https://tarnow-wydarzenia.pl", e, "wydarzenie/x/", [])
+
+
+def test_comedian_without_the_word_stand_up_is_teatr():
+    e = ev("Zbychu Grabowski", T, src="kupbilecik")
+    e.description = ("Zapraszamy na niepowtarzalny wieczór komediowy! Ze swoim trzecim pełnym programem wystąpi dla Was "
+                     "Zbychu Grabowski: prowadzący Masz Minutę, mistrz roastów do 100 osób na publiczności.")
+    categorize(e, "inne", from_source=False)
+    assert e.categories == ["teatr"]
+    assert detect("Comedy Night w Tarnowie") == ["teatr"] and detect("Szalona komedia pomyłek") == ["teatr"]
+
+
+def test_keywords_for_shanties_farce_boxing_and_no_false_matches():
+    assert detect("Szanty i pieśni żeglarskie w wykonaniu West Sailors") == ["koncerty"]
+    assert detect("Największe klasyki muzyki elektronicznej") == ["koncerty"]
+    assert detect("Ding Dong, czyli karma wraca - farsa małżeńska") == ["teatr"]
+    assert detect("Sąsiedzi Development Boxing Night") == ["sport"]
+    # "męczący" is not a match (mecz), a play "wystawiany" is not an exhibition (wystawa).
+    assert detect("Kabaret Skeczów Męczących") == ["teatr"]
+    assert detect("Spektakl wystawiany jest w hali") == ["teatr"]
+    assert detect("Wernisaż: na wystawie zobaczymy") == ["wystawy"] and detect("Mecz: Unia - Stal") == ["sport"]
