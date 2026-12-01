@@ -49,7 +49,7 @@ def event_key(page: str) -> str:
 
 
 ARTICLE_TYPES = {"Article", "BlogPosting", "NewsArticle", "WebPage", "ImageObject"}
-PAGE_VERSION = 3  # bump when page_image() learns something: pages read before are read again for a picture
+PAGE_VERSION = 4  # bump when page_image() learns something: pages read before are read again for a picture
 
 
 def tidy_gallery(ev: Event) -> None:
@@ -97,14 +97,15 @@ def _jsonld_images(html: str) -> list[str]:
 
 def page_image(html: str, url: str) -> str | None:
     """The event's picture on its page: og:image & co., then the structured data's (an event's, then the
-    article's), then the article's first real picture. Logo-like ones are passed over."""
+    article's), then WordPress's featured image, then the article's first real picture. Logo-like ones are
+    passed over; an SVG only where the page names it as its picture (all but the last kind)."""
     tree = HTMLParser(html)
-    candidates: list[str] = []
+    declared: list[str] = []
     for sel, attr in (('meta[property="og:image"]', "content"), ('meta[property="og:image:url"]', "content"),
                       ('meta[name="twitter:image"]', "content"), ('link[rel="image_src"]', "href")):
         node = tree.css_first(sel)
         if node and (node.attributes.get(attr) or "").strip():
-            candidates.append(node.attributes[attr].strip())
+            declared.append(node.attributes[attr].strip())
     for ev in extract_jsonld_events(html):
         img = ev.get("image")
         if isinstance(img, list):
@@ -112,18 +113,50 @@ def page_image(html: str, url: str) -> str | None:
         if isinstance(img, dict):
             img = img.get("url")
         if isinstance(img, str) and img:
-            candidates.append(img)
-    candidates += _jsonld_images(html)
+            declared.append(img)
+    declared += _jsonld_images(html)
+    # The post's featured image. Lists of other posts reuse the class (The Events Calendar's related events
+    # on it.tarnow): only one on the page, not linking elsewhere, not in a sidebar or a related list.
+    featured = [n for n in tree.css("img.wp-post-image") if _own(n, url)]
+    if len(featured) == 1 and (src := _img_src(featured[0].attributes)):
+        declared.append(src)
+    found: list[str] = []
     for node in tree.css("article img, main img, .entry-content img, .post img"):
         a = node.attributes
-        src = a.get("src") or a.get("data-src") or a.get("data-lazy-src")
+        src = _img_src(a)
         small = any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height"))
         # Elementor themes put SVG decorations before the post's picture (kultura.ciezkowice.pl).
-        if src and not src.startswith("data:") and not small and not logo_like(src):
-            candidates.append(src)
+        if src and not small and not logo_like(src) and _own(node, url):
+            found.append(src)
             break
-    pictures = [urljoin(url, c) for c in candidates]
-    return next((p for p in pictures if not logo_like(p)), None)
+    pictures = [(urljoin(url, c), True) for c in declared] + [(urljoin(url, c), False) for c in found]
+    return next((p for p, d in pictures if not logo_like(p, declared=d)), None)
+
+
+_NOT_OWN = re.compile(r"sidebar|widget-area|related|polecane|podobne|similar|cookie|breadcrumb|comment|komentarz", re.I)
+_MEDIA_LINK = re.compile(r"\.(?:jpe?g|png|webp|gif|avif|svg)(?:$|\?)", re.I)
+
+
+def _own(node, page: str) -> bool:
+    """A picture of the page's own content: not inside a link to another page (a lightbox's link to the
+    picture's file is fine), a sidebar or a related list. Not TEXT_CHROME: Elementor calls every block a widget."""
+    n = node.parent
+    while n is not None and n.tag not in ("body", "html"):
+        a = n.attributes
+        href = (a.get("href") or "").strip() if n.tag == "a" else ""
+        if href and not href.startswith("#") and not _MEDIA_LINK.search(href) \
+                and urljoin(page, href).rstrip("/") != page.rstrip("/"):
+            return False
+        if _NOT_OWN.search(f'{a.get("class") or ""} {a.get("id") or ""}') or n.tag in ("aside", "nav", "footer"):
+            return False
+        n = n.parent
+    return True
+
+
+def _img_src(a: dict) -> str | None:
+    """An <img>'s picture; lazy-loading themes keep it in data-src and a data: placeholder in src."""
+    src = next((s for k in ("data-src", "data-lazy-src", "src") if (s := (a.get(k) or "").strip())), None)
+    return None if not src or src.startswith("data:") else src
 
 
 # Not the page's own content: menus, sidebars with other articles, cookie bars.
@@ -201,7 +234,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
 
     def wants(ev: Event) -> tuple[bool, bool]:
         # A source's own picture can be the organiser's logo too (Bilety24: sokol-kino-mck-logotyp.png).
-        need_img = not ev.image or logo_like(ev.image) or is_logo(ev.source.url, ev.image)
+        need_img = not ev.image or logo_like(ev.image, declared=True) or is_logo(ev.source.url, ev.image)
         return need_img, not ev.tickets and not ev.cancelled
 
     def wants_text(ev: Event) -> bool:
@@ -251,7 +284,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             if entry is None or now - entry["t"] > TTL or (need_tk and "k" not in entry) \
                     or (need_text and "h" not in entry and linked[page] == 1) \
                     or (need_img and entry.get("pv", 1) < PAGE_VERSION  # read before page_image() improved,
-                        and (not entry.get("i") or logo_like(entry["i"]) or is_logo(page, entry["i"]))):  # with no picture
+                        and (not entry.get("i") or logo_like(entry["i"], declared=True) or is_logo(page, entry["i"]))):  # with no picture
                 if len(todo) < max_fetches:
                     todo.append(page)
 
@@ -283,7 +316,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             if not entry or not readable(ref.url):
                 continue
             if need_img and not ev.image and entry.get("i") and not is_logo(ref.url, entry["i"]) \
-                    and not logo_like(entry["i"]):
+                    and not logo_like(entry["i"], declared=True):
                 ev.image = entry["i"]
                 filled += 1
             if need_tk and not ev.tickets and entry.get("k"):

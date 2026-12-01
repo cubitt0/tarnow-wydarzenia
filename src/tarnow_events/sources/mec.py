@@ -4,6 +4,7 @@ import feedparser
 
 from .. import http
 from ..categorize import detect
+from ..pictures import content_images
 from .base import Source
 
 
@@ -54,10 +55,10 @@ class MecSource(Source):
 
 
 def _image(entry) -> str | None:
-    """MEC puts the event image in media:content, and also as the first <img> of the summary."""
+    """MEC puts the event image in media:content (the Tarnów library's are SVG posters), and also as the first
+    <img> of the summary, where an SVG is held to be a decoration like anywhere in a text."""
     for m in entry.get("media_content") or []:
         if m.get("url"):
             return m["url"]
-    import re
-    m = re.search(r'<img[^>]+src="([^"]+)"', entry.get("summary") or "")
-    return m.group(1) if m else None
+    pics = content_images(entry.get("summary"), entry.get("link") or "")
+    return pics[0] if pics else None

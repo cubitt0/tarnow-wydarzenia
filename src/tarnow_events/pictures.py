@@ -10,12 +10,20 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from unidecode import unidecode
 
 
-def logo_like(img: str) -> bool:
-    """A site's mark, not an event's picture: SVG (posters are photos; og:image cannot even be SVG) or "logo"
-    in the file name. Sites that put their logo in og:image (Gemini Park) still have the post's picture."""
+def logo_like(img: str, declared: bool = False) -> bool:
+    """A site's mark, not an event's picture: "logo" in the file name, or an SVG (logos, banners and
+    decorations are) found among a page's pictures. Sites that put their logo in og:image (Gemini Park)
+    still have the post's picture.
+    declared: the source names it as the event's picture (a feed's media:content, og:image, WordPress's
+    featured image). Then an SVG is a poster: the Tarnów library (and it.tarnow re-posting it) uploads every
+    poster as an Inkscape SVG wrapping a JPEG."""
     folder, _, name = urlsplit(img).path.lower().rpartition("/")
     # Category icons a CMS puts on every news item of a kind (biecz.pl: /asp/pliki/_db_ikonki/kondolencje.png).
-    return name.endswith(".svg") or "logo" in name or bool(_ICON_FOLDER.search(folder))
+    return (name.endswith(".svg") and not declared) or "logo" in name or bool(_ICON_FOLDER.search(folder))
+
+
+def is_svg(img: str | None) -> bool:
+    return bool(img) and urlsplit(img).path.lower().endswith(".svg")
 
 
 _ICON_FOLDER = re.compile(r"ikon|icon")
@@ -135,13 +143,14 @@ def feed_picture(entry, base: str) -> str | None:
     for m in [*(entry.get("enclosures") or []), *(entry.get("media_content") or [])]:
         url = (m.get("href") or m.get("url") or "").strip()
         kind = (m.get("type") or m.get("medium") or "").lower()
-        if url and (kind.startswith("image") or (not kind and _IMG_EXT.search(url))) and not logo_like(url):
+        if url and (kind.startswith("image") or (not kind and _IMG_EXT.search(url))) \
+                and not logo_like(url, declared=True):
             return urljoin(base, url)
     bodies = [c.get("value", "") for c in entry.get("content") or []] + [entry.get("summary") or ""]
     for body in bodies:
         if pics := content_images(body, base):
             return pics[0]
     for m in entry.get("media_thumbnail") or []:
-        if (url := (m.get("url") or "").strip()) and not logo_like(url):
+        if (url := (m.get("url") or "").strip()) and not logo_like(url, declared=True):
             return urljoin(base, url)
     return None

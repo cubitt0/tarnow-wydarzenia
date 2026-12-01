@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from .models import CATEGORIES, TZ, Event
+from .pictures import is_svg
 from .series import is_long
 
 SITE = "Wydarzenia Tarnów"
@@ -422,7 +423,10 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
         f'<meta name="twitter:title" content="{escape(title)}">',
         f'<meta name="twitter:description" content="{escape(desc)}">',
     ]
-    # The event's poster when it has one, otherwise the site's own preview image.
+    # The event's poster when it has one, otherwise the site's own preview image. Facebook and the
+    # messengers show no SVG (the library's posters are), so those get the site's image too.
+    if is_svg(image):
+        image = None
     img = image or f"{base}/og-image.png"
     meta += [f'<meta property="og:image" content="{escape(img)}">', f'<meta name="twitter:image" content="{escape(img)}">',
              f'<meta property="og:image:alt" content="{escape(title)}">']

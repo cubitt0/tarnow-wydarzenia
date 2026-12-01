@@ -283,6 +283,40 @@ def test_listing_thumbnail_is_the_poster_only_when_nothing_better():
     assert alone.image == alone.listing_image
 
 
+def test_svg_is_a_poster_only_where_named_as_the_events_picture(tmp_path):
+    import json, time
+    from tarnow_events.images import enrich_images, page_image
+    from tarnow_events.pictures import content_images, logo_like
+    from tarnow_events.seo import _page
+    poster = "https://www.biblioteka.tarnow.pl/wp-content/uploads/2026/11/Early-Stage-F8.svg"
+    assert logo_like(poster) and not logo_like(poster, declared=True)
+    assert logo_like("https://x.pl/logo-biblioteka.svg", declared=True)
+    # Lazy-loaded featured image (src is a placeholder); the footer's SVG banners are not it.
+    lazy = 'src="data:image/svg+xml;base64,PHN2Zz4="'
+    html = (f'<main><img width="600" height="600" data-src="{poster}" class="wp-post-image lazyload" {lazy}>'
+            f'<img width="300" height="300" data-src="https://x.pl/inna.svg" class="wp-image-1" {lazy}></main>'
+            f'<footer><img width="198" height="30" data-src="https://x.pl/nprc.svg"></footer>')
+    assert page_image(html, "https://www.biblioteka.tarnow.pl/wydarzenia/early-stage-633") == poster
+    related = ('<main><ul class="tribe-related-events"><li><a class="url" href="https://x.pl/inne/">'
+               '<img src="https://x.pl/inne.jpg" class="wp-post-image"></a></li></ul></main>')
+    assert page_image(related, "https://x.pl/to/") is None  # another event's featured image
+    plain = html.replace("wp-post-image", "x")
+    assert page_image(plain, "https://x.pl/e") is None
+    assert page_image(plain.replace("</main>", '<img data-src="/zdjecie.jpg" width="800"></main>'), "https://x.pl/e") \
+        == "https://x.pl/zdjecie.jpg"  # the article's first real picture: SVG decorations are skipped
+    assert content_images(f'<p><img src="{poster}"></p>', "https://x.pl/") == []
+    # The source's own SVG poster (MEC media:content) survives enrichment...
+    e = ev("Early Stage", T, src="biblioteka", url="https://www.biblioteka.tarnow.pl/wydarzenia/early-stage-633")
+    e.image = poster
+    (tmp_path / "images.json").write_text(json.dumps(
+        {e.source.url: {"i": None, "t": time.time(), "k": [], "h": [], "pv": 4}}))
+    enrich_images([e], tmp_path, listing_urls=set())
+    assert e.image == poster
+    # ...but social previews get the site's own picture: they cannot show SVG.
+    page = _page("https://tarnow-wydarzenia.pl", "w/", "Early Stage", "d", "", image=poster)
+    assert 'og:image" content="https://tarnow-wydarzenia.pl/og-image.png"' in page
+
+
 def test_logo_repeated_across_pages_is_ignored(tmp_path):
     import json, time
     from tarnow_events.images import enrich_images
