@@ -1,0 +1,220 @@
+"""Our own copies of the events' pictures.
+
+The pages used to show each poster straight from the organiser's site, so every visitor's browser
+fetched it from there: a load on small municipal and culture servers that never agreed to host our
+traffic, and a broken picture whenever they renamed or removed a file. Now every picture is
+downloaded once, shrunk to at most MAX_SIDE px and re-encoded as WebP (a 330 KB poster becomes
+~100 KB: a year of archived pages has to fit in GitHub Pages' 1 GB), kept in cache/img/ (the
+workflow's cache) and published under /img/.
+
+Events, feeds, pages and the page archive then carry our address. A picture an earlier build
+published that is missing from the cache (a lost Actions cache) is fetched back from our own site,
+never from the organiser. A picture that cannot be downloaded (a site refusing GitHub's IPs, a
+timeout) keeps its original address for now and is tried again in the next build.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import json
+import logging
+import os
+import re
+import shutil
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+from PIL import Image, ImageOps
+
+from . import http
+from .models import Event
+
+log = logging.getLogger(__name__)
+
+FOLDER = "img"  # in the cache and on the site
+MAX_SIDE = 1400  # px, longer side: posters stay readable in the lightbox
+QUALITY = 80
+MAX_BYTES = 25 * 1024 * 1024  # a download larger than this is not a poster
+RETRY_AFTER = 20 * 3600  # a failed download is tried again by the next daily build
+KEEP_UNUSED = 30 * 86400  # a copy no event or archived page has used for this long is deleted
+MAX_DOWNLOADS = 1200  # per build; the first build copies the whole calendar and archive
+WORKERS = 6
+_NAME = re.compile(r"[0-9a-f]{20}\.webp")
+# An SVG poster: the Tarnów library uploads each one as an Inkscape file wrapping a JPEG.
+_EMBEDDED = re.compile(rb"data:image/(?:png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=\s]+)")
+_ACCEPT = {"Accept": "image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8,*/*;q=0.5"}
+
+
+def file_name(url: str) -> str:
+    return hashlib.sha256(url.encode()).hexdigest()[:20] + ".webp"
+
+
+def encode(data: bytes) -> bytes:
+    """The picture as WebP, at most MAX_SIDE px on its longer side, upright. An SVG gives its largest
+    embedded picture; anything else that is not a picture raises."""
+    if data.lstrip()[:1] == b"<":
+        pics = [base64.b64decode(re.sub(rb"\s", b"", m)) for m in _EMBEDDED.findall(data)]
+        if not pics:
+            raise ValueError("SVG without an embedded picture")
+        data = max(pics, key=len)
+    with Image.open(io.BytesIO(data)) as im:
+        im.draft(None, (MAX_SIDE, MAX_SIDE))  # a large JPEG is decoded at a reduced scale right away
+        pic = ImageOps.exif_transpose(im)  # phone photos carry their rotation in EXIF
+        pic = pic.convert("RGBA" if pic.has_transparency_data else "RGB")
+        pic.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        pic.save(out, "WEBP", quality=QUALITY, method=5)
+        return out.getvalue()
+
+
+def _download(url: str) -> bytes:
+    with http.client().stream("GET", url, headers=_ACCEPT, timeout=httpx.Timeout(30.0, connect=15.0)) as r:
+        r.raise_for_status()
+        if int(r.headers.get("Content-Length") or 0) > MAX_BYTES:
+            raise ValueError("too large")
+        data = bytearray()
+        for chunk in r.iter_bytes():
+            data += chunk
+            if len(data) > MAX_BYTES:
+                raise ValueError("too large")
+        return bytes(data)
+
+
+def _is_webp(data: bytes) -> bool:
+    return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+
+
+def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, cache_dir: Path, base: str,
+                    max_downloads: int = MAX_DOWNLOADS) -> dict:
+    """Point the pictures of today's events and of the archived pages (archive.py records, changed in
+    place) at our copies, and publish those copies in out/img/."""
+    store = cache_dir / FOLDER
+    store.mkdir(parents=True, exist_ok=True)
+    index_path = store / "index.json"
+    try:
+        index = json.loads(index_path.read_text())
+    except (OSError, ValueError):
+        index = {}
+    # urls: original address -> {f: our file (None: not copied), t: when last tried}; used: file -> when last used
+    urls: dict[str, dict] = index.get("urls", {})
+    used_at: dict[str, float] = index.get("used", {})
+    now = time.time()
+    prefix = f"{base}/{FOLDER}/"
+    host = urlsplit(base).hostname
+
+    def own(url: str) -> str | None:
+        """Our file's name when the address is one we published (this site, or one of its earlier addresses)."""
+        folder, _, name = urlsplit(url).path.rpartition("/")
+        if not _NAME.fullmatch(name) or not folder.endswith(f"/{FOLDER}"):
+            return None
+        return name if url.startswith(prefix) or urlsplit(url).hostname == host or (store / name).exists() else None
+
+    def have(name: str | None) -> bool:
+        return bool(name) and (store / name).exists()
+
+    records = [rec["event"] for rec in archived.values()]
+    wanted: dict[str, None] = {}  # today's events first: they get the per-build download budget first
+    for url in [u for e in events for u in (e.image, *e.images)] + \
+               [u for r in records for u in (r.get("image"), *(r.get("images") or []))]:
+        if url and url.startswith("http"):
+            wanted[url] = None
+
+    restore: list[str] = []
+    todo: list[str] = []
+    for url in wanted:
+        if (name := own(url)) is not None:
+            if not have(name):
+                restore.append(url)
+            continue
+        entry = urls.get(url)
+        if entry and have(entry.get("f")):
+            continue
+        if (entry is None or entry.get("f") or now - entry.get("t", 0) > RETRY_AFTER) and len(todo) < max_downloads:
+            todo.append(url)
+
+    lost = not urls  # no index: a lost cache (or the first build), so the site may already have our copies
+
+    def copy(url: str) -> tuple[str, str | None]:
+        name = file_name(url)
+        if lost and fetch_back(prefix + name, quiet=True):
+            return url, name
+        try:
+            (store / name).write_bytes(encode(_download(url)))
+            return url, name
+        except Exception as e:  # a broken or missing picture must never break the build
+            log.info("pictures: cannot copy %s: %s", url, e)
+            return url, None
+
+    def fetch_back(url: str, quiet: bool = False) -> bool:
+        """A copy published by an earlier build, from our own site."""
+        try:
+            data = http.get(url, retries=0 if quiet else 1).content
+            if not _is_webp(data):
+                raise ValueError("not a WebP file")
+            (store / urlsplit(url).path.rpartition("/")[2]).write_bytes(data)
+            return True
+        except Exception as e:
+            if not quiet:
+                log.warning("pictures: our copy %s is in neither the cache nor the site: %s", url, e)
+            return False
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        copied = list(pool.map(copy, todo))
+        restored = sum(pool.map(fetch_back, restore))
+    for url, name in copied:
+        urls[url] = {"f": name, "t": now}
+
+    published: set[str] = set()
+
+    def local(url: str | None) -> str | None:
+        """Our address for the picture; the original while it has no copy; None for a copy of ours that is lost."""
+        if not url:
+            return url
+        if (name := own(url)) is not None:
+            if not have(name):
+                return None
+        elif have(name := (urls.get(url) or {}).get("f")):
+            pass
+        else:
+            return url
+        published.add(name)
+        return prefix + name
+
+    def localize(image: str | None, images: list[str]) -> tuple[str | None, list[str]]:
+        pics = [p for p in map(local, [image, *images]) if p]
+        return (pics[0], pics[1:]) if image and pics else (None, pics)
+
+    for e in events:
+        e.image, e.images = localize(e.image, e.images)
+    for r in records:
+        r["image"], r["images"] = localize(r.get("image"), r.get("images") or [])
+
+    # Publish today's copies; forget the ones nothing has used for a month.
+    dst = out / FOLDER
+    shutil.rmtree(dst, ignore_errors=True)
+    dst.mkdir(parents=True, exist_ok=True)
+    for name in published:
+        used_at[name] = now
+        try:
+            os.link(store / name, dst / name)  # same disk in the workflow: no second copy
+        except OSError:
+            shutil.copyfile(store / name, dst / name)
+    stale = {f.name for f in store.glob("*.webp") if now - used_at.setdefault(f.name, now) > KEEP_UNUSED}
+    for name in stale:
+        (store / name).unlink(missing_ok=True)
+    used_at = {n: t for n, t in used_at.items() if n not in stale and (store / n).exists()}
+    urls = {u: e for u, e in urls.items()
+            if (e.get("f") and e["f"] in used_at) or (not e.get("f") and now - e.get("t", 0) < KEEP_UNUSED)}
+    index_path.write_text(json.dumps({"urls": urls, "used": used_at}))
+
+    remote = {u for e in events for u in (e.image, *e.images) if u and not u.startswith(prefix)}
+    ok = sum(1 for _, name in copied if name)
+    log.info("pictures: %d copied, %d failed, %d fetched back, %d published, %d still from their sites",
+             ok, len(copied) - ok, restored, len(published), len(remote))
+    return {"pictures_copied": ok, "pictures_failed": len(copied) - ok, "pictures_fetched_back": restored,
+            "pictures_published": len(published), "pictures_remote": len(remote)}

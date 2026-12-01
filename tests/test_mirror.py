@@ -1,0 +1,168 @@
+import base64
+import io
+import json
+from datetime import datetime
+
+import httpx
+import pytest
+from PIL import Image
+
+from tarnow_events import mirror
+from tarnow_events.models import TZ, Event, SourceRef
+
+BASE = "https://tarnow-wydarzenia.pl"
+
+
+def jpeg(w=3000, h=4000, color=(200, 30, 30)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (w, h), color).save(out, "JPEG")
+    return out.getvalue()
+
+
+def event(image=None, images=()) -> Event:
+    e = Event("Koncert", datetime(2026, 12, 10, 19, tzinfo=TZ), SourceRef("a", "A", "https://a.pl/1"),
+              image=image, images=list(images))
+    e.uid = "u1"
+    return e
+
+
+@pytest.fixture
+def site(monkeypatch):
+    """Organisers' pictures by URL; every download is recorded. Our own site serves `ours`."""
+    pics: dict[str, bytes] = {}
+    ours: dict[str, bytes] = {}
+    calls: list[str] = []
+
+    def download(url):
+        calls.append(url)
+        if url not in pics:
+            raise httpx.HTTPError("404")
+        return pics[url]
+
+    def get(url, **kw):
+        calls.append(url)
+        if url not in ours:
+            raise httpx.HTTPError("404")
+        return httpx.Response(200, content=ours[url])
+
+    monkeypatch.setattr(mirror, "_download", download)
+    monkeypatch.setattr(mirror.http, "get", get)
+    return pics, ours, calls
+
+
+def test_encode_shrinks_to_webp():
+    data = mirror.encode(jpeg())
+    with Image.open(io.BytesIO(data)) as im:
+        assert im.format == "WEBP" and max(im.size) == mirror.MAX_SIDE and im.size[0] < im.size[1]
+    assert len(data) < 100_000
+
+
+def test_encode_takes_the_picture_out_of_an_svg_poster():
+    svg = (b'<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/jpeg;base64,'
+           + base64.encodebytes(jpeg(600, 800)) + b'"/></svg>')
+    with Image.open(io.BytesIO(mirror.encode(svg))) as im:
+        assert im.size == (600, 800)
+    with pytest.raises(ValueError):
+        mirror.encode(b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>')
+    with pytest.raises(Exception):
+        mirror.encode(b"<!doctype html><p>Not found</p>")
+
+
+def test_pictures_are_copied_once_and_served_from_our_site(tmp_path, site):
+    pics, _, calls = site
+    poster, extra = "https://teatr.pl/plakat.jpg", "https://teatr.pl/program.jpg"
+    pics[poster], pics[extra] = jpeg(), jpeg(800, 600)
+    archived_poster = "https://bwa.pl/wystawa.png"
+    pics[archived_poster] = jpeg(500, 500)
+    e = event(poster, [extra])
+    arch = {"old": {"event": {"title": "Wystawa", "image": archived_poster, "images": []}, "path": "wydarzenie/x/"}}
+
+    stats = mirror.mirror_pictures([e], arch, tmp_path / "out", tmp_path / "cache", BASE)
+    assert e.image == f"{BASE}/img/{mirror.file_name(poster)}"
+    assert e.images == [f"{BASE}/img/{mirror.file_name(extra)}"]
+    assert arch["old"]["event"]["image"] == f"{BASE}/img/{mirror.file_name(archived_poster)}"
+    assert sorted(p.name for p in (tmp_path / "out" / "img").iterdir()) == sorted(
+        mirror.file_name(u) for u in (poster, extra, archived_poster))
+    assert stats["pictures_copied"] == 3 and stats["pictures_remote"] == 0
+    # The first build had no index, so it looked on our site first; the organisers were asked once each.
+    assert sorted(u for u in calls if not u.startswith(BASE)) == sorted([poster, extra, archived_poster])
+
+    # Next build: the same events from the sources, the archive as saved. Nothing is downloaded again.
+    calls.clear()
+    e2 = event(poster, [extra])
+    stats = mirror.mirror_pictures([e2], arch, tmp_path / "out2", tmp_path / "cache", BASE)
+    assert calls == [] and e2.image == e.image and stats["pictures_published"] == 3
+
+
+def test_a_picture_that_cannot_be_downloaded_keeps_its_address_until_the_next_build(tmp_path, site, monkeypatch):
+    pics, _, calls = site
+    pics["https://ok.pl/a.jpg"] = jpeg(400, 400)
+    mirror.mirror_pictures([event("https://ok.pl/a.jpg")], {}, tmp_path / "out", tmp_path / "cache", BASE)
+    calls.clear()
+
+    e = event("https://blocked.pl/plakat.jpg")
+    stats = mirror.mirror_pictures([e], {}, tmp_path / "out", tmp_path / "cache", BASE)
+    assert e.image == "https://blocked.pl/plakat.jpg" and stats["pictures_failed"] == 1 and stats["pictures_remote"] == 1
+    calls.clear()
+    mirror.mirror_pictures([event("https://blocked.pl/plakat.jpg")], {}, tmp_path / "out", tmp_path / "cache", BASE)
+    assert calls == []  # same day: not asked again
+    now = mirror.time.time()
+    monkeypatch.setattr(mirror.time, "time", lambda: now + mirror.RETRY_AFTER + 1)
+    pics["https://blocked.pl/plakat.jpg"] = jpeg(400, 400)
+    e = event("https://blocked.pl/plakat.jpg")
+    mirror.mirror_pictures([e], {}, tmp_path / "out", tmp_path / "cache", BASE)
+    assert e.image.startswith(f"{BASE}/img/")
+
+
+def test_lost_cache_takes_our_copies_back_from_our_site(tmp_path, site):
+    pics, ours, calls = site
+    poster = "https://teatr.pl/plakat.jpg"
+    pics[poster] = jpeg(400, 400)
+    e = event(poster)
+    arch = {"x": {"event": {"image": f"{BASE}/img/{'a' * 20}.webp", "images": [f"{BASE}/img/{'b' * 20}.webp"]}}}
+    webp = mirror.encode(jpeg(300, 300))
+    ours[f"{BASE}/img/{mirror.file_name(poster)}"] = webp
+    ours[f"{BASE}/img/{'a' * 20}.webp"] = webp
+
+    stats = mirror.mirror_pictures([e], arch, tmp_path / "out", tmp_path / "cache", BASE)
+    assert poster not in calls  # the organiser is not asked: our site still had it
+    assert e.image == f"{BASE}/img/{mirror.file_name(poster)}"
+    assert arch["x"]["event"]["image"] == f"{BASE}/img/{'a' * 20}.webp"
+    assert arch["x"]["event"]["images"] == []  # ours, lost everywhere: no picture rather than a broken one
+    assert stats["pictures_fetched_back"] == 1
+
+
+def test_copies_nothing_uses_for_a_month_are_deleted(tmp_path, site, monkeypatch):
+    pics, _, _ = site
+    pics["https://a.pl/x.jpg"] = jpeg(400, 400)
+    mirror.mirror_pictures([event("https://a.pl/x.jpg")], {}, tmp_path / "out", tmp_path / "cache", BASE)
+    store = tmp_path / "cache" / "img"
+    assert (store / mirror.file_name("https://a.pl/x.jpg")).exists()
+    now = mirror.time.time()
+    monkeypatch.setattr(mirror.time, "time", lambda: now + mirror.KEEP_UNUSED + 1)
+    mirror.mirror_pictures([], {}, tmp_path / "out", tmp_path / "cache", BASE)
+    assert not (store / mirror.file_name("https://a.pl/x.jpg")).exists()
+    assert json.loads((store / "index.json").read_text()) == {"urls": {}, "used": {}}
+
+
+def test_pages_and_feeds_show_our_copy(tmp_path, site):
+    from tarnow_events.config import Settings
+    from tarnow_events.pipeline import write_outputs
+
+    pics, _, _ = site
+    poster = "https://teatr.pl/plakat.jpg"
+    pics[poster] = jpeg(800, 1100)
+    settings = Settings(root=tmp_path, out_dir=tmp_path / "out", cache_dir=tmp_path / "cache", sources_file=tmp_path / "s.yaml",
+                        gemini_api_key=None, gemini_models=[], ai_max_calls=0, ai_daily_limit=0, radius_km=50,
+                        days_back=1, days_ahead=3650, public_base_url=BASE)
+    e = event(poster)
+    e.start = datetime(2099, 1, 1, 19, tzinfo=TZ)
+    e.categories, e.lat, e.lon, e.town = ["koncerty"], 50.0125, 20.9886, "Tarnów"
+    stats = write_outputs(settings, [e], [], {})
+    ours = f"{BASE}/img/{mirror.file_name(poster)}"
+    out = settings.out_dir
+    assert stats["pictures_published"] == 1 and (out / "img" / mirror.file_name(poster)).exists()
+    assert json.loads((out / "calendar.json").read_text())["events"][0]["img"] == ours
+    assert ours.encode() in (out / "wszystkie.ics").read_bytes().replace(b"\r\n ", b"")
+    page = next((out / "wydarzenie").rglob("index.html")).read_text(encoding="utf-8")
+    assert poster not in page and f'property="og:image" content="{ours}"' in page

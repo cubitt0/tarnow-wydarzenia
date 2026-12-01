@@ -18,6 +18,7 @@ from .config import Settings, SourceConfig, load_sources
 from .dedup import deduplicate
 from .howto import APPS, app_icon, howto_html
 from .images import enrich_images, tidy_gallery
+from .mirror import mirror_pictures
 from .geo import Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, nearest_town, norm_town, venue_point
 from .ical_out import build_calendar
 from .models import CATEGORIES, TZ, Event
@@ -174,7 +175,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     new = {e.uid for e in merged if e.uid not in published_before} if published_before else set()
     desc_stats = improve_descriptions(merged, ai, now, no_ai, new)
 
-    write_outputs(settings, merged, configs, stats)
+    pic_stats = write_outputs(settings, merged, configs, stats)
     summary = {
         "generated_at": now.isoformat(),
         "raw_events": len(events),
@@ -190,6 +191,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
         **desc_stats,
         "geocoder_lookups": geo.lookups,
         **img_stats,
+        **pic_stats,
         "seconds": round(time.monotonic() - t0, 1),
         "sources": stats,
     }
@@ -270,10 +272,16 @@ def is_tarnow(e: Event) -> bool:
     return e.lat is not None and distance_from_tarnow(e.lat, e.lon) <= TARNOW_CITY_KM
 
 
-def write_outputs(settings: Settings, events: list[Event], configs: list[SourceConfig], stats: dict) -> None:
+def write_outputs(settings: Settings, events: list[Event], configs: list[SourceConfig], stats: dict) -> dict:
+    """Write the site and feeds; returns the picture copying's stats (mirror.py)."""
     out: Path = settings.out_dir
     (out / "kategoria").mkdir(parents=True, exist_ok=True)
     (out / "zrodlo").mkdir(parents=True, exist_ok=True)
+    # The page archive (archive.py), here already: its pages' pictures are copied with today's.
+    arch_files = (out / archive.FILE, settings.cache_dir / archive.FILE)
+    arch = archive.load(*arch_files)
+    # Every picture from our own copy (mirror.py), not from the organisers' servers: before anything is written.
+    pic_stats = mirror_pictures(events, arch, out, settings.cache_dir, settings.public_base_url)
 
     feeds: list[dict] = []
 
@@ -331,8 +339,6 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     (out / "feeds.json").write_text(json.dumps(feeds, ensure_ascii=False, indent=1))
     # Crawlable page per upcoming event, and for a year per past one (archive.py), sitemap.xml, robots.txt, 404.html.
     # A source that failed or listed nothing today proves nothing about its events having been removed.
-    arch_files = (out / archive.FILE, settings.cache_dir / archive.FILE)
-    arch = archive.load(*arch_files)
     fetched = {sid for sid, s in stats.items() if s.get("ok") and s.get("events")}
     pages = write_seo(out, settings.public_base_url, events, datetime.now(TZ), arch, fetched)
     archive.save(arch, *arch_files)
@@ -365,6 +371,7 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         page = page[:a] + FB_ADD_BUTTON.replace("{href}", escape(fb_form, quote=True)) + page[b:]
     (out / "index.html").write_text(apply_ads(page, out, settings.adsense_client, settings.adsense_slot),
                                     encoding="utf-8")
+    return pic_stats
 
 
 def copy_source_icons(src: Path, dst: Path, configs, events) -> None:

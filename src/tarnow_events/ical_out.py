@@ -51,7 +51,9 @@ def build_calendar(name: str, description: str, events: list[Event]) -> bytes:
         ve.add("description", _description(e))
         ve.add("categories", [CATEGORIES.get(c, c) for c in e.categories])
         if e.image:
-            ve.add("attach", e.image, parameters={"FMTTYPE": "image/jpeg"})
+            # Our copies are WebP (mirror.py); one not copied yet is most likely a JPEG.
+            kind = "image/webp" if e.image.endswith(".webp") else "image/jpeg"
+            ve.add("attach", e.image, parameters={"FMTTYPE": kind})
         cal.add_component(ve)
 
     try:
