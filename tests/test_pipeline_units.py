@@ -1065,3 +1065,36 @@ def test_keywords_for_shanties_farce_boxing_and_no_false_matches():
     assert detect("Kabaret Skeczów Męczących") == ["teatr"]
     assert detect("Spektakl wystawiany jest w hali") == ["teatr"]
     assert detect("Wernisaż: na wystawie zobaczymy") == ["wystawy"] and detect("Mecz: Unia - Stal") == ["sport"]
+
+
+def test_ticket_shop_json_page_as_embedded_json(monkeypatch):
+    from types import SimpleNamespace
+    from tarnow_events import http
+    from tarnow_events.config import Settings, SourceConfig
+    from tarnow_events.sources.embedded_json import EmbeddedJsonSource
+    body = ('{"events":[{"name":"A Little Winter Jazz","date":"2026-12-18T19:00:00+01:00","price":"30,00 zł","free":false,'
+            '"image":"https://p.pl/bilety/uploads/jazz.jpg"},{"name":"Wernisaż","date":"2026-12-20T18:00:00+01:00",'
+            '"price":"","free":true,"image":null}],"url":"https://p.pl/bilety/#wydarzenia"}')
+    monkeypatch.setattr(http, "get", lambda url, **kw: SimpleNamespace(text=body))
+    cfg = SourceConfig(id="piwnica", name="Piwnica", type="embedded_json", url="https://p.pl/bilety/wydarzenia.php",
+                       town="Tarnów", location={"name": "Piwnica pod Gwiazdami", "town": "Tarnów"},
+                       options={"homepage": "https://p.pl/bilety/", "anchor": r'\{"name":', "title_key": "name",
+                                "start_key": "date", "image_key": "image", "price_key": "price", "free_key": "free"})
+    jazz, vern = list(EmbeddedJsonSource(cfg, Settings.from_env()).fetch())
+    assert (jazz.title, jazz.start.hour, jazz.price, jazz.image) == ("A Little Winter Jazz", 19, "30,00 zł", "https://p.pl/bilety/uploads/jazz.jpg")
+    assert jazz.source.url == "https://p.pl/bilety/"  # never the JSON itself
+    assert vern.price == "Wstęp wolny" and vern.image is None
+
+
+def test_known_venue_pin_beats_geocoder(tmp_path):
+    from tarnow_events.config import SourceConfig
+    from tarnow_events.geo import Geocoder, venue_point
+    from tarnow_events.pipeline import locate
+    # "Dąbrowskiego 7" alone geocodes to an estate 1.8 km away; the venue's name pins it.
+    assert venue_point("Piwnica Pod Gwiazdami") == venue_point("Piwnica pod Gwiazdami") == (50.0120, 20.9928)
+    assert venue_point("Osiedlowy Dom Kultury ul. Westerplatte 8 a") == venue_point("Dom Kultury Westerplatte 8a")
+    assert venue_point("Najmniejszej Scenie Świata") and venue_point("Teatr Solskiego") is None
+    e = ev("Kiermasz", T)
+    e.location_name, e.address = "Piwnica pod Gwiazdami", "ul. Dabrowskiego 7"
+    locate(e, SourceConfig(id="a", name="A", type="tribe", url="https://a.pl", town="Tarnów"), Geocoder(tmp_path, online=False), 50)
+    assert (e.lat, e.lon) == (50.0120, 20.9928)

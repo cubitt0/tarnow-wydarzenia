@@ -91,6 +91,30 @@ sources:
     town: Tarnów
     location: {name: Centrum Sztuki Mościce, address: "ul. Traugutta 1", town: Tarnów}
     priority: 80
+  # Pasaż Odkryć and Dom Kultury Westerplatte are TCK branches whose events were reaching us only via
+  # it-tarnow (tck.pl/feed has none of them). Added 2026-12-01 as a backup.
+  - id: pasaz-odkryc
+    name: Pasaż Odkryć – Centrum Nauki i Techniki
+    # No feed and no calendar: dated programmes sit in news articles ("Eksperymentalne Czwartki" with every
+    # Thursday's topic, the month's planetarium shows), so the AI reads new articles.
+    type: rss
+    format: html_links
+    url: https://pasazodkryc.pl/co-nowego
+    follow: 'pasazodkryc\.pl/co-nowego/\d+,[^/?#]+$'
+    article_selector: main article
+    group: kultura
+    town: Tarnów
+    location: {name: Pasaż Odkryć, address: "Rynek 4", town: Tarnów, lat: 50.0123, lon: 20.9877}
+    priority: 80
+  - id: dk-westerplatte
+    name: Dom Kultury Westerplatte (TCK)
+    type: html_ai
+    url: https://dkwesterplatte.pl/wydarzenia
+    selector: main ul.list-unstyled
+    group: kultura
+    town: Tarnów
+    location: {name: Dom Kultury Westerplatte, address: "ul. Westerplatte 8a", town: Tarnów, lat: 50.0273, lon: 21.0087}
+    priority: 80
   - id: muzeum-ziemi-tarnowskiej
     name: Muzeum Ziemi Tarnowskiej
     type: rss
@@ -236,6 +260,34 @@ sources:
     category: uroczystosci
     town: Tarnów
     priority: 60
+  - id: najmniejsza-scena
+    name: Najmniejsza Scena Świata
+    # Upcoming and past shows on one page (".spektakle-lista" twice); some play in Kraków and fall outside
+    # the radius. Tickets via Evenea, whose organiser page refuses scripts.
+    type: html_ai
+    url: https://najmniejszascena.pl/repertuar/
+    selector: .spektakle-lista
+    group: lokale
+    town: Tarnów
+    location: {name: Najmniejsza Scena Świata, address: "Rynek 9/5", town: Tarnów, lat: 50.0121, lon: 20.9887}
+    priority: 80
+  - id: piwnica-pod-gwiazdami
+    name: Piwnica pod Gwiazdami
+    # The site's own ticket shop answers JSON (name, date, price, free, image). Only ticketed events:
+    # free vernissages and fairs held there still come via it-tarnow and the media.
+    type: embedded_json
+    url: https://www.piwnicapodgwiazdami.pl/bilety/wydarzenia.php
+    homepage: https://www.piwnicapodgwiazdami.pl/bilety/
+    anchor: '\{"name":'
+    title_key: name
+    start_key: date
+    image_key: image
+    price_key: price
+    free_key: free
+    group: lokale
+    town: Tarnów
+    location: {name: Piwnica pod Gwiazdami, address: "ul. Jarosława Dąbrowskiego 7", town: Tarnów, lat: 50.0120, lon: 20.9928}
+    priority: 70
 
   # ─────────────────────────── TICKETING & AGGREGATORS ───────────────────────────
   - id: biletyna-tarnow

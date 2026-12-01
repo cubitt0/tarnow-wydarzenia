@@ -18,7 +18,7 @@ from .config import Settings, SourceConfig, load_sources
 from .dedup import deduplicate
 from .howto import APPS, app_icon, howto_html
 from .images import enrich_images, tidy_gallery
-from .geo import Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, nearest_town, norm_town
+from .geo import Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, nearest_town, norm_town, venue_point
 from .ical_out import build_calendar
 from .models import CATEGORIES, TZ, Event
 from .series import collapse_series, is_long
@@ -59,9 +59,9 @@ def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> flo
             ev.town = nearest_town(ev.lat, ev.lon)
             town_pt = geo.town(ev.town) if ev.town else None
     if ev.lat is None or ev.lon is None:
-        pt = None
         town = ev.town or cfg.town
-        if ev.location_name or ev.address:
+        pt = venue_point(ev.location_name) if norm_town(town) in (None, "tarnow") else None
+        if pt is None and (ev.location_name or ev.address):
             q = ", ".join(p for p in (ev.address or ev.location_name, town) if p)
             pt = geo.query(q)
             if pt is None and ev.address and ev.location_name:

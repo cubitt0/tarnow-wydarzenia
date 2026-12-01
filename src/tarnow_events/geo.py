@@ -123,6 +123,24 @@ def distance_from_tarnow(lat: float, lon: float) -> float:
     return haversine_km(TARNOW_LAT, TARNOW_LON, lat, lon)
 
 
+# Venues Nominatim misses or misplaces, matched by name: "Dąbrowskiego 7" is also an estate named after
+# Henryk Dąbrowski 1.8 km away, while the cellar is on Jarosława Dąbrowskiego by the old town. One pin per
+# venue also lets same_slot merge its event as reported by several sources.
+VENUES: list[tuple[re.Pattern, tuple[float, float]]] = [
+    (re.compile(p), pt) for p, pt in (
+        (r"piwnica pod gwiazdami", (50.0120, 20.9928)),
+        (r"pasaz odkryc", (50.0123, 20.9877)),
+        (r"najmniejsz\w* scen\w* swiata", (50.0121, 20.9887)),
+        (r"dom\w*\s+ku(ltury)?\b.*westerplatte|dk westerplatte", (50.0273, 21.0087)),
+    )
+]
+
+
+def venue_point(name: str | None) -> tuple[float, float] | None:
+    key = " ".join(re.sub(r"[^\w\s]", " ", unidecode(name or "").lower()).split())
+    return next((pt for rx, pt in VENUES if rx.search(key)), None) if key else None
+
+
 _STREET_PREFIX = re.compile(r"\bul(?:ica\b|\.)\s*", re.I)
 _PAREN_NOTE = re.compile(r"\s*\([^)]*\)")
 

@@ -20,6 +20,9 @@ class EmbeddedJsonSource(Source):
       ("buttons.related_post.href"); without it the event links to the listing page
       naive_local: true → ignore the timezone in start/end (plugins that stamp local time "+00:00")
       anchor: regex marking where candidate objects start (default '\\{"title":')
+      image_key, price_key: fields with the poster URL and the price (none by default)
+      free_key: boolean field meaning free entry (price "Wstęp wolny")
+    A page that is itself JSON (a ticket shop's /wydarzenia.php) works the same; set `homepage` for the link.
     """
 
     type = "embedded_json"
@@ -58,9 +61,12 @@ class EmbeddedJsonSource(Source):
                     title=obj.get(keys["title"]),
                     start=start,
                     end=end,
-                    url=_dig(obj, keys["url"]) or page,
+                    url=_dig(obj, keys["url"]) or o.get("homepage") or page,
                     description=obj.get(keys["description"]),
                     location_name=obj.get(keys["location"]) if keys["location"] else None,
+                    image=_dig(obj, o["image_key"]) if o.get("image_key") else None,
+                    price=("Wstęp wolny" if o.get("free_key") and obj.get(o["free_key"]) is True
+                           else _text(obj.get(o["price_key"])) if o.get("price_key") else None),
                 )
                 if ev:
                     yield ev
@@ -70,6 +76,10 @@ def _dig(obj, path: str):
     for part in path.split("."):
         obj = obj.get(part) if isinstance(obj, dict) else None
     return obj if isinstance(obj, str) and obj.startswith("http") else None
+
+
+def _text(v):
+    return str(v) if isinstance(v, (str, int, float)) and str(v).strip() else None
 
 
 def _strip_tz(v):
