@@ -927,7 +927,7 @@ function whereOK(e) { return state.where === "all" || (state.where === "tarnow")
 // Category toggles are applied only by catOK (an event shows when any of its categories is on), never here,
 // so chip counters stay independent of which chips are on.
 function baseOK(e) { return whereOK(e) && matchQ(e); }
-// The "Wystawy wielodniowe" box: everything running over a week, and exhibitions of any length.
+// The "Wydarzenia wielodniowe" box: everything running over a week, and exhibitions of any length.
 // The "Wystawy" chip switches the whole box together with exhibitions in the day's programme.
 function inBox(e) { return e.long || (e.span && e.c0[0] === "wystawy"); }
 // A tile shows its first category that is switched on; switched-off ones move to the end.
@@ -1063,7 +1063,7 @@ function spanRail(a, b) {
   return span.length ? `<div class="sec"><span class="ms">date_range</span>Trwa w tym czasie<span class="cnt">${span.length}</span><span class="line"></span></div>
     <div class="rail">${span.map((e, i) => slimHTML(e, a, b, i)).join("")}</div>` : "";
 }
-// ----- ongoing exhibitions ("Wystawy wielodniowe"): a box of full cards below the day's programme
+// ----- ongoing exhibitions ("Wydarzenia wielodniowe"): a box of full cards below the day's programme
 function longsFor(a, b) {
   return EVENTS.filter(e => inBox(e) && overlaps(e, a, b) && visible(e))
     .sort((x, y) => (x.ek < y.ek ? -1 : x.ek > y.ek ? 1 : x.t.localeCompare(y.t)));
@@ -1110,7 +1110,7 @@ function longBox(a, b) {
   const longs = longsFor(a, b);
   if (!longs.length) return "";
   const T = todayKey(), r = a <= T && T <= b ? T : a;  // count "jeszcze N dni" from today when it is in view
-  return `<div class="sec"><span class="ms">museum</span>Wystawy wielodniowe<span class="cnt">${longs.length}</span><span class="line"></span></div>
+  return `<div class="sec"><span class="ms">museum</span>Wydarzenia wielodniowe<span class="cnt">${longs.length}</span><span class="line"></span></div>
     <div class="grid">${longs.map((e, i) => longCardHTML(e, r, i)).join("")}</div>`;
 }
 

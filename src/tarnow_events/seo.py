@@ -660,7 +660,7 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     # The date opens that day in the calendar; a long exhibition is on today's page anyway, and an
     # archived event's day has left the calendar.
     day = "/" if is_long(e) or status else f"/#dzien={s.date().isoformat()}"
-    body = f"""<nav class="crumbs" aria-label="Okruszki"><a href="/">Kalendarz</a><span class="ms" aria-hidden="true">chevron_right</span><a href="{day}">{"Wystawy wielodniowe" if is_long(e) else escape(long_date(s.date()))}</a></nav>
+    body = f"""<nav class="crumbs" aria-label="Okruszki"><a href="/">Kalendarz</a><span class="ms" aria-hidden="true">chevron_right</span><a href="{day}">{"Wydarzenia wielodniowe" if is_long(e) else escape(long_date(s.date()))}</a></nav>
 <article class="ev{" x" if e.cancelled else ""}">
 {poster}
 <div class="main">
