@@ -1177,7 +1177,7 @@ def test_page_image_skips_svg_decorations():
 
 
 def test_feed_picture():
-    from tarnow_events.pictures import feed_picture
+    from tarnow_events.pictures import feed_picture, logo_like
     enclosure = {"enclosures": [{"href": "https://x.pl/pliki/plakat.jpg", "type": "image/jpeg"}],
                  "summary": '<img src="https://x.pl/inne.jpg">'}
     assert feed_picture(enclosure, "https://x.pl/a") == "https://x.pl/pliki/plakat.jpg"
@@ -1188,6 +1188,11 @@ def test_feed_picture():
     assert feed_picture(wp, "https://x.pl/a") == "https://x.pl/up/p.png"
     icon = {"summary": '<img src="https://x.pl/asp/pliki/_db_ikonki/kondolencje.png">'}
     assert feed_picture(icon, "https://x.pl/a") is None
+    # WordPress feeds turn emoji into pictures (Gemini Park's "📅 6 grudnia" became the event's poster).
+    smiley = {"content": [{"value": '<p><img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f4c5.png" '
+                                    'alt="📅" class="wp-smiley" style="height: 1em; max-height: 1em;" /> 6 grudnia</p>'}]}
+    assert feed_picture(smiley, "https://x.pl/a") is None
+    assert logo_like("https://s.w.org/images/core/emoji/17.0.2/72x72/1f4c5.png", declared=True)
     assert feed_picture({"media_thumbnail": [{"url": "https://x.pl/t.jpg"}]}, "https://x.pl/a") == "https://x.pl/t.jpg"
 
 

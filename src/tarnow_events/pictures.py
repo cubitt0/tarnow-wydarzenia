@@ -18,7 +18,8 @@ def logo_like(img: str, declared: bool = False) -> bool:
     featured image). Then an SVG is a poster: the Tarnów library (and it.tarnow re-posting it) uploads every
     poster as an Inkscape SVG wrapping a JPEG."""
     folder, _, name = urlsplit(img).path.lower().rpartition("/")
-    # Category icons a CMS puts on every news item of a kind (biecz.pl: /asp/pliki/_db_ikonki/kondolencje.png).
+    # Category icons a CMS puts on every news item of a kind (biecz.pl: /asp/pliki/_db_ikonki/kondolencje.png),
+    # and emoji: WordPress feeds turn each into an <img> (s.w.org/images/core/emoji/17.0.2/72x72/1f4c5.png).
     return (name.endswith(".svg") and not declared) or "logo" in name or bool(_ICON_FOLDER.search(folder))
 
 
@@ -26,7 +27,7 @@ def is_svg(img: str | None) -> bool:
     return bool(img) and urlsplit(img).path.lower().endswith(".svg")
 
 
-_ICON_FOLDER = re.compile(r"ikon|icon")
+_ICON_FOLDER = re.compile(r"ikon|icon|emoji")
 
 
 # WordPress serves one upload under several names: plakat.jpg, plakat-743x1024.jpg, plakat-scaled.jpg,
@@ -72,7 +73,7 @@ def _img_url(a: dict, base: str) -> str | None:
     """An <img>'s picture (attributes `a`), largest size of a srcset; None for icons, emoji, tracking pixels,
     logos and inline data."""
     if any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height")) \
-            or "emoji" in (a.get("class") or ""):
+            or any(c in (a.get("class") or "") for c in ("emoji", "wp-smiley")):
         return None
     best, best_w = a.get("data-src") or a.get("data-lazy-src") or a.get("src") or "", 0
     for cand in (a.get("data-srcset") or a.get("srcset") or "").split(","):

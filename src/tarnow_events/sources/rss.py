@@ -16,7 +16,7 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, gemini
 from ..htmltext import html_to_text
 from ..models import TZ
-from ..pictures import feed_picture
+from ..pictures import feed_picture, logo_like
 from ..categorize import is_junk
 from rapidfuzz import fuzz
 
@@ -189,7 +189,8 @@ class RssSource(Source):
         store = {k: v for k, v in store.items() if now - v[2] < ARTICLE_DAYS * 86400}
         path.write_text(json.dumps(store, ensure_ascii=False))
         # The item's own picture, for the events read from it. One that 3+ articles share is the site's default.
-        pics = {link: v[3] for link, v in store.items() if len(v) > 3 and v[3]}
+        # Checked again here: articles gone from the feed keep the picture stored when the rules were older.
+        pics = {link: v[3] for link, v in store.items() if len(v) > 3 and v[3] and not logo_like(v[3], declared=True)}
         uses = Counter(pics.values())
         self._pictures = {link: p for link, p in pics.items() if uses[p] < LOGO_REPEATS}
         return [(v[0], link, v[1], v[2]) for link, v in store.items()]
