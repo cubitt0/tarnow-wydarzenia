@@ -384,7 +384,7 @@ def copy_source_icons(src: Path, dst: Path, configs, events) -> None:
     if src.is_dir():
         shutil.copytree(src, dst)
     shown = {urlsplit(c.url).hostname for c in configs} | {urlsplit(r.url).hostname for e in events for r in e.all_sources()}
-    from .sources.tribe import SHORTENERS
+    from .http import SHORTENERS
     missing = sorted(h for h in {(h or "").lower().removeprefix("www.") for h in shown} - {""} - SHORTENERS
                      if not (src / f"{h}.png").exists())
     if missing:

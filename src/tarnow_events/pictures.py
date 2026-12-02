@@ -27,7 +27,9 @@ def is_svg(img: str | None) -> bool:
     return bool(img) and urlsplit(img).path.lower().endswith(".svg")
 
 
-_ICON_FOLDER = re.compile(r"ikon|icon|emoji")
+# Also a WordPress plugin's or theme's own files: interface, not uploads (The Events Calendar's
+# tribe-loading.gif spinner sits on every it.tarnow event page without a picture).
+_ICON_FOLDER = re.compile(r"ikon|icon|emoji|/wp-content/(?:plugins|themes)/")
 
 
 # WordPress serves one upload under several names: plakat.jpg, plakat-743x1024.jpg, plakat-scaled.jpg,

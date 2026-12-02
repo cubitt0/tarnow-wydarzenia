@@ -1193,6 +1193,9 @@ def test_feed_picture():
                                     'alt="📅" class="wp-smiley" style="height: 1em; max-height: 1em;" /> 6 grudnia</p>'}]}
     assert feed_picture(smiley, "https://x.pl/a") is None
     assert logo_like("https://s.w.org/images/core/emoji/17.0.2/72x72/1f4c5.png", declared=True)
+    assert logo_like("https://www.it.tarnow.pl/wp-content/plugins/the-events-calendar/src/resources/images/"
+                     "tribe-loading.gif", declared=True)
+    assert not logo_like("https://www.it.tarnow.pl/wp-content/uploads/2026/11/plakat.jpg", declared=True)
     assert feed_picture({"media_thumbnail": [{"url": "https://x.pl/t.jpg"}]}, "https://x.pl/a") == "https://x.pl/t.jpg"
 
 
@@ -1231,16 +1234,95 @@ def test_deeper_pages_address_source_icons_from_the_base(tmp_path):
     assert (tmp_path / "out" / "a.pl.png").read_bytes() == b"png"
 
 
-def test_short_link_stuck_on_a_bot_check_is_left_out(monkeypatch):
-    from types import SimpleNamespace
+class _Answer:
+    def __init__(self, status, headers=None):
+        self.status_code, self.headers, self.text = status, headers or {}, ""
+
+
+def _short_links(monkeypatch, tmp_path, direct, proxied=None):
+    """http.resolve_short with the shortener answering `direct` (url → (status, Location)) and, when
+    given, the proxy's resolve mode answering `proxied`. Returns the list of proxy calls."""
     from tarnow_events import http
+    monkeypatch.setenv("TE_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(http, "_short_cache", None)
+    monkeypatch.setattr(http, "PROXY_URL", "https://proxy.example/fetch" if proxied is not None else "")
+    monkeypatch.setattr(http, "PROXY_TOKEN", "t" if proxied is not None else "")
+    calls: list[str] = []
+
+    class Client:
+        def get(self, url, params=None, headers=None, **kw):
+            if params and params.get("resolve") == "1":
+                calls.append(params["url"])
+                status, loc = proxied[params["url"]]
+                return _Answer(200, {"X-Status": str(status), **({"X-Location": loc} if loc else {})})
+            assert kw.get("follow_redirects") is False  # only the redirect is read, never the page
+            status, loc = direct[url]
+            return _Answer(status, {"Location": loc} if loc else {})
+    monkeypatch.setattr(http, "client", lambda: Client())
+    return calls
+
+
+def test_short_link_resolved_through_the_proxy_when_cloudflare_checks(monkeypatch, tmp_path):
+    from tarnow_events import http
+    direct = {"https://tiny.pl/j9w7rvyq8": (403, None),  # Cloudflare's check for GitHub's IPs
+              "https://bit.ly/y": (301, "https://tiny.pl/inner"), "https://tiny.pl/inner": (403, None),
+              "https://tiny.pl/gone": (404, None)}
+    proxied = {"https://tiny.pl/j9w7rvyq8": (301, "https://puellaeorantes.pl/"),
+               "https://tiny.pl/inner": (200, None)}  # the check even for Warsaw: nobody can tell
+    calls = _short_links(monkeypatch, tmp_path, direct, proxied)
+    assert http.resolve_short("https://tiny.pl/j9w7rvyq8") == "https://puellaeorantes.pl/"
+    assert http.resolve_short("https://tiny.pl/gone") is None and "https://tiny.pl/gone" not in calls  # no such link
+    assert http.resolve_short("https://bit.ly/y") is None and "https://tiny.pl/inner" in calls  # a chain, followed
+
+    # Kept for good: the next run asks nobody.
+    def asked_again():
+        raise AssertionError("asked again")
+    monkeypatch.setattr(http, "_short_cache", None)
+    monkeypatch.setattr(http, "client", asked_again)
+    assert http.resolve_short("https://tiny.pl/j9w7rvyq8") == "https://puellaeorantes.pl/"
+    assert http.resolve_short("https://tiny.pl/gone") is None  # a miss waits a week
+
+
+def test_tribe_short_link_becomes_the_second_link(monkeypatch, tmp_path):
+    from types import SimpleNamespace
     from tarnow_events.sources.tribe import TribeSource
     src = TribeSource.__new__(TribeSource)
     src.cfg = SimpleNamespace(id="it-tarnow")
-    pages = {"https://tiny.pl/x": "https://tiny.pl/x",  # Cloudflare's check answers in place
-             "https://bit.ly/y": "https://teatr.tarnow.pl/spektakl",
-             "https://fb.me/z": "https://www.facebook.com/login/?next=…"}
-    monkeypatch.setattr(http, "get", lambda url, **kw: SimpleNamespace(url=pages[url]))
-    assert src._resolve("https://tiny.pl/x") is None
-    assert src._resolve("https://bit.ly/y") == "https://teatr.tarnow.pl/spektakl"
+    direct = {"https://tiny.pl/x": (301, "https://puellaeorantes.pl/"),  # from a Polish IP: a plain redirect
+              "https://tiny.pl/stuck": (403, None),  # no proxy configured: left out
+              "https://fb.me/z": (302, "https://www.facebook.com/login/?next=…"), "https://fb.me/q": (200, None)}
+    _short_links(monkeypatch, tmp_path, direct)
+    e = ev("Koncerty Mikołajkowe", T, src="it-tarnow", url="https://www.it.tarnow.pl/wydarzenie/koncerty-mikolajkowe/")
+    src.add_website(e, "https://tiny.pl/x")
+    assert [(r.source_name, r.url) for r in e.all_sources()][1] == ("Strona wydarzenia (puellaeorantes.pl)",
+                                                                   "https://puellaeorantes.pl/")
+    assert src._resolve("https://tiny.pl/stuck") is None
     assert src._resolve("https://fb.me/z") == "https://fb.me/z"  # Facebook's login wall: people get through
+    assert src._resolve("https://fb.me/q") == "https://fb.me/q"
+
+
+FRONT_PAGE = """<html><head><title>Chór PUELLAE ORANTES</title></head><body><main class="sections_group">
+<div class="entry-content"><a href="https://www.gkpge.pl/sponsoring"><img src="/up/2026/09/belka_mecenas.png" width="700"></a>
+<div class="wp-block-image"><img src="/up/2026/11/2026-Koncert-Koledowy-plakat-scaled.jpg" width="700"></div>
+<div class="wp-block-image"><img src="/up/2026/11/2026-Koncerty-Mikolajkowe-plakat-1-scaled.jpg" alt="" width="700"></div>
+<div class="wp-block-image"><img src="/up/2025/12/Koncert-Mikolajkowy-plakat-2025.jpg" width="700"></div>
+</div></main></body></html>"""
+
+
+def test_front_page_gives_the_poster_named_like_the_event(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from tarnow_events import http, images
+    pages = {"https://puellaeorantes.pl/": FRONT_PAGE}  # it.tarnow's own pages: no picture
+    monkeypatch.setattr(http, "get", lambda url, **kw: SimpleNamespace(text=pages.get(url, "<html><h1>x</h1></html>")))
+    monkeypatch.setattr(http, "gone", lambda url: False)
+    # The page's own pick is the first poster: another concert's.
+    assert images.page_image(FRONT_PAGE, "https://puellaeorantes.pl/").endswith("2026-Koncert-Koledowy-plakat-scaled.jpg")
+    mik = ev("Koncerty Mikołajkowe", T, src="it-tarnow", url="https://www.it.tarnow.pl/wydarzenie/koncerty-mikolajkowe/")
+    mik.sources = [mik.source, SourceRef("it-tarnow", "Strona wydarzenia (puellaeorantes.pl)", "https://puellaeorantes.pl/")]
+    kol = ev("Koncert Kolędowy", T + timedelta(days=20), src="it-tarnow", url="https://www.it.tarnow.pl/wydarzenie/koledy/")
+    kol.sources = [kol.source, SourceRef("it-tarnow", "Strona wydarzenia (puellaeorantes.pl)", "https://puellaeorantes.pl/")]
+    other = ev("Turniej szachowy", T, src="x", url="https://puellaeorantes.pl/")  # nothing named so: the page's pick
+    images.enrich_images([mik, kol, other], tmp_path, listing_urls=set())
+    assert mik.image == "https://puellaeorantes.pl/up/2026/11/2026-Koncerty-Mikolajkowe-plakat-1-scaled.jpg"
+    assert kol.image == "https://puellaeorantes.pl/up/2026/11/2026-Koncert-Koledowy-plakat-scaled.jpg"
+    assert other.image == kol.image

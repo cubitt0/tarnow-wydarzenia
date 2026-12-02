@@ -12,6 +12,12 @@ see a Polish IP. The scraper uses it only when `TE_PROXY_URL` and `TE_PROXY_TOKE
     asking, and a refusal falls back to the last copy. Only sources' own URLs are proxied.
   - `MONTHLY_LIMIT` requests per calendar month in total (`usage/<YYYY-MM>`).
 - `?url=ip` shows the IP and country the sites see (counts as one request).
+- `?resolve=1&url=<short link>`: where a short link from an "event website" field leads (tiny.pl
+  shows GitHub's IPs Cloudflare's check). Only hosts in `SHORTENER_HOSTS` (default `tiny.pl`), one
+  request, the redirect not followed: answers 200 with `X-Status` and `X-Location`, and the target
+  page is never fetched, so it needs no `ALLOWED_HOSTS` entry. Capped per shortener host at
+  `DAILY_PER_SHORTENER` (default 20) a day, within `MONTHLY_LIMIT`. The scraper keeps every
+  answer for good in `cache/short_links.json`, so each link costs one request ever.
 
 `env.yaml` (gitignored) holds `PROXY_TOKEN`, `ALLOWED_HOSTS`, `MONTHLY_LIMIT`, and in comments
 the project and function names. When adding a `proxy: true` source on a new host, add the host

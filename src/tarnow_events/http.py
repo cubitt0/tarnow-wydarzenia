@@ -4,10 +4,11 @@ import hashlib
 import json
 import logging
 import os
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -71,8 +72,12 @@ def _on_proxied_host(url: str) -> bool:
     return _proxy_on() and (urlparse(url).hostname or "").lower().removeprefix("www.") in _proxy_hosts
 
 
+def _cache_root() -> Path:
+    return Path(os.environ.get("TE_CACHE_DIR", Path(os.environ.get("TE_ROOT", Path.cwd())) / "cache"))
+
+
 def _cache_paths(target: str) -> tuple[Path, Path]:
-    root = Path(os.environ.get("TE_CACHE_DIR", Path(os.environ.get("TE_ROOT", Path.cwd())) / "cache")) / "proxy"
+    root = _cache_root() / "proxy"
     key = hashlib.sha256(target.encode()).hexdigest()[:24]
     return root / f"{key}.json", root / f"{key}.bin"
 
@@ -178,3 +183,90 @@ def get(
                 time.sleep(2 * (attempt + 1))
     assert last is not None
     raise last
+
+
+# ── Short links ──────────────────────────────────────────────────────────────────────────────
+# Organisers put tiny.pl & co. in "event website" fields. A short link never changes where it
+# leads, so each is resolved once and kept in cache/short_links.json. Only the redirect's Location
+# is read, never the page behind it. tiny.pl sits behind Cloudflare, which answers GitHub's IPs
+# with its check instead: then the proxy (proxy/gcp/, its resolve mode) asks from Warsaw.
+SHORTENERS = {"tiny.pl", "fb.me", "bit.ly", "tinyurl.com", "goo.gl", "t.ly", "shorturl.at"}
+SHORT_MISS_RETRY = 7 * 86400  # a link that led nowhere is asked again after a week
+_short_lock = threading.Lock()
+_short_cache: dict | None = None
+
+
+def is_short_link(url: str) -> bool:
+    return (urlparse(url).hostname or "").lower().removeprefix("www.") in SHORTENERS
+
+
+def _short_path() -> Path:
+    return _cache_root() / "short_links.json"
+
+
+def _short_store() -> dict:
+    """{short link: target} for resolved links, {short link: {"miss": epoch}} for ones that were not."""
+    global _short_cache
+    if _short_cache is None:
+        try:
+            _short_cache = json.loads(_short_path().read_text())
+        except (OSError, ValueError):
+            _short_cache = {}
+    return _short_cache
+
+
+def _location(url: str) -> tuple[int, str | None]:
+    """(status, Location) of one request for the short link, the redirect not followed."""
+    resp = client().get(url, follow_redirects=False, timeout=15)
+    loc = resp.headers.get("Location")
+    return resp.status_code, urljoin(url, loc) if loc else None
+
+
+def _proxied_location(url: str) -> tuple[int, str | None]:
+    resp = client().get(PROXY_URL, params={"url": url, "resolve": "1"}, headers={"X-Proxy-Token": PROXY_TOKEN},
+                        timeout=httpx.Timeout(40.0, connect=15.0))
+    if resp.status_code != 200:  # refused: over its cap, or a shortener it does not serve
+        log.info("proxy: short link %s not resolved: %s %s", url, resp.status_code,
+                 resp.headers.get("X-Proxy-Limit") or resp.text[:120])
+        return resp.status_code, None
+    loc = resp.headers.get("X-Location")
+    return int(resp.headers.get("X-Status") or 0), urljoin(url, loc) if loc else None
+
+
+def _follow_short(url: str) -> str | None:
+    """Where the short link leads; a chain of shorteners is followed, at most three deep."""
+    for _ in range(3):
+        try:
+            status, target = _location(url)
+        except httpx.HTTPError:
+            status, target = 0, None
+        if not target and status not in (404, 410) and _proxy_on():
+            # Not a redirect, and not "no such link": Cloudflare's check (a 403, or a page in place).
+            status, target = _proxied_location(url)
+        if not target or not target.startswith("http"):
+            return None
+        if not is_short_link(target):
+            return target
+        url = target
+    return None
+
+
+def resolve_short(url: str) -> str | None:
+    """The page a short link (tiny.pl, bit.ly…) leads to, or None when nobody can tell."""
+    now = time.time()
+    with _short_lock:
+        known = _short_store().get(url)
+    if isinstance(known, str):
+        return known
+    if isinstance(known, dict) and now - known.get("miss", 0) < SHORT_MISS_RETRY:
+        return None
+    target = _follow_short(url)
+    with _short_lock:
+        store = _short_store()
+        store[url] = target if target else {"miss": now}
+        try:
+            _short_path().parent.mkdir(parents=True, exist_ok=True)
+            _short_path().write_text(json.dumps(store, ensure_ascii=False, indent=0))
+        except OSError as e:
+            log.warning("short links: cannot store %s: %s", _short_path(), e)
+    return target

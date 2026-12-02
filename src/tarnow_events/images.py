@@ -20,7 +20,7 @@ import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from unidecode import unidecode
@@ -120,17 +120,46 @@ def page_image(html: str, url: str) -> str | None:
     featured = [n for n in tree.css("img.wp-post-image") if _own(n, url)]
     if len(featured) == 1 and (src := _img_src(featured[0].attributes)):
         declared.append(src)
-    found: list[str] = []
+    found = [src for src, _ in _content_pictures(tree, url, limit=1)]
+    pictures = [(urljoin(url, c), True) for c in declared] + [(urljoin(url, c), False) for c in found]
+    return next((p for p, d in pictures if not logo_like(p, declared=d)), None)
+
+
+def _content_pictures(tree, url: str, limit: int) -> list[tuple[str, str]]:
+    """(picture, alt text) of the page's own content, in page order: no thumbnails, logos, linked-out ones."""
+    out: list[tuple[str, str]] = []
     for node in tree.css("article img, main img, .entry-content img, .post img"):
         a = node.attributes
         src = _img_src(a)
         small = any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height"))
         # Elementor themes put SVG decorations before the post's picture (kultura.ciezkowice.pl).
-        if src and not small and not logo_like(src) and _own(node, url):
-            found.append(src)
-            break
-    pictures = [(urljoin(url, c), True) for c in declared] + [(urljoin(url, c), False) for c in found]
-    return next((p for p, d in pictures if not logo_like(p, declared=d)), None)
+        if src and not small and not logo_like(src) and _own(node, url) and src not in (s for s, _ in out):
+            out.append((src, (a.get("alt") or "").strip()))
+            if len(out) >= limit:
+                break
+    return out
+
+
+def page_pictures(html: str, url: str, limit: int = 15) -> list[list[str]]:
+    """The page's content pictures with their alt texts, for a page that shows several events' posters
+    (an organiser's front page an "event website" field leads to): see matching_picture()."""
+    return [[urljoin(url, src), alt] for src, alt in _content_pictures(HTMLParser(html), url, limit)]
+
+
+def matching_picture(ev: Event, pictures: list[list[str]]) -> str | None:
+    """The picture whose file name or alt text names this event ("2026-Koncerty-Mikolajkowe-plakat.jpg"
+    for "Koncerty Mikołajkowe"): two of the title's words, or its only one. The first best one wins
+    (front pages put the newest first)."""
+    want = _stems(ev.title)
+    if not want:
+        return None
+    best, score = None, 0
+    for src, alt in pictures:
+        name = unquote(urlparse(src).path.rsplit("/", 1)[-1])
+        s = len(want & _stems(f"{name} {alt}"))
+        if s > score:
+            best, score = src, s
+    return best if score >= min(2, len(want)) else None
 
 
 _NOT_OWN = re.compile(r"sidebar|widget-area|related|polecane|podobne|similar|cookie|breadcrumb|comment|komentarz", re.I)
@@ -291,14 +320,15 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
     def read(page: str) -> tuple[str, dict]:
         try:
             html = http.get(page, retries=0).text
+            several = page_pictures(html, page)  # kept only where there is a choice to make
             return page, {"i": page_image(html, page), "t": now, "k": page_ticket_candidates(html, page),
-                          "pv": PAGE_VERSION, **page_hints(html)}
+                          "pv": PAGE_VERSION, **page_hints(html), **({"c": several} if len(several) > 1 else {})}
         except Exception as e:
             # Sites that refuse GitHub's IPs (proxied sources) land here: their pictures must come from the feed.
             log.info("images: cannot read %s: %s", page, e)
             old = cache.get(page, {})
             return page, {"i": old.get("i"), "t": now, "k": old.get("k", []), "pv": PAGE_VERSION,
-                          **{k: old[k] for k in ("h", "f", "n") if k in old}}
+                          **{k: old[k] for k in ("h", "f", "n", "c") if k in old}}
 
     with ThreadPoolExecutor(8) as pool:
         for page, entry in pool.map(read, todo):
@@ -315,7 +345,14 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             entry = cache.get(ref.url)
             if not entry or not readable(ref.url):
                 continue
-            if need_img and not ev.image and entry.get("i") and not is_logo(ref.url, entry["i"]) \
+            # A page that is not about this event (the organiser's front page a short link led to) shows
+            # several posters: the one named like the event, not simply the first (another concert's).
+            named = matching_picture(ev, entry["c"]) if need_img and not ev.image and entry.get("c") \
+                and not about(ev, entry.get("n")) else None
+            if named:
+                ev.image = named
+                filled += 1
+            elif need_img and not ev.image and entry.get("i") and not is_logo(ref.url, entry["i"]) \
                     and not logo_like(entry["i"], declared=True):
                 ev.image = entry["i"]
                 filled += 1
