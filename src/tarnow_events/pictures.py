@@ -2,12 +2,41 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 from urllib.parse import urljoin, urlsplit
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from unidecode import unidecode
+
+
+# A picture pasted into the page itself as src="data:image/jpeg;base64,…" (Pałac Młodzieży puts every
+# poster in its articles and feed this way). It gets an address: the page's, with "#obraz-" and a hash of
+# the picture. The mirror (mirror.py) downloads the page, takes the picture with that hash out of it and
+# publishes our copy; until then the event shows no picture. Smaller inline pictures are lazy-loading
+# placeholders and icons.
+EMBEDDED_MIN = 20_000  # base64 characters, ~15 KB
+EMBEDDED = "obraz-"
+_DATA_IMG = re.compile(r"data:image/(?:png|jpe?g|webp|gif);base64,", re.I)
+
+
+def embedded_hash(payload: str | bytes) -> str:
+    if isinstance(payload, str):
+        payload = payload.encode()
+    return hashlib.sha256(re.sub(rb"\s", b"", payload)).hexdigest()[:16]
+
+
+def embedded_ref(src: str) -> str | None:
+    """"#obraz-<hash>" for an inline picture large enough to be a poster, to join to the page's address."""
+    m = _DATA_IMG.match(src)
+    if not m or len(src) - m.end() < EMBEDDED_MIN:
+        return None
+    return "#" + EMBEDDED + embedded_hash(src[m.end():])
+
+
+def is_embedded(url: str | None) -> bool:
+    return bool(url) and urlsplit(url).fragment.startswith(EMBEDDED)
 
 
 def logo_like(img: str, declared: bool = False) -> bool:
@@ -45,6 +74,8 @@ def _key(url: str, loose: bool) -> str:
     name = _WP_VARIANT.sub("", parts.path.rsplit("/", 1)[-1].lower())
     if loose:  # the same file uploaded again: plakat-1.jpg
         name = _REUPLOAD.sub("", name)
+    if is_embedded(url):  # pictures pasted into one page share its address
+        name += "#" + parts.fragment
     return f"{name}?{parts.query}" if parts.query else name
 
 
@@ -73,7 +104,7 @@ def content_images(text: str | None, base: str) -> list[str]:
 
 def _img_url(a: dict, base: str) -> str | None:
     """An <img>'s picture (attributes `a`), largest size of a srcset; None for icons, emoji, tracking pixels,
-    logos and inline data."""
+    logos and inline placeholders. A poster pasted in as inline data is the page's address + embedded_ref()."""
     if any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height")) \
             or any(c in (a.get("class") or "") for c in ("emoji", "wp-smiley")):
         return None
@@ -83,7 +114,9 @@ def _img_url(a: dict, base: str) -> str | None:
         if len(parts) == 2 and parts[1][:-1].isdigit() and parts[1].endswith("w") and int(parts[1][:-1]) > best_w:
             best, best_w = parts[0], int(parts[1][:-1])
     best = best.strip()
-    if not best or best.startswith("data:"):
+    if best.startswith("data:"):
+        best = embedded_ref(best) or ""
+    if not best:
         return None
     url = urljoin(base, best)
     return None if logo_like(url) else url

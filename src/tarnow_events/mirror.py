@@ -33,6 +33,7 @@ from PIL import Image, ImageOps
 
 from . import http
 from .models import Event
+from .pictures import embedded_hash, is_embedded
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +84,18 @@ def _download(url: str) -> bytes:
             if len(data) > MAX_BYTES:
                 raise ValueError("too large")
         return bytes(data)
+
+
+def _fetch(url: str) -> bytes:
+    """The picture behind an event's address: the file, or for a page's "#obraz-<hash>" (pictures.embedded_ref)
+    the inline picture with that hash, taken out of the page."""
+    if not is_embedded(url):
+        return _download(url)
+    page, _, fragment = url.partition("#")
+    for payload in _EMBEDDED.findall(_download(page)):
+        if fragment.endswith(embedded_hash(payload)):
+            return base64.b64decode(re.sub(rb"\s", b"", payload))
+    raise ValueError("the inline picture is no longer on the page")
 
 
 def _is_webp(data: bytes) -> bool:
@@ -144,7 +157,7 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         if lost and fetch_back(prefix + name, quiet=True):
             return url, name
         try:
-            (store / name).write_bytes(encode(_download(url)))
+            (store / name).write_bytes(encode(_fetch(url)))
             return url, name
         except Exception as e:  # a broken or missing picture must never break the build
             log.info("pictures: cannot copy %s: %s", url, e)
@@ -172,7 +185,8 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
     published: set[str] = set()
 
     def local(url: str | None) -> str | None:
-        """Our address for the picture; the original while it has no copy; None for a copy of ours that is lost."""
+        """Our address for the picture; the original while it has no copy (an inline one has no address to
+        show then); None for a copy of ours that is lost."""
         if not url:
             return url
         if (name := own(url)) is not None:
@@ -181,7 +195,7 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         elif have(name := (urls.get(url) or {}).get("f")):
             pass
         else:
-            return url
+            return None if is_embedded(url) else url
         published.add(name)
         return prefix + name
 

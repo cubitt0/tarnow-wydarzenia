@@ -19,6 +19,13 @@ def jpeg(w=3000, h=4000, color=(200, 30, 30)) -> bytes:
     return out.getvalue()
 
 
+def noisy_jpeg(w, h) -> bytes:
+    """A photo-like picture: unlike a flat colour, it does not compress to a few hundred bytes."""
+    out = io.BytesIO()
+    Image.effect_noise((w, h), 60).convert("RGB").save(out, "JPEG")
+    return out.getvalue()
+
+
 def event(image=None, images=()) -> Event:
     e = Event("Koncert", datetime(2026, 12, 10, 19, tzinfo=TZ), SourceRef("a", "A", "https://a.pl/1"),
               image=image, images=list(images))
@@ -166,3 +173,40 @@ def test_pages_and_feeds_show_our_copy(tmp_path, site):
     assert ours.encode() in (out / "wszystkie.ics").read_bytes().replace(b"\r\n ", b"")
     page = next((out / "wydarzenie").rglob("index.html")).read_text(encoding="utf-8")
     assert poster not in page and f'property="og:image" content="{ours}"' in page
+
+
+def test_a_poster_pasted_into_the_page_is_taken_out_of_it(tmp_path, site):
+    """Pałac Młodzieży pastes posters into its feed and articles as src="data:image/jpeg;base64,…"."""
+    from tarnow_events.pictures import content_images, feed_picture, same_picture
+
+    pics, _, _ = site
+    article = "https://www.pm.tarnow.pl/pracownie/1778-judo"
+    poster, photo = (base64.b64encode(noisy_jpeg(w, h)).decode() for w, h in ((600, 800), (800, 600)))
+    placeholder = base64.b64encode(b"GIF89a" + b"\0" * 30).decode()
+    body = (f'<p><img src="data:image/gif;base64,{placeholder}"><img src="data:image/jpeg;base64,{poster}"></p>'
+            f'<p><img src="data:image/jpeg;base64,{photo}"></p>')
+    found = content_images(body, article)
+    assert len(found) == 2 and all(u.startswith(article + "#obraz-") for u in found)  # the placeholder is left out
+    assert not same_picture(*found)
+    assert feed_picture({"summary": body}, article) == found[0]
+
+    pics[article] = f"<!doctype html><html><body>{body}</body></html>".encode()
+    e = event(found[0], [found[1]])
+    stats = mirror.mirror_pictures([e], {}, tmp_path / "out", tmp_path / "cache", BASE)
+    assert stats["pictures_copied"] == 2
+    assert e.image == f"{BASE}/img/{mirror.file_name(found[0])}"
+    with Image.open(tmp_path / "out" / "img" / mirror.file_name(found[0])) as im:
+        assert im.size == (600, 800)  # the poster, not the photo
+
+    # A pasted picture with no copy yet has no address a browser could show: the event goes without.
+    gone = event(article + "#obraz-0000000000000000")
+    stats = mirror.mirror_pictures([gone], {}, tmp_path / "out", tmp_path / "cache", BASE)
+    assert gone.image is None and stats["pictures_failed"] == 1
+
+
+def test_a_page_whose_picture_is_pasted_in_names_it():
+    from tarnow_events.images import page_image
+
+    poster = base64.b64encode(noisy_jpeg(600, 800)).decode()
+    html = f'<html><body><article><h1>Judo</h1><img src="data:image/jpeg;base64,{poster}"></article></body></html>'
+    assert page_image(html, "https://www.pm.tarnow.pl/a/1778").startswith("https://www.pm.tarnow.pl/a/1778#obraz-")

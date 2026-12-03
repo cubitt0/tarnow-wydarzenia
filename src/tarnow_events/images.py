@@ -27,7 +27,7 @@ from unidecode import unidecode
 
 from . import http
 from .models import Event
-from .pictures import logo_like, same_picture
+from .pictures import embedded_ref, logo_like, same_picture
 from .sources.base import is_machine_url
 from .sources.jsonld import extract_jsonld_events
 from .tickets import STOP, choose_ticket, free_ticket, is_ticket_url, page_ticket_candidates, says_free
@@ -183,9 +183,10 @@ def _own(node, page: str) -> bool:
 
 
 def _img_src(a: dict) -> str | None:
-    """An <img>'s picture; lazy-loading themes keep it in data-src and a data: placeholder in src."""
+    """An <img>'s picture; lazy-loading themes keep it in data-src and a data: placeholder in src. A poster
+    pasted in as inline data is "#obraz-<hash>" (pictures.embedded_ref), joined to the page's address by the caller."""
     src = next((s for k in ("data-src", "data-lazy-src", "src") if (s := (a.get(k) or "").strip())), None)
-    return None if not src or src.startswith("data:") else src
+    return embedded_ref(src) if src and src.startswith("data:") else src
 
 
 # Not the page's own content: menus, sidebars with other articles, cookie bars.
