@@ -458,7 +458,7 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
 <main class="wrap">
 {body}
 </main>
-<footer><div class="wrap"><a href="/">Kalendarz</a><a href="/zrodla.html">Źródła wydarzeń</a></div></footer>
+<footer><div class="wrap"><a href="/">Kalendarz</a><a href="/zrodla.html">Źródła wydarzeń</a><a href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Kontakt</a></div></footer>
 {_tail_js(base)}
 </body>
 </html>

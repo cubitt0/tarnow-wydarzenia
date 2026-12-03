@@ -93,7 +93,8 @@ Raz dziennie, o 12:00. Aplikacje kalendarza same pobierają zmiany: Apple Calend
 Google Calendar raz na kilkanaście godzin.
 
 **Brakuje wydarzenia albo źródła. Co zrobić?**
-Zgłoś je w [Issues](https://github.com/cubitt0/tarnow-wydarzenia/issues) albo dopisz źródło do
+Napisz przez [formularz kontaktowy](https://forms.gle/WqNTic7Jr65s3XFE8), zgłoś je w
+[Issues](https://github.com/cubitt0/tarnow-wydarzenia/issues) albo dopisz źródło do
 [`sources.yaml`](sources.yaml) i wyślij pull request.
 
 **Dlaczego nie ma wszystkiego z Facebooka?**

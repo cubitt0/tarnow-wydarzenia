@@ -218,7 +218,7 @@ Niżej także źródła, które sprawdziliśmy, ale (jeszcze) nie używamy.</p>
 <div class="tiles">{tiles_html}</div>
 <p class="upd">Ostatnia aktualizacja: {now:%d.%m.%Y, %H:%M}. Stan źródeł i liczby wydarzeń pochodzą z tej aktualizacji.</p>
 </main>
-<footer class="wrap"><a href="{escape(base)}/">Kalendarz</a></footer>
+<footer class="wrap"><a href="{escape(base)}/">Kalendarz</a> · <a href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Kontakt</a></footer>
 <script>
 {_favicon_js(base)}
 document.querySelectorAll(".fi[data-site]").forEach(t => t.insertAdjacentHTML("afterbegin", favHTML(t.dataset.site, t.dataset.name)));

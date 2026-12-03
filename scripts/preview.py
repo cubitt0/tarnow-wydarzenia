@@ -9,13 +9,18 @@ from __future__ import annotations
 import json
 import sys
 from datetime import datetime
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from tarnow_events.config import Settings, load_sources
 from tarnow_events.models import Event, SourceRef
 from tarnow_events.pipeline import write_outputs
 
 LIVE = sys.argv[1] if len(sys.argv) > 1 else "https://tarnow-wydarzenia.pl"
+
+
+def get(path: str):
+    # The live site's firewall refuses Python's default user agent (403).
+    return json.load(urlopen(Request(f"{LIVE}/{path}", headers={"User-Agent": "Mozilla/5.0 (tarnow-wydarzenia preview)"})))
 
 
 def event(d: dict) -> Event:
@@ -27,8 +32,8 @@ def event(d: dict) -> Event:
 
 def main() -> None:
     settings = Settings.from_env()
-    events = [event(d) for d in json.load(urlopen(f"{LIVE}/events.json"))]
-    stats = json.load(urlopen(f"{LIVE}/status.json")).get("sources", {})
+    events = [event(d) for d in get("events.json")]
+    stats = get("status.json").get("sources", {})
     configs = [c for c in load_sources(settings.sources_file) if c.enabled]
     settings.out_dir.mkdir(parents=True, exist_ok=True)
     write_outputs(settings, events, configs, stats)
