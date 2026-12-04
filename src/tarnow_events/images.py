@@ -26,6 +26,7 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from unidecode import unidecode
 
 from . import http
+from .geo import canonical_town, norm_town, town_in_text
 from .models import Event
 from .pictures import embedded_ref, logo_like, same_picture
 from .sources.base import is_machine_url
@@ -215,9 +216,46 @@ def page_text(html: str) -> tuple[str, str]:
 
 
 def page_hints(html: str) -> dict:
-    """Cache fields: h = start times the page states (cued ones only), f = says entry is free, n = heading."""
+    """Cache fields: h = start times the page states (cued ones only), f = says entry is free, n = heading,
+    p = the place it states under a label ([name, address, town], stated_place())."""
     heading, text = page_text(html)
-    return {"h": time_candidates(text, bare=False), "f": says_free(text), "n": heading[:200]}
+    return {"h": time_candidates(text, bare=False), "f": says_free(text), "n": heading[:200],
+            "p": stated_place(html)}
+
+# The place an event's page names under a label, for events whose source names none: the diocese's listing
+# gives only the course's title, its page says "Miejsce rozpoczęcia wydarzenia: Oratorium św. Kingi,
+# pl. św. Kingi 9, 32-700 Bochnia". Only a paragraph or list item that starts with the label counts.
+_PLACE_LABEL = re.compile(r"^(?:miejsce(?:\s+(?:rozpocz\w*|spotka\w*|zbiórki|wydarzenia|imprezy|kursu|zajęć))*"
+                          r"|lokalizacja)\s*:\s*(.+)$", re.I)
+_STREET = re.compile(r"^(?:ul|al|pl|os|plac|aleja|aleje|osiedle|rynek)\b\.?|\d", re.I)
+_POSTAL = re.compile(r"\b\d{2}-\d{3}\s+(.+)$")
+
+
+def parse_place(value: str) -> list[str | None] | None:
+    """"Oratorium św. Kingi, pl. św. Kingi 9, 32-700 Bochnia" → [name, address, town]; None for no place."""
+    value = " ".join(value.split()).strip(" .;")
+    if not 3 <= len(value) <= 160:
+        return None
+    town = None
+    m = _POSTAL.search(value)
+    if m:
+        town, value = m.group(1).strip(" ,."), value[:m.start()].strip(" ,")
+    town = town or town_in_text(value)
+    parts = [p.strip() for p in value.split(",") if p.strip()]
+    address = next((p for p in parts if _STREET.search(p)), None)
+    names = [p for p in parts if p != address and norm_town(p) != norm_town(town)]
+    if not (names or address):
+        return None
+    return [names[0] if names else None, address, canonical_town(town)]
+
+
+def stated_place(html: str) -> list[str | None] | None:
+    for node in HTMLParser(html).css("p, li, dd, td"):
+        m = _PLACE_LABEL.match(" ".join(node.text(separator=" ").split()))
+        if m and (place := parse_place(m.group(1))):
+            return place
+    return None
+
 
 
 # Full description from an event's page, for sources that send only its start (sources.yaml: full_text).
@@ -309,6 +347,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
     def wants_text(ev: Event) -> bool:
         return not ev.cancelled and (eligible(ev) or not ev.price)
 
+    def wants_place(ev: Event) -> bool:  # the source named no place: the pin is its town's centre
+        return not (ev.location_name or ev.address or ev.venue)
+
     # A page several events link to (a daily digest, a programme) cannot tell whose time it states.
     linked: dict[str, int] = defaultdict(int)
     for ev in events:
@@ -342,7 +383,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
     for ev in events:
         need_img, need_tk = wants(ev)
         need_text = wants_text(ev)
-        if not (need_img or need_tk or need_text):
+        need_place = wants_place(ev)
+        if not (need_img or need_tk or need_text or need_place):
             continue
         for ref in ev.all_sources():
             page = ref.url
@@ -352,6 +394,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             # Entries from before text hints were read have no "h": their pages get one more look.
             if entry is None or now - entry["t"] > TTL or (need_tk and "k" not in entry) \
                     or (need_text and "h" not in entry and linked[page] == 1) \
+                    or (need_place and "p" not in entry and linked[page] == 1) \
                     or (need_img and entry.get("pv", 1) < PAGE_VERSION  # read before page_image() improved,
                         and (not entry.get("i") or logo_like(entry["i"], declared=True) or is_logo(page, entry["i"]))):  # with no picture
                 if len(todo) < max_fetches:
@@ -385,7 +428,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             log.info("images: cannot read %s: %s", page, e)
             old = cache.get(page, {})
             return page, {"i": old.get("i"), "t": now, "k": old.get("k", []), "pv": PAGE_VERSION,
-                          **{k: old[k] for k in ("h", "f", "n", "c", "d") if k in old}}
+                          **{k: old[k] for k in ("h", "f", "n", "c", "d", "p") if k in old}}
 
     with ThreadPoolExecutor(8) as pool:
         for page, entry in pool.map(read, todo):
@@ -393,9 +436,10 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             if entry["i"]:
                 per_host[urlparse(page).hostname or ""][entry["i"]].add(event_key(page))
 
-    filled = found = timed = free_entry = 0
+    filled = found = timed = free_entry = placed = 0
     for ev in events:
         need_img, need_tk = wants(ev)
+        need_place = wants_place(ev)
         if need_img:
             ev.image = None
         for ref in ev.all_sources():
@@ -422,6 +466,13 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 if not ev.price and entry.get("f") and not ev.tickets:
                     ev.price = "Wstęp wolny"
                     free_entry += 1
+                if need_place and entry.get("p"):
+                    # Located again by the pipeline (lat/lon cleared), in the page's town if it names one.
+                    name, address, town = entry["p"]
+                    ev.location_name, ev.address, ev.town = name, address, town or ev.town
+                    ev.lat = ev.lon = None
+                    need_place = False
+                    placed += 1
     # Cut descriptions completed from the event's own page, when that page is about this event and says more.
     completed = 0
     for ev in events:
@@ -438,7 +489,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
     return {"image_pages_fetched": len(todo), "images_filled": filled, "dead_images": dead_images,
             "descriptions_from_pages": completed,
             "tickets_from_sources": free, "tickets_from_pages": found, "times_from_pages": timed,
-            "free_from_pages": free_entry}
+            "free_from_pages": free_entry, "places_from_pages": placed}
 
 
 full_text_of = full_text  # enrich_images() has a parameter of that name

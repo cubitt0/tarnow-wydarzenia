@@ -164,6 +164,15 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     img_stats = enrich_images([e for e in merged if e.in_main], settings.cache_dir,
                               listing_urls={c.url for c in configs},
                               full_text={c.id: c.options["full_text"] for c in configs if c.options.get("full_text")})
+    # Events the source gave no place for and whose own page names one (enrich_images cleared their pin).
+    relocated, gone = [e for e in merged if e.lat is None], set()
+    for e in relocated:
+        dist = locate(e, cfg_by_id[e.source.source_id], geo, settings.radius_km)
+        if dist is None or dist > settings.radius_km:
+            gone.add(id(e))
+            dropped["no_location" if dist is None else "too_far"] += 1
+    merged = [e for e in merged if id(e) not in gone]
+    venue_events += assign_venues([e for e in relocated if id(e) not in gone])
     for e in merged:
         tidy_gallery(e)
     # Cinema: no page reading, but a screening listed by a ticket shop (Bilety24) is its own ticket link.

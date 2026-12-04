@@ -232,7 +232,8 @@ def test_time_and_free_entry_from_the_events_own_page(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from tarnow_events import http, images
     monkeypatch.setattr(http, "get", lambda url, **kw: SimpleNamespace(text=ARTICLE))
-    assert images.page_hints(ARTICLE) == {"h": ["17:00"], "f": True, "n": "Dziś kolejne spotkanie Mamoteki - TARNÓW"}
+    assert images.page_hints(ARTICLE) == {"h": ["17:00"], "f": True, "n": "Dziś kolejne spotkanie Mamoteki - TARNÓW",
+                                         "p": None}
     a = ev("Spotkanie Mamoteka", T.replace(hour=0), src="tarnow", url="https://tarnow.pl/mamoteka", all_day=True)
     # A daily digest page two events link to: whose hour is it? Not used.
     b = ev("Spotkanie Mamoteki", T.replace(hour=0), src="d", url="https://d.pl/dzis", all_day=True)
@@ -357,8 +358,8 @@ def test_dead_cached_image_makes_page_be_read_again(tmp_path, monkeypatch):
     from tarnow_events import http, images
     now = time.time()
     (tmp_path / "images.json").write_text(json.dumps({
-        "https://x.pl/e/1": {"i": "https://x.pl/old-hash1.jpg", "t": now - 86400, "k": [], "h": []},
-        "https://x.pl/e/2": {"i": "https://x.pl/ok.jpg", "t": now - 86400, "k": [], "h": []},
+        "https://x.pl/e/1": {"i": "https://x.pl/old-hash1.jpg", "t": now - 86400, "k": [], "h": [], "p": None},
+        "https://x.pl/e/2": {"i": "https://x.pl/ok.jpg", "t": now - 86400, "k": [], "h": [], "p": None},
     }))
     monkeypatch.setattr(http, "gone", lambda url: "old-hash" in url)
     page = '<meta property="og:image" content="/new-hash2.jpg">'
