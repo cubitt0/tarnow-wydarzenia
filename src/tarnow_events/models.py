@@ -70,6 +70,7 @@ class Event:
     # The description is not the whole story: it was cut (by us or the source), shortened by AI, or the main
     # source asks for it (read_more: always). The page then links "Czytaj dalej" to the main source.
     desc_more: bool = False
+    venue: str | None = None  # a drawn Tarnów venue (venues.py), its key
 
     @property
     def day(self) -> date:

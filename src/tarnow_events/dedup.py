@@ -152,16 +152,20 @@ def same_venue_text(a: Event, b: Event) -> bool:
 def same_slot(a: Event, b: Event) -> bool:
     if a.all_day or b.all_day or not (a.in_main and b.in_main):
         return False  # cinemas run several screenings at once, in different halls
-    if abs((a.start - b.start).total_seconds()) > SLOT_TOLERANCE_MIN * 60:
+    gap = abs((a.start - b.start).total_seconds())
+    if gap > TIME_TOLERANCE_MIN * 60:
         return False
     if None in (a.lat, a.lon, b.lat, b.lon) or _at_town_centre(a.lat, a.lon) or _at_town_centre(b.lat, b.lon):
         if not same_venue_text(a, b):
             return False
-    elif haversine_km(a.lat, a.lon, b.lat, b.lon) > SLOT_PLACE_KM:
-        return False
+    elif haversine_km(a.lat, a.lon, b.lat, b.lon) > SLOT_PLACE_KM and not same_venue_text(a, b):
+        return False  # two geocodes of one written address can lie streets apart
     if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
         return False  # one source never lists the same event twice
-    return bool(_stems(a.title) & _stems(b.title))
+    shared = _stems(a.title) & _stems(b.title)
+    # Sources disagree on the start (doors at 19:00, the bands at 19:30): within the hour, two shared
+    # distinctive words ("SICK SAINTS + HYPNOSAUR" / "SICK SAINTS Hypnosaur TENETband") make it one event.
+    return bool(shared) if gap <= SLOT_TOLERANCE_MIN * 60 else len(shared) >= 2
 
 
 # ---- multi-day / all-day events whose sources disagree on the dates

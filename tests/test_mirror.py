@@ -75,6 +75,18 @@ def test_encode_takes_the_picture_out_of_an_svg_poster():
         mirror.encode(b"<!doctype html><p>Not found</p>")
 
 
+def test_encode_reads_base64_broken_with_xml_newline_entities():
+    """Inkscape writes long base64 lines as "...AAAE&#10;..." (the library's wtz.svg, sp8.svg): the
+    entities are line breaks, not the end of the picture."""
+    png = io.BytesIO()
+    Image.new("RGB", (600, 600), (20, 120, 200)).save(png, "PNG")
+    b64 = base64.b64encode(png.getvalue())
+    wrapped = b"&#10;".join(b64[i:i + 76] for i in range(0, len(b64), 76))
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><image xlink:href="data:image/png;base64,' + wrapped + b'"/></svg>'
+    with Image.open(io.BytesIO(mirror.encode(svg))) as im:
+        assert im.size == (600, 600)
+
+
 def test_pictures_are_copied_once_and_served_from_our_site(tmp_path, site):
     pics, _, calls = site
     poster, extra = "https://teatr.pl/plakat.jpg", "https://teatr.pl/program.jpg"

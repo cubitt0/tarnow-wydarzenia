@@ -28,6 +28,7 @@ from .seo import home_list, write_seo
 from .ads import apply_ads
 from .site import render_index
 from .timeinfer import infer_time
+from .venues import VENUES as DRAWN_VENUES, assign_venues
 from .sources import REGISTRY
 from .sources.facebook import FacebookSource, find_event_ids
 
@@ -144,6 +145,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
             continue
         categorize(ev, cfg.category, from_source=ev.categories != [cfg.category])
         kept.append(ev)
+    # Drawn venues (venues.py): one pin per building before dedup, so its reports by several sources merge.
+    assign_venues(kept)
     kept = collapse_series(kept)
 
     out = settings.out_dir
@@ -155,9 +158,12 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     # (first build, failed download) counts nothing as new, so the whole calendar is not rewritten at once.
     published_before = set(uid_state.values())
     merged = deduplicate(kept, uid_state)
+    venue_events = assign_venues(merged)
     # Pictures and ticket links from the events' own pages (cinema has posters already; skip it).
+    # Also the full description where a source sends only its start (sources.yaml: full_text).
     img_stats = enrich_images([e for e in merged if e.in_main], settings.cache_dir,
-                              listing_urls={c.url for c in configs})
+                              listing_urls={c.url for c in configs},
+                              full_text={c.id: c.options["full_text"] for c in configs if c.options.get("full_text")})
     for e in merged:
         tidy_gallery(e)
     # Cinema: no page reading, but a screening listed by a ticket shop (Bilety24) is its own ticket link.
@@ -181,6 +187,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
         "raw_events": len(events),
         "kept": len(kept),
         "published": len(merged),
+        "at_drawn_venues": venue_events,
         "dropped": dropped,
         "ai_calls": ai.calls,
         "ai_calls_today": ai.calls_today(),
@@ -283,11 +290,17 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # Every picture from our own copy (mirror.py), not from the organisers' servers: before anything is written.
     pic_stats = mirror_pictures(events, arch, out, settings.cache_dir, settings.public_base_url)
 
+    # Crawlable page per upcoming event, and for a year per past one (archive.py), sitemap.xml, robots.txt, 404.html.
+    # A source that failed or listed nothing today proves nothing about its events having been removed.
+    fetched = {sid for sid, s in stats.items() if s.get("ok") and s.get("events")}
+    pages = write_seo(out, settings.public_base_url, events, datetime.now(TZ), arch, fetched)
+    archive.save(arch, *arch_files)
+
     feeds: list[dict] = []
 
     def feed(path: str, name: str, desc: str, evs: list[Event], group: str, **meta) -> None:
         """meta (for the subscribe wizard and zrodla.html): region, cat, or src/site/sgroup/label for a source."""
-        (out / path).write_bytes(build_calendar(name, desc, evs))
+        (out / path).write_bytes(build_calendar(name, desc, evs, pages, settings.public_base_url))
         feeds.append({"path": path, "name": name, "count": len(evs), "group": group, **meta})
 
     radius = int(settings.radius_km)
@@ -337,11 +350,6 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
 
     (out / "events.json").write_text(json.dumps([ev_json(e) for e in events], ensure_ascii=False, indent=1))
     (out / "feeds.json").write_text(json.dumps(feeds, ensure_ascii=False, indent=1))
-    # Crawlable page per upcoming event, and for a year per past one (archive.py), sitemap.xml, robots.txt, 404.html.
-    # A source that failed or listed nothing today proves nothing about its events having been removed.
-    fetched = {sid for sid, s in stats.items() if s.get("ok") and s.get("events")}
-    pages = write_seo(out, settings.public_base_url, events, datetime.now(TZ), arch, fetched)
-    archive.save(arch, *arch_files)
     cal = json.dumps(calendar_json(events, feeds, pages), ensure_ascii=False, separators=(",", ":"))
     (out / "calendar.json").write_text(cal)
     # The page loads data as a script (works from file:// too, no fetch/CORS concerns).
@@ -363,6 +371,11 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     for name in ("favicon.svg", "favicon.ico", "apple-touch-icon.png", "og-image.png"):
         (out / name).write_bytes((web / name).read_bytes())
     copy_source_icons(web / "ikony", out / "ikony", configs, events)
+    # Drawings of the venues (venues.py, design/ikony-miejsc) and the map apps' icons on the event pages.
+    import shutil
+    for name in ("miejsca", "mapy"):
+        shutil.rmtree(out / name, ignore_errors=True)
+        shutil.copytree(web / name, out / name)
     # The web calendar is a static page that reads calendar.json.
     page = (web / "kalendarz.html").read_text(encoding="utf-8")
     page = page.replace("<!--STATIC-LIST-->", home_list(events, pages, datetime.now(TZ)))
@@ -438,6 +451,7 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
             "tw": is_tarnow(e),
             "km": round(distance_from_tarnow(e.lat, e.lon)) if e.lat is not None else None,
             "town": e.town,
+            "v": e.venue,  # a drawn venue's key (venues.py): its building on the card and the map
         })
     return {
         "generated": datetime.now(TZ).isoformat(),
@@ -449,5 +463,6 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
         "groups": SOURCE_GROUPS,
         "howto": howto_html(),
         "apps": [{**a, "icon": app_icon(a["icon"])} for a in APPS],
+        "venues": {v.key: {"n": v.name, "s": v.short} for v in DRAWN_VENUES},
         "events": rows,
     }

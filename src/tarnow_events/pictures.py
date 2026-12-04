@@ -24,7 +24,7 @@ _DATA_IMG = re.compile(r"data:image/(?:png|jpe?g|webp|gif);base64,", re.I)
 def embedded_hash(payload: str | bytes) -> str:
     if isinstance(payload, str):
         payload = payload.encode()
-    return hashlib.sha256(re.sub(rb"\s", b"", payload)).hexdigest()[:16]
+    return hashlib.sha256(re.sub(rb"\s|&#\w+;", b"", payload)).hexdigest()[:16]  # "&#10;": a line break
 
 
 def embedded_ref(src: str) -> str | None:

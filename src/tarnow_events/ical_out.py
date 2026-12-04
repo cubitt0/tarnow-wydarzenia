@@ -12,7 +12,11 @@ log = logging.getLogger(__name__)
 REFRESH = "PT12H"  # feeds rebuild once a day at 12:00; ask clients to check twice a day
 
 
-def build_calendar(name: str, description: str, events: list[Event]) -> bytes:
+def build_calendar(name: str, description: str, events: list[Event], pages: dict[str, str] | None = None,
+                   base: str = "") -> bytes:
+    """pages: uid -> the event's own page on our site (seo.py); its address is the event's URL.
+    An event with no page (e.g. one already over) keeps the organiser's address."""
+    pages = pages or {}
     cal = Calendar()
     cal.add("prodid", "-//tarnow-wydarzenia//PL")
     cal.add("version", "2.0")
@@ -46,9 +50,9 @@ def build_calendar(name: str, description: str, events: list[Event]) -> bytes:
             ve.add("location", loc)
         if e.lat is not None and e.lon is not None:
             ve.add("geo", vGeo((e.lat, e.lon)))
-        refs = e.all_sources()
-        ve.add("url", refs[0].url)
-        ve.add("description", _description(e))
+        page = f"{base}/{pages[e.uid]}" if e.uid in pages else None
+        ve.add("url", page or e.all_sources()[0].url)
+        ve.add("description", _description(e, page))
         ve.add("categories", [CATEGORIES.get(c, c) for c in e.categories])
         if e.image:
             # Our copies are WebP (mirror.py); one not copied yet is most likely a JPEG.
@@ -63,7 +67,7 @@ def build_calendar(name: str, description: str, events: list[Event]) -> bytes:
     return cal.to_ical()
 
 
-def _description(e: Event) -> str:
+def _description(e: Event, page: str | None = None) -> str:
     parts: list[str] = []
     if e.description:
         parts.append(e.description[:3000])
@@ -71,6 +75,8 @@ def _description(e: Event) -> str:
         parts.append(f"Bilety: {e.price}")
     if e.tickets:
         parts.append(f"Kup bilet: {e.tickets}")
+    if page:  # Google Calendar & co. do not show URL: the link to our page goes in the text too
+        parts.append(f"Więcej: {page}")
     refs = e.all_sources()
     parts.append("Źródła:\n" + "\n".join(f"• {r.source_name}: {r.url}" for r in refs))
     return "\n\n".join(parts)

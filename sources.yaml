@@ -15,6 +15,8 @@ sources:
     # Its texts stay as written (never sent to the AI, describe.py) and always link "Czytaj dalej" to the page.
     ai_description: false
     read_more: always
+    # Some texts reach us cut ("…"): the full one is on the event's page (images.full_text).
+    full_text: ".tribe-events-single-event-description"
   - id: kultura-tarnow
     name: Kultura Tarnów (kultura.tarnow.pl)
     type: tribe
@@ -58,6 +60,10 @@ sources:
     url_key: buttons.related_post.href
     # No ticket link for a performance: the theatre's page on Bilety24.
     tickets_fallback: https://www.bilety24.pl/organizator/teatr-im-ludwika-solskiego-w-tarnowie-1151.html
+    # The repertoire gives a short lead; the play's page has the description among labels (run time, prices,
+    # cast names: short paragraphs) and audience reviews.
+    full_text: {selector: ".entry-content", min_paragraph: 100, drop: ".glsr-reviews-wrap, .wpa-attachments-block",
+                skip: '^(Bilety|\*?bilet|Premiera|Czas trwania)'}
   - id: biblioteka-tarnow
     name: Miejska Biblioteka Publiczna w Tarnowie
     type: mec
@@ -66,6 +72,10 @@ sources:
     category: spotkania
     town: Tarnów
     priority: 80
+    # The feed always shows only the next ten events (&paged= is ignored); the rest come from
+    # the WordPress REST list, dates from each event page (src/tarnow_events/sources/mec.py).
+    options: {rest_items: 50}
+    full_text: ".mec-single-event-description"  # the feed's summary is cut; the event page has the whole text
   - id: tck
     name: Tarnowskie Centrum Kultury
     type: rss
@@ -308,6 +318,7 @@ sources:
     max_follow: 60
     # Descriptions are the page's first ~300 characters, cut mid-word: mark the cut ("…", "Czytaj dalej").
     excerpt: true
+    full_text: ".event-description-html"  # the whole text, from the event's page
 
   - id: ebilet
     name: eBilet – Tarnów i okolice
@@ -316,11 +327,13 @@ sources:
     group: bilety
     priority: 40
     cities: [tarnow, debica, brzesko, bochnia, mielec]
+    full_text: "#opis .html-container"  # the listing cuts descriptions at ~250 characters; the event page has all
   - id: bilety24
     name: Bilety24 – Tarnów + 50 km
     type: bilety24
     url: https://www.bilety24.pl/szukaj?location=Tarn%C3%B3w&distance=50
     excerpt: true  # descriptions stop at ~300 characters, mid-word: mark the cut ("…", "Czytaj dalej")
+    full_text: ".description"  # the whole text, from the event's page
     group: bilety
     priority: 40
     search_location: Tarnów

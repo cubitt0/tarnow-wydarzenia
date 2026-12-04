@@ -109,7 +109,11 @@ def test_ics_roundtrip():
     vevents = [c for c in cal.walk("VEVENT")]
     assert len(vevents) == 1
     assert "https://b.pl/x" in str(vevents[0]["DESCRIPTION"])
-    assert str(vevents[0]["URL"]).startswith("https://a.pl")
+    assert str(vevents[0]["URL"]).startswith("https://a.pl")  # no page of ours: the organiser's
+    cal = icalendar.Calendar.from_ical(build_calendar("Test", "d", [e], {"x@t": "wydarzenie/dziady/"}, "https://w.pl"))
+    ve = cal.walk("VEVENT")[0]
+    assert str(ve["URL"]) == "https://w.pl/wydarzenie/dziady/"
+    assert "Więcej: https://w.pl/wydarzenie/dziady/" in str(ve["DESCRIPTION"])
 
 
 def test_facebook_parser():
@@ -479,7 +483,10 @@ def test_seo_pages_sitemap_and_jsonld(tmp_path):
     assert ld["startDate"] == "2026-12-05T19:00:00+01:00"
     assert f'href="/{pages[b.uid]}"' in html  # same-day events link to each other
     sitemap = (tmp_path / "sitemap.xml").read_text()
-    assert sitemap.count("<url>") == 4 and "Było" not in sitemap and "/wydarzenia/" not in sitemap  # home, zrodla, 2 events
+    # home, zrodla, 2 events, and a page per drawn venue (venues.py)
+    from tarnow_events.venues import VENUES
+    assert sitemap.count("<url>") == 4 + len(VENUES) and "Było" not in sitemap and "/wydarzenia/" not in sitemap
+    assert all((tmp_path / "miejsce" / v.key / "index.html").exists() for v in VENUES)
     assert not (tmp_path / "wydarzenia").exists() and 'href="/#dzien=2026-12-05"' in html
     assert "Sitemap: https://example.pl/sitemap.xml" in (tmp_path / "robots.txt").read_text()
     assert 'name="robots" content="noindex"' in (tmp_path / "404.html").read_text()
@@ -605,6 +612,25 @@ def test_same_slot_by_written_address_when_geocoding_failed():
     out = deduplicate([a, b, c], {})
     assert len(out) == 2
     assert any({r.source_id for r in e.all_sources()} == {"it-tarnow", "ikc-tarnow"} for e in out)
+
+
+def test_same_venue_within_the_hour_with_two_shared_words():
+    """Biletomat says the concert starts at 19:00, it.tarnow gives the bands' start at 19:30; the two sources
+    word the bill differently and geocode "Krakowska 2" 300 m apart. The written venue is the same."""
+    t = datetime(2026, 12, 4, 19, 0, tzinfo=TZ)
+    a = ev("AFTER GLAM TOUR 2026: SICK SAINTS + HYPNOSAUR I TARNÓW", t, src="biletomat", lat=50.0114876, lon=20.9845916)
+    a.location_name, a.address = 'Piwnica "Przepraszam"', "Krakowska 2"
+    b = ev("SICK SAINTS Hypnosaur TENETband.official", t + timedelta(minutes=30), src="it-tarnow", lat=50.012155, lon=20.9887799)
+    b.location_name, b.address = "Piwnica „Przepraszam”", "Krakowska 2"
+    # Same venue within the hour but only one distinctive word in common: two events.
+    c = ev("Saints & Sinners – stand-up", t - timedelta(minutes=40), src="x", lat=50.012155, lon=20.9887799)
+    c.location_name, c.address = "Piwnica „Przepraszam”", "Krakowska 2"
+    # Two shared words within the hour, but another written venue (a club across the street): two events.
+    d = ev("Hypnosaur i Saints: warsztaty gitarowe dla młodzieży", t + timedelta(minutes=50), src="y", lat=50.0140372, lon=20.9889057)
+    d.location_name, d.address = "Maranto Vibe", "ul. Wałowa 26"
+    out = deduplicate([a, b, c, d], {})
+    assert len(out) == 3
+    assert any({r.source_id for r in x.all_sources()} == {"biletomat", "it-tarnow"} for x in out)
 
 
 def test_clean_address_for_nominatim():

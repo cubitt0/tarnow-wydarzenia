@@ -220,6 +220,43 @@ def page_hints(html: str) -> dict:
     return {"h": time_candidates(text, bare=False), "f": says_free(text), "n": heading[:200]}
 
 
+# Full description from an event's page, for sources that send only its start (sources.yaml: full_text).
+FULL_TEXT_MAX = 4000      # kept in the cache; the page shows up to pipeline.DESC_CHARS
+FULL_TEXT_WANTED = 1000   # a description shorter than this (or cut, "…") is completed from the page
+_FOOTER = re.compile(r"\s*(Also )?check out other .*$", re.I | re.S)  # allevents.in's appended links
+_CUT_MARK = re.compile(r"(\.\.\.|…|\[(…|\.\.\.)\])\s*$")
+
+
+def full_text(html: str, spec) -> str | None:
+    """The description block of an event page. spec: a CSS selector, or {selector, drop: CSS of blocks to
+    remove (reviews), min_paragraph: shorter <p> are labels ("Czas trwania: 60 min", cast names), not prose,
+    skip: regex of paragraphs to leave out (a long price list)}."""
+    spec = {"selector": spec} if isinstance(spec, str) else spec
+    node = HTMLParser(html).css_first(spec["selector"])
+    if node is None:
+        return None
+    for n in node.css(", ".join(filter(None, ["script, style, noscript, svg, iframe, form", spec.get("drop")]))):
+        n.decompose()
+    tidy = lambda t: " ".join((t or "").split())
+    min_len = int(spec.get("min_paragraph", 0))
+    if min_len:  # prose paragraphs only
+        skip = re.compile(spec["skip"], re.I) if spec.get("skip") else None
+        text = "\n\n".join(t for t in (tidy(p.text(separator=" ")) for p in node.css("p"))
+                           if len(t) >= min_len and not (skip and skip.search(t)))
+    else:  # the whole block (text may sit outside <p>, split by <br>), with its paragraph and line breaks
+        raw = re.sub(r"(?i)<br\s*/?>", "\n", node.html or "")
+        raw = re.sub(r"(?i)</(p|div|li|h[1-6]|tr)>", "\n\n", raw)
+        lines = [tidy(line) for line in (HTMLParser(raw).body or HTMLParser(raw).root).text(separator="").split("\n")]
+        text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
+    text = _FOOTER.sub("", text).strip()
+    return text[:FULL_TEXT_MAX] or None
+
+
+def wants_full_text(ev: Event) -> bool:
+    d = (ev.description or "").strip()
+    return not ev.cancelled and (len(d) < FULL_TEXT_WANTED or bool(_CUT_MARK.search(d)))
+
+
 def _stems(title: str) -> set[str]:
     # Five-letter stems, so "Mamoteki" in the title matches "Mamoteka" on the page.
     return {w[:5] for w in re.findall(r"[a-z0-9]+", unidecode(title).lower()) if len(w) >= 5 and w not in STOP}
@@ -230,9 +267,11 @@ def about(ev: Event, heading: str | None) -> bool:
 
 
 def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], max_fetches: int = 250,
-                  max_checks: int = 400) -> dict:
-    """Fill ev.image and ev.tickets from the events' pages.
-    Cache entry: {i: image, t: fetched at, k: ticket links, v: image last seen alive}."""
+                  max_checks: int = 400, full_text: dict | None = None) -> dict:
+    """Fill ev.image and ev.tickets from the events' pages, and complete cut descriptions of the sources in
+    full_text ({source id: spec of full_text()}).
+    Cache entry: {i: image, t: fetched at, k: ticket links, v: image last seen alive, d: full description}."""
+    full_text = full_text or {}
     path = cache_dir / "images.json"
     try:
         raw: dict = json.loads(path.read_text())
@@ -318,18 +357,35 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 if len(todo) < max_fetches:
                     todo.append(page)
 
+    # Pages with a full description to take (ticket shops' pages too: there it is the event's own text).
+    desc_spec: dict[str, object] = {}
+    for ev in events:
+        if not wants_full_text(ev):
+            continue
+        for ref in ev.all_sources():
+            page = ref.url or ""
+            host = urlparse(page).hostname or ""
+            if ref.source_id in full_text and page.startswith("http") and host not in SKIP_HOSTS \
+                    and page not in listing_urls and not is_machine_url(page):  # a play's page serves every show
+                desc_spec[page] = full_text[ref.source_id]
+                entry = cache.get(page)
+                if (entry is None or now - entry["t"] > TTL or "d" not in entry) and page not in todo \
+                        and len(todo) < max_fetches:
+                    todo.append(page)
+
     def read(page: str) -> tuple[str, dict]:
         try:
             html = http.get(page, retries=0).text
             several = page_pictures(html, page)  # kept only where there is a choice to make
+            desc = {"d": full_text_of(html, desc_spec[page])} if page in desc_spec else {}
             return page, {"i": page_image(html, page), "t": now, "k": page_ticket_candidates(html, page),
-                          "pv": PAGE_VERSION, **page_hints(html), **({"c": several} if len(several) > 1 else {})}
+                          "pv": PAGE_VERSION, **page_hints(html), **desc, **({"c": several} if len(several) > 1 else {})}
         except Exception as e:
             # Sites that refuse GitHub's IPs (proxied sources) land here: their pictures must come from the feed.
             log.info("images: cannot read %s: %s", page, e)
             old = cache.get(page, {})
             return page, {"i": old.get("i"), "t": now, "k": old.get("k", []), "pv": PAGE_VERSION,
-                          **{k: old[k] for k in ("h", "f", "n", "c") if k in old}}
+                          **{k: old[k] for k in ("h", "f", "n", "c", "d") if k in old}}
 
     with ThreadPoolExecutor(8) as pool:
         for page, entry in pool.map(read, todo):
@@ -366,7 +422,23 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 if not ev.price and entry.get("f") and not ev.tickets:
                     ev.price = "Wstęp wolny"
                     free_entry += 1
+    # Cut descriptions completed from the event's own page, when that page is about this event and says more.
+    completed = 0
+    for ev in events:
+        if not wants_full_text(ev):
+            continue
+        for ref in ev.all_sources():
+            entry = cache.get(ref.url or "")
+            text = entry.get("d") if entry and ref.url in desc_spec else None
+            if text and about(ev, entry.get("n") or ev.title) and len(text) > len((ev.description or "").strip()) + 40:
+                ev.description = text
+                completed += 1
+                break
     path.write_text(json.dumps(cache))
     return {"image_pages_fetched": len(todo), "images_filled": filled, "dead_images": dead_images,
+            "descriptions_from_pages": completed,
             "tickets_from_sources": free, "tickets_from_pages": found, "times_from_pages": timed,
             "free_from_pages": free_entry}
+
+
+full_text_of = full_text  # enrich_images() has a parameter of that name

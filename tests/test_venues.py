@@ -1,0 +1,110 @@
+from datetime import datetime
+
+import pytest
+
+from tarnow_events.models import TZ, Event, SourceRef
+from tarnow_events.venues import BY_KEY, addresses, assign_venues, match_venue, norm
+
+T = datetime(2026, 12, 5, 19, 0, tzinfo=TZ)
+
+
+def ev(loc, town="Tarnów", lat=None, lon=None, address=None):
+    return Event(title="X", start=T, source=SourceRef("s", "S", "https://s.pl/1"), location_name=loc,
+                 address=address, town=town, lat=lat, lon=lon)
+
+
+# Real location strings from the calendar (data.js, December 2026).
+@pytest.mark.parametrize("loc,key", [
+    ("Teatr im. Ludwika Solskiego, ul. Mickiewicza 4, Tarnów", "teatr"),
+    ("ul. Mickiewicza 4, Tarnów", "teatr"),                      # only the address: still the theatre
+    ("Kino Millenium (CSM), ul. Traugutta 1, Tarnów", "csm"),
+    ("ul. Traugutta 1, 33-101 Tarnów, Poland, ulica Romualda Traugutta 1, 33-100 Tarnow, Polska", "csm"),
+    ("Filia nr 8, Tarnów", "csm"),                               # the library branch inside CSM
+    ("Arena Jaskółka Tarnów, Traugutta 3B", "arena"),
+    ("Arena \"Jaskółka\" Tarnów, Romualda Traugutta 3B,Tarnow", "arena"),
+    ("hala Akademii Tarnowskiej, ul. Mickiewicza 8, Tarnów", "akademia"),
+    ("Kino Marzenie, ulica Stanisława Staszica 4, 33-100 Tarnów, Polska", "kino-marzenie"),
+    ("Multikino Tarnów", "tarnovia"),
+    ("Gemini Park Tarnów, ul. Nowodąbrowska 127", "gemini-park"),
+    ("Zespół Szkół Muzycznych w Tarnowie, Lippoczy`ego, 4,Tarnow", "zsm"),
+    ("Zespół Szkół Muzycznych im. I.J. Paderewskiego, ul. Lippóczy’ego 4, Tarnów", "zsm"),
+    ("Osiedlowy Dom Kultury ul. Westerplatte 8 a, Tarnów", "odk-westerplatte"),
+    ("ul. Westerplatte 8A, 33-100 Tarnów, Poland", "odk-westerplatte"),
+    ("BWA w Pałacyku Strzeleckim, ul. Słowackiego 1, 33-100 Tarnów", "bwa"),
+    ("Muzeum Etnograficzne, ul. Krakowska 10, Tarnów", "muzeum-etnograficzne"),
+    ("Galeria „Panorama” – Oddział Muzeum Ziemi Tarnowskiej, Plac Dworcowy 4, Tarnów", "dworzec"),
+    ("Pałac Młodzieży w Tarnowie, Tarnów", "palac-mlodziezy"),
+    ("MCA, Wałowa 25, Tarnów", "mca"),
+    ("Regionalne Centrum Edukacji o Pamięci im. gen. bryg. Zdzisława Baszaka, ul. Mościckiego 27A, Tarnów", "rcep"),
+    ("ul. Ignacego Mościckiego 27 a, 33-100 Tarnów", "rcep"),
+    ("RCEP – Oddział Muzeum Okręgowego w Tarnowie, Tarnów", "rcep"),
+    ("Katedra w Tarnowie, Tarnów", "katedra"),
+    ("Rynek, Tarnów", "rynek"),
+    ("Tarnów Rynek", "rynek"),
+])
+def test_venue_by_name_or_exact_address(loc, key):
+    v = match_venue(ev(loc))
+    assert v is not None and v.key == key, loc
+
+
+@pytest.mark.parametrize("loc,town", [
+    ("Hala Widowiskowo-Sportowa Mielec, Solskiego 1", "Mielec"),     # another town, a street named after Solski
+    ("hala Miejskiego Domu Sportu, ul. Traugutta 5A, Tarnów", "Tarnów"),  # same street as CSM and the Arena
+    ("Dział dla Dzieci i Młodzieży, ul. Staszica 6, Tarnów", "Tarnów"),   # next door to Kino Marzenie
+    ("Maranto Vibe, ul.Wałowa 26, Tarnów", "Tarnów"),                    # across the street from MCA
+    ("Pasaż Odkryć, Rynek 4, Tarnów", "Tarnów"),                         # another house on the square
+    ("Najmniejsza Scena Świata, Rynek 9/5, Tarnów", "Tarnów"),
+    ("Muzeum Diecezjalne, Pl. Katedralny 6, Tarnów", "Tarnów"),          # beside the cathedral, not in it
+    ("Hala widowiskowo - sportowa Pałacu Młodzieży, ul. Gumniska 28, Tarnów", "Tarnów"),  # the hall, not the palace
+    ("Galeria Sztuki Miejskiego Ośrodka w Dębicy, Akademicka 8, Dębica", "Dębica"),
+    ("Rynek w Gorlicach, Gorlice", "Gorlice"),
+    ("Tarnowskie Centrum Dialogu, ul. Gumniska 30 Tarnów", "Tarnów"),
+    ("Muzeum Armii Krajowej, ul. Wita Stwosza 12, Kraków", "Kraków"),       # a memory museum in another town
+    ("ul. Mościckiego 27, Tarnów", "Tarnów"),                             # the number without the letter
+    ("Gabinet Weterynaryjny, ul. Mościckiego 27A, Tarnów", "Tarnów"),     # the vet next door shares 27A
+])
+def test_other_buildings_are_not_the_venue(loc, town):
+    assert match_venue(ev(loc, town=town)) is None, loc
+
+
+def test_coordinates_alone_only_for_standalone_buildings():
+    csm = BY_KEY["csm"]
+    # "Tarnów" with the CSM's coordinates: the source geocoded the building, no address given.
+    assert match_venue(ev("Tarnów", lat=csm.lat + 0.0002, lon=csm.lon)).key == "csm"
+    # The old town is too dense: next to the Ratusz is not the Ratusz.
+    r = BY_KEY["rynek"]
+    assert match_venue(ev("Tarnów", lat=r.lat, lon=r.lon)) is None
+    # An address of another building wins over being near.
+    assert match_venue(ev("ul. Traugutta 5A, Tarnów", lat=csm.lat, lon=csm.lon)) is None
+    # A street without a number, geocoded near the station, is that street.
+    d = BY_KEY["dworzec"]
+    assert match_venue(ev("Tarnów, ul. Wałowa", lat=d.lat + 0.0002, lon=d.lon)) is None
+
+
+def test_matched_event_takes_the_venue_coordinates():
+    e = ev("Osiedlowy Dom Kultury ul. Westerplatte 8 a, Tarnów", lat=50.0121, lon=20.98584)  # geocoded to the centre
+    assert assign_venues([e]) == 1
+    assert e.venue == "odk-westerplatte" and (e.lat, e.lon) == (BY_KEY["odk-westerplatte"].lat, BY_KEY["odk-westerplatte"].lon)
+
+
+def test_addresses():
+    assert addresses(norm("ul. Westerplatte 8 a, 33-100 Tarnów")) >= {("westerplatte", "8a")}
+    assert ("rynek", "9") not in addresses(norm("Rynek 9/5"))
+
+
+def test_event_page_shows_the_venue_banner_and_venue_page_lists_it(tmp_path):
+    from datetime import timedelta
+    from tarnow_events.seo import write_seo
+    a = ev("Teatr im. Ludwika Solskiego, ul. Mickiewicza 4, Tarnów")
+    a.title, a.uid, a.categories, a.venue = "Kopciuszek", "u1abcdef@x", ["teatr"], "teatr"
+    b = ev("Klub Pod Gwiazdami, ul. Dąbrowskiego 7, Tarnów", lat=50.012, lon=20.99)
+    b.title, b.uid, b.categories = "Jazz", "u2abcdef@x", ["koncerty"]
+    pages = write_seo(tmp_path, "https://example.pl", [a, b], T - timedelta(days=1))
+    page_a = (tmp_path / pages[a.uid] / "index.html").read_text()
+    assert 'class="vban"' in page_a and 'src="/miejsca/teatr.svg"' in page_a and 'href="/miejsce/teatr/"' in page_a
+    assert "Wszystkie wydarzenia tutaj (1)" in page_a and "/mapy/google.svg" in page_a
+    page_b = (tmp_path / pages[b.uid] / "index.html").read_text()
+    assert 'class="vban"' not in page_b and 'class="mpills"' in page_b  # an address row with the map buttons
+    assert 'class="card vn"' in page_b  # the same-day card of the theatre event has its building
+    venue = (tmp_path / "miejsce" / "teatr" / "index.html").read_text()
+    assert "Kopciuszek" in venue and f'href="/{pages[a.uid]}"' in venue and "Jazz" not in venue

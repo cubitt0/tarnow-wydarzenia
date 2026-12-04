@@ -145,7 +145,7 @@ html:not(.icons) .ms{color:transparent!important;width:1em;overflow:hidden}
 .brand{display:flex;align-items:center;gap:12px;min-width:0;margin-right:auto}
 .logo{width:40px;height:40px;border-radius:12px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}
 .logo .ms{font-size:24px}
-.brand h1{margin:0;font:800 22px/1.1 var(--font);font-stretch:85%;letter-spacing:-.2px;white-space:nowrap}
+.brand h1{margin:0;font:800 22px/1.1 var(--font);font-stretch:85%;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brand small{display:block;color:var(--on-surface-var);font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brand>div{min-width:0}
 .icon-btn{width:40px;height:40px;border-radius:20px;border:0;background:transparent;display:grid;place-items:center;color:var(--on-surface-var);flex:none}
@@ -676,6 +676,12 @@ dialog.lb.multi .lb-arrow{display:grid}
 }
 @keyframes sheetIn{from{transform:translateY(100%)}}
 @keyframes sheetOut{to{transform:translateY(100%)}}
+/* phones: four icons + title don't fit — drop the decorative logo, tighten icons, scale the title to the space left */
+@media (max-width:480px){
+  .bar .logo{display:none}
+  .bar .bar-act .icon-btn{width:36px;height:36px}
+  .brand h1{font-size:max(14px,min(20px,calc((100vw - 200px) / 9.6)))}
+}
 @media (max-width:380px){ .grid{grid-template-columns:minmax(0,1fr)} }
 .seg-row,.s-open{display:none}
 @media (prefers-reduced-motion:reduce){
@@ -715,6 +721,36 @@ dialog.lb.multi .lb-arrow{display:grid}
 .pin:hover{transform:scale(1.12)}
 .pin.on{transform:scale(1.18);box-shadow:0 0 0 3px var(--surface-c-lowest),0 0 0 6px var(--ka),0 6px 16px rgb(0 0 0 / .28)}
 .pin:focus-visible{outline:none;box-shadow:0 0 0 3px var(--surface-c-lowest),0 0 0 6px var(--primary)}
+/* A drawn venue (venues.py): its building, grey, behind the card's text; on the map the building itself. */
+.card.vn .body{position:relative;overflow:hidden;flex:1 1 auto}
+.card.vn .body>:not(.vwm){position:relative}
+.card.vn .place{padding-right:64px}
+.card .vwm{position:absolute;right:-12px;bottom:-8px;width:128px;height:128px;opacity:.26;filter:grayscale(1) contrast(.85);pointer-events:none}
+:root[data-theme="dark"] .card .vwm{filter:grayscale(1) invert(1) contrast(.8);opacity:.2}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .card .vwm{filter:grayscale(1) invert(1) contrast(.8);opacity:.2}}
+.vpin{display:flex;flex-direction:column;align-items:center;border:0;background:none;padding:0;cursor:pointer;transition:transform .18s var(--ease)}
+.vpin img{width:84px;height:84px;margin-bottom:-8px;filter:drop-shadow(0 3px 4px rgb(0 0 0 / .35))}
+.vpin .vlab{display:inline-flex;align-items:center;gap:5px;background:var(--ka);color:var(--koa);font:700 12px/1 var(--font);border-radius:999px;
+  padding:4px 5px 4px 7px;white-space:nowrap;box-shadow:0 0 0 2px var(--surface-c-lowest),0 2px 6px rgb(0 0 0 / .25)}
+.vpin .vlab .ms{font-size:15px;font-variation-settings:"FILL" 1}
+.vpin .vlab b{background:color-mix(in srgb,var(--koa) 24%,transparent);border-radius:999px;padding:2px 6px;font-size:11px}
+.vpin .dots{display:inline-flex;gap:3px}
+.vpin .dots i{width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 1.5px var(--surface-c-lowest)}
+.vpin .vcnt{display:none;position:absolute;top:2px;right:-4px;background:var(--ka);color:var(--koa);font:800 11px/1 var(--font);border-radius:999px;
+  padding:4px 6px;box-shadow:0 0 0 2px var(--surface-c-lowest)}
+.vpin:hover{transform:scale(1.06)}
+.vpin.on{transform:scale(1.12)}
+.vpin.on .vlab{box-shadow:0 0 0 2px var(--surface-c-lowest),0 0 0 5px var(--ka)}
+#map.zlo .vpin img{width:60px;height:60px;margin-bottom:0}
+#map.zlo .vpin .vlab{display:none}
+#map.zlo .vpin .vcnt{display:block}
+#map.zlo .vpin.on img{width:84px;height:84px;margin-bottom:-8px}
+#map.zlo .vpin.on .vlab{display:inline-flex}
+#map.zlo .vpin.on .vcnt{display:none}
+.mc-h .mc-art{width:56px;height:56px;border-radius:12px;background:#f1ede6;flex:none}
+.mc-vlink{display:inline-flex;align-items:center;gap:6px;margin:6px 8px 4px;padding:8px 14px;border-radius:999px;background:var(--primary);
+  color:var(--on-primary);font-weight:700;font-size:13px;text-decoration:none}
+.mc-vlink .ms{font-size:17px}
 .mcard{position:absolute;left:12px;top:12px;width:340px;max-height:calc(100% - 24px);overflow:auto;overscroll-behavior:contain;z-index:3;
   background:var(--surface-c-lowest);color:var(--on-surface);border-radius:18px;box-shadow:0 8px 28px rgb(0 0 0 / .22);padding:0 6px 8px;animation:dlgIn .3s var(--ease-dec);scrollbar-width:thin}
 .mcard[hidden]{display:none}
@@ -906,6 +942,7 @@ function filmwebDay(u, k) {
   return m ? m[1] + (n ? "?day=" + n : "") + (m[2] || "") : u;
 }
 const EVENTS = prepare(CAL.events || []);
+const VENUES = CAL.venues || {};  // key -> {n: name, s: short name}: the drawn Tarnów venues (venues.py)
 const BY_ID = new Map(EVENTS.map(e => [e.id, e]));
 
 // ================= state =================
@@ -1023,7 +1060,7 @@ function cardHTML(e, k, i) {
   const big = e.multi ? `<span class="rng">${esc(rangeLabel(e.sk, e.ek))}</span>`
     : e.ad ? (k === todayKey() ? "Dziś" : `<span class="rng">Cały dzień</span>`) : hm(e.smin);
   const rel = k === T ? relHTML(e) : "";
-  return `<button class="card sl stag ${poster ? "poster" : "txt"}${e.x ? " x" : ""}${k === T && isPast(e) ? " past" : ""}" data-id="${esc(e.id)}" style="${catVars(e.cat)};--i:${Math.min(i, 14)}">
+  return `<button class="card sl stag ${poster ? "poster" : "txt"}${e.v ? " vn" : ""}${e.x ? " x" : ""}${k === T && isPast(e) ? " past" : ""}" data-id="${esc(e.id)}" style="${catVars(e.cat)};--i:${Math.min(i, 14)}">
     <div class="media">
       ${poster ? `<img src="${esc(e.img)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ""}
       <span class="ms glyph" aria-hidden="true">${ICONS[e.cat]}</span>
@@ -1032,6 +1069,7 @@ function cardHTML(e, k, i) {
       <span class="tbig">${big}${!e.span && e.emin != null && e.emin > e.smin ? `<small>–${hm(e.emin)}</small>` : ""}</span>
     </div>
     <div class="body">
+      ${e.v ? `<img class="vwm" src="miejsca/${esc(e.v)}.svg" alt="" loading="lazy" aria-hidden="true">` : ""}
       ${rel}
       <h3>${esc(e.t)}</h3>
       ${e.loc ? `<div class="place"><span class="ms">location_on</span><span>${esc(e.loc)}</span></div>` : ""}
@@ -1520,8 +1558,9 @@ function downloadIcs(e) {
     "UID:" + e.id, "DTSTAMP:" + z(Date.now()),
     e.ad ? "DTSTART;VALUE=DATE:" + e.sk.replace(/-/g, "") : "DTSTART:" + z(e.s),
     e.ad ? "DTEND;VALUE=DATE:" + addDays(e.ek, 1).replace(/-/g, "") : (e.e ? "DTEND:" + z(e.e) : ""),
-    "SUMMARY:" + icsEsc(e.t), e.loc ? "LOCATION:" + icsEsc(e.loc) : "", e.d ? "DESCRIPTION:" + icsEsc(e.d) : "",
-    "URL:" + e.src[0][1], "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
+    "SUMMARY:" + icsEsc(e.t), e.loc ? "LOCATION:" + icsEsc(e.loc) : "",
+    "DESCRIPTION:" + icsEsc((e.d ? e.d + "\n\n" : "") + "Więcej: " + eventUrl(e)),
+    "URL:" + eventUrl(e), "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([ics], {type: "text/calendar"}));
   a.download = (e.t.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 40) || "wydarzenie") + ".ics";
@@ -2062,7 +2101,8 @@ function mapData() {
     byPt.get(k).evs.push(e);
   }
   const top = xs => { const n = {}; let best = null; for (const x of xs) if (x && (n[x] = (n[x] || 0) + 1) > (n[best] || 0)) best = x; return best; };
-  const places = [...byPt.values()].map(p => ({...p, cat: top(p.evs.map(e => e.cat)) || "inne",
+  const places = [...byPt.values()].map(p => ({...p, cat: top(p.evs.map(e => e.cat)) || "inne", v: top(p.evs.map(e => e.v)),
+    cats: Object.entries(p.evs.reduce((m, e) => (m[e.cat] = (m[e.cat] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]).map(([c]) => c),
     name: top(p.evs.map(e => e.loc)) || top(p.evs.map(e => e.town)) || "Miejsce"}));
   return {a, b, total: evs.length, noGeo: evs.filter(e => !e.geo).length, places};
 }
@@ -2074,14 +2114,18 @@ function showPlace(p, pin, d) {
   mapPins.forEach(m => m.getElement().firstChild.classList.toggle("on", m.getElement().firstChild === pin));
   const groups = new Map();  // a cinema's screenings of one film share a row with all their times
   for (const e of p.evs) { if (!groups.has(e.t)) groups.set(e.t, []); groups.get(e.t).push(e); }
-  mapCard.innerHTML = `<div class="mc-h"><span class="ms">location_on</span><div><b>${esc(p.name)}</b><small>${p.evs.length} ${plural(p.evs.length)}</small></div>
+  const vn = p.v && VENUES[p.v];
+  mapCard.innerHTML = `<div class="mc-h">${vn ? `<img class="mc-art" src="miejsca/${esc(p.v)}.svg" alt="">` : `<span class="ms">location_on</span>`}<div><b>${esc(vn ? vn.n : p.name)}</b><small>${p.evs.length} ${plural(p.evs.length)}</small></div>
     <button class="icon-btn sl" data-act="cardclose" aria-label="Zamknij"><span class="ms">close</span></button></div>` +
     [...groups].map(([t, list]) => `<div class="mc-ev" style="${catVars(list[0].cat)}"><span class="ms mc-i" aria-hidden="true">${ICONS[list[0].cat] || "event"}</span>
       <div><button class="mc-t" data-mid="${esc(list[0].id)}">${esc(t)}</button>
-      <div class="mc-times">${list.map(e => `<button data-mid="${esc(e.id)}">${esc(mapTimeLbl(e, d.a, d.b))}</button>`).join("")}</div></div></div>`).join("");
+      <div class="mc-times">${list.map(e => `<button data-mid="${esc(e.id)}">${esc(mapTimeLbl(e, d.a, d.b))}</button>`).join("")}</div></div></div>`).join("")
+    + (vn ? `<a class="mc-vlink" href="miejsce/${esc(p.v)}/"><span class="ms">location_city</span>Strona miejsca<span class="ms">arrow_forward</span></a>` : "");
   mapCard.hidden = false;
   mapCard.scrollTop = 0;
 }
+// From afar (zoom < 15) a building shows only a small count; its label comes back closer up or when chosen.
+function zoomClass() { if (map) document.getElementById("map").classList.toggle("zlo", map.getZoom() < 15); }
 function closePlace() { mapCard.hidden = true; mapPins.forEach(m => m.getElement().firstChild.classList.remove("on")); }
 function drawPins(d) {
   const ml = window.maplibregl;
@@ -2092,14 +2136,22 @@ function drawPins(d) {
   for (const p of [...d.places].sort((x, y) => x.evs.length - y.evs.length)) {
     const wrap = document.createElement("div"); wrap.className = "mpin";  // MapLibre positions the wrapper; the pin can scale
     const n = p.evs.length;
-    wrap.innerHTML = `<button class="pin" style="${catVars(p.cat)}" aria-label="${esc(p.name)}: ${n} ${plural(n)}" title="${esc(p.name)}">
+    const vn = p.v && VENUES[p.v];
+    wrap.innerHTML = vn
+      ? `<button class="vpin" style="${catVars(p.cat)}" aria-label="${esc(vn.n)}: ${n} ${plural(n)}" title="${esc(vn.n)}"><img src="miejsca/${esc(p.v)}.svg" alt="">`
+        + `<span class="vlab"><span class="ms" aria-hidden="true">${ICONS[p.cat] || "event"}</span>${esc(vn.s)}<b>${n}</b>`
+        + `${p.cats.length > 1 ? `<span class="dots">${p.cats.slice(1, 4).map(c => `<i style="background:var(--ka-${c})"></i>`).join("")}</span>` : ""}</span>`
+        + `<span class="vcnt">${n}</span></button>`
+      : `<button class="pin" style="${catVars(p.cat)}" aria-label="${esc(p.name)}: ${n} ${plural(n)}" title="${esc(p.name)}">
       <span class="ms" aria-hidden="true">${ICONS[p.cat] || "event"}</span>${n > 1 ? `<b>${n}</b>` : ""}</button>`;
+    if (vn) wrap.style.zIndex = 1;  // buildings above the plain pins
     wrap.firstChild.addEventListener("click", ev => { ev.stopPropagation(); showPlace(p, wrap.firstChild, d); });
-    mapPins.push(new ml.Marker({element: wrap, anchor: "center"}).setLngLat([p.geo[1], p.geo[0]]).addTo(map));
+    mapPins.push(new ml.Marker({element: wrap, anchor: vn ? "bottom" : "center"}).setLngLat([p.geo[1], p.geo[0]]).addTo(map));
     bounds.extend([p.geo[1], p.geo[0]]);
   }
   if (d.places.length) map.fitBounds(bounds, {padding: {top: 64, bottom: 64, left: 56, right: 56}, maxZoom: 14, duration: 0});
   else map.jumpTo({center: TARNOW, zoom: 9.5});
+  zoomClass();
 }
 async function openMap() {
   const d = mapData();
@@ -2123,6 +2175,7 @@ async function openMap() {
     map.addControl(new ml.NavigationControl({showCompass: false}), "top-right");
     map.addControl(new ml.AttributionControl({compact: true}), "bottom-right");
     map.on("click", closePlace);
+    map.on("zoom", zoomClass);
     map.on("style.load", tuneMap);
     map.once("load", () => { mapMsg.hidden = true; });
   } else syncMapStyle();

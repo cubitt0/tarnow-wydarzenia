@@ -22,6 +22,7 @@ from urllib.parse import quote, urlsplit
 from .models import CATEGORIES, TZ, Event
 from .pictures import is_svg
 from .series import is_long
+from .venues import BY_KEY, VENUES, Venue, match_venue
 
 SITE = "Wydarzenia Tarnów"
 DAYS = ["poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela"]
@@ -137,7 +138,7 @@ SHORT = {"koncerty": "Koncerty", "teatr": "Teatr i stand-up", "kino": "Kino", "s
 DAYS_SHORT = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"]
 # Google Fonts wants the icon names sorted.
 _ICON_NAMES = ",".join(sorted({*ICONS.values(), "calendar_month", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "event_available", "event_busy",
-                               "history", "local_activity", "location_on", "mail", "museum",
+                               "arrow_forward", "history", "local_activity", "location_city", "location_on", "mail", "museum",
                                "zoom_in", "zoom_out", "open_in_new", "redeem", "schedule",
                                "share"}))
 FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
@@ -363,7 +364,70 @@ footer a{color:var(--on-surface-var)}
 }
 @media (max-width:420px){.bar .btn{width:40px;padding:0}.bar .bt{display:none}}
 @media (max-width:380px){.grid{grid-template-columns:minmax(0,1fr)}}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:1ms!important}}"""
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:1ms!important}}
+/* Drawn venues (venues.py): grey building behind a card's text; the venue banner; map buttons; venue pages. */
+.card.vn .body{position:relative;overflow:hidden;flex:1 1 auto}
+.card.vn .body>:not(.vwm){position:relative}
+.card.vn .place{padding-right:64px}
+.card .vwm{position:absolute;right:-12px;bottom:-8px;width:128px;height:128px;opacity:.26;filter:grayscale(1) contrast(.85);pointer-events:none}
+.mpills{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.mpill{display:inline-flex;align-items:center;gap:8px;padding:7px 15px 7px 10px;border-radius:999px;background:var(--sec-c);color:var(--on-sec-c);
+  font-weight:650;font-size:13.5px;text-decoration:none;white-space:nowrap}
+.mpill:hover{background:var(--surface-c-highest)}
+.mpill img{height:20px;width:auto}
+.row .mpills{margin-top:6px}
+.vban{position:relative;display:flex;align-items:flex-end;min-height:210px;margin:0 0 20px;padding:20px 24px;border-radius:24px;overflow:hidden;
+  background:linear-gradient(180deg,#e4edf4 0%,#f3eee6 78%,#e6dfd2 78%,#e6dfd2 100%)}
+.vban .vtx{position:relative;z-index:1;max-width:60%;padding-bottom:4px}
+.vban .vlab{display:block;font:750 11.5px/1 var(--font);letter-spacing:1.4px;text-transform:uppercase;color:var(--on-surface-var);margin-bottom:8px}
+.vban h2{margin:0;font:800 20px/1.15 var(--font);font-stretch:90%}
+.vban .vaddr{color:var(--on-surface-var);margin:2px 0 2px}
+.vban .vart{position:absolute;right:18px;bottom:0;height:190px;width:auto}
+.vmore{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:8px 14px;border-radius:999px;background:var(--primary);color:var(--on-primary);
+  font-weight:700;font-size:13.5px;text-decoration:none}
+.vmore .ms{font-size:18px}
+.vhero{display:grid;grid-template-columns:280px 1fr;gap:32px;align-items:end;padding:26px 30px 0;border-radius:28px 28px 0 0;
+  background:linear-gradient(180deg,#e6eef4 0%,#f6f2ea 100%)}
+.vhero>img{width:280px;height:280px;margin-bottom:-6px}
+.vhero h1{margin:0;font:900 clamp(34px,5vw,52px)/1 var(--font);font-stretch:74%}
+.vhero .vmeta{display:flex;flex-wrap:wrap;gap:16px;color:var(--on-surface-var);margin:12px 0 4px}
+.vhero .vmeta span{display:inline-flex;align-items:center;gap:6px}
+.vhero .mpills{margin:8px 0 26px}
+.vlist{background:var(--surface-c-lowest);border-radius:0 0 28px 28px;padding:12px 30px 20px;box-shadow:var(--shadow-1)}
+.vli{display:grid;grid-template-columns:84px 1fr 64px auto;gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--surface-c-high);
+  color:inherit;text-decoration:none}
+.vli:last-child{border:0}
+.vli .d{font:850 28px/1 var(--font);font-stretch:78%}
+.vli .d small{display:block;font:700 11.5px/1.3 var(--font);color:var(--on-surface-var);text-transform:uppercase}
+.vli b{font-size:16px}
+.vli .h{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--on-surface-var);font-size:13px;margin-top:2px}
+.vli .h .ms{font-size:15px;color:var(--ka)}
+.vli .th{width:64px;height:48px;border-radius:10px;object-fit:cover;background:var(--ka)}
+.vnone{color:var(--on-surface-var);padding:12px 0}
+.vcredit{color:var(--on-surface-var);font-size:12px;margin:18px 0 8px}
+.otiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;margin:12px 0 8px}
+.otile{display:flex;flex-direction:column;gap:3px;padding:10px 10px 14px;border-radius:22px;border:1px solid var(--outline-var);
+  background:var(--surface-c-lowest);color:inherit;text-decoration:none;transition:transform .2s var(--ease),box-shadow .2s var(--ease)}
+.otile:hover{transform:translateY(-3px);box-shadow:var(--shadow-2)}
+.otile .art{display:grid;place-items:end center;aspect-ratio:1.2;border-radius:16px;overflow:hidden;margin-bottom:6px;
+  background:linear-gradient(180deg,#e6eef4 0%,#f6f2ea 100%)}
+.otile .art img{width:86%;margin-bottom:-3%}
+.otile b{font-size:15px;line-height:1.2;padding:0 4px}
+.otile small{color:var(--on-surface-var);font-size:12.5px;padding:0 4px}
+:root[data-theme="dark"] .card .vwm{filter:grayscale(1) invert(1) contrast(.8);opacity:.2}
+:root[data-theme="dark"] .vban{background:linear-gradient(180deg,#1d2733 0%,#2a2724 78%,#34302b 78%,#34302b 100%)}
+:root[data-theme="dark"] .vhero,:root[data-theme="dark"] .otile .art{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .card .vwm{filter:grayscale(1) invert(1) contrast(.8);opacity:.2}
+  :root:not([data-theme="light"]) .vban{background:linear-gradient(180deg,#1d2733 0%,#2a2724 78%,#34302b 78%,#34302b 100%)}
+  :root:not([data-theme="light"]) .vhero,:root:not([data-theme="light"]) .otile .art{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}}
+@media (max-width:760px) and (prefers-color-scheme:dark){:root:not([data-theme="light"]) .vban{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}}
+@media (max-width:760px){.vban{display:block;min-height:0;padding:14px 16px 16px;background:linear-gradient(180deg,#e4edf4 0%,#f3eee6 100%)}
+  .vban .vtx{max-width:none;padding:0}.vban .vlab,.vban h2,.vban .vaddr{padding-right:92px}.vban h2{font-size:18px}
+  .vban .vart{top:4px;right:6px;bottom:auto;height:88px}
+  :root[data-theme="dark"] .vban{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}
+  .vhero{grid-template-columns:1fr;padding:20px 18px 0}.vhero>img{width:200px;height:200px;margin:0 auto -6px;order:2}
+  .vlist{padding:8px 16px 16px}.vli{grid-template-columns:64px 1fr auto}.vli .th{display:none}}
+"""
 
 # The visitor's theme choice on the calendar (twc:theme), before anything is drawn.
 HEAD_JS = ('<script>try{const t=JSON.parse(localStorage.getItem("twc:theme"));'
@@ -508,6 +572,28 @@ def _ics_href(e: Event, url: str) -> str:
     return "data:text/calendar;charset=utf-8," + quote("\r\n".join(lines))
 
 
+def venue_of(e: Event) -> Venue | None:
+    """The drawn venue of an event: set by the pipeline; archived events (no field) are matched again."""
+    if e.venue:
+        return BY_KEY.get(e.venue)
+    return match_venue(e) if (e.location_name or e.address) else None
+
+
+def map_pills(q: str, lat: float | None, lon: float | None) -> str:
+    """Google Maps finds a venue by name, OpenStreetMap opens at the pin. Pill buttons with the apps' icons
+    (web/mapy: Google Maps icon, public domain; OpenStreetMap logo, Ken Vermette, CC BY-SA 3.0)."""
+    links = [f'<a class="mpill" href="https://www.google.com/maps/search/?api=1&amp;query={quote(q)}" rel="noopener">'
+             '<img src="/mapy/google.svg" alt="" width="14" height="20">Mapy Google</a>']
+    if lat is not None and lon is not None:
+        links.append(f'<a class="mpill" href="https://www.openstreetmap.org/?mlat={lat:.5f}&amp;mlon={lon:.5f}#map=17/{lat:.5f}/{lon:.5f}" '
+                     'rel="noopener"><img src="/mapy/openstreetmap.svg" alt="" width="20" height="20">OpenStreetMap</a>')
+    return f'<span class="mpills">{"".join(links)}</span>'
+
+
+def _plural(n: int) -> str:
+    return "wydarzenie" if n == 1 else "wydarzenia" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "wydarzeń"
+
+
 def _card(o: Event, p: str, dated: bool) -> str:
     """A poster card like the calendar's grid (cardHTML()): picture or colour block, time, title, place."""
     t = o.start.astimezone(TZ)
@@ -517,22 +603,26 @@ def _card(o: Event, p: str, dated: bool) -> str:
     img = (f'<img src="{escape(o.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" '
            f'onerror="this.parentNode.classList.remove(\'img\');this.remove()">') if o.image else ""
     place = o.location_line()
-    return (f'<a class="card" href="/{p}" style="{cat_vars(c)}"><div class="media{" img" if o.image else ""}">{img}'
+    v = venue_of(o)
+    return (f'<a class="card{" vn" if v else ""}" href="/{p}" style="{cat_vars(c)}"><div class="media{" img" if o.image else ""}">{img}'
             f'<span class="ms glyph" aria-hidden="true">{ICONS.get(c, "event")}</span>'
             f'<span class="lbl"><span class="ms f">{ICONS.get(c, "event")}</span>{escape(SHORT.get(c, "Inne"))}</span>'
             f'<span class="tbig">{day}{time}</span></div>'
-            f'<div class="body"><h3>{escape(o.title)}</h3>'
+            f'<div class="body">'
+            + (f'<img class="vwm" src="/miejsca/{v.key}.svg" alt="" loading="lazy">' if v else "")
+            + f'<h3>{escape(o.title)}</h3>'
             + (f'<div class="place"><span class="ms">location_on</span><span>{escape(place)}</span></div>' if place else "")
             + '</div></a>')
 
 
 def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]], *, screening: bool = False,
-               status: str | None = None) -> str:
+               status: str | None = None, venue_counts: dict[str, int] | None = None) -> str:
     """status PAST or GONE: an archived page; siblings are then upcoming events to go to instead."""
     from .pipeline import read_more, short_desc  # one cut-off rule for the calendar and these pages
 
     s = e.start.astimezone(TZ)
     place = e.location_line()
+    v = venue_of(e)
     cats = [CATEGORIES.get(c, c) for c in e.categories]
     title = f"{'[ODWOŁANE] ' if e.cancelled else ''}{e.title} – {s.day} {MONTHS[s.month - 1]} {s.year}" \
             f"{', ' + e.town if e.town else ''} | {SITE}"
@@ -540,7 +630,7 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     src = e.all_sources()
     url = f"{base}/{path}"
 
-    loc: dict = {"@type": "Place", "name": e.location_name or e.town or "Tarnów",
+    loc: dict = {"@type": "Place", "name": v.name if v else e.location_name or e.town or "Tarnów",
                  "address": {"@type": "PostalAddress", "addressLocality": e.town or "Tarnów",
                              "addressCountry": "PL", **({"streetAddress": e.address} if e.address else {})}}
     if e.lat is not None:
@@ -574,16 +664,20 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
         chips += '<span class="cat xb">Odwołane</span>'
 
     rows = [f'<div class="row"><span class="ms">schedule</span><div>{escape(when_text(e))}</div></div>']
-    if place:
+    if place and not v:  # a drawn venue gets its banner below instead
         # As on the calendar: a venue name finds the place card on Google Maps, a bare town our geocoded pin.
-        venue = e.location_name and e.location_name.strip() != (e.town or "").strip()
-        q = place if venue else f"{e.lat},{e.lon}" if e.lat is not None else place
-        links = [f'<a href="https://www.google.com/maps/search/?api=1&amp;query={quote(q)}" rel="noopener">Mapy Google</a>']
-        if e.lat is not None:
-            links.append(f'<a href="https://www.openstreetmap.org/?mlat={e.lat:.5f}&amp;mlon={e.lon:.5f}#map=17/{e.lat:.5f}/{e.lon:.5f}" '
-                         'rel="noopener">OpenStreetMap</a>')
+        named = e.location_name and e.location_name.strip() != (e.town or "").strip()
+        q = place if named else f"{e.lat},{e.lon}" if e.lat is not None else place
         rows.append(f'<div class="row"><span class="ms">location_on</span><div>{escape(place)}'
-                    f'<span class="sub">{" · ".join(links)}</span></div></div>')
+                    f'{map_pills(q, e.lat, e.lon)}</div></div>')
+    vban = ""
+    if v:
+        n = (venue_counts or {}).get(v.key, 0)
+        vban = (f'<section class="vban"><div class="vtx"><span class="vlab">Miejsce</span><h2>{escape(v.name)}</h2>'
+                f'<div class="vaddr">{escape(v.address)}</div>{map_pills(f"{v.name}, {v.address}", v.lat, v.lon)}'
+                f'<a class="vmore" href="/miejsce/{v.key}/"><span class="ms">calendar_month</span>Wszystkie wydarzenia tutaj'
+                f'{f" ({n})" if n else ""}<span class="ms">arrow_forward</span></a></div>'
+                f'<img class="vart" src="/miejsca/{v.key}.svg" alt="{escape(v.name)}" width="190" height="190"></section>')
     if e.price:
         free = ('<span class="free"><span class="ms">redeem</span>Bezpłatne</span>'
                 if _FREE.match(e.price.strip()) else "")
@@ -667,8 +761,9 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
 <div class="catrow">{chips}</div>
 <h1>{escape(e.title)}</h1>
 <div class="info">{"".join(rows)}</div>
-{note}{actions}
-{desc_html}
+{note}{desc_html}
+{actions}
+{vban}
 <h2 class="sec">Źródła<span class="cnt">{len(src)}</span><span class="line"></span></h2>
 <div class="srcs">{sources}</div>
 </div>
@@ -679,6 +774,46 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     hide = screening or status == GONE or (status == PAST and e.cancelled)
     return _page(base, path, title, desc, body, image=e.image, og_type="article",
                  ld=[crumbs] if status == GONE else [ld, crumbs], noindex=hide)
+
+
+def venue_page(base: str, v: Venue, items: list[tuple[Event, str]], counts: dict[str, int], screenings: int = 0) -> str:
+    """/miejsce/<key>/: the venue's drawing, address and map buttons, its upcoming events as a list,
+    the other drawn venues as tiles."""
+    path = f"miejsce/{v.key}/"
+    n = len(items)
+
+    def li(e: Event, p: str) -> str:
+        t, c = e.start.astimezone(TZ), (e.categories[0] if e.categories else "inne")
+        thumb = (f'<img class="th" src="{escape(e.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" '
+                 f'onerror="this.remove()">') if e.image else '<span class="th"></span>'
+        return (f'<a class="vli" href="/{p}" style="{cat_vars(c)}"><span class="d">{t.day}<small>{DAYS_SHORT[t.weekday()]} · '
+                f'{MONTHS[t.month - 1][:3]}</small></span><span><b>{escape(e.title)}</b><span class="h">'
+                f'{"cały dzień" if e.all_day else f"{t:%H:%M}"} · <span class="ms f">{ICONS.get(c, "event")}</span>'
+                f'{escape(SHORT.get(c, "Inne"))}{" · " + escape(e.price) if e.price else ""}</span></span>{thumb}'
+                '<span class="ms">chevron_right</span></a>')
+
+    rows = "".join(li(e, p) for e, p in items) or '<p class="vnone">Na razie nie ma tu zapowiedzianych wydarzeń.</p>'
+    if screenings:
+        rows += f'<p class="vnone">Do tego {screenings} seansów kina – w kalendarzu, w zakładce Kino.</p>'
+    tiles = "".join(
+        f'<a class="otile" href="/miejsce/{o.key}/"><span class="art"><img src="/miejsca/{o.key}.svg" alt="" loading="lazy"></span>'
+        f'<b>{escape(o.name)}</b><small>{f"{counts[o.key]} {_plural(counts[o.key])}" if counts.get(o.key) else "brak zapowiedzi"}</small></a>'
+        for o in VENUES if o.key != v.key)
+    body = f"""<nav class="crumbs" aria-label="Okruszki"><a href="/">Kalendarz</a><span class="ms" aria-hidden="true">chevron_right</span><span>Miejsca</span><span class="ms" aria-hidden="true">chevron_right</span><span>{escape(v.short)}</span></nav>
+<section class="vhero"><img src="/miejsca/{v.key}.svg" alt="{escape(v.name)}" width="280" height="280"><div>
+<h1>{escape(v.name)}</h1>
+<div class="vmeta"><span><span class="ms">location_on</span>{escape(v.address)}</span><span><span class="ms">calendar_month</span>{n} {_plural(n)} w kalendarzu</span></div>
+{map_pills(f"{v.name}, {v.address}", v.lat, v.lon)}</div></section>
+<div class="vlist"><h2 class="sec">Najbliższe<span class="cnt">{n}</span><span class="line"></span></h2>{rows}</div>
+<section class="more-sec"><h2 class="sec">Inne miejsca<span class="line"></span></h2><div class="otiles">{tiles}</div></section>
+<p class="vcredit">Rysunek: {"na podstawie zdjęcia – " + escape(v.credit) if v.credit else "własny, na podstawie zdjęć budynku"}.
+Ikona OpenStreetMap: Ken Vermette, CC BY-SA 3.0.</p>"""
+    ld = {"@context": "https://schema.org", "@type": "Place", "name": v.name, "url": f"{base}/{path}",
+          "address": {"@type": "PostalAddress", "streetAddress": v.address.rsplit(", ", 1)[0], "addressLocality": "Tarnów",
+                      "addressCountry": "PL"},
+          "geo": {"@type": "GeoCoordinates", "latitude": v.lat, "longitude": v.lon}}
+    desc = f"{v.name}, {v.address}: " + (f"{n} {_plural(n)} w kalendarzu" if n else "wydarzenia w Tarnowie") + "."
+    return _page(base, path, f"{v.name} – wydarzenia | {SITE}", desc, body, image=f"{base}/miejsca/{v.key}.svg", ld=[ld])
 
 
 def pics_controls(n: int) -> str:
@@ -749,6 +884,10 @@ def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived
     by_day: dict = {}
     for e in upcoming:
         by_day.setdefault(e.day, []).append(e)
+    venue_counts: dict[str, int] = {}
+    for e in upcoming:
+        if e.venue:
+            venue_counts[e.venue] = venue_counts.get(e.venue, 0) + 1
 
     def write(path: str, html: str) -> None:
         f = out / path / "index.html"
@@ -756,13 +895,15 @@ def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived
         f.write_text(html, encoding="utf-8")
 
     for e in upcoming:
-        write(paths[e.uid], event_page(base, e, paths[e.uid], [(o, paths[o.uid]) for o in by_day[e.day] if o.uid != e.uid]))
+        write(paths[e.uid], event_page(base, e, paths[e.uid], [(o, paths[o.uid]) for o in by_day[e.day] if o.uid != e.uid],
+                                       venue_counts=venue_counts))
     for e, rec in kept:
         if rec["gone"] or (e.end or e.start) < now:
             write(rec["path"], event_page(base, e, rec["path"], related(e, upcoming, paths),
-                                          status=GONE if rec["gone"] else PAST))
+                                          status=GONE if rec["gone"] else PAST, venue_counts=venue_counts))
         else:  # not listed today, but its source could not be read: the page stays as it was
-            write(rec["path"], event_page(base, e, rec["path"], [(o, paths[o.uid]) for o in by_day.get(e.day, [])]))
+            write(rec["path"], event_page(base, e, rec["path"], [(o, paths[o.uid]) for o in by_day.get(e.day, [])],
+                                          venue_counts=venue_counts))
     pages = {*paths.values(), *show_paths.values(), *(r["path"] for _, r in kept)}
     for uid, rec in archived.items():
         for old in rec.get("old", []):
@@ -777,8 +918,13 @@ def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived
                         key=lambda o: (o.location_name != e.location_name, o.start))
         f = out / show_paths[e.uid] / "index.html"
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(event_page(base, e, show_paths[e.uid], [(o, show_paths[o.uid]) for o in others], screening=True),
-                     encoding="utf-8")
+        f.write_text(event_page(base, e, show_paths[e.uid], [(o, show_paths[o.uid]) for o in others], screening=True,
+                                venue_counts=venue_counts), encoding="utf-8")
+    # A page per drawn venue (venues.py) with its upcoming events; screenings are only counted.
+    shutil.rmtree(out / "miejsce", ignore_errors=True)
+    for v in VENUES:
+        items = [(e, paths[e.uid]) for e in upcoming if e.venue == v.key]
+        write(f"miejsce/{v.key}", venue_page(base, v, items, venue_counts, sum(1 for e in shows if e.venue == v.key)))
     shutil.rmtree(out / "wydarzenia", ignore_errors=True)  # the old day-by-day list page, now gone
     (out / "404.html").write_text(_page(base, "404.html", f"Nie znaleziono | {SITE}", "Nie znaleziono strony.",
                                         NOT_FOUND, noindex=True), encoding="utf-8")
@@ -786,6 +932,7 @@ def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived
     today = now.date().isoformat()
     urls = [(f"{base}/", today, "daily", "1.0"), (f"{base}/zrodla.html", today, "weekly", "0.3")]
     urls += [(f"{base}/{paths[e.uid]}", None, None, "0.6") for e in upcoming]
+    urls += [(f"{base}/miejsce/{v.key}/", today, "daily", "0.5") for v in VENUES]
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
              '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for loc, mod, freq, prio in urls:

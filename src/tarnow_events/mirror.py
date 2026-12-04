@@ -47,7 +47,8 @@ MAX_DOWNLOADS = 1200  # per build; the first build copies the whole calendar and
 WORKERS = 6
 _NAME = re.compile(r"[0-9a-f]{20}\.webp")
 # An SVG poster: the Tarnów library uploads each one as an Inkscape file wrapping a JPEG.
-_EMBEDDED = re.compile(rb"data:image/(?:png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=\s]+)")
+# Inkscape breaks the base64 into lines with XML entities ("...AAAE&#10;..."): those are part of it.
+_EMBEDDED = re.compile(rb"data:image/(?:png|jpe?g|webp|gif);base64,((?:[A-Za-z0-9+/=\s]|&#(?:10|13|x[aAdD]);)+)")
 _ACCEPT = {"Accept": "image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8,*/*;q=0.5"}
 
 
@@ -59,7 +60,7 @@ def encode(data: bytes) -> bytes:
     """The picture as WebP, at most MAX_SIDE px on its longer side, upright. An SVG gives its largest
     embedded picture; anything else that is not a picture raises."""
     if data.lstrip()[:1] == b"<":
-        pics = [base64.b64decode(re.sub(rb"\s", b"", m)) for m in _EMBEDDED.findall(data)]
+        pics = [base64.b64decode(re.sub(rb"\s|&#\w+;", b"", m)) for m in _EMBEDDED.findall(data)]
         if not pics:
             raise ValueError("SVG without an embedded picture")
         data = max(pics, key=len)
@@ -94,7 +95,7 @@ def _fetch(url: str) -> bytes:
     page, _, fragment = url.partition("#")
     for payload in _EMBEDDED.findall(_download(page)):
         if fragment.endswith(embedded_hash(payload)):
-            return base64.b64decode(re.sub(rb"\s", b"", payload))
+            return base64.b64decode(re.sub(rb"\s|&#\w+;", b"", payload))
     raise ValueError("the inline picture is no longer on the page")
 
 
