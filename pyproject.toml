@@ -31,7 +31,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-tarnow_events = ["web/*.html", "web/*.svg", "web/*.ico", "web/*.png", "web/ikony/*.png", "web/miejsca/*.svg", "web/mapy/*.svg"]
+tarnow_events = ["web/*.html", "web/*.svg", "web/*.ico", "web/*.png", "web/ikony/*.png", "web/miejsca/*.svg", "web/miejsca/rodzaj/*.svg", "web/mapy/*.svg"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

@@ -70,6 +70,8 @@ KNOWN_TOWNS: dict[str, tuple[float, float]] = {
     "nieciecza": (50.1560, 20.8490),
     "solec-zdroj": (50.3630, 20.8880),
     "dabrowa tarnowska": (50.1747, 20.9866),
+    # Another Szymbark, in Kashubia, is what the geocoder returns for the bare name: ours has the skansen.
+    "szymbark": (49.6277, 21.1084),
 }
 
 

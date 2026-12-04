@@ -52,6 +52,13 @@ def norm_url(url: str) -> str:
     return u.rstrip("/")
 
 
+def link_key(url: str) -> str:
+    """One key per page people open: a Facebook event's /events/<place>/<name>/<id>/ (it.tarnow's links) and
+    /events/<id>/ are the same event."""
+    m = FB_EVENT.search(url)
+    return f"facebook.com/events/{m.group(1)}" if m else norm_url(url)
+
+
 def titles_match(a: str, b: str) -> bool:
     na, nb = norm_title(a), norm_title(b)
     if not na or not nb:
@@ -103,11 +110,14 @@ def same_event(a: Event, b: Event) -> bool:
 def same_place(a: Event, b: Event) -> bool:
     if None not in (a.lat, a.lon, b.lat, b.lon):
         if haversine_km(a.lat, a.lon, b.lat, b.lon) > PLACE_TOLERANCE_KM:
-            # Coordinates may be just the town centre; only trust them if the towns differ too.
+            # Coordinates may be just the town centre; only trust them if the towns differ too, or if
+            # neither is a town centre (two malls in Tarnów, 4 km apart, are two places).
             ta, tb = norm_town(a.town), norm_town(b.town)
             if ta and tb and ta != tb:
                 return False
             if not (ta and tb):
+                return False
+            if not _at_town_centre(a.lat, a.lon) and not _at_town_centre(b.lat, b.lon):
                 return False
     else:
         ta, tb = norm_town(a.town), norm_town(b.town)
@@ -185,6 +195,10 @@ def _stems(title: str) -> set[str]:
     return {w[:6] for w in norm_title(title).split() if len(w) >= 5 and w not in SPAN_GENERIC and not w.startswith("tarnow")}
 
 
+# Days every venue celebrates: on one date "Mikołajki" in two titles is two shops' offers, not one event.
+SEASONAL_STEMS = {"mikola", "andrze", "sylwes", "wigili", "walent", "hallow", "karnaw", "ostatk"}
+
+
 def _first_last(e: Event) -> tuple:
     first = e.start.astimezone(TZ).date()
     return first, max(first, (e.end or e.start).astimezone(TZ).date())
@@ -208,7 +222,7 @@ def same_span(a: Event, b: Event) -> bool:
         return fuzz.token_set_ratio(norm_title(a.title), norm_title(b.title)) >= SPAN_SAME_SOURCE_MIN
     if af > bl or bf > al or not same_place(a, b):
         return False
-    if not _stems(a.title) & _stems(b.title):
+    if not (_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS:
         return False
     return fuzz.token_set_ratio(norm_title(a.title), norm_title(b.title)) >= SPAN_TITLE_MIN
 
@@ -288,10 +302,14 @@ def merge(cluster: list[Event]) -> Event:
     seen: set[str] = set()
     for e in cluster:
         for r in e.all_sources():
-            k = norm_url(r.url)
+            k = link_key(r.url)
             if k not in seen:
                 seen.add(k)
                 refs.append(r)
+            elif len(r.url) < len(next(x.url for x in refs if link_key(x.url) == k)):
+                # The same Facebook event linked twice: the short /events/<id>/ stays.
+                i = next(i for i, x in enumerate(refs) if link_key(x.url) == k)
+                refs[i] = SourceRef(refs[i].source_id, refs[i].source_name, r.url)
     primary.sources = refs
     primary.in_main = any(e.in_main for e in cluster)
     primary.cancelled = primary.cancelled or any(e.cancelled and e.priority >= primary.priority for e in cluster)
@@ -305,8 +323,42 @@ def member_key(e: Event) -> str:
     return hashlib.sha1(raw.encode()).hexdigest()
 
 
+SAME_PAGE_DAYS = 7
+
+
+def merge_same_page(events: list[Event]) -> list[Event]:
+    """Events from different sources whose own link is one event page are one event, even when their days
+    differ: a weekly round-up ("Halo tu weekend") files the GKPS match under "Sobota (6 grudnia)", the event's
+    own page (which the round-up links and the portal's event feed reads) says 5.12, 18:00. The higher
+    priority keeps its date. A page one source gives to several events is a listing or an article, not an
+    event's page, and is left alone."""
+    per_source: dict[tuple[str, str], int] = defaultdict(int)
+    by_page: dict[str, list[Event]] = defaultdict(list)
+    for e in events:
+        if e.in_main:
+            k = link_key(e.source.url)
+            per_source[(k, e.source.source_id)] += 1
+            by_page[k].append(e)
+    gone: set[int] = set()
+    for k, group in by_page.items():
+        group = [e for e in group if per_source[(k, e.source.source_id)] == 1]
+        if len({e.source.source_id for e in group}) < 2:
+            continue
+        group.sort(key=lambda e: (e.priority, _richness(e)), reverse=True)
+        head = group[0]
+        members = [head] + [e for e in group[1:] if titles_match(head.title, e.title)
+                            and abs((e.start - head.start).days) <= SAME_PAGE_DAYS]
+        if len(members) < 2:
+            continue
+        log.info("merged by event page: %s", " + ".join(f"{m.title[:40]!r} ({m.source.source_id})" for m in members))
+        merge(members)
+        gone.update(id(m) for m in members[1:])
+    return [e for e in events if id(e) not in gone]
+
+
 def deduplicate(events: list[Event], uid_state: dict[str, str]) -> list[Event]:
     """Returns merged events with stable UIDs. `uid_state` (member key → uid) is updated in place."""
+    events = merge_same_page(events)
     by_day: dict = defaultdict(list)
     for e in events:
         by_day[e.day].append(e)

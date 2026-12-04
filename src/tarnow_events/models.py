@@ -71,6 +71,8 @@ class Event:
     # source asks for it (read_more: always). The page then links "Czytaj dalej" to the main source.
     desc_more: bool = False
     venue: str | None = None  # a drawn Tarnów venue (venues.py), its key
+    # How big the event is, 0-10 (size.py; X-WIELKOSC in the feeds, "size" in events.json). Not priority.
+    size: float | None = None
 
     @property
     def day(self) -> date:

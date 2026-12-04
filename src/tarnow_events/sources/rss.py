@@ -153,6 +153,7 @@ class RssSource(Source):
                 continue
             seen.add(ident)
             url = self._article_url(item, articles)
+            url = self._own_page(item, url) or url
             ev = self.make_event(
                 title=item.get("title"),
                 start=item.get("start"),
@@ -185,7 +186,7 @@ class RssSource(Source):
                 body = e.get("content")[0].get("value", body)
             text = norm_title(clean_text(body) or "")[:20000]
             seen = store.get(link, [None, None, now])[2]
-            store[link] = [clean_text(e.get("title")) or "", text, seen, feed_picture(e, link)]
+            store[link] = [clean_text(e.get("title")) or "", text, seen, feed_picture(e, link), article_links(body, link)]
         store = {k: v for k, v in store.items() if now - v[2] < ARTICLE_DAYS * 86400}
         path.write_text(json.dumps(store, ensure_ascii=False))
         # The item's own picture, for the events read from it. One that 3+ articles share is the site's default.
@@ -193,6 +194,7 @@ class RssSource(Source):
         pics = {link: v[3] for link, v in store.items() if len(v) > 3 and v[3] and not logo_like(v[3], declared=True)}
         uses = Counter(pics.values())
         self._pictures = {link: p for link, p in pics.items() if uses[p] < LOGO_REPEATS}
+        self._links = {link: v[4] for link, v in store.items() if len(v) > 4 and v[4]}
         return [(v[0], link, v[1], v[2]) for link, v in store.items()]
 
     def _article_url(self, item: dict, articles: list[tuple[str, str, str, float]]) -> str | None:
@@ -215,6 +217,37 @@ class RssSource(Source):
             if mentions:
                 return max(mentions)[1]
         return url
+
+    def _own_page(self, item: dict, article: str | None) -> str | None:
+        """A round-up article ("Halo tu weekend") links each event it lists to the event's own page: that page
+        (its poster, its hour) is the event's link, not the article."""
+        links = getattr(self, "_links", {}).get(article or "")
+        want = norm_title(item.get("title") or "")
+        if not links or not want:
+            return None
+        scored = sorted(((fuzz.token_set_ratio(want, norm_title(text)), href) for text, href in links), reverse=True)
+        best, href = scored[0]
+        if best < OWN_PAGE_MATCH or (len(scored) > 1 and scored[1][0] == best and scored[1][1] != href):
+            return None
+        return href
+
+
+OWN_PAGE_MATCH = 85
+
+
+def article_links(html: str, page: str) -> list[list[str]]:
+    """[headline, url] of the links in an article's text, the portal's " | zapowiedzi wydarzeń - …" suffix
+    dropped: the pages of the events a round-up lists."""
+    if not html or "<a" not in html:
+        return []
+    out: list[list[str]] = []
+    for a in HTMLParser(html).css("a[href]"):
+        href = absolutize(a.attributes.get("href"), page)
+        text = " ".join(a.text().split()).split(" | ")[0].strip()
+        if href and href.startswith("http") and href.split("#")[0] != page and len(text) >= 8 \
+                and not is_machine_url(href) and [text, href] not in out:
+            out.append([text, href])
+    return out[:80]
 
 
 def _html_links_feed(html: str, base: str, follow: str):

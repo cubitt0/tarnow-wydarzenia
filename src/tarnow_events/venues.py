@@ -32,6 +32,8 @@ class Venue:
     not_names: str = ""                      # a location that also says this is another building
     near_m: int = 0                          # match by coordinates alone within this distance (0: never)
     credit: str = ""                         # the photo the drawing follows (shown on the venue's page)
+    big: bool = False                        # a large hall or stage: its events are big ones (size.py)
+    small_rooms: str = ""                    # ...except in these rooms of the building (regex, normalised)
 
 
 VENUES: tuple[Venue, ...] = (
@@ -40,9 +42,10 @@ VENUES: tuple[Venue, ...] = (
     Venue("teatr", "Teatr im. Ludwika Solskiego", "Teatr", "ul. Mickiewicza 4, Tarnów", 50.01581, 20.98735,
           names=r"\bteatr\b.*\bsolskiego\b", streets=(("mickiewicza", "4"),), near_m=30, credit="Wikimedia Commons, CC BY-SA 4.0"),
     Venue("csm", "Centrum Sztuki Mościce", "CSM", "ul. Traugutta 1, Tarnów", 50.00941, 20.92585,
-          names=r"centrum sztuki moscice|\bcsm\b|kino millenium|\bfilia nr 8\b", streets=(("traugutta", "1"),), near_m=60, credit="Przemysław Sroka, Wikimedia Commons, CC0"),
+          names=r"centrum sztuki moscice|\bcsm\b|kino millenium|\bfilia nr 8\b", streets=(("traugutta", "1"),), near_m=60, credit="Przemysław Sroka, Wikimedia Commons, CC0",
+          big=True, small_rooms=r"kino millen+ium|\bfilia\b|bibliotek|\bmbp\b|kameraln|galeri|foyer|\bhol\b"),
     Venue("arena", "Arena Jaskółka", "Arena Jaskółka", "ul. Traugutta 3B, Tarnów", 50.00907, 20.92941,
-          names=r"jaskolk", streets=(("traugutta", "3b"),), near_m=50, credit="Arena Tarnów, Wikimedia Commons, CC BY-SA 4.0"),
+          names=r"jaskolk", streets=(("traugutta", "3b"),), near_m=50, credit="Arena Tarnów, Wikimedia Commons, CC BY-SA 4.0", big=True),
     Venue("akademia", "Akademia Tarnowska", "Akademia Tarnowska", "ul. Mickiewicza 8, Tarnów", 50.01682, 20.99064,
           names=r"akademi[aie]j? tarnowsk", streets=(("mickiewicza", "8"),), near_m=40, credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
     Venue("kino-marzenie", "Kino Marzenie", "Kino Marzenie", "ul. Staszica 4, Tarnów", 50.01180, 20.98335,
@@ -52,7 +55,7 @@ VENUES: tuple[Venue, ...] = (
     Venue("tarnovia", "Galeria Tarnovia – Multikino", "Multikino", "ul. Krakowska 149, Tarnów", 50.00085, 20.95737,
           names=r"tarnovia|multikino", streets=(("krakowska", "149"),), near_m=90, credit="KGGucwa, Wikimedia Commons, CC BY-SA 3.0"),
     Venue("amfiteatr", "Amfiteatr Letni", "Amfiteatr", "ul. Kopernika, Tarnów", 50.01338, 20.98502,
-          names=r"\bamfiteatr", credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
+          names=r"\bamfiteatr", credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0", big=True),
     Venue("katedra", "Bazylika katedralna", "Katedra", "pl. Katedralny, Tarnów", 50.01306, 20.98714,
           names=r"\bkatedra\b|bazylika katedraln", not_names=r"muzeum", credit="Marcin Konsek i Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
     Venue("dworzec", "Galeria „Panorama” – Dworzec PKP", "Dworzec / Panorama", "pl. Dworcowy 4, Tarnów", 50.00567, 20.97426,
@@ -75,6 +78,29 @@ VENUES: tuple[Venue, ...] = (
           names=r"centrum edukacji o pamieci|\brcep\b", not_names=r"weteryn|zwierzat", streets=(("moscickiego", "27a"),)),
 )
 BY_KEY = {v.key: v for v in VENUES}
+
+
+@dataclass(frozen=True)
+class BigPlace:
+    """A large hall, arena or open-air stage with no drawing (size.py). Matched like a Venue: a name on the
+    normalised location text, or the exact street and house number."""
+    name: str
+    names: str = ""
+    streets: tuple[tuple[str, str], ...] = ()
+    not_names: str = ""
+    tarnow: bool = False  # only in Tarnów (the address exists elsewhere too)
+
+
+BIG_PLACES: tuple[BigPlace, ...] = (
+    # "Hala widowiskowo-sportowa Pałacu Młodzieży", "Hala Gumniska", "hala Pałacu Młodzieży, ul. Gumniska 28".
+    BigPlace("Hala widowiskowo-sportowa Pałacu Młodzieży (Hala Gumniska)", names=r"\bhal\w*\b.{0,40}\b(palac\w* mlodziezy|gumnisk)",
+             streets=(("gumniska", "28"),), tarnow=True),
+    BigPlace("Stadion Miejski w Tarnowie (Unia Tarnów)", streets=(("zbylitowska", "3"),), tarnow=True),
+    # The kind of building, anywhere: a town's sports arena (Mielec), an amphitheatre, a stadium.
+    BigPlace("hala widowiskowo-sportowa", names=r"\bhal\w* (widowiskowo sportow|sportowo widowiskow)"),
+    BigPlace("amfiteatr", names=r"\bamfiteatr"),
+    BigPlace("stadion", names=r"\bstadion", not_names=r"\b(lks|luks|gks|uks|szkoln\w*)\b"),
+)
 
 # "ul.", "ulica Romualda", "al.", "pl." ... before a street; a house number with an optional letter ("8 a", "3B").
 _PREFIX = re.compile(r"\b(ul|ulica|al|aleja|aleje|os|osiedle|pl|plac)\b\.?\s*")
@@ -125,6 +151,22 @@ def match_venue(ev: Event) -> Venue | None:
     near = [(v, _km(ev.lat, ev.lon, v.lat, v.lon) * 1000) for v in VENUES if v.near_m]
     v, dist = min(near, key=lambda x: x[1])
     return v if dist <= v.near_m else None
+
+
+def is_big_venue(ev: Event) -> bool:
+    """A large hall, arena or stage: a drawn venue marked big (CSM except its cinema and small rooms, Arena
+    Jaskółka, the Amfiteatr), or one of BIG_PLACES. Needs ev.venue set (assign_venues)."""
+    text = norm(", ".join(p for p in (ev.location_name, ev.address) if p))
+    v = BY_KEY.get(ev.venue or "")
+    if v:
+        return v.big and not (v.small_rooms and re.search(v.small_rooms, text))
+    found = addresses(text)
+    for p in BIG_PLACES:
+        if (p.tarnow and not _in_tarnow(ev, text)) or (p.not_names and re.search(p.not_names, text)):
+            continue
+        if (p.names and re.search(p.names, text)) or set(p.streets) & found:
+            return True
+    return False
 
 
 def assign_venues(events: list[Event]) -> int:

@@ -79,7 +79,10 @@ def resolve_pairs(cats: list[str], text: str, trusted: set[str]) -> list[str]:
 JUNK = re.compile(
     r"(?:^|\W)(sesj[aie] rady|komisj[aiey]|posiedzeni|wybory do|black ?week|black ?friday|rabat|promocj|wyprzedaz"
     r"|-\d{2}%|wylaczeni[ae] pradu|przerwa w dostawie|zamkniecie drogi|utrudnieni|wypadek|potracon|uderzyl"
-    r"|przed sadem|dyzur|przetarg|nabor|rekrutacj|godziny otwarcia|na snieg)"
+    r"|przed sadem|dyzur|przetarg|nabor|rekrutacj|godziny otwarcia|na snieg"
+    # Collections and campaigns that run for months: something to join, not an event to attend.
+    r"|zbiork\w* (butelek|odziezy|makulatury|nakretek|elektrosmieci)|zbieramy butelki|butelkowa akcja"
+    r"|oddaj stary telefon|kampani\w* (edukacyjn|informacyjn|spoleczn))"
 )
 
 

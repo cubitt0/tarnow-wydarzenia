@@ -25,9 +25,12 @@ from urllib.parse import unquote, urljoin, urlparse
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from unidecode import unidecode
 
+import httpx
+
 from . import http
+from .dedup import link_key
 from .geo import canonical_town, norm_town, town_in_text
-from .models import Event
+from .models import Event, SourceRef
 from .pictures import embedded_ref, logo_like, same_picture
 from .sources.base import is_machine_url
 from .sources.jsonld import extract_jsonld_events
@@ -50,7 +53,8 @@ def event_key(page: str) -> str:
 
 
 ARTICLE_TYPES = {"Article", "BlogPosting", "NewsArticle", "WebPage", "ImageObject"}
-PAGE_VERSION = 4  # bump when page_image() learns something: pages read before are read again for a picture
+PAGE_VERSION = 5  # bump when page_image() learns something: pages read before are read again for a picture
+# 5: a page that answers 404/410 is marked gone ("g") and the event links its source's listing instead.
 
 
 def tidy_gallery(ev: Event) -> None:
@@ -222,6 +226,7 @@ def page_hints(html: str) -> dict:
     return {"h": time_candidates(text, bare=False), "f": says_free(text), "n": heading[:200],
             "p": stated_place(html)}
 
+
 # The place an event's page names under a label, for events whose source names none: the diocese's listing
 # gives only the course's title, its page says "Miejsce rozpoczęcia wydarzenia: Oratorium św. Kingi,
 # pl. św. Kingi 9, 32-700 Bochnia". Only a paragraph or list item that starts with the label counts.
@@ -255,7 +260,6 @@ def stated_place(html: str) -> list[str | None] | None:
         if m and (place := parse_place(m.group(1))):
             return place
     return None
-
 
 
 # Full description from an event's page, for sources that send only its start (sources.yaml: full_text).
@@ -304,11 +308,30 @@ def about(ev: Event, heading: str | None) -> bool:
     return bool(heading) and bool(_stems(ev.title) & _stems(heading))
 
 
+def drop_dead_links(ev: Event, dead: set[str], homes: dict[str, str]) -> bool:
+    """An event page that is gone (the diocese's listing still links courses it removed) is not shown: the
+    event keeps its other links, or, with none left, links its source's listing page. True if changed."""
+    refs = ev.all_sources()
+    if not any(r.url in dead for r in refs):
+        return False
+    new = [r for r in refs if r.url not in dead]
+    if not new:
+        for r in refs:
+            home = homes.get(r.source_id)
+            ref = SourceRef(r.source_id, r.source_name, home) if home else r
+            if all(link_key(ref.url) != link_key(x.url) for x in new):
+                new.append(ref)
+    ev.sources, ev.source = new, new[0]
+    return True
+
+
 def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], max_fetches: int = 250,
-                  max_checks: int = 400, full_text: dict | None = None) -> dict:
+                  max_checks: int = 400, full_text: dict | None = None, homes: dict[str, str] | None = None) -> dict:
     """Fill ev.image and ev.tickets from the events' pages, and complete cut descriptions of the sources in
-    full_text ({source id: spec of full_text()}).
-    Cache entry: {i: image, t: fetched at, k: ticket links, v: image last seen alive, d: full description}."""
+    full_text ({source id: spec of full_text()}). Links to pages that are gone are replaced (drop_dead_links;
+    homes: {source id: its listing page}).
+    Cache entry: {i: image, t: fetched at, k: ticket links, v: image last seen alive, d: full description,
+    g: the page answered 404/410}."""
     full_text = full_text or {}
     path = cache_dir / "images.json"
     try:
@@ -424,6 +447,10 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             return page, {"i": page_image(html, page), "t": now, "k": page_ticket_candidates(html, page),
                           "pv": PAGE_VERSION, **page_hints(html), **desc, **({"c": several} if len(several) > 1 else {})}
         except Exception as e:
+            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (404, 410) \
+                    and not http._on_proxied_host(page):
+                log.info("images: %s is gone (%s)", page, e.response.status_code)
+                return page, {"i": None, "t": now, "k": [], "pv": PAGE_VERSION, "g": 1}
             # Sites that refuse GitHub's IPs (proxied sources) land here: their pictures must come from the feed.
             log.info("images: cannot read %s: %s", page, e)
             old = cache.get(page, {})
@@ -435,6 +462,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             cache[page] = entry
             if entry["i"]:
                 per_host[urlparse(page).hostname or ""][entry["i"]].add(event_key(page))
+
+    dead = {page for page, entry in cache.items() if entry.get("g")}
+    dead_links = sum(drop_dead_links(ev, dead, homes or {}) for ev in events)
 
     filled = found = timed = free_entry = placed = 0
     for ev in events:
@@ -487,7 +517,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 break
     path.write_text(json.dumps(cache))
     return {"image_pages_fetched": len(todo), "images_filled": filled, "dead_images": dead_images,
-            "descriptions_from_pages": completed,
+            "descriptions_from_pages": completed, "dead_links": dead_links,
             "tickets_from_sources": free, "tickets_from_pages": found, "times_from_pages": timed,
             "free_from_pages": free_entry, "places_from_pages": placed}
 

@@ -477,6 +477,74 @@ dialog:focus,dialog:focus-visible,.sheet:focus{outline:none}
 .info>div{min-width:0;overflow-wrap:anywhere}
 .info .sub{color:var(--on-surface-var);font-size:12.5px}
 .info a{color:var(--on-surface);text-decoration-color:var(--outline);text-underline-offset:3px;font-weight:600}
+/* BOXES-CSS-START: the event's "Kiedy" and "Miejsce" boxes, in the event sheet and on the event pages (seo.py). */
+.wbox{display:flex;align-items:center;gap:14px;margin:16px 0 14px;padding:12px 16px 12px 12px;border-radius:22px;background:var(--surface-c);color:var(--on-surface)}
+.wtiles{display:flex;align-items:center;gap:4px;flex:none}
+.wtile{display:flex;flex-direction:column;align-items:center;justify-content:center;width:58px;height:66px;border-radius:15px;background:var(--ka);color:var(--koa)}
+.wtile span{font:750 10.5px/1 var(--font);letter-spacing:1.2px;text-transform:uppercase;opacity:.9}
+.wtile b{font:850 27px/1 var(--font);font-stretch:85%;margin:4px 0 3px}
+.warr{color:var(--on-surface-var);font-size:18px}
+.wtx{flex:1;min-width:0}
+.wtime{font:800 23px/1.1 var(--font);font-stretch:88%;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.wdate{color:var(--on-surface-var);font-size:13.5px;margin-top:3px}
+.wrel{flex:none;align-self:flex-start;font:750 12px/1 var(--font);padding:6px 10px;border-radius:999px;background:var(--k);color:var(--ko);white-space:nowrap}
+.wrel.now,.wrel.soon{background:var(--live);color:var(--on-live)}
+.plab{display:block;font:750 11.5px/1 var(--font);letter-spacing:1.4px;text-transform:uppercase;color:var(--on-surface-var);margin-bottom:6px}
+.pbox{position:relative;display:flex;align-items:flex-end;gap:12px;min-height:170px;margin:0 0 20px;padding:18px 20px;border-radius:24px;overflow:hidden;
+  color:var(--on-surface);background:linear-gradient(180deg,#e4edf4 0%,#f3eee6 80%,#e6dfd2 80%,#e6dfd2 100%)}
+.pbox .ptx{position:relative;z-index:1;flex:1;min-width:0;padding-bottom:2px}
+.pbox .pname{margin:0;font:800 20px/1.15 var(--font);font-stretch:90%;letter-spacing:0;overflow-wrap:anywhere}
+.pbox .paddr{color:var(--on-surface-var);font-size:13.5px;margin-top:3px}
+.pbox .paddr.unk{font-style:italic}
+.pbox .mpills{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.pbox .mpill{display:inline-flex;align-items:center;gap:8px;padding:7px 15px 7px 10px;border-radius:999px;background:var(--surface-c-lowest);
+  color:var(--on-surface);font:650 13.5px/1.2 var(--font);text-decoration:none;white-space:nowrap;box-shadow:0 1px 2px rgb(0 0 0 / .1)}
+.pbox .mpill:hover{background:var(--surface-c-highest)}
+.pbox .mpill img{height:20px;width:auto}
+.pbox .pmore{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:8px 14px;border-radius:999px;background:var(--primary);
+  color:var(--on-primary);font:700 13.5px/1.2 var(--font);text-decoration:none}
+.pbox .pmore .ms{font-size:18px}
+.pbox .part{flex:none;width:170px;height:170px;margin:0 -12px -18px 0}
+:root[data-theme="dark"] .pbox{background:linear-gradient(180deg,#1d2733 0%,#2a2724 80%,#34302b 80%,#34302b 100%)}
+:root[data-theme="dark"] .pbox .mpill{background:#2f2c29}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pbox{background:linear-gradient(180deg,#1d2733 0%,#2a2724 80%,#34302b 80%,#34302b 100%)}
+  :root:not([data-theme="light"]) .pbox .mpill{background:#2f2c29}}
+@media (max-width:600px){
+  .wtile{width:52px;height:60px}.wtile b{font-size:24px}.wtime{font-size:19px}.wbox{gap:12px;padding-right:12px}
+  /* Several days: the two tiles and the label on top, the hours and the dates under them at full width. */
+  .wbox:has(.warr){flex-wrap:wrap}.wbox:has(.warr) .wrel{margin-left:auto;align-self:center}
+  .wbox:has(.warr) .wtx{order:3;flex-basis:100%;padding:0 4px 4px}
+  .pbox{display:block;min-height:0;padding:14px 16px 16px}
+  .pbox .plab,.pbox .pname,.pbox .paddr{padding-right:96px}
+  .pbox .pname{font-size:18px}
+  .pbox .part{position:absolute;top:4px;right:4px;width:96px;height:96px;margin:0}
+  .pbox .mpill{padding:6px 13px 6px 9px;font-size:13px}
+}
+/* Bilety: a ticket. The amount beside a ticket icon; a perforated edge; the stub with the shop's button. The notches
+   take the colour of what is around the box (--notch): the event sheet here, the page on the event pages. */
+.cbox{position:relative;display:flex;align-items:stretch;margin:0 0 18px;border-radius:22px;background:var(--surface-c);color:var(--on-surface);
+  --notch:var(--surface)}
+.sheet .cbox{--notch:var(--surface-c-low)}
+.cbox .cmain{flex:1;min-width:0;display:flex;align-items:center;gap:14px;padding:12px 16px 12px 12px}
+.cico{flex:none;width:58px;height:58px;border-radius:15px;display:grid;place-items:center;background:var(--surface-c-highest)}
+.cico .ms{font-size:28px}
+.ctx{min-width:0}
+.camt{font:800 23px/1.1 var(--font);font-stretch:88%;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.camt.txt{font-size:18px;font-stretch:95%}
+.cdet{color:var(--on-surface-var);font-size:13.5px;margin-top:3px;overflow-wrap:anywhere}
+.cstub{position:relative;flex:none;display:flex;align-items:center;padding:10px 18px;border-left:2px dashed var(--outline-var)}
+.cstub::before,.cstub::after{content:"";position:absolute;left:-11px;width:20px;height:20px;border-radius:50%;background:var(--notch)}
+.cstub::before{top:-10px}.cstub::after{bottom:-10px}
+.cbuy{display:inline-flex;align-items:center;gap:6px;padding:11px 16px;border-radius:999px;background:var(--primary);color:var(--on-primary);
+  font:700 14px/1 var(--font);text-decoration:none;white-space:nowrap}
+.cbuy .ms{font-size:18px}
+.cbox.free{background:var(--k-sport);color:var(--ko-sport)}
+.cbox.free .cico{background:var(--ka-sport);color:var(--koa-sport)}
+.cbox.free .cdet,.cbox.free .plab{color:var(--ko-sport);opacity:.85}
+.cbox.free .cstub{border-color:color-mix(in srgb,var(--ko-sport) 35%,transparent)}
+@media (max-width:600px){.cico{width:48px;height:48px}.cico .ms{font-size:24px}.camt{font-size:20px}.cstub{padding:10px 12px}
+  .cbuy{padding:10px 13px;font-size:13.5px}}
+/* BOXES-CSS-END */
 .desc{white-space:pre-line;color:var(--on-surface);line-height:1.55;margin:0 0 18px;padding:14px 16px;border-radius:16px;background:var(--surface-c)}
 .desc .more{display:flex;align-items:center;gap:4px;width:max-content;margin-top:10px;text-decoration:none;font-weight:700;color:var(--primary)}
 .desc .more .ms{font-size:16px}
@@ -685,7 +753,8 @@ dialog.lb.multi .lb-arrow{display:grid}
 @media (max-width:380px){ .grid{grid-template-columns:minmax(0,1fr)} }
 .seg-row,.s-open{display:none}
 @media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;transition-duration:1ms!important;scroll-behavior:auto!important}
+  /* iteration-count 1: a 1 ms infinite loop (the "teraz" pulse) would strobe instead of stopping */
+  *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:1ms!important;scroll-behavior:auto!important}
 }
 /* ongoing exhibitions: date badge on the card */
 .lcard .until{position:absolute;left:10px;bottom:10px;z-index:2;display:inline-flex;align-items:center;gap:5px;padding:5px 10px 5px 8px;border-radius:10px;
@@ -1396,6 +1465,7 @@ function scrollToContent() {
 const HASH = {day: "dzien", week: "tydzien", month: "miesiac"};
 // The calendar's own path; an open event shows its page path instead (see openEvent) and closing puts this back.
 const HOME = location.pathname;
+const BASE = document.baseURI;  // before an open event puts its own page's path in the address bar
 const pretty = () => location.protocol.startsWith("http");  // a local file has no event pages
 let suppressHash = false;
 function writeHash() {
@@ -1450,12 +1520,6 @@ function goToday() { const T = todayKey(); goRange(T, T, state.view); }
 // ================= event detail =================
 const dlg = document.getElementById("dlg"), sheet = document.getElementById("sheet");
 let lastFocus = null;
-function whenText(e) {
-  if (e.ad) return e.multi ? `${longDate(e.sk)} – ${longDate(e.ek)}` : `${longDate(e.sk)}, cały dzień`;
-  let s = `${longDate(e.sk)}, ${hm(e.smin)}`;
-  if (e.e) s += e.multi ? ` – ${longDate(e.ek)} ${hm(local(new Date(e.e)).min)}` : (e.emin != null ? `–${hm(e.emin)}` : "");
-  return s;
-}
 // Links in descriptions are often the best page about the event (Luma, Facebook, tickets).
 function linkify(text) {
   return esc(text).replace(/https?:\/\/[^\s<>"]+/g, raw => {
@@ -1470,16 +1534,7 @@ function openEvent(id, fromHash) {
   const e = BY_ID.get(id); if (!e) { if (fromHash) toast("Nie znaleziono wydarzenia"); return; }
   lastFocus = document.activeElement;
   const cats = CAL.categories || {};
-  // Google Maps: a venue name finds the place card (hours, directions, opens the app on phones);
-  // a bare town name is better served by our geocoded pin. OSM stays as the secondary link.
-  const venue = e.loc && e.loc.trim() !== (e.town || "").trim();
-  const gq = venue ? e.loc : e.geo ? `${e.geo[0]},${e.geo[1]}` : e.loc;
-  const map = gq ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(gq)}` : null;
-  const osm = e.geo ? `https://www.openstreetmap.org/?mlat=${e.geo[0]}&mlon=${e.geo[1]}#map=17/${e.geo[0]}/${e.geo[1]}`
-    : e.loc ? `https://www.openstreetmap.org/search?query=${encodeURIComponent(e.loc)}` : null;
   const pics = e.img ? [e.img, ...(e.im || [])] : [];  // the poster, then the description's pictures
-  const T = todayKey();
-  const rel = e.sk === T ? relHTML(e) : e.sk === addDays(T, 1) ? `<span class="rel">jutro</span>` : e.sk > T ? `<span class="rel">za ${diffDays(T, e.sk)} dni</span>` : "";
   sheet.innerHTML = `<div class="handle"></div>
     <div class="hero${e.img ? "" : " noimg"}" style="${catVars(e.cat)}"${e.img ? ` data-zoom="${esc(e.img)}" data-alt="${esc(e.t)}" role="button" tabindex="0" aria-label="Powiększ zdjęcie"` : ""}${pics.length > 1 ? ` data-pics="${esc(JSON.stringify(pics))}"` : ""}>
       ${e.img ? `<img class="bg" src="${esc(e.img)}" alt="" referrerpolicy="no-referrer" onerror="imgFail(this)"><img class="fg" src="${esc(e.img)}" alt="" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ""}
@@ -1492,12 +1547,9 @@ function openEvent(id, fromHash) {
         ${e.long ? `<span class="cat" style="${catVars("wystawy")}"><span class="ms">museum</span>trwa długo</span>` : ""}
         ${e.x ? `<span class="cat" style="background:var(--live);color:var(--on-live)">Odwołane</span>` : ""}</div>
       <h2>${esc(e.t)}</h2>
-      ${rel}
-      <div class="info">
-        <span class="ms">schedule</span><div>${esc(whenText(e))}</div>
-        ${e.loc ? `<span class="ms">location_on</span><div>${esc(e.loc)}${map ? `<div class="sub"><a href="${map}" target="_blank" rel="noopener">Pokaż w Mapach Google</a>${osm ? ` · <a href="${osm}" target="_blank" rel="noopener">OpenStreetMap</a>` : ""}</div>` : ""}</div>` : ""}
-        ${e.p ? `<span class="ms">confirmation_number</span><div>${esc(e.p)} ${priceHTML(e.p).includes("free") ? `<span class="price free" style="margin-left:6px">Bezpłatne</span>` : ""}</div>` : ""}
-      </div>
+      ${whenHTML(e)}
+      ${placeHTML(e)}
+      ${ticketHTML(e)}
       ${e.d ? `<p class="desc">${linkify(e.d)}${e.dm ? `<a class="more" href="${esc(e.src[0][1])}" target="_blank" rel="noopener">Czytaj dalej<span class="ms">open_in_new</span></a>` : ""}</p>` : ""}
       <div class="h4">Źródła · ${e.src.length}</div>
       <div class="srcs">${e.src.map(([n, u], i) => { let hn = ""; try { hn = new URL(u).hostname.replace(/^www\./, ""); } catch {}
@@ -1506,17 +1558,83 @@ function openEvent(id, fromHash) {
     <div class="actions">
       <button class="btn sl" data-act="ics"><span class="ms">event_available</span>Dodaj do kalendarza</button>
       <button class="btn sl" data-act="copy"><span class="ms">link</span>Kopiuj link</button>
-      <a class="btn ${e.tk ? "tonal" : "filled"} sl" href="${esc(e.src[0][1])}" target="_blank" rel="noopener"><span class="ms">open_in_new</span>Otwórz źródło</a>
-      ${e.tk && !e.x ? `<a class="btn filled sl" href="${esc(e.tk)}" target="_blank" rel="noopener"><span class="ms">confirmation_number</span>Kup bilet</a>` : ""}
+      ${e.d && !e.dm && e.u && pretty()
+        ? `<a class="btn filled sl" href="/${esc(e.u)}" data-act="page"><span class="ms">arrow_forward</span>Zobacz szczegóły</a>`
+        : `<a class="btn filled sl" href="${esc(e.src[0][1])}" target="_blank" rel="noopener"><span class="ms">open_in_new</span>Otwórz źródło</a>`}
     </div>`;
   sheet.dataset.id = e.id;
-  sheet.scrollTop = 0;
   dlg.classList.remove("closing");
   if (!dlg.open) dlg.showModal();
+  sheet.scrollTop = 0;  // after showModal: a closed dialog has no layout, and opening brings back the old offset
   // The address bar shows the event's own page (/wydarzenie/…/), which is also what a reload or a copied
   // address opens; events without a page keep #e=. The page's relative links (footer) sit behind the modal
   // and cannot be clicked while it is open; closing it puts the calendar's path back (writeHash).
   history.replaceState(null, "", e.u && pretty() ? "/" + e.u : HOME + "#e=" + encodeURIComponent(e.id));
+}
+// WHEN-JS-START
+// The "Kiedy" box's label. Self-contained: the event pages (seo.py) run it too, at the visitor's time.
+// o: s/e start and end (ms), sk/ek first and last day ("YYYY-MM-DD"), ad all-day, now (ms), today ("YYYY-MM-DD").
+function whenLabel(o) {
+  const day = k => Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) / 864e5;
+  if (o.now >= o.e) return ["zakończone", ""];
+  if (o.ek > o.sk && o.sk <= o.today) return ["trwa", ""];
+  if (!o.ad && o.now >= o.s) return ["teraz", "now"];
+  const n = day(o.sk) - day(o.today);
+  if (n <= 0) {
+    const m = Math.round((o.s - o.now) / 6e4);
+    if (!o.ad && m < 60) return [`za ${m} min`, "soon"];
+    if (!o.ad && m < 360) return [`za ${Math.round(m / 60)} h`, "soon"];
+    return ["dziś", ""];
+  }
+  return n === 1 ? ["jutro", ""] : n <= 30 ? [`za ${n} dni`, ""] : ["", ""];
+}
+// WHEN-JS-END
+// Kiedy: the day as tiles in the category's colour (two for several days), the hours big beside them.
+// A collapsed exhibition (series.py) says its usual hours at the start of its description.
+const USUAL = /^Trwa [^\n]*?, zwykle (\d{2}:\d{2}(?:–\d{2}:\d{2})?)\./;
+function whenHTML(e) {
+  const tile = k => `<div class="wtile"><span>${DOW[dow(k)]}</span><b>${dayNum(k)}</b><span>${MON_SHORT[mon(k)]}</span></div>`;
+  const full = k => `${DOW_LONG[dow(k)]}, ${dayNum(k)} ${MONTHS_GEN[mon(k)]} ${k.slice(0, 4)}`;
+  let time, date;
+  if (e.multi) {
+    const usual = USUAL.exec(e.d || ""), days = diffDays(e.sk, e.ek) + 1;
+    time = usual ? `zwykle ${usual[1]}` : !e.ad ? `${hm(e.smin)} – ${hm(local(new Date(e.e)).min)}`
+      : days <= 14 ? `${days} dni` : `do ${dayNum(e.ek)} ${MONTHS_GEN[mon(e.ek)]}`;
+    const short = k => `${dayNum(k)} ${MONTHS_GEN[mon(k)]} ${k.slice(0, 4)}`;  // the tiles already say the weekdays
+    date = `${short(e.sk)} – ${short(e.ek)}`;
+  } else {
+    time = e.ad ? "cały dzień" : e.emin != null ? `${hm(e.smin)} – ${hm(e.emin)}` : hm(e.smin);
+    date = full(e.sk);
+  }
+  const [rel, cls] = whenLabel({s: e.sMs, e: e.eMs, sk: e.sk, ek: e.ek, ad: e.ad, now: Date.now(), today: todayKey()});
+  return `<section class="wbox" style="${catVars(e.cat)}"><div class="wtiles">${tile(e.sk)}${e.multi ? `<span class="ms warr">arrow_forward</span>${tile(e.ek)}` : ""}</div>
+    <div class="wtx"><span class="plab">Kiedy</span><div class="wtime">${esc(time)}</div><div class="wdate">${esc(date)}</div></div>
+    ${rel ? `<span class="wrel ${cls}">${rel}</span>` : ""}</section>`;
+}
+// Miejsce: name, address, the map apps and a drawing: the venue's own (venues.py), else its kind of place
+// (places.py). Google Maps finds a named place's card (hours, directions); a town alone is our geocoded pin.
+function placeHTML(e) {
+  if (!e.pn) return "";
+  const v = e.v && VENUES[e.v];
+  const art = new URL(v ? `miejsca/${encodeURIComponent(e.v)}.svg` : `miejsca/rodzaj/${e.pk || "inne"}.svg`, BASE).href;
+  const q = v ? `${v.n}, ${v.a}` : e.pa ? `${e.pn}, ${e.pa}` : e.geo ? `${e.geo[0]},${e.geo[1]}` : e.pn;
+  const osm = e.geo ? `https://www.openstreetmap.org/?mlat=${e.geo[0]}&mlon=${e.geo[1]}#map=17/${e.geo[0]}/${e.geo[1]}`
+    : `https://www.openstreetmap.org/search?query=${encodeURIComponent(q)}`;
+  const icon = n => new URL(`mapy/${n}.svg`, BASE).href;
+  const n = v ? EVENTS.filter(x => x.v === e.v && x.main && !isPast(x)).length : 0;
+  const addr = e.pa ? `<div class="paddr">${esc(e.pa)}</div>` : e.pk === "miasto" ? `<div class="paddr unk">Dokładne miejsce nie jest podane</div>` : "";
+  const more = v && pretty() ? `<a class="pmore sl" href="/miejsce/${esc(e.v)}/"><span class="ms">calendar_month</span>Wszystkie wydarzenia tutaj${n ? ` (${n})` : ""}<span class="ms">arrow_forward</span></a>` : "";
+  return `<section class="pbox"><div class="ptx"><span class="plab">Miejsce</span><h3 class="pname">${esc(e.pn)}</h3>${addr}
+    <span class="mpills"><a class="mpill" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}" target="_blank" rel="noopener"><img src="${icon("google")}" alt="" width="14" height="20">Mapy Google</a><a class="mpill" href="${osm}" target="_blank" rel="noopener"><img src="${icon("openstreetmap")}" alt="" width="20" height="20">OpenStreetMap</a></span>${more}</div>
+    <img class="part" src="${esc(art)}" alt=""></section>`;
+}
+// Bilety: the tidy amount and the shop's button (prices.py: pb = [amount, detail, action, free, words]).
+function ticketHTML(e) {
+  if (!e.pb) return "";
+  const [amount, detail, action, free, words] = e.pb;
+  const buy = action && e.tk ? `<div class="cstub"><a class="cbuy" href="${esc(e.tk)}" target="_blank" rel="noopener nofollow">${esc(action)}<span class="ms">open_in_new</span></a></div>` : "";
+  return `<section class="cbox${free ? " free" : ""}"><div class="cmain"><div class="cico"><span class="ms">${free ? "redeem" : "confirmation_number"}</span></div>
+    <div class="ctx"><span class="plab">${free ? "Wstęp" : "Bilety"}</span><div class="camt${words ? " txt" : ""}">${esc(amount)}</div>${detail ? `<div class="cdet">${esc(detail)}</div>` : ""}</div></div>${buy}</section>`;
 }
 // Shared links point at the event's own page (title, picture and date in link previews);
 // a local copy of the site has no such pages and keeps the #e= link.
@@ -1538,6 +1656,13 @@ sheet.addEventListener("click", ev => {
   if (b.dataset.act === "close") closeDlg();
   else if (b.dataset.act === "ics" && e) downloadIcs(e);
   else if (b.dataset.act === "copy" && e) copyText(eventUrl(e), "Skopiowano link do wydarzenia");
+  else if (b.dataset.act === "page" && !(ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey)) {
+    // The address bar already shows this page (openEvent), so going there would replace the calendar's history
+    // entry and Back would leave the site. Close the sheet first: the calendar's address comes back, then go.
+    ev.preventDefault();
+    dlg.close(); writeHash();  // the dialog's "close" event comes too late, after the navigation started
+    location.assign(b.href);
+  }
 });
 // swipe down to close the bottom sheet
 let sy = null, sx = 0;
@@ -1788,6 +1913,7 @@ document.getElementById("subscribe").onclick = () => {
   renderSub();
   dlg.classList.remove("closing");
   dlg.showModal();
+  sheet.scrollTop = 0;  // renderSub's reset does nothing while the dialog is closed (see openEvent)
 };
 // One choice row: a coloured icon tile (or a site's / app's icon), title, one line under it, and a chevron.
 // href makes it a link (the app buttons), otherwise a button that moves the wizard on.

@@ -252,7 +252,7 @@ sources:
     url: https://tarnow.geminipark.pl/feed/
     group: lokale
     town: Tarnów
-    location: {name: Gemini Park Tarnów, address: "ul. Krakowska 147", town: Tarnów}
+    location: {name: Gemini Park Tarnów, address: "ul. Nowodąbrowska 127", town: Tarnów}
     priority: 50
   - id: galeria-tarnovia
     name: Galeria Tarnovia
@@ -260,7 +260,7 @@ sources:
     url: https://galeria-tarnovia.com/feed/
     group: lokale
     town: Tarnów
-    location: {name: Galeria Tarnovia, town: Tarnów}
+    location: {name: Galeria Tarnovia, address: "ul. Krakowska 149", town: Tarnów}
     priority: 50
   - id: parafia-moscice
     name: Parafia NMP Królowej Polski (Mościce)
@@ -484,6 +484,7 @@ sources:
   - {id: lgd-zpt, name: LGD Zielony Pierścień Tarnowa, type: rss, url: "https://www.lgdzpt.pl/feed/", group: region, priority: 50}
   - {id: debica24, name: Debica24.pl, type: rss, url: "https://debica24.pl/rss", group: media, town: Dębica, priority: 30, max_age_days: 14, proxy: true}
   - {id: halogorlice, name: halogorlice.info, type: rss, url: "https://www.halogorlice.info/rss/articles/pl", group: media, town: Gorlice, priority: 30, max_age_days: 14}
+  - {id: halogorlice-wydarzenia, name: halogorlice.info – wydarzenia, type: halo_events, url: "https://www.halogorlice.info/rss/events/pl", group: media, town: Gorlice, priority: 40}
   - {id: zakliczyninfo, name: Głos Zakliczyna, type: rss, url: "https://www.zakliczyninfo.pl/index.php?format=feed&type=rss", group: media, town: Zakliczyn, priority: 30}
   - {id: bochnia-z-bliska, name: Bochnia i Brzesko z bliska – wydarzenia, type: rss, url: "https://bochniazbliska.pl/category/wydarzenia/feed/", group: media, priority: 30}
   - {id: infodebica, name: Info Dębica, type: rss, url: "https://infodebica.pl/feed/", group: media, town: Dębica, priority: 30, max_age_days: 10}

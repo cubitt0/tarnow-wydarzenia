@@ -49,7 +49,11 @@ def logo_like(img: str, declared: bool = False) -> bool:
     folder, _, name = urlsplit(img).path.lower().rpartition("/")
     # Category icons a CMS puts on every news item of a kind (biecz.pl: /asp/pliki/_db_ikonki/kondolencje.png),
     # and emoji: WordPress feeds turn each into an <img> (s.w.org/images/core/emoji/17.0.2/72x72/1f4c5.png).
-    return (name.endswith(".svg") and not declared) or "logo" in name or bool(_ICON_FOLDER.search(folder))
+    return (name.endswith(".svg") and not declared) or bool(_LOGO.search(name)) or bool(_ICON_FOLDER.search(folder))
+
+
+# "logo" as a word of the file name (logo.png, mck-logotyp.png, firmalogo.jpg), not inside one: every
+# picture of halogorlice.info is named "…-halogorlice-info-<n>.jpg".
 
 
 def is_svg(img: str | None) -> bool:
@@ -58,6 +62,7 @@ def is_svg(img: str | None) -> bool:
 
 # Also a WordPress plugin's or theme's own files: interface, not uploads (The Events Calendar's
 # tribe-loading.gif spinner sits on every it.tarnow event page without a picture).
+_LOGO = re.compile(r"(?:^|[^a-z])logo|logo(?:typ|[^a-z]|$)")
 _ICON_FOLDER = re.compile(r"ikon|icon|emoji|/wp-content/(?:plugins|themes)/")
 
 

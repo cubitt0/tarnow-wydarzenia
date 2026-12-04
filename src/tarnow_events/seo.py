@@ -13,13 +13,15 @@ import json
 import re
 import shutil
 import unicodedata
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from functools import cache
 from html import escape
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from .models import CATEGORIES, TZ, Event
+from .places import place
+from .prices import Price, price_parts
 from .pictures import is_svg
 from .series import is_long
 from .venues import BY_KEY, VENUES, Venue, match_venue
@@ -199,6 +201,13 @@ def _lightbox() -> tuple[str, str]:
     return css[css.index("*/") + 2:].strip(), _calendar_block("// LIGHTBOX-JS-START", "// LIGHTBOX-JS-END")
 
 
+@cache
+def _boxes() -> tuple[str, str]:
+    """The event sheet's "Kiedy" and "Miejsce" boxes (CSS) and the label of "Kiedy" (JS): the same on both pages."""
+    return (_calendar_block("/* BOXES-CSS-START", "/* BOXES-CSS-END */"),
+            _calendar_block("// WHEN-JS-START", "// WHEN-JS-END"))
+
+
 # Same building blocks as the calendar (kalendarz.html): app bar, pill buttons, category chips, poster
 # cards, the event sheet's info rows / description / source list. Only the layout is this page's own.
 STYLE = """*{box-sizing:border-box}
@@ -256,9 +265,6 @@ h1{margin:0;font:800 clamp(30px,4.2vw,46px)/1.05 var(--font);font-stretch:82%;le
 .row>div{min-width:0;overflow-wrap:anywhere;font-size:15.5px;font-weight:550}
 .row .sub{display:block;color:var(--on-surface-var);font-size:13px;font-weight:400;margin-top:2px}
 .row a{text-decoration-color:var(--outline);text-underline-offset:3px;font-weight:600}
-.free{display:inline-flex;align-items:center;gap:3px;margin-left:6px;font-size:12px;font-weight:700;padding:2px 8px;border-radius:8px;
-  background:var(--k-sport);color:var(--ko-sport);vertical-align:2px}
-.free .ms{font-size:15px}
 .actions{display:grid;gap:8px;margin:0 0 28px}
 .cta{display:flex;align-items:center;gap:12px;height:56px;padding:0 18px 0 20px;border-radius:28px;background:var(--primary);color:var(--on-primary);
   text-decoration:none;font:650 16px/1.25 var(--font);transition:background-color .2s,box-shadow .2s}
@@ -365,7 +371,7 @@ footer a{color:var(--on-surface-var)}
 @media (max-width:420px){.bar .btn{width:40px;padding:0}.bar .bt{display:none}}
 @media (max-width:380px){.grid{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:1ms!important}}
-/* Drawn venues (venues.py): grey building behind a card's text; the venue banner; map buttons; venue pages. */
+/* Drawn venues (venues.py): grey building behind a card's text; map buttons; venue pages. */
 .card.vn .body{position:relative;overflow:hidden;flex:1 1 auto}
 .card.vn .body>:not(.vwm){position:relative}
 .card.vn .place{padding-right:64px}
@@ -375,17 +381,6 @@ footer a{color:var(--on-surface-var)}
   font-weight:650;font-size:13.5px;text-decoration:none;white-space:nowrap}
 .mpill:hover{background:var(--surface-c-highest)}
 .mpill img{height:20px;width:auto}
-.row .mpills{margin-top:6px}
-.vban{position:relative;display:flex;align-items:flex-end;min-height:210px;margin:0 0 20px;padding:20px 24px;border-radius:24px;overflow:hidden;
-  background:linear-gradient(180deg,#e4edf4 0%,#f3eee6 78%,#e6dfd2 78%,#e6dfd2 100%)}
-.vban .vtx{position:relative;z-index:1;max-width:60%;padding-bottom:4px}
-.vban .vlab{display:block;font:750 11.5px/1 var(--font);letter-spacing:1.4px;text-transform:uppercase;color:var(--on-surface-var);margin-bottom:8px}
-.vban h2{margin:0;font:800 20px/1.15 var(--font);font-stretch:90%}
-.vban .vaddr{color:var(--on-surface-var);margin:2px 0 2px}
-.vban .vart{position:absolute;right:18px;bottom:0;height:190px;width:auto}
-.vmore{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:8px 14px;border-radius:999px;background:var(--primary);color:var(--on-primary);
-  font-weight:700;font-size:13.5px;text-decoration:none}
-.vmore .ms{font-size:18px}
 .vhero{display:grid;grid-template-columns:280px 1fr;gap:32px;align-items:end;padding:26px 30px 0;border-radius:28px 28px 0 0;
   background:linear-gradient(180deg,#e6eef4 0%,#f6f2ea 100%)}
 .vhero>img{width:280px;height:280px;margin-bottom:-6px}
@@ -415,17 +410,10 @@ footer a{color:var(--on-surface-var)}
 .otile b{font-size:15px;line-height:1.2;padding:0 4px}
 .otile small{color:var(--on-surface-var);font-size:12.5px;padding:0 4px}
 :root[data-theme="dark"] .card .vwm{filter:grayscale(1) invert(1) contrast(.8);opacity:.2}
-:root[data-theme="dark"] .vban{background:linear-gradient(180deg,#1d2733 0%,#2a2724 78%,#34302b 78%,#34302b 100%)}
 :root[data-theme="dark"] .vhero,:root[data-theme="dark"] .otile .art{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .card .vwm{filter:grayscale(1) invert(1) contrast(.8);opacity:.2}
-  :root:not([data-theme="light"]) .vban{background:linear-gradient(180deg,#1d2733 0%,#2a2724 78%,#34302b 78%,#34302b 100%)}
   :root:not([data-theme="light"]) .vhero,:root:not([data-theme="light"]) .otile .art{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}}
-@media (max-width:760px) and (prefers-color-scheme:dark){:root:not([data-theme="light"]) .vban{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}}
-@media (max-width:760px){.vban{display:block;min-height:0;padding:14px 16px 16px;background:linear-gradient(180deg,#e4edf4 0%,#f3eee6 100%)}
-  .vban .vtx{max-width:none;padding:0}.vban .vlab,.vban h2,.vban .vaddr{padding-right:92px}.vban h2{font-size:18px}
-  .vban .vart{top:4px;right:6px;bottom:auto;height:88px}
-  :root[data-theme="dark"] .vban{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}
-  .vhero{grid-template-columns:1fr;padding:20px 18px 0}.vhero>img{width:200px;height:200px;margin:0 auto -6px;order:2}
+@media (max-width:760px){.vhero{grid-template-columns:1fr;padding:20px 18px 0}.vhero>img{width:200px;height:200px;margin:0 auto -6px;order:2}
   .vlist{padding:8px 16px 16px}.vli{grid-template-columns:64px 1fr auto}.vli .th{display:none}}
 """
 
@@ -445,6 +433,14 @@ try {{
 }} catch {{ document.documentElement.classList.add("icons"); }}
 {_favicon_js(base)}
 {_lightbox()[1]}
+{_boxes()[1]}
+// "Kiedy": dziś / jutro / za 3 dni / trwa / zakończone, at the visitor's time (the page is built once a day).
+document.querySelectorAll(".wbox[data-s]").forEach(b => {{
+  const d = b.dataset, today = new Intl.DateTimeFormat("sv-SE", {{timeZone: "Europe/Warsaw"}}).format(new Date());
+  const [t, c] = whenLabel({{s: +d.s, e: +d.e, sk: d.sk, ek: d.ek, ad: d.ad === "1", now: Date.now(), today}});
+  const r = b.querySelector(".wrel");
+  if (t && r) {{ r.textContent = t; r.className = "wrel " + c; r.hidden = false; }}
+}});
 document.querySelectorAll(".fi[data-site]").forEach(t => t.insertAdjacentHTML("afterbegin", favHTML(t.dataset.site, t.dataset.name)));
 // Udostępnij: the system share sheet (phones, Windows, macOS, ChromeOS); where the browser has none, our panel.
 const share = document.getElementById("share");
@@ -512,7 +508,8 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
 {HEAD_JS}
 <style>{_tokens()}
 {STYLE}
-{_lightbox()[0]}</style>
+{_lightbox()[0]}
+{_boxes()[0]}</style>
 </head>
 <body>
 <header class="bar"><div class="wrap">
@@ -531,9 +528,6 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
 
 PAST, GONE = "past", "gone"  # archived pages (archive.py): the event took place / vanished from its sources
 
-# Same rule as the calendar's priceHTML(): these prices mean free entry.
-_FREE = re.compile(r"^(0([.,]0+)?\s*(zł|pln)?$|free|bezp[łl]at|wst[eę]p (wolny|bezp|darm)|wej[sś]cie (wolne|bezp|darm)|wolny"
-                   r"|udzia[łl] bezp|darmow)", re.I)
 _URL = re.compile(r'https?://[^\s<>"]+')
 
 
@@ -577,6 +571,73 @@ def venue_of(e: Event) -> Venue | None:
     if e.venue:
         return BY_KEY.get(e.venue)
     return match_venue(e) if (e.location_name or e.address) else None
+
+
+MON_SHORT = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]
+# A collapsed exhibition (series.py) says its usual hours at the start of its description.
+USUAL = re.compile(r"^Trwa [^\n]*?, zwykle (\d{2}:\d{2}(?:–\d{2}:\d{2})?)\.")
+
+
+def when_box(e: Event, cat: str) -> str:
+    """"Kiedy", as in the calendar's whenHTML(): the day as tiles in the category's colour (two for several days),
+    the hours big beside them; the label (dziś, jutro, trwa…) is filled in by the page's script."""
+    s = e.start.astimezone(TZ)
+    end = e.end.astimezone(TZ) if e.end else None
+    if e.all_day:  # the model's all-day end is the last day itself
+        last = end.date() if end and end.date() > s.date() else s.date()
+        multi, end_dt = last > s.date(), datetime.combine(last, time(23, 59, 59), TZ)
+    else:
+        end_dt = end or s + timedelta(hours=2)
+        multi = end_dt - s > timedelta(hours=20)  # a night show ending after midnight stays one day
+        last = ((end_dt - timedelta(days=1)).date() if (end_dt.hour, end_dt.minute) == (0, 0) else end_dt.date()) if multi else s.date()
+
+    def tile(d) -> str:
+        return f'<div class="wtile"><span>{DAYS_SHORT[d.weekday()]}</span><b>{d.day}</b><span>{MON_SHORT[d.month - 1]}</span></div>'
+
+    if multi:
+        usual = USUAL.match(e.description or "")
+        days = (last - s.date()).days + 1
+        tm = (f"zwykle {usual[1]}" if usual else f"{s:%H:%M} – {end_dt:%H:%M}" if not e.all_day
+              else f"{days} dni" if days <= 14 else f"do {last.day} {MONTHS[last.month - 1]}")
+        date = f"{s.day} {MONTHS[s.month - 1]} {s.year} – {last.day} {MONTHS[last.month - 1]} {last.year}"  # the tiles say the weekdays
+        tiles = tile(s.date()) + '<span class="ms warr">arrow_forward</span>' + tile(last)
+    else:
+        tm = "cały dzień" if e.all_day else f"{s:%H:%M}" + (f" – {end:%H:%M}" if end and end.date() == s.date() else "")
+        date, tiles = long_date(s.date()), tile(s.date())
+    ms = lambda d: int(d.timestamp() * 1000)
+    return (f'<section class="wbox" style="{cat_vars(cat)}" data-s="{ms(s)}" data-e="{ms(end_dt)}" data-sk="{s.date().isoformat()}" '
+            f'data-ek="{last.isoformat()}" data-ad="{int(e.all_day)}"><div class="wtiles">{tiles}</div>'
+            f'<div class="wtx"><span class="plab">Kiedy</span><div class="wtime">{escape(tm)}</div><div class="wdate">{escape(date)}</div></div>'
+            '<span class="wrel" hidden></span></section>')
+
+
+def ticket_box(p: Price | None, tickets: str | None) -> str:
+    """"Bilety", as in the calendar's ticketHTML(): the tidy amount (prices.py) and the shop's button on a stub."""
+    if p is None:
+        return ""
+    buy = (f'<div class="cstub"><a class="cbuy" href="{escape(tickets)}" rel="noopener nofollow">{escape(p.action)}'
+           '<span class="ms">open_in_new</span></a></div>') if p.action and tickets else ""
+    detail = f'<div class="cdet">{escape(p.detail)}</div>' if p.detail else ""
+    return (f'<section class="cbox{" free" if p.free else ""}"><div class="cmain"><div class="cico"><span class="ms">'
+            f'{"redeem" if p.free else "confirmation_number"}</span></div><div class="ctx"><span class="plab">{"Wstęp" if p.free else "Bilety"}'
+            f'</span><div class="camt{" txt" if p.words else ""}">{escape(p.amount)}</div>{detail}</div></div>{buy}</section>')
+
+
+def place_box(e: Event, v: Venue | None, count: int = 0) -> str:
+    """"Miejsce", as in the calendar's placeHTML(): name, address, the map apps and a drawing, the venue's own
+    (venues.py) or its kind of place's (places.py). A drawn venue also links its page."""
+    name, addr, kind = place(e, v)
+    if v:
+        q, lat, lon = f"{v.name}, {v.address}", v.lat, v.lon
+    else:
+        q, lat, lon = (f"{name}, {addr}" if addr else f"{e.lat},{e.lon}" if e.lat is not None else name), e.lat, e.lon
+    line = (f'<div class="paddr">{escape(addr)}</div>' if addr
+            else '<div class="paddr unk">Dokładne miejsce nie jest podane</div>' if kind == "miasto" else "")
+    more = (f'<a class="pmore" href="/miejsce/{v.key}/"><span class="ms">calendar_month</span>Wszystkie wydarzenia tutaj'
+            f'{f" ({count})" if count else ""}<span class="ms">arrow_forward</span></a>') if v else ""
+    art = f"/miejsca/{v.key}.svg" if v else f"/miejsca/rodzaj/{kind}.svg"
+    return (f'<section class="pbox"><div class="ptx"><span class="plab">Miejsce</span><h2 class="pname">{escape(name)}</h2>{line}'
+            f'{map_pills(q, lat, lon)}{more}</div><img class="part" src="{art}" alt="" width="170" height="170"></section>')
 
 
 def map_pills(q: str, lat: float | None, lon: float | None) -> str:
@@ -663,25 +724,11 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     if e.cancelled:
         chips += '<span class="cat xb">Odwołane</span>'
 
-    rows = [f'<div class="row"><span class="ms">schedule</span><div>{escape(when_text(e))}</div></div>']
-    if place and not v:  # a drawn venue gets its banner below instead
-        # As on the calendar: a venue name finds the place card on Google Maps, a bare town our geocoded pin.
-        named = e.location_name and e.location_name.strip() != (e.town or "").strip()
-        q = place if named else f"{e.lat},{e.lon}" if e.lat is not None else place
-        rows.append(f'<div class="row"><span class="ms">location_on</span><div>{escape(place)}'
-                    f'{map_pills(q, e.lat, e.lon)}</div></div>')
-    vban = ""
-    if v:
-        n = (venue_counts or {}).get(v.key, 0)
-        vban = (f'<section class="vban"><div class="vtx"><span class="vlab">Miejsce</span><h2>{escape(v.name)}</h2>'
-                f'<div class="vaddr">{escape(v.address)}</div>{map_pills(f"{v.name}, {v.address}", v.lat, v.lon)}'
-                f'<a class="vmore" href="/miejsce/{v.key}/"><span class="ms">calendar_month</span>Wszystkie wydarzenia tutaj'
-                f'{f" ({n})" if n else ""}<span class="ms">arrow_forward</span></a></div>'
-                f'<img class="vart" src="/miejsca/{v.key}.svg" alt="{escape(v.name)}" width="190" height="190"></section>')
-    if e.price:
-        free = ('<span class="free"><span class="ms">redeem</span>Bezpłatne</span>'
-                if _FREE.match(e.price.strip()) else "")
-        rows.append(f'<div class="row"><span class="ms">confirmation_number</span><div>{escape(e.price)}{free}</div></div>')
+    # "Kiedy", "Miejsce" and "Bilety" right under the title, as in the calendar's event sheet. The ticket shop's
+    # button is in "Bilety"; an archived or cancelled event's tickets are not for sale.
+    boxes = (when_box(e, main_cat)
+             + (place_box(e, v, (venue_counts or {}).get(v.key, 0) if v else 0) if v or e.location_name or e.address or e.town else "")
+             + ticket_box(price_parts(e.price, e.tickets, can_buy=not (status or e.cancelled)), e.tickets))
 
     desc_html = ""
     if e.description:
@@ -689,16 +736,12 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
                 f'<span class="ms">open_in_new</span></a>') if read_more(e) else ""
         desc_html = f'<p class="desc">{_linkify(short_desc(e.description))}{more}</p>'
 
-    # One main action, full width: buying a ticket (an archived page: the calendar's upcoming events).
-    # Below it the secondary actions as equal tiles in one row. An archived event is no longer in the
-    # calendar, and its tickets are not for sale.
+    # An archived page: one main action, full width, to the calendar's upcoming events (buying a ticket is in
+    # "Bilety"). Below it the secondary actions as equal tiles in one row.
     cta = ""
     if status:
         cta = ('<a class="cta" href="/"><span class="ms">calendar_month</span>Zobacz nadchodzące wydarzenia'
                '<span class="ms ext">chevron_right</span></a>')
-    elif e.tickets and not e.cancelled:
-        cta = (f'<a class="cta" href="{escape(e.tickets)}" rel="noopener nofollow"><span class="ms">confirmation_number</span>'
-               'Kup bilet<span class="ms ext">open_in_new</span></a>')
     acts = []
     if not status:
         acts.append(f'<a class="act" href="/#e={escape(e.uid)}"><span class="ms">calendar_month</span>'
@@ -760,10 +803,9 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
 <div class="main">
 <div class="catrow">{chips}</div>
 <h1>{escape(e.title)}</h1>
-<div class="info">{"".join(rows)}</div>
+{boxes}
 {note}{desc_html}
 {actions}
-{vban}
 <h2 class="sec">Źródła<span class="cnt">{len(src)}</span><span class="line"></span></h2>
 <div class="srcs">{sources}</div>
 </div>

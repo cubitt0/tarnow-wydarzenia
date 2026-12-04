@@ -157,6 +157,10 @@ sources.yaml ─► adaptery ─► normalizacja ─► geokodowanie + filtr 50 
 - **Wystawy** zapisywane dzień po dniu są sklejane w jedno wydarzenie wielodniowe i trafiają do `dlugie.ics`.
 - **Repertuar kin** trafia tylko do `kino.ics`, żeby nie zasłaniał innych wydarzeń.
 - **Stabilne UID:** gdy wydarzenie dostaje nowe źródło, aplikacja kalendarza aktualizuje je zamiast dodawać drugi raz.
+- **Wielkość wydarzenia** (0–10, `X-WIELKOSC:7.3` w każdym VEVENT, `"size"` w `events.json`; `size.py`): cena
+  (najwyższa kwota / 50 zł, maks. 4) + 0,7 za każde źródło + 1 za serwis biletowy wśród źródeł + 2 za dużą salę
+  lub scenę (CSM, Arena Jaskółka, Hala Gumniska, amfiteatry, stadiony) + 2 za festiwal + 1 za kilka dni. Pozwala
+  aplikacjom pokazywać duże koncerty i spektakle z wyprzedzeniem. To nie jest `priority` (zaufanie do źródła).
 
 **Infrastruktura:** GitHub Actions uruchamia pobieranie codziennie o 12:00, GitHub Pages serwuje pliki `.ics`
 i stronę z kalendarzem.

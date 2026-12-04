@@ -23,13 +23,17 @@ from .geo import Geocoder, canonical_town, correct_tarnow, distance_from_tarnow,
 from .ical_out import build_calendar
 from .models import CATEGORIES, TZ, Event
 from .series import collapse_series, is_long
+from .size import assign_sizes
 from .tickets import free_ticket, infer_free
 from .seo import home_list, write_seo
 from .ads import apply_ads
 from .site import render_index
 from .timeinfer import infer_time
-from .venues import VENUES as DRAWN_VENUES, assign_venues
+from .places import place
+from .prices import price_parts
+from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues
 from .sources import REGISTRY
+from .sources.base import is_machine_url
 from .sources.facebook import FacebookSource, find_event_ids
 
 log = logging.getLogger(__name__)
@@ -163,7 +167,9 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     # Also the full description where a source sends only its start (sources.yaml: full_text).
     img_stats = enrich_images([e for e in merged if e.in_main], settings.cache_dir,
                               listing_urls={c.url for c in configs},
-                              full_text={c.id: c.options["full_text"] for c in configs if c.options.get("full_text")})
+                              full_text={c.id: c.options["full_text"] for c in configs if c.options.get("full_text")},
+                              homes={c.id: c.options.get("homepage") or c.url for c in configs
+                                     if c.options.get("homepage") or not is_machine_url(c.url)})
     # Events the source gave no place for and whose own page names one (enrich_images cleared their pin).
     relocated, gone = [e for e in merged if e.lat is None], set()
     for e in relocated:
@@ -291,6 +297,7 @@ def is_tarnow(e: Event) -> bool:
 def write_outputs(settings: Settings, events: list[Event], configs: list[SourceConfig], stats: dict) -> dict:
     """Write the site and feeds; returns the picture copying's stats (mirror.py)."""
     out: Path = settings.out_dir
+    assign_sizes(events, configs)  # X-WIELKOSC in every feed, "size" in events.json
     (out / "kategoria").mkdir(parents=True, exist_ok=True)
     (out / "zrodlo").mkdir(parents=True, exist_ok=True)
     # The page archive (archive.py), here already: its pages' pictures are copied with today's.
@@ -436,6 +443,8 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
     pages = pages or {}
     rows = []
     for e in events:
+        pn, pa, pk = place(e, BY_KEY.get(e.venue or ""))  # the "Miejsce" box (places.py)
+        pb = price_parts(e.price, e.tickets, can_buy=not e.cancelled)  # the "Bilety" box (prices.py)
         rows.append({
             "id": e.uid,
             "t": ("[ODWOŁANE] " if e.cancelled else "") + e.title,
@@ -443,6 +452,8 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
             "e": json_end(e),
             "ad": e.all_day,
             "loc": e.location_line(),
+            "pn": pn, "pa": pa, "pk": pk,
+            "pb": pb.compact() if pb else None,
             "geo": [round(e.lat, 5), round(e.lon, 5)] if e.lat is not None else None,
             "c": e.categories,
             "d": short_desc(e.description),
@@ -472,6 +483,6 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
         "groups": SOURCE_GROUPS,
         "howto": howto_html(),
         "apps": [{**a, "icon": app_icon(a["icon"])} for a in APPS],
-        "venues": {v.key: {"n": v.name, "s": v.short} for v in DRAWN_VENUES},
+        "venues": {v.key: {"n": v.name, "s": v.short, "a": v.address} for v in DRAWN_VENUES},
         "events": rows,
     }

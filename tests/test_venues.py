@@ -92,7 +92,7 @@ def test_addresses():
     assert ("rynek", "9") not in addresses(norm("Rynek 9/5"))
 
 
-def test_event_page_shows_the_venue_banner_and_venue_page_lists_it(tmp_path):
+def test_event_page_shows_the_place_box_and_venue_page_lists_it(tmp_path):
     from datetime import timedelta
     from tarnow_events.seo import write_seo
     a = ev("Teatr im. Ludwika Solskiego, ul. Mickiewicza 4, Tarnów")
@@ -101,10 +101,12 @@ def test_event_page_shows_the_venue_banner_and_venue_page_lists_it(tmp_path):
     b.title, b.uid, b.categories = "Jazz", "u2abcdef@x", ["koncerty"]
     pages = write_seo(tmp_path, "https://example.pl", [a, b], T - timedelta(days=1))
     page_a = (tmp_path / pages[a.uid] / "index.html").read_text()
-    assert 'class="vban"' in page_a and 'src="/miejsca/teatr.svg"' in page_a and 'href="/miejsce/teatr/"' in page_a
-    assert "Wszystkie wydarzenia tutaj (1)" in page_a and "/mapy/google.svg" in page_a
+    assert 'class="pbox"' in page_a and 'src="/miejsca/teatr.svg"' in page_a and 'href="/miejsce/teatr/"' in page_a
+    assert "Wszystkie wydarzenia tutaj (1)" in page_a and "/mapy/google.svg" in page_a and 'class="wbox"' in page_a
+    assert page_a.index('class="wbox"') < page_a.index('class="pbox"') < page_a.index('class="actions"')  # under the title
     page_b = (tmp_path / pages[b.uid] / "index.html").read_text()
-    assert 'class="vban"' not in page_b and 'class="mpills"' in page_b  # an address row with the map buttons
+    # No drawing of its own: the drawing of its kind (a club), the map buttons, no venue page.
+    assert 'src="/miejsca/rodzaj/gastro.svg"' in page_b and 'class="mpills"' in page_b and 'href="/miejsce/' not in page_b
     assert 'class="card vn"' in page_b  # the same-day card of the theatre event has its building
     venue = (tmp_path / "miejsce" / "teatr" / "index.html").read_text()
     assert "Kopciuszek" in venue and f'href="/{pages[a.uid]}"' in venue and "Jazz" not in venue

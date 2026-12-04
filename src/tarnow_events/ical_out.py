@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from icalendar import Calendar, Event as VEvent, vGeo
 
 from .models import CATEGORIES, Event
+from .size import event_size
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +59,8 @@ def build_calendar(name: str, description: str, events: list[Event], pages: dict
             # Our copies are WebP (mirror.py); one not copied yet is most likely a JPEG.
             kind = "image/webp" if e.image.endswith(".webp") else "image/jpeg"
             ve.add("attach", e.image, parameters={"FMTTYPE": kind})
+        # Event size (size.py) for calendar apps: big events can be shown weeks ahead. Dot decimal, "7.3".
+        ve.add("x-wielkosc", f"{e.size if e.size is not None else event_size(e):.1f}")
         cal.add_component(ve)
 
     try:
