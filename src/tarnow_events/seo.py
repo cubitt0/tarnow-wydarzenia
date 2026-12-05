@@ -13,12 +13,15 @@ import json
 import re
 import shutil
 import unicodedata
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta
 from functools import cache
 from html import escape
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+from .addcal import google_url, outlook_url
+from .howto import app_icon
+from .ical_out import event_ics
 from .models import CATEGORIES, TZ, Event
 from .places import place
 from .prices import Price, price_parts
@@ -139,7 +142,7 @@ SHORT = {"koncerty": "Koncerty", "teatr": "Teatr i stand-up", "kino": "Kino", "s
          "uroczystosci": "Uroczystości", "inne": "Inne"}
 DAYS_SHORT = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"]
 # Google Fonts wants the icon names sorted.
-_ICON_NAMES = ",".join(sorted({*ICONS.values(), "calendar_month", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "event_available", "event_busy",
+_ICON_NAMES = ",".join(sorted({*ICONS.values(), "calendar_month", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "download", "event_available", "event_busy",
                                "arrow_forward", "history", "local_activity", "location_city", "location_on", "mail", "museum",
                                "zoom_in", "zoom_out", "open_in_new", "redeem", "schedule",
                                "share"}))
@@ -174,6 +177,36 @@ def share_panel(url: str, title: str) -> str:
 <p class="shp">{escape(title)}</p>
 <div class="apps">{apps}</div>
 <div class="copy"><input type="text" readonly value="{escape(url)}" aria-label="Link do wydarzenia"><button class="btn tonal" type="button" data-copy><span class="ms">content_copy</span><span>Kopiuj</span></button></div>
+</div></dialog>"""
+
+
+# "Dodaj do kalendarza": the apps, in the share panel's dialog. key, icon (howto.APP_ICONS), name, what it is for.
+ADDCAL_APPS = [
+    ("google", "google", "Google Calendar", "Android, przeglądarka"),
+    ("apple", "apple", "Apple Calendar", "iPhone, iPad, Mac"),
+    ("outlook", "outlook", "Outlook.com", "Hotmail, Outlook.com, Windows"),
+    ("m365", "outlook", "Outlook (Microsoft 365)", "konto służbowe lub szkolne"),
+    ("file", None, "Inny kalendarz", "pobierz plik .ics"),
+]
+
+
+def addcal_panel(e: Event, url: str, ics: str) -> str:
+    """Google and Outlook get the event in the link (addcal.py), Apple and the rest its .ics beside the page.
+    The page's script puts the phone's own app first, as the calendar's renderAddCal() does."""
+    links = {"google": google_url(e, url), "outlook": outlook_url(e, url),
+             "m365": outlook_url(e, url, "outlook.office.com"), "apple": ics, "file": ics}
+    rows = []
+    for k, ic, name, small in ADDCAL_APPS:
+        icon = app_icon(ic) if ic else '<span class="appi ms">download</span>'
+        attrs = (f' download="{slugify(e.title, 40)}.ics"' if k == "file" else "" if k == "apple"
+                 else ' target="_blank" rel="noopener"')
+        go = "download" if k == "file" else "chevron_right" if k == "apple" else "open_in_new"
+        rows.append(f'<a href="{escape(links[k])}"{attrs} data-k="{k}">{icon}<span class="tx"><b>{name}</b>'
+                    f'<small>{small}</small></span><span class="ms go">{go}</span></a>')
+    return f"""<dialog class="sh" id="addcal" aria-labelledby="addcalT"><div class="shs">
+<div class="shh"><h2 id="addcalT">Dodaj do kalendarza</h2><button class="ib" type="button" data-close aria-label="Zamknij"><span class="ms">close</span></button></div>
+<p class="shp">{escape(e.title)} · {escape(when_text(e))}</p>
+<div class="acl">{"".join(rows)}</div>
 </div></dialog>"""
 
 
@@ -344,6 +377,19 @@ dialog.sh[open]{position:fixed;inset:0;margin:auto}
   box-shadow:inset 0 0 0 1px var(--outline-var)}
 .copy input{flex:1;min-width:0;border:0;background:transparent;font:inherit;font-size:13.5px;color:var(--on-surface-var);outline:0}
 .copy .btn{height:40px}
+.acl{display:flex;flex-direction:column;gap:6px;margin:16px 0 2px}
+.acl a{display:flex;align-items:center;gap:14px;min-height:60px;padding:8px 16px;border-radius:16px;background:var(--surface-c-lowest);
+  color:var(--on-surface);text-decoration:none}
+.acl a:hover{background:var(--surface-c-high)}
+.acl .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.acl b{font-weight:650;font-size:15px}
+.acl small{color:var(--on-surface-var);font-size:12.5px}
+.acl .go{color:var(--on-surface-var);font-size:20px}
+.acl .rec{box-shadow:inset 0 0 0 2px var(--primary)}
+.acl .pri{font-size:11px;font-weight:700;padding:3px 8px;border-radius:8px;background:var(--sec-c);color:var(--on-sec-c);flex:none}
+.appi{width:26px;height:26px;flex:none;object-fit:contain}
+.appi.mono{background:var(--on-surface);-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
+.appi.ms{display:grid;place-items:center;font-size:22px;color:var(--on-surface-var)}
 .nf{padding:48px 0 8px;max-width:640px}
 .nf p{color:var(--on-surface-var);font-size:17px;margin:12px 0 24px}
 footer{margin-top:56px;border-top:1px solid var(--outline-var)}
@@ -451,6 +497,19 @@ document.querySelectorAll("[data-share]").forEach(b => b.addEventListener("click
   }}
   share?.showModal();
 }}));
+// Dodaj do kalendarza: the apps (addcal_panel), the phone's own first. Without the script the button opens the .ics.
+const addcal = document.getElementById("addcal");
+if (addcal) {{
+  const ua = navigator.userAgent;
+  const rec = /Android/i.test(ua) ? "google"
+    : /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "apple" : null;
+  const r = rec && addcal.querySelector('[data-k="' + rec + '"]');
+  if (r) {{ r.classList.add("rec"); r.querySelector(".tx").insertAdjacentHTML("afterend", '<span class="pri">polecane</span>'); r.parentNode.prepend(r); }}
+  document.querySelectorAll("[data-addcal]").forEach(b => b.addEventListener("click", ev => {{ ev.preventDefault(); addcal.showModal(); }}));
+  addcal.addEventListener("click", ev => {{
+    if (ev.target === addcal || ev.target.closest("[data-close]") || ev.target.closest("[data-k]")) addcal.close();
+  }});
+}}
 share?.addEventListener("click", ev => {{
   if (ev.target === share || ev.target.closest("[data-close]")) return share.close();
   const c = ev.target.closest("[data-copy]"); if (!c) return;
@@ -526,6 +585,10 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
 """
 
 
+# Every live event page has its event as a file beside it: /wydarzenie/<day>/<slug>/wydarzenie.ics. A real
+# address served as text/calendar is what makes an iPhone offer "add this event"; a download link does not.
+ICS_NAME = "wydarzenie.ics"
+
 PAST, GONE = "past", "gone"  # archived pages (archive.py): the event took place / vanished from its sources
 
 _URL = re.compile(r'https?://[^\s<>"]+')
@@ -544,26 +607,6 @@ def _linkify(text: str) -> str:
                 escape(raw[len(url):])]
         pos = m.end()
     return "".join(out) + escape(text[pos:])
-
-
-def _ics_href(e: Event, url: str) -> str:
-    """A one-event .ics as a data: link, so "Dodaj do kalendarza" needs no script."""
-    def z(d: datetime) -> str:
-        return d.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-
-    def esc_ics(s: str) -> str:
-        return s.replace("\\", "\\\\").replace("\n", "\\n").replace(",", "\\,").replace(";", "\\;")
-
-    if e.all_day:
-        last = (e.end or e.start).astimezone(TZ).date()
-        when = [f"DTSTART;VALUE=DATE:{e.start.astimezone(TZ):%Y%m%d}", f"DTEND;VALUE=DATE:{last + timedelta(days=1):%Y%m%d}"]
-    else:
-        when = [f"DTSTART:{z(e.start)}"] + ([f"DTEND:{z(e.end)}"] if e.end else [])
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//tarnow-wydarzenia//PL", "BEGIN:VEVENT", f"UID:{e.uid}",
-             f"DTSTAMP:{z(datetime.now(timezone.utc))}", *when, f"SUMMARY:{esc_ics(e.title)}",
-             *([f"LOCATION:{esc_ics(e.location_line())}"] if e.location_line() else []),
-             f"DESCRIPTION:{esc_ics(url)}", f"URL:{url}", "END:VEVENT", "END:VCALENDAR"]
-    return "data:text/calendar;charset=utf-8," + quote("\r\n".join(lines))
 
 
 def venue_of(e: Event) -> Venue | None:
@@ -746,9 +789,8 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     if not status:
         acts.append(f'<a class="act" href="/#e={escape(e.uid)}"><span class="ms">calendar_month</span>'
                     '<span>Pokaż w kalendarzu</span></a>')
-        if not e.cancelled:
-            fname = slugify(e.title, 40) + ".ics"
-            acts.append(f'<a class="act" href="{escape(_ics_href(e, url))}" download="{fname}">'
+        if not e.cancelled:  # opens addcal_panel; without the script, the event's .ics (write_seo)
+            acts.append(f'<a class="act" href="/{escape(path)}{ICS_NAME}" data-addcal>'
                         '<span class="ms">event_available</span><span>Dodaj do kalendarza</span></a>')
     acts.append(f'<button class="act" type="button" data-share data-url="{escape(url)}" data-title="{escape(e.title)}">'
                 '<span class="ms">share</span><span>Udostępnij</span></button>')
@@ -811,7 +853,7 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
 </div>
 </article>
 {more}
-{share_panel(url, e.title)}"""
+{share_panel(url, e.title)}{addcal_panel(e, url, f"/{path}{ICS_NAME}") if not status and not e.cancelled else ""}"""
     # A removed event, or a cancelled one now past, is of no use to anyone searching: drop it from the index.
     hide = screening or status == GONE or (status == PAST and e.cancelled)
     return _page(base, path, title, desc, body, image=e.image, og_type="article",
@@ -931,21 +973,24 @@ def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived
         if e.venue:
             venue_counts[e.venue] = venue_counts.get(e.venue, 0) + 1
 
-    def write(path: str, html: str) -> None:
+    def write(path: str, html: str, e: Event | None = None) -> None:
+        """e: a live event page's event, whose "Dodaj do kalendarza" file (ICS_NAME) goes next to it."""
         f = out / path / "index.html"
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(html, encoding="utf-8")
+        if e is not None:
+            (f.parent / ICS_NAME).write_bytes(event_ics(e, f"{base}/{path}"))
 
     for e in upcoming:
         write(paths[e.uid], event_page(base, e, paths[e.uid], [(o, paths[o.uid]) for o in by_day[e.day] if o.uid != e.uid],
-                                       venue_counts=venue_counts))
+                                       venue_counts=venue_counts), e)
     for e, rec in kept:
         if rec["gone"] or (e.end or e.start) < now:
             write(rec["path"], event_page(base, e, rec["path"], related(e, upcoming, paths),
                                           status=GONE if rec["gone"] else PAST, venue_counts=venue_counts))
         else:  # not listed today, but its source could not be read: the page stays as it was
             write(rec["path"], event_page(base, e, rec["path"], [(o, paths[o.uid]) for o in by_day.get(e.day, [])],
-                                          venue_counts=venue_counts))
+                                          venue_counts=venue_counts), e)
     pages = {*paths.values(), *show_paths.values(), *(r["path"] for _, r in kept)}
     for uid, rec in archived.items():
         for old in rec.get("old", []):
@@ -958,10 +1003,8 @@ def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived
         # Other showtimes of the film, nearest first: same cinema before other cinemas.
         others = sorted((o for o in by_film[slugify(film_title(e.title))] if o.uid != e.uid),
                         key=lambda o: (o.location_name != e.location_name, o.start))
-        f = out / show_paths[e.uid] / "index.html"
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(event_page(base, e, show_paths[e.uid], [(o, show_paths[o.uid]) for o in others], screening=True,
-                                venue_counts=venue_counts), encoding="utf-8")
+        write(show_paths[e.uid], event_page(base, e, show_paths[e.uid], [(o, show_paths[o.uid]) for o in others],
+                                            screening=True, venue_counts=venue_counts), e)
     # A page per drawn venue (venues.py) with its upcoming events; screenings are only counted.
     shutil.rmtree(out / "miejsce", ignore_errors=True)
     for v in VENUES:

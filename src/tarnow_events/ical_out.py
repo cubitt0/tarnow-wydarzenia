@@ -32,42 +32,63 @@ def build_calendar(name: str, description: str, events: list[Event], pages: dict
 
     stamp = datetime.now(timezone.utc)
     for e in events:
-        ve = VEvent()
-        ve.add("uid", e.uid)
-        ve.add("dtstamp", stamp)
-        if e.all_day:
-            ve.add("dtstart", e.start.date())
-            last = (e.end or e.start).date()
-            ve.add("dtend", last + timedelta(days=1))  # exclusive
-        else:
-            ve.add("dtstart", e.start)
-            if e.end:
-                ve.add("dtend", e.end)
-        ve.add("summary", ("[ODWOŁANE] " if e.cancelled else "") + e.title)
-        if e.cancelled:
-            ve.add("status", "CANCELLED")
-        loc = e.location_line()
-        if loc:
-            ve.add("location", loc)
-        if e.lat is not None and e.lon is not None:
-            ve.add("geo", vGeo((e.lat, e.lon)))
-        page = f"{base}/{pages[e.uid]}" if e.uid in pages else None
-        ve.add("url", page or e.all_sources()[0].url)
-        ve.add("description", _description(e, page))
-        ve.add("categories", [CATEGORIES.get(c, c) for c in e.categories])
-        if e.image:
-            # Our copies are WebP (mirror.py); one not copied yet is most likely a JPEG.
-            kind = "image/webp" if e.image.endswith(".webp") else "image/jpeg"
-            ve.add("attach", e.image, parameters={"FMTTYPE": kind})
-        # Event size (size.py) for calendar apps: big events can be shown weeks ahead. Dot decimal, "7.3".
-        ve.add("x-wielkosc", f"{e.size if e.size is not None else event_size(e):.1f}")
-        cal.add_component(ve)
+        cal.add_component(_vevent(e, f"{base}/{pages[e.uid]}" if e.uid in pages else None, stamp))
 
+    _add_timezones(cal)
+    return cal.to_ical()
+
+
+def _vevent(e: Event, page: str | None, stamp: datetime) -> VEvent:
+    """One event as in the feeds. page: its address on our site, else the organiser's is used."""
+    ve = VEvent()
+    ve.add("uid", e.uid)
+    ve.add("dtstamp", stamp)
+    if e.all_day:
+        ve.add("dtstart", e.start.date())
+        last = (e.end or e.start).date()
+        ve.add("dtend", last + timedelta(days=1))  # exclusive
+    else:
+        ve.add("dtstart", e.start)
+        if e.end:
+            ve.add("dtend", e.end)
+    ve.add("summary", ("[ODWOŁANE] " if e.cancelled else "") + e.title)
+    if e.cancelled:
+        ve.add("status", "CANCELLED")
+    loc = e.location_line()
+    if loc:
+        ve.add("location", loc)
+    if e.lat is not None and e.lon is not None:
+        ve.add("geo", vGeo((e.lat, e.lon)))
+    ve.add("url", page or e.all_sources()[0].url)
+    ve.add("description", _description(e, page))
+    ve.add("categories", [CATEGORIES.get(c, c) for c in e.categories])
+    if e.image:
+        # Our copies are WebP (mirror.py); one not copied yet is most likely a JPEG.
+        kind = "image/webp" if e.image.endswith(".webp") else "image/jpeg"
+        ve.add("attach", e.image, parameters={"FMTTYPE": kind})
+    # Event size (size.py) for calendar apps: big events can be shown weeks ahead. Dot decimal, "7.3".
+    ve.add("x-wielkosc", f"{e.size if e.size is not None else event_size(e):.1f}")
+    return ve
+
+
+def event_ics(e: Event, page: str) -> bytes:
+    """One event to add to a calendar ("Dodaj do kalendarza"), served next to its page. No calendar name or
+    refresh hints: opened on an iPhone or a Mac it is an event to add, not a calendar to subscribe to."""
+    cal = Calendar()
+    cal.add("prodid", "-//tarnow-wydarzenia//PL")
+    cal.add("version", "2.0")
+    cal.add("calscale", "GREGORIAN")
+    cal.add("method", "PUBLISH")
+    cal.add_component(_vevent(e, page, datetime.now(timezone.utc)))
+    _add_timezones(cal)
+    return cal.to_ical()
+
+
+def _add_timezones(cal: Calendar) -> None:
     try:
         cal.add_missing_timezones()  # icalendar >= 6.1: emits VTIMEZONE for Europe/Warsaw
     except AttributeError:
         pass
-    return cal.to_ical()
 
 
 def _description(e: Event, page: str | None = None) -> str:

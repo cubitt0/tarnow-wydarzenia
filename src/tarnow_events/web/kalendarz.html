@@ -34,7 +34,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=add,all_inclusive,arrow_forward,bedtime,brightness_auto,calendar_add_on,calendar_month,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,east,event,event_available,event_busy,event_upcoming,expand_more,festival,forest,forum,history,hourglass_bottom,light_mode,link,local_activity,location_city,location_on,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,radar,redeem,schedule,search,sports_soccer,theater_comedy,today,visibility,weekend,west,zoom_in,zoom_out&amp;display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=add,all_inclusive,arrow_forward,bedtime,brightness_auto,calendar_add_on,calendar_month,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,download,east,event,event_available,event_busy,event_upcoming,expand_more,festival,forest,forum,history,hourglass_bottom,light_mode,link,local_activity,location_city,location_on,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,radar,redeem,schedule,search,sports_soccer,theater_comedy,today,visibility,weekend,west,zoom_in,zoom_out&amp;display=block">
 <style>
 /* ============================================================
    Variant C - "Plakat". Ink-on-paper neutrals + 11 category hues.
@@ -601,6 +601,12 @@ dialog:focus,dialog:focus-visible,.sheet:focus{outline:none}
 .applist a:hover,.applist button:hover{background:var(--surface-c-high)}
 .applist b{flex:1;font-weight:650;font-size:15px}
 .applist>*>.ms:last-child{color:var(--on-surface-var);font-size:20px}
+/* "Dodaj do kalendarza" (one event): the app's name and what it is for, the device's own app first */
+.applist.two a,.applist.two button{height:auto;min-height:60px;padding:8px 16px}
+.applist .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.applist .tx small{color:var(--on-surface-var);font-size:12.5px}
+.applist .rec{box-shadow:inset 0 0 0 2px var(--primary)}
+.applist .pri{font-size:11px;font-weight:700;padding:3px 8px;border-radius:8px;background:var(--sec-c);color:var(--on-sec-c);flex:none}
 .appi{width:26px;height:26px;flex:none;object-fit:contain}
 .appi.mono{background:var(--on-surface);-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
 .appi.ms{display:grid;place-items:center;font-size:22px;color:var(--on-surface-var)}
@@ -1654,7 +1660,9 @@ sheet.addEventListener("click", ev => {
   const b = ev.target.closest("[data-act]"); if (!b) return;
   const e = BY_ID.get(sheet.dataset.id);
   if (b.dataset.act === "close") closeDlg();
-  else if (b.dataset.act === "ics" && e) downloadIcs(e);
+  else if (b.dataset.act === "ics" && e) slideTo(1, () => renderAddCal(e));
+  else if (b.dataset.act === "acback" && e) slideTo(-1, () => { const lf = lastFocus; openEvent(e.id); lastFocus = lf; });
+  else if (b.dataset.act === "icsfile" && e) downloadIcs(e);
   else if (b.dataset.act === "copy" && e) copyText(eventUrl(e), "Skopiowano link do wydarzenia");
   else if (b.dataset.act === "page" && !(ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey)) {
     // The address bar already shows this page (openEvent), so going there would replace the calendar's history
@@ -1691,6 +1699,59 @@ function downloadIcs(e) {
   a.download = (e.t.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 40) || "wydarzenie") + ".ics";
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast("Pobrano plik .ics");
+}
+// "Dodaj do kalendarza": the sheet steps to a list of apps, like the subscribe wizard's last step. A downloaded
+// .ics is not enough: Google Calendar on Android does not open one. Google and Outlook get the event in the link
+// (addcal.py builds the same for the event pages); Apple gets the event's own file next to its page, which an
+// iPhone opens as "add this event" (a blob or data: link only downloads). Without a page: the old download.
+function addCalLinks(e) {
+  const z = ms => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const utc = ms => new Date(ms).toISOString().replace(/\.\d+/, "");
+  const s = Date.parse(e.s), en = e.e ? Date.parse(e.e) : s + 2 * 3600e3;
+  const ymd = k => k.replace(/-/g, "");
+  let det = e.d || "";
+  if (det.length > 700) det = det.slice(0, 700).replace(/\s+\S*$/, "") + "…";
+  det = (det ? det + "\n\n" : "") + "Więcej: " + eventUrl(e);
+  const loc = e.loc ? {location: e.loc} : {};
+  const g = new URLSearchParams({action: "TEMPLATE", text: e.t, ctz: "Europe/Warsaw", details: det, ...loc,
+    dates: e.ad ? `${ymd(e.sk)}/${ymd(addDays(e.ek, 1))}` : `${z(s)}/${z(en)}`});
+  const o = new URLSearchParams({path: "/calendar/action/compose", rru: "addevent", subject: e.t, body: det, ...loc,
+    startdt: e.ad ? e.sk : utc(s), enddt: e.ad ? addDays(e.ek, 1) : utc(en), allday: String(!!e.ad)});
+  return {google: "https://calendar.google.com/calendar/render?" + g, outlook: "https://outlook.live.com/calendar/0/action/compose?" + o,
+    m365: "https://outlook.office.com/calendar/0/action/compose?" + o, ics: e.u && pretty() ? "/" + e.u + "wydarzenie.ics" : null};
+}
+const ADDCAL = [  // key, icon (CAL.apps), name, what it is for
+  ["google", "google", "Google Calendar", "Android, przeglądarka"],
+  ["apple", "apple", "Apple Calendar", "iPhone, iPad, Mac"],
+  ["outlook", "outlook", "Outlook.com", "Hotmail, Outlook.com, Windows"],
+  ["m365", "m365", "Outlook (Microsoft 365)", "konto służbowe lub szkolne"],
+  ["file", null, "Inny kalendarz", "pobierz plik .ics"],
+];
+// The phone's own calendar first, marked; a computer gets no guess (Google first).
+const ADDCAL_REC = /Android/i.test(navigator.userAgent) ? "google"
+  : /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? "apple" : null;
+function renderAddCal(e) {
+  const L = addCalLinks(e);
+  const icon = k => (CAL.apps || []).find(a => a.key === k)?.icon || "";
+  const name = (e.t.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 40) || "wydarzenie") + ".ics";
+  const rows = [...ADDCAL].sort((a, b) => (b[0] === ADDCAL_REC) - (a[0] === ADDCAL_REC)).map(([k, ic, title, small]) => {
+    const inner = `${ic ? icon(ic) : `<span class="appi ms">download</span>`}<span class="tx"><b>${title}</b><small>${small}</small></span>
+      ${k === ADDCAL_REC ? `<span class="pri">polecane</span>` : ""}<span class="ms">${k === "file" ? "download" : k === "apple" ? "chevron_right" : "open_in_new"}</span>`;
+    const cls = `sl${k === ADDCAL_REC ? " rec" : ""}`;
+    if (k === "apple" || k === "file")
+      return L.ics ? `<a class="${cls}" href="${esc(L.ics)}"${k === "file" ? ` download="${esc(name)}"` : ""}>${inner}</a>`
+        : `<button class="${cls}" data-act="icsfile">${inner}</button>`;
+    return `<a class="${cls}" href="${esc(L[k])}" target="_blank" rel="noopener">${inner}</a>`;
+  }).join("");
+  const d = new Date(e.s);
+  const when = d.toLocaleDateString("pl", {weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Warsaw"})
+    + (e.ad ? "" : ", " + d.toLocaleTimeString("pl", {hour: "2-digit", minute: "2-digit", timeZone: "Europe/Warsaw"}));
+  sheet.innerHTML = `<div class="handle"></div><button class="closex strong sl" data-act="close" aria-label="Zamknij"><span class="ms">close</span></button>
+    <div class="sbody"><div class="subhead"><span class="stepn">Dodaj do kalendarza</span></div>
+    <h2>Gdzie dodać?</h2><p class="sublead"><b>${esc(e.t)}</b> · ${esc(when)}</p><div class="applist two">${rows}</div></div>
+    <div class="actions subback"><button class="btn sl" data-act="acback"><span class="ms">chevron_left</span>Wstecz</button></div>`;
+  sheet.scrollTop = 0;
+  if (matchMedia("(pointer:fine)").matches) sheet.querySelector(".applist > *")?.focus({preventScroll: true});
 }
 function copyText(text, msg) {
   const fallback = () => {
@@ -1994,9 +2055,10 @@ function srcList() {
       fav: favHTML(f.site, f.label), title: f.label, small: `${countText(f.count)} · ${host(f.site)}`})).join("")}</div>`).join("");
   return html || `<p class="sublead">Nic nie pasuje do „${esc(sub.q)}”.</p>`;
 }
-// Old step slides out, new one slides in; dir 1 = forward (to the left), -1 = back.
+// Old step slides out, new one slides in; dir 1 = forward (to the left), -1 = back. render() draws the new step.
 let subBusy = false;
-async function subGo(dir, change) {
+const subGo = (dir, change) => slideTo(dir, () => { change(); renderSub(); });
+async function slideTo(dir, render) {
   if (subBusy) return;
   subBusy = true;
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -2006,8 +2068,7 @@ async function subGo(dir, change) {
     if (old && !still) await old.animate([{transform: "none", opacity: 1}, {transform: `translateX(${-dir * 48}px)`, opacity: 0}],
       {duration: 130, easing: "cubic-bezier(.3,0,.8,.15)", fill: "forwards"}).finished;
   } catch { /* interrupted: just render */ }
-  change();
-  renderSub();
+  render();
   if (!still) await sheet.querySelector(".sbody").animate([{transform: `translateX(${dir * 48}px)`, opacity: 0}, {transform: "none", opacity: 1}],
     {duration: 280, easing: "cubic-bezier(.05,.7,.1,1)"}).finished.catch(() => {});
   sheet.classList.remove("sliding");
