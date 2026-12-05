@@ -81,6 +81,9 @@ Zasady:
 - town: miejscowość, w której wydarzenie się odbywa. Mecz wyjazdowy albo wydarzenie w innym mieście: podaj
   tamtą miejscowość (np. "zagra w Kobierzycach" to Kobierzyce), nie miasto drużyny ani organizatora.
   Domyślne miejsce, jeśli tekst nie podaje innego: {default_location}.
+- price: tylko cena biletu, wstępu albo udziału (np. "30 zł", "normalny 40 zł, ulgowy 30 zł", "Wstęp wolny").
+  Cena towaru albo usługi w promocji (lody, napoje, rabat w sklepie, "w specjalnej cenie 3 zł") to NIE jest
+  cena biletu: wtedy price = null.
 Tekst:
 ---
 {text}
@@ -92,7 +95,7 @@ PROMPT_VERSION = hashlib.sha256((PROMPT + json.dumps(EVENT_SCHEMA, sort_keys=Tru
 # Earlier versions whose saved answers stay in use until their page, feed item or PDF changes. Without this a
 # prompt edit would drop every saved answer at once, and the daily budget (60) cannot re-read ~90 AI sources
 # in a day: their events would vanish until it did. Add the old PROMPT_VERSION here when editing the prompt.
-LEGACY_PROMPT_VERSIONS = ("acb3ad8823",)
+LEGACY_PROMPT_VERSIONS = ("2474443497", "acb3ad8823")
 
 # One description written from what several sources say about the same event (describe.py).
 DESC_SCHEMA = {

@@ -8,6 +8,7 @@ from tarnow_events.images import drop_dead_links
 from tarnow_events.models import TZ, Event, SourceRef
 from tarnow_events.sources.halo_events import HaloEventsSource
 from tarnow_events.sources.rss import RssSource, article_links
+from tarnow_events.tickets import drop_promo_price, infer_free
 
 
 def ev(title, start, src, url, prio=50, all_day=False, lat=None, lon=None, town="Tarnów"):
@@ -116,3 +117,22 @@ def test_logo_is_a_word_of_the_file_name_not_part_of_a_word():
     assert not logo_like("https://static2.halogorlice.info/data/events/xga-16x9-mecz-halogorlice-info-1796285112.jpg")
     assert logo_like("https://bilety24.pl/img/sokol-kino-mck-logotyp.png")
     assert logo_like("https://x.pl/Logo_MOK.png") and logo_like("https://x.pl/firmalogo.jpg")
+
+
+def test_ice_cream_offer_is_not_a_ticket_price():
+    # Gemini Park: "kulka lodów oraz rurka z bitą śmietaną dostępne będą w specjalnej cenie 3 zł" read as "Bilety 3 zł".
+    e = ev("GRYCAN: słodkie Mikołajki", D6, "gemini-park", "https://tarnow.geminipark.pl/grycan/", all_day=True)
+    e.price = "3 zł"
+    e.description = ("6 grudnia w lodziarnio-kawiarniach Grycan kulka lodów oraz rurka z bitą śmietaną dostępne będą "
+                     "w specjalnej cenie 3 zł. Zapraszamy małych i dużych do świętowania Mikołajki w Grycanie.")
+    assert drop_promo_price(e) and e.price is None
+    assert not infer_free(e) and e.price is None  # an offer of 3 zł does not make it "Wstęp wolny" either
+
+
+def test_real_ticket_prices_stay():
+    e = ev("Koncert kolęd", D6, "x", "https://x.pl/a")
+    e.price = "30 zł"
+    e.description = "Bilety w promocyjnej cenie 30 zł do końca listopada."
+    assert not drop_promo_price(e) and e.price == "30 zł"
+    e.description = "Koncert zespołu. Kawa w kawiarni w specjalnej cenie 5 zł."
+    assert not drop_promo_price(e) and e.price == "30 zł"  # 30 zł is not the offer's amount

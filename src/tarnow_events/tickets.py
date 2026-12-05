@@ -63,6 +63,30 @@ def infer_free(ev: Event, text: str | None = None) -> bool:
     return True
 
 
+# "kulka lodów … w specjalnej cenie 3 zł", "kawa za jedyne 5 zł": an offer in a shop, not the price of entry.
+PROMO_PRICE = re.compile(
+    r"(?:w\s+(?:specjaln|promocyjn|obni[żz]on|wyj[aą]tkow|okazyjn|niższ)\w*\s+cenie|za\s+jedyne|rabat\w*|zni[żz]k\w*"
+    r"|promocj\w*|taniej)\D{0,25}?(\d+(?:[.,]\d{1,2})?)\s*(?:zł|pln)\b", re.I)
+# Words that tie an amount to getting in: then the price stays.
+ENTRY_WORDS = re.compile(r"\bbilet|\bwst[eę]p\b|wej[sś]ci[oó]w|karnet|op[łl]at\w*\s+(?:za\s+)?(?:udzia|wst|wej)"
+                         r"|(?:koszt|cen)\w*\s+(?:udzia|uczestn|wst|wej)|akredytac", re.I)
+_NUM = re.compile(r"\d+(?:[.,]\d{1,2})?")
+
+
+def drop_promo_price(ev: Event) -> bool:
+    """The "price" is a shop's offer the text names ("lody w specjalnej cenie 3 zł"), and nothing in the text
+    is about tickets or entry: no price. Runs on saved AI answers too, which predate the prompt's price rule."""
+    text = f"{ev.title}\n{ev.description or ''}"
+    if not ev.price or ENTRY_WORDS.search(text):
+        return False
+    amounts = {float(n.replace(",", ".")) for n in _NUM.findall(ev.price)}
+    promo = {float(n.replace(",", ".")) for n in PROMO_PRICE.findall(text)}
+    if not amounts or not amounts <= promo:
+        return False
+    ev.price = None
+    return True
+
+
 def is_ticket_url(url: str | None) -> bool:
     try:
         parts = urlsplit(url or "")

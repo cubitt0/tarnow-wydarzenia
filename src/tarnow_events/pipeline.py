@@ -25,7 +25,7 @@ from .ical_out import build_calendar
 from .models import CATEGORIES, TZ, Event
 from .series import collapse_series, is_long
 from .size import assign_sizes
-from .tickets import free_ticket, infer_free
+from .tickets import drop_promo_price, free_ticket, infer_free
 from .seo import home_list, write_seo
 from .ads import apply_ads
 from .site import render_index
@@ -137,6 +137,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
             ev.description = mark_excerpt(ev.description)
         ev.town = correct_tarnow(canonical_town(ev.town), " ".join(p for p in (ev.location_name, ev.address) if p))
         infer_time(ev)
+        drop_promo_price(ev)
         infer_free(ev)
         if (ev.end or ev.start) < lo or ev.start > hi:
             dropped["window"] += 1
