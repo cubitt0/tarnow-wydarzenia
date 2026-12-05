@@ -422,6 +422,10 @@ footer a{color:var(--on-surface-var)}
 .card.vn .body>:not(.vwm){position:relative}
 .card.vn .place{padding-right:64px}
 .card .vwm{position:absolute;right:-12px;bottom:-8px;width:128px;height:128px;opacity:.26;filter:grayscale(1) contrast(.85);pointer-events:none}
+/* Phones: two cards a row leave ~150px, so the place wraps to two lines over the drawing instead of stopping at ten letters. */
+@media (max-width:860px){.card .place{align-items:flex-start}.card .place .ms{margin-top:-1px}
+  .card .place span:last-child{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+  .card.vn .place{padding-right:0}}
 .mpills{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .mpill{display:inline-flex;align-items:center;gap:8px;padding:7px 15px 7px 10px;border-radius:999px;background:var(--sec-c);color:var(--on-sec-c);
   font-weight:650;font-size:13.5px;text-decoration:none;white-space:nowrap}
