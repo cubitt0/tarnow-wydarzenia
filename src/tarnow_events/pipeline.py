@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -369,7 +370,8 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     cal = json.dumps(calendar_json(events, feeds, pages), ensure_ascii=False, separators=(",", ":"))
     (out / "calendar.json").write_text(cal)
     # The page loads data as a script (works from file:// too, no fetch/CORS concerns).
-    (out / "data.js").write_text("window.CAL = " + cal.replace("</", "<\\/") + ";\n")
+    data_js = "window.CAL = " + cal.replace("</", "<\\/") + ";\n"
+    (out / "data.js").write_text(data_js)
     # Sources page: what we fetch (with its state), then sources considered and not used, from the research
     # catalogue (docs/sources-catalogue.json, see scripts/render_catalogue.py).
     try:
@@ -395,6 +397,10 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # The web calendar is a static page that reads calendar.json.
     page = (web / "kalendarz.html").read_text(encoding="utf-8")
     page = page.replace("<!--STATIC-LIST-->", home_list(events, pages, datetime.now(TZ)))
+    # The page asks for this build's data.js: Cloudflare lets browsers keep .js for 4 hours but the page only
+    # 10 minutes, so a fixed name gave a new page with yesterday's data (no "Miejsce" box, fields missing).
+    page = page.replace('<script src="data.js"></script>',
+                        f'<script src="data.js?v={hashlib.sha1(data_js.encode()).hexdigest()[:10]}"></script>', 1)
     if fb_form:  # the button takes the place of ‹ Dziś › (keyboard ←/t/→ still works)
         a, b = page.index("<!--NAV-->"), page.index("<!--/NAV-->") + len("<!--/NAV-->")
         page = page[:a] + FB_ADD_BUTTON.replace("{href}", escape(fb_form, quote=True)) + page[b:]
