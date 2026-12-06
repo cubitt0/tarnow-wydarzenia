@@ -58,6 +58,10 @@ sources:
     naive_local: true
     # The plugin's permalink (/class/…?wcs_timestamp=) answers 404; the play's own page works.
     url_key: buttons.related_post.href
+    # The play's banner the theatre picked for the repertoire. Its page has no og:image: the first own
+    # picture there is a cast headshot (one the theatre forgot to link to the actor) or a gallery photo,
+    # and the poster sits after an unclosed YouTube <iframe>, so the parser never sees it.
+    image_key: thumbnail
     # No ticket link for a performance: the theatre's page on Bilety24.
     tickets_fallback: https://www.bilety24.pl/organizator/teatr-im-ludwika-solskiego-w-tarnowie-1151.html
     # The repertoire gives a short lead; the play's page has the description among labels (run time, prices,

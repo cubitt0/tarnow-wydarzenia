@@ -136,13 +136,19 @@ def _content_pictures(tree, url: str, limit: int) -> list[tuple[str, str]]:
     for node in tree.css("article img, main img, .entry-content img, .post img"):
         a = node.attributes
         src = _img_src(a)
-        small = any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height"))
+        # A thumbnail by its attributes or by the size the page shows it at (a cast list's 100 px headshots
+        # of a full-size file: style="width:100px;height:auto" on teatr.tarnow.pl).
+        small = any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height")) \
+            or any(int(px) < 150 for px in _STYLE_PX.findall(a.get("style") or ""))
         # Elementor themes put SVG decorations before the post's picture (kultura.ciezkowice.pl).
         if src and not small and not logo_like(src) and _own(node, url) and src not in (s for s, _ in out):
             out.append((src, (a.get("alt") or "").strip()))
             if len(out) >= limit:
                 break
     return out
+
+
+_STYLE_PX = re.compile(r"(?:^|;)\s*(?:max-)?(?:width|height)\s*:\s*(\d+)px", re.I)
 
 
 def page_pictures(html: str, url: str, limit: int = 15) -> list[list[str]]:

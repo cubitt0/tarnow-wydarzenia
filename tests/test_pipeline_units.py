@@ -1071,6 +1071,21 @@ def test_page_image_passes_over_logo_for_the_posts_picture():
     assert page_image(photo + ld, base) == "https://teatr.pl/plakat.jpg"  # a real og:image still comes first
 
 
+def test_page_image_skips_headshots_shown_small():
+    from tarnow_events.images import page_image
+
+    # teatr.tarnow.pl's cast list: full-size files shown at 100 px; one actor's is not linked to their page.
+    up = "https://teatr.tarnow.pl/wp-content/uploads/2024/03/"
+    body = ('<article><div class="entry-content">'
+            f'<figure><a href="https://teatr.tarnow.pl/zespol/angelika/"><img width="1811" height="2560" '
+            f'src="{up}Angelika.jpg" style="width:100px;height:auto"></a></figure>'
+            f'<figure><img width="300" height="424" src="{up}Matylda-Baczynska.jpg" style="width:100px;height:auto"></figure>'
+            '<a href="/gallery/kopciuszek-0021.jpg"><img src="/gallery/kopciuszek-0021.jpg" width="900" style="width: 100%"></a>'
+            '</div></article>')
+    assert page_image(body, "https://teatr.tarnow.pl/spektakle/kopciuszek/") \
+        == "https://teatr.tarnow.pl/gallery/kopciuszek-0021.jpg"
+
+
 def test_description_pictures_become_the_gallery():
     from tarnow_events.pictures import content_images, same_picture
     up = "https://kultura.tarnow.pl/wp-content/uploads/"
