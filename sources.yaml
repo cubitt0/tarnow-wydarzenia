@@ -364,8 +364,18 @@ sources:
     name: KupBilecik – Tarnów i okolice
     type: jsonld
     url: https://www.kupbilecik.pl/pl/search?q=Tarn%C3%B3w
+    # Search results carry no Event JSON-LD since ~2026-12 (only Organization/FAQ): each event's own page
+    # has it (ComedyEvent etc. with address and end time). The town in the link keeps out Tarnowskie Góry,
+    # which the "Tarnów" search also returns. 20 events a page; past the last page the site repeats page 1.
+    follow: 'kupbilecik\.pl/pl/event/\d+/(tarnow|debica|brzesko|gorlice|bochnia)/'
+    max_follow: 150
+    excerpt: true  # JSON-LD descriptions stop at ~250 characters with "..."
+    full_text: ".text-break.kb-rich-text"  # the whole text, from the event's page (other .kb-rich-text are FAQ)
     pages:
+      - https://www.kupbilecik.pl/pl/search?q=Tarn%C3%B3w&page=2
+      - https://www.kupbilecik.pl/pl/search?q=Tarn%C3%B3w&page=3
       - https://www.kupbilecik.pl/pl/search?q=D%C4%99bica
+      - https://www.kupbilecik.pl/pl/search?q=D%C4%99bica&page=2
       - https://www.kupbilecik.pl/pl/search?q=Brzesko
       - https://www.kupbilecik.pl/pl/search?q=Gorlice
       - https://www.kupbilecik.pl/pl/search?q=Bochnia
@@ -657,10 +667,16 @@ sources:
     form_url: https://forms.gle/nUEmBWzEhKBGB4ym6
     submissions_csv: https://docs.google.com/spreadsheets/d/e/2PACX-1vTinr9pCc0JhgKEj9dQClXisiIiacE7e8-M2fDjiDueE17DnhdydytiglimNGVbNuXVzkb7mPhUVkHw/pub?gid=1464273150&single=true&output=csv
     submissions_per_build: 20
-    # Extra pages beyond the catalogue's one per source: second official pages of the same organiser.
+    # Extra pages beyond the catalogue's one per source: second official pages of the same organiser, and
+    # organisers with no website of their own whose events only Facebook (and local news) carry.
     allowed_pages:
       - https://www.facebook.com/profile.php?id=109362278445622   # Gmina Lisia Góra (older page)
       - https://www.facebook.com/profile.php?id=1242587379091451  # MOSiR Dębica (older page)
       - https://www.facebook.com/zsmuzycznychtarnow               # Zespół Szkół Muzycznych Tarnów (second page)
       - https://www.facebook.com/profile.php?id=100090569562290   # Diecezjalne Studium Organistowskie (Tarnów)
       - https://www.facebook.com/rdnnowysacz                      # Radio RDN Nowy Sącz edition
+      - https://www.facebook.com/tarnowskieforummotocyklowe       # Moto-Tarnów: MotoMikołaj (early December), season opening
+      - https://www.facebook.com/profile.php?id=61578845399483    # Bazar na Starówce – Tarnów: flea market on Burek, about every two weeks
+      - https://www.facebook.com/klub.gwiazda                     # Klub Gwiazda (ul. Kopernika 7): dance studio, rents its halls
+      - https://www.facebook.com/profile.php?id=100057340305191   # Klub Gwiazda (older page)
+      - https://www.facebook.com/targiunikatow                    # Targi Unikatów: touring fairs (Anime edition at Klub Gwiazda); 50 km radius applies
