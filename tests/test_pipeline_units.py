@@ -430,6 +430,24 @@ def test_rss_events_link_to_their_article():
     assert src._article_url({"title": "X", "url": "https://h.pl/artykul/9"}, arts) == "https://h.pl/artykul/9"
 
 
+def test_rss_event_given_the_front_page_finds_its_article_by_word_stems():
+    from tarnow_events.config import Settings, SourceConfig
+    from tarnow_events.dedup import norm_title
+    from tarnow_events.sources.rss import RssSource
+    # TEMI (WordPress REST posts): the AI answered https://www.temi.pl/ and the title in other word forms.
+    src = RssSource(SourceConfig(id="temi", name="TEMI", type="rss",
+                                 url="https://www.temi.pl/wp-json/wp/v2/posts?per_page=30"), Settings.from_env())
+    art = "https://www.temi.pl/tarnow/dzieci-z-rodzin-zastepczych-czekaja-na-prezent-mozesz-zostac-sw-mikolajem"
+    text = norm_title("Ruszyła trzecia edycja akcji „Listów do Świętego Mikołaja”, w której każdy może wybrać list.")
+    arts = [("Dzieci z rodzin zastępczych czekają na prezent. Możesz zostać św. Mikołajem!", art, text, 1.0),
+            ("Mikołaj na rynku", "https://www.temi.pl/tarnow/mikolaj-na-rynku", "swiety mikolaj przyjedzie na rynek", 2.0)]
+    item = {"title": "Akcja 'Listy do Świętego Mikołaja'", "url": "https://www.temi.pl/"}
+    assert src._article_url(item, arts) == art
+    assert src._article_url({**item, "url": "https://www.temi.pl"}, arts) == art
+    # Two words in other forms are not enough to pick an article.
+    assert src._article_url({"title": "Listy Mikołaja", "url": "https://www.temi.pl/"}, arts) == "https://www.temi.pl/"
+
+
 def test_long_description_is_cut_at_a_word_with_ellipsis():
     from tarnow_events.pipeline import DESC_CHARS, short_desc
     text = "Zapraszamy na koncert. " * 60

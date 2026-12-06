@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import time
+from urllib.parse import urlparse
 from collections import Counter
 from datetime import datetime, timedelta
 
@@ -198,11 +199,11 @@ class RssSource(Source):
         return [(v[0], link, v[1], v[2]) for link, v in store.items()]
 
     def _article_url(self, item: dict, articles: list[tuple[str, str, str, float]]) -> str | None:
-        """The AI sometimes answers with the feed URL instead of the article's (also in answers
-        already cached). Find the article: by headline, else the newest one whose text names
+        """The AI sometimes answers with the feed URL or the site's front page instead of the article's (also
+        in answers already cached). Find the article: by headline, else the newest one whose text names
         the event (weekly round-ups like "Co? Gdzie? Halo!" list many events)."""
         url = absolutize(item.get("url"), self.cfg.url)
-        if url and url != self.cfg.url and not is_machine_url(url):
+        if url and url != self.cfg.url and not is_machine_url(url) and urlparse(url).path.strip("/"):
             return url
         want = norm_title(item.get("title") or "")
         if not want or not articles:
@@ -214,6 +215,9 @@ class RssSource(Source):
             mentions = [(seen, link) for _, link, text, seen in articles if want in text]
             if not mentions and len(want) >= 12:
                 mentions = [(seen, link) for _, link, text, seen in articles if fuzz.partial_ratio(want, text) >= 92]
+            stems = _stem_run(want)
+            if not mentions and stems.count(" ") >= 2:  # the title's words in other forms: three of them at least
+                mentions = [(seen, link) for _, link, text, seen in articles if f" {stems} " in f" {_stem_run(text)} "]
             if mentions:
                 return max(mentions)[1]
         return url
@@ -233,6 +237,12 @@ class RssSource(Source):
 
 
 OWN_PAGE_MATCH = 85
+
+
+def _stem_run(text: str) -> str:
+    """A normalised text's words cut to four letters: TEMI's "akcji listów Świętego Mikołaja" and the AI's
+    "Akcja 'Listy do Świętego Mikołaja'" are both "akcj list swie miko"."""
+    return " ".join(w[:4] for w in text.split())
 
 
 def article_links(html: str, page: str) -> list[list[str]]:
