@@ -112,6 +112,15 @@ VENUES: tuple[Venue, ...] = (
     # Tarnów; pod tym samym adresem Tarnowskie Centrum Równości. Rysunek wg zdjęć stowarzyszenia (bez wolnej licencji).
     Venue("ogrod-jednego-drzewa", "Ogród Jednego Drzewa", "Ogród Jednego Drzewa", "ul. Kręta 10, Tarnów", 50.01283, 20.99018,
           names=r"\bogrod\w* jednego drzewa", streets=(("kreta", "10"), ("kretej", "10"))),
+    # Bima – ocalała część Starej Synagogi (XVI w.) na placu Żydowskim; inne synagogi (np. „Chaduschim”, Krakowska 4)
+    # to inne miejsca, stąd tylko „Bima”, „Stara Synagoga” i sam plac.
+    Venue("bima", "Bima Starej Synagogi", "Bima", "Plac Żydowski (ul. Żydowska), Tarnów", 50.01331, 20.98967,
+          names=r"\bbim(a|y|ie|e|ah)\b|\bstar(a|ej|ą) synagog|\bplac(u|em)? zydowsk|skwer(ze)? starej synagogi",
+          credit="Marcin Konsek, Wikimedia Commons, CC BY-SA 4.0"),
+    # Dom Książków (1977, proj. Wojciech Pietrzyk) – modernistyczna willa, otwierana na Dni Dziedzictwa; kupuje ją NID.
+    Venue("dom-ksiazkow", "Dom Książków – modernistyczna willa", "Dom Książków", "ul. Chopina 16, Tarnów", 50.01406, 20.97949,
+          names=r"\b(dom(u|em)?|will\w*) ksiazkow\b|\bksiazkow\w*\b.{0,3}\bwill", streets=(("chopina", "16"),),
+          credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
 )
 BY_KEY = {v.key: v for v in VENUES}
 

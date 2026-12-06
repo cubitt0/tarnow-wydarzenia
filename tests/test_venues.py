@@ -61,6 +61,11 @@ def ev(loc, town="Tarnów", lat=None, lon=None, address=None):
     ("Ogród Jednego Drzewa na rogu ul. Żydowskiej i Bramy Pilznieńskiej, Kręta 10, Tarnów", "ogrod-jednego-drzewa"),
     ("Ogród Jednego Drzewa przy ul. Krętej 10, Tarnów", "ogrod-jednego-drzewa"),
     ("ul. Kręta 10, Tarnów", "ogrod-jednego-drzewa"),
+    ("Bima Starej Synagogi, ul. Żydowska, Tarnów", "bima"),
+    ("przy Bimie, Plac Żydowski, Tarnów", "bima"),
+    ("Dom Książków, ul. Chopina 16, Tarnów", "dom-ksiazkow"),
+    ("Modernistyczna willa Książków, Tarnów", "dom-ksiazkow"),
+    ("ul. Fryderyka Chopina 16, Tarnów", "dom-ksiazkow"),
     ("Katedra w Tarnowie, Tarnów", "katedra"),
     ("Rynek, Tarnów", "rynek"),
     ("Tarnów Rynek", "rynek"),
@@ -89,6 +94,9 @@ def test_venue_by_name_or_exact_address(loc, key):
     ("ul. Mościckiego 27, Tarnów", "Tarnów"),                             # the number without the letter
     ("Gabinet Weterynaryjny, ul. Mościckiego 27A, Tarnów", "Tarnów"),     # the vet next door shares 27A
     ("Hotel Kantoria, ul. Piłsudskiego 28A, Tarnów", "Tarnów"),          # the hotel by the pond, another building
+    ("Synagoga Stowarzyszenia „Chaduschim”, ul. Krakowska 4, Tarnów", "Tarnów"),  # another synagogue, not the Bimah
+    ("Galeria Aniołowo, ul. Żydowska 2, Tarnów", "Tarnów"),              # a gallery on the same street
+    ("Klub Książki, ul. Krzyska 116, Tarnów", "Tarnów"),                 # „Książki”, not the Książek family's villa
     ("Park Wodny, ul. Piłsudskiego 30, Tarnów", "Tarnów"),               # the aquapark next to Kantoria
     ("Banie Mazurskie, ul. Rynek 1", "Banie Mazurskie"),                 # a village named Banie
 ])
