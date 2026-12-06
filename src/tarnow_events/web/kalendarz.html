@@ -1366,12 +1366,12 @@ function titleFor(total) {
   t.innerHTML = `<span class="k">${esc(kicker)}</span>${main}`;
   m.textContent = `${total} ${plural(total)}`;
 }
-function isWeekend(a, b) { return dow(a) >= 5 && dow(b) === 6 && diffDays(a, b) <= 1 || (dow(a) === 5 && diffDays(a, b) === 1); }
+function isWeekend(a, b) { return dow(a) === 5 && diffDays(a, b) === 1; }
+// Always Saturday + Sunday: on a Sunday that is yesterday and today, never today alone (that is "Dziś").
 function weekendRange() {
   const T = todayKey(), d = dow(T);
-  if (d === 5) return [T, addDays(T, 1)];
-  if (d === 6) return [T, T];
-  return [addDays(T, 5 - d), addDays(T, 6 - d)];
+  const sat = d === 6 ? addDays(T, -1) : addDays(T, 5 - d);
+  return [sat, addDays(sat, 1)];
 }
 
 let stripAnchor = null;
