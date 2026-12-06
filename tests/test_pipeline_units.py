@@ -359,7 +359,8 @@ def test_dead_cached_image_makes_page_be_read_again(tmp_path, monkeypatch):
     now = time.time()
     (tmp_path / "images.json").write_text(json.dumps({
         "https://x.pl/e/1": {"i": "https://x.pl/old-hash1.jpg", "t": now - 86400, "k": [], "h": [], "p": None},
-        "https://x.pl/e/2": {"i": "https://x.pl/ok.jpg", "t": now - 86400, "k": [], "h": [], "p": None},
+        "https://x.pl/e/2": {"i": "https://x.pl/ok.jpg", "t": now - 86400, "k": [], "h": [], "p": None,
+                             "pv": images.PAGE_VERSION},
     }))
     monkeypatch.setattr(http, "gone", lambda url: "old-hash" in url)
     page = '<meta property="og:image" content="/new-hash2.jpg">'
@@ -1084,6 +1085,32 @@ def test_page_image_skips_headshots_shown_small():
             '</div></article>')
     assert page_image(body, "https://teatr.tarnow.pl/spektakle/kopciuszek/") \
         == "https://teatr.tarnow.pl/gallery/kopciuszek-0021.jpg"
+
+
+def test_page_image_takes_the_file_a_lightbox_thumbnail_links_to(tmp_path, monkeypatch):
+    import json, time
+    from types import SimpleNamespace
+    from tarnow_events import http
+    from tarnow_events.images import enrich_images, page_image
+
+    # gminaradlow.pl: a 135 px thumbnail in a prettyPhoto link to the 667×1000 poster; og:image is the logo.
+    page = "https://www.gminaradlow.pl/aktualnosci/wydarzenia//mikolajkowy-turniej-szachowy-2026,art-4620"
+    thumb = "https://www.gminaradlow.pl/pro_radlow/zasoby/mini/newsy/xszachy-mikolaj.jpg.pagespeed.ic.lzW1B8tou_.jpg"
+    html = ('<meta property="og:image" content="https://www.gminaradlow.pl/pro_radlow/img/gmina-radlow-logo.png">'
+            '<main id="content"><div class="news-photo">'
+            '<a href="/pro_radlow/zasoby/newsy/szachy-mikolaj.jpg" rel="prettyPhoto[pp_gal]">'
+            '<img src="/pro_radlow/zasoby/mini/newsy/xszachy-mikolaj.jpg.pagespeed.ic.lzW1B8tou_.jpg" class="news-photo-img"></a>'
+            '</div><p><a href="/regulamin.pdf"><img src="/ikony/pdf.jpg"></a></p></main>')
+    full = "https://www.gminaradlow.pl/pro_radlow/zasoby/newsy/szachy-mikolaj.jpg"
+    assert page_image(html, page) == full
+    assert page_image(html.replace(".jpg\" rel", ".svg\" rel"), page) == thumb  # not an SVG the link opens
+    # A page read before this was learnt gets read again for the larger picture.
+    e = ev("Mikołajkowy Turniej Szachowy 2026", T, src="radlow", url=page)
+    (tmp_path / "images.json").write_text(json.dumps(
+        {page: {"i": thumb, "t": time.time(), "v": time.time(), "k": [], "h": [], "p": None, "pv": 5}}))
+    monkeypatch.setattr(http, "get", lambda url, **kw: SimpleNamespace(text=html))
+    enrich_images([e], tmp_path, listing_urls=set())
+    assert e.image == full
 
 
 def test_description_pictures_become_the_gallery():

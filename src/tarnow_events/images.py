@@ -31,7 +31,7 @@ from . import http
 from .dedup import link_key
 from .geo import canonical_town, norm_town, town_in_text
 from .models import Event, SourceRef
-from .pictures import embedded_ref, logo_like, same_picture
+from .pictures import embedded_ref, is_svg, logo_like, same_picture
 from .sources.base import is_machine_url
 from .sources.jsonld import extract_jsonld_events
 from .tickets import STOP, choose_ticket, free_ticket, is_ticket_url, page_ticket_candidates, says_free
@@ -53,8 +53,10 @@ def event_key(page: str) -> str:
 
 
 ARTICLE_TYPES = {"Article", "BlogPosting", "NewsArticle", "WebPage", "ImageObject"}
-PAGE_VERSION = 5  # bump when page_image() learns something: pages read before are read again for a picture
+PAGE_VERSION = 6  # bump when page_image() learns something: pages read before are read again for a picture
 # 5: a page that answers 404/410 is marked gone ("g") and the event links its source's listing instead.
+# 6: a lightbox's thumbnail gives the full-size file it links to (UPGRADED_IN: their pictures are read again too).
+UPGRADED_IN = 6
 
 
 def tidy_gallery(ev: Event) -> None:
@@ -135,7 +137,7 @@ def _content_pictures(tree, url: str, limit: int) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     for node in tree.css("article img, main img, .entry-content img, .post img"):
         a = node.attributes
-        src = _img_src(a)
+        src = _lightbox_target(node) or _img_src(a)
         # A thumbnail by its attributes or by the size the page shows it at (a cast list's 100 px headshots
         # of a full-size file: style="width:100px;height:auto" on teatr.tarnow.pl).
         small = any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height")) \
@@ -191,6 +193,18 @@ def _own(node, page: str) -> bool:
             return False
         n = n.parent
     return True
+
+
+def _lightbox_target(node) -> str | None:
+    """The full-size file a picture's lightbox opens: gminaradlow.pl shows a 135 px thumbnail
+    (zasoby/mini/newsy/x….jpg) inside <a href="zasoby/newsy/plakat.jpg">."""
+    n = node.parent
+    while n is not None and n.tag not in ("body", "html"):
+        if n.tag == "a":
+            href = (n.attributes.get("href") or "").strip()
+            return href if _MEDIA_LINK.search(href) and not is_svg(href) else None
+        n = n.parent
+    return None
 
 
 def _img_src(a: dict) -> str | None:
@@ -409,6 +423,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
 
     # Pages to (re)read, in event order, up to the per-run cap; the rest wait for the next runs.
     todo: list[str] = []
+    # Pages whose picture was found before a lightbox's thumbnail led to its full-size file: read again after
+    # the pages that must be, in the cap's room left. Not through the proxy: its requests are counted per month.
+    upgrade: list[str] = []
     for ev in events:
         need_img, need_tk = wants(ev)
         need_text = wants_text(ev)
@@ -428,6 +445,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                         and (not entry.get("i") or logo_like(entry["i"], declared=True) or is_logo(page, entry["i"]))):  # with no picture
                 if len(todo) < max_fetches:
                     todo.append(page)
+            elif need_img and entry.get("i") and entry.get("pv", 1) < UPGRADED_IN \
+                    and not http._on_proxied_host(page) and page not in upgrade:
+                upgrade.append(page)
 
     # Pages with a full description to take (ticket shops' pages too: there it is the event's own text).
     desc_spec: dict[str, object] = {}
@@ -444,6 +464,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 if (entry is None or now - entry["t"] > TTL or "d" not in entry) and page not in todo \
                         and len(todo) < max_fetches:
                     todo.append(page)
+
+    todo += [page for page in upgrade if page not in todo][:max(0, max_fetches - len(todo))]
 
     def read(page: str) -> tuple[str, dict]:
         try:
