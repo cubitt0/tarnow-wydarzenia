@@ -52,6 +52,9 @@ def norm_url(url: str) -> str:
     return u.rstrip("/")
 
 
+OCCURRENCE_DATE = re.compile(r"/\d{4}-\d{2}-\d{2}(?=/|$)")
+
+
 def link_key(url: str) -> str:
     """One key per page people open: a Facebook event's /events/<place>/<name>/<id>/ (it.tarnow's links) and
     /events/<id>/ are the same event."""
@@ -300,9 +303,16 @@ def merge(cluster: list[Event]) -> Event:
         primary.categories.remove("inne")
     refs: list[SourceRef] = []
     seen: set[str] = set()
+    occurrences: set[tuple[str, str]] = set()
     for e in cluster:
         for r in e.all_sources():
             k = link_key(r.url)
+            # One source's day-by-day pages of one event ("…/kupuj-lokalnie-na-swieta/2026-12-12/" and
+            # "…/2026-12-13/" on it.tarnow) are one link: the first day's stays.
+            occ = (r.source_id, OCCURRENCE_DATE.sub("", k))
+            if k not in seen and occ in occurrences:
+                continue
+            occurrences.add(occ)
             if k not in seen:
                 seen.add(k)
                 refs.append(r)

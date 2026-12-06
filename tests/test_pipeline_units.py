@@ -1368,3 +1368,16 @@ def test_front_page_gives_the_poster_named_like_the_event(tmp_path, monkeypatch)
     assert mik.image == "https://puellaeorantes.pl/up/2026/11/2026-Koncerty-Mikolajkowe-plakat-1-scaled.jpg"
     assert kol.image == "https://puellaeorantes.pl/up/2026/11/2026-Koncert-Koledowy-plakat-scaled.jpg"
     assert other.image == kol.image
+
+
+def test_one_sources_day_pages_of_one_event_are_one_link():
+    from tarnow_events.dedup import deduplicate
+    d = lambda day: T.replace(day=day, hour=0)
+    # it.tarnow gives each day of a recurring event its own page; the two days merge into one event.
+    days = [ev("Kupuj lokalnie na święta", d(day), src="it", all_day=True,
+               url=f"https://www.it.tarnow.pl/wydarzenie/kupuj-lokalnie-na-swieta/2026-12-{day}/") for day in (12, 13)]
+    other = ev("Kupuj lokalnie na święta", d(12), src="kultura", all_day=True, url="https://kultura.pl/kupuj")
+    out = deduplicate([*days, other], {})
+    assert len(out) == 1
+    assert [r.url for r in out[0].all_sources() if r.source_id == "it"] == [days[0].source.url]
+    assert any(r.source_id == "kultura" for r in out[0].all_sources())
