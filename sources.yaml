@@ -194,8 +194,14 @@ sources:
   # ─────────────────────────── TARNÓW · religion ───────────────────────────
   - id: diecezja-wydarzenia
     name: Diecezja Tarnowska – wydarzenia
-    type: html_ai
+    # The list's cards have only a title, a day and an hour; the place ("Lokalizacja": Dom Rekolekcyjny
+    # "EFEZ" w Czchowie), the end and the programme are on each event's page (kwestionariusz.,
+    # katechizacjaprzedmalzenska. or the portal itself). The card's text is the item's headline, so the
+    # list's hour still goes along with the page.
+    type: rss
+    format: html_links
     url: https://diecezjatarnow.pl/wydarzenia
+    follow: 'diecezjatarnow\.pl/(wydarzenia|kursy)/[^/?#]+/\d+/?$'
     group: religia
     category: uroczystosci
     town: Tarnów
@@ -386,6 +392,10 @@ sources:
     name: Tarnowska.tv – wydarzenia
     type: rss
     url: https://www.tarnowska.tv/rss/events/pl
+    # The feed's text is the article's first lines, cut mid-sentence ("…Miejska Biblioteka..."): the place,
+    # hour and price are in the "Informacje o wydarzeniu" list at the article's end.
+    fetch_full: true
+    article_selector: .event-single
     group: media
     priority: 30
   - id: radiokrakow-tarnow

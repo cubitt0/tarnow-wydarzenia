@@ -44,7 +44,7 @@ def _unused(recs: list[dict], groups: dict[str, str]) -> str:
     for r in sorted(recs, key=lambda r: (list(groups).index(r["g"]) if r["g"] in groups else 99, (r.get("pn") or r["n"]).lower())):
         name = escape(r.get("pn") or r["n"])
         url = r.get("u") or r.get("fb")
-        link = f'<a href="{escape(url)}" rel="noopener nofollow">{name}</a>' if url else f"<b>{name}</b>"
+        link = f'<a href="{escape(url)}" target="_blank" rel="noopener nofollow">{name}</a>' if url else f"<b>{name}</b>"
         where = " · ".join(x for x in (r.get("t", "") + (f" ({r['d']:.0f} km)" if r.get("d") else ""), groups.get(r["g"], "")) if x)
         why = r.get("r") or (FB_ONLY if r["s"] == "tylko FB/IG" else r.get("o", ""))
         tile = (f'<span class="fi" data-site="{escape(url)}" data-name="{name}"></span>' if url
@@ -85,7 +85,7 @@ def render_index(settings, feeds, events, configs, stats, groups: dict[str, str]
             n = per_source.get(c.id, 0)
             err = f' · <span class="errt">{escape(s.get("error", "")[:120])}</span>' if s and not s.get("ok") else ""
             items += (f'<li><span class="fi" data-site="{escape(c.url)}" data-name="{escape(c.name)}">{state}</span>'
-                      f'<div><a href="{escape(c.url)}" rel="noopener">{escape(c.name)}</a>'
+                      f'<div><a href="{escape(c.url)}" target="_blank" rel="noopener">{escape(c.name)}</a>'
                       f'<small>{escape(host(c.url))}{err}</small></div><span class="n">{n}<small>{_plural(n)}</small></span></li>')
         badge = f'<span class="bad">{bad} z błędem</span>' if bad else ""
         src_html += (f'<details{" open" if g in ("miasto", "kultura") else ""}><summary><b>{escape(groups.get(g, g))}</b>'
@@ -114,7 +114,7 @@ def render_index(settings, feeds, events, configs, stats, groups: dict[str, str]
         pages = sorted({(r.get("pn") or r["n"], fb) for r in catalogue
                         for fb in [r.get("fb") or (r.get("u") if page_keys(r.get("u")) else None)] if fb},
                        key=lambda x: x[0].lower())
-        page_items = "".join(f'<li><div><a href="{escape(u)}" rel="noopener">{escape(n)}</a></div></li>' for n, u in pages)
+        page_items = "".join(f'<li><div><a href="{escape(u)}" target="_blank" rel="noopener">{escape(n)}</a></div></li>' for n, u in pages)
         # Only the list: the form itself is linked from the calendar's "Wydarzenie z FB" button.
         add_html = (f'<details id="dodaj"><summary><b>Strony, których wydarzenia przyjmujemy</b><span class="cnt">{len(pages)}</span>'
                     f'<span class="chev">⌄</span></summary><ul class="srcs">{page_items}</ul></details>')

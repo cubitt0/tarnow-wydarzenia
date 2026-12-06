@@ -607,7 +607,7 @@ def _linkify(text: str) -> str:
         label = re.sub(r"^https?://(www\.)?", "", url)
         if len(label) > 42:
             label = label[:40] + "…"
-        out += [escape(text[pos:m.start()]), f'<a href="{escape(url)}" rel="noopener nofollow">{escape(label)}</a>',
+        out += [escape(text[pos:m.start()]), f'<a href="{escape(url)}" target="_blank" rel="noopener nofollow">{escape(label)}</a>',
                 escape(raw[len(url):])]
         pos = m.end()
     return "".join(out) + escape(text[pos:])
@@ -812,7 +812,7 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
         return (urlsplit(u).hostname or "").removeprefix("www.")
 
     sources = "".join(
-        f'<a href="{escape(r.url)}" rel="noopener nofollow"><span class="fi" data-site="{escape(r.url)}" data-name="{escape(r.source_name)}"></span>'
+        f'<a href="{escape(r.url)}" target="_blank" rel="noopener nofollow"><span class="fi" data-site="{escape(r.url)}" data-name="{escape(r.source_name)}"></span>'
         f'<div><b>{escape(r.source_name)}</b><small>{escape(host(r.url))}</small></div>'
         + ('<span class="pri">główne</span>' if i == 0 else "") + '<span class="ms">open_in_new</span></a>'
         for i, r in enumerate(src))

@@ -66,7 +66,7 @@ VENUES: tuple[Venue, ...] = (
           names=r"dom kultury westerplatte|dom\.?ku westerplatte|\bfilia nr 17\b",
           streets=(("westerplatte", "8a"),), near_m=40),
     Venue("bwa", "BWA – Pałacyk Strzelecki", "BWA", "ul. Słowackiego 1, Tarnów", 50.01821, 20.98404,
-          names=r"\bbwa\b|palacyk(u|iem)? strzeleck", streets=(("slowackiego", "1"),), credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0"),
+          names=r"\bbwa\b|palacyk(u|iem)? strzeleck", streets=(("slowackiego", "1"),), credit="Aparat.tarnowski, Wikimedia Commons, CC BY-SA 4.0"),
     Venue("muzeum-etnograficzne", "Muzeum Etnograficzne", "Muzeum Etnograficzne", "ul. Krakowska 10, Tarnów", 50.01084, 20.98329,
           names=r"muzeum etnograficzne", streets=(("krakowska", "10"),), credit="Michał Bulsa, Wikimedia Commons, CC0"),
     Venue("palac-mlodziezy", "Pałac Młodzieży", "Pałac Młodzieży", "ul. Piłsudskiego 24, Tarnów", 50.01723, 20.98624,
@@ -76,6 +76,42 @@ VENUES: tuple[Venue, ...] = (
     # Oddział Muzeum Okręgowego w dawnej wartowni koszar; pod tym samym 27A jest też gabinet weterynaryjny.
     Venue("rcep", "Regionalne Centrum Edukacji o Pamięci", "Centrum Edukacji o Pamięci", "ul. Mościckiego 27A, Tarnów", 50.01209, 20.97437,
           names=r"centrum edukacji o pamieci|\brcep\b", not_names=r"weteryn|zwierzat", streets=(("moscickiego", "27a"),)),
+    # Dawny gmach Kasy Oszczędności: sala na piętrze od Wałowej; pod tym samym 10 jest Centrum Przedsiębiorczości.
+    Venue("sala-lustrzana", "Sala Lustrzana", "Sala Lustrzana", "ul. Wałowa 10, Tarnów", 50.01322, 20.98600,
+          names=r"\bsala lustrzan|\bsali lustrzanej\b", streets=(("walowa", "10"),), credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0"),
+    # Neogotycka willa, dawniej Pałac Ślubów (USC); obok, pod 28, hala Pałacu Młodzieży.
+    Venue("centrum-dialogu", "Tarnowskie Centrum Dialogu", "Centrum Dialogu", "ul. Gumniska 30, Tarnów", 50.00849, 21.00139,
+          names=r"centrum dialogu|palac(u)? slubow", streets=(("gumniska", "30"),), credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
+    # Park z Mauzoleum gen. Bema (rysunek); „Pałacyk Strzelecki” to BWA (wyżej), „Bema 20” to galeria na ul. Bema.
+    Venue("park-strzelecki", "Park Strzelecki", "Park Strzelecki", "Park Strzelecki, Tarnów", 50.02079, 20.98638,
+          names=r"\bpark(u|iem)? strzeleck|\bogrod(zie|u)? strzeleck|mauzoleum\b.{0,30}\bbema\b",
+          credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0"),
+    # Oddział Muzeum Ziemi Tarnowskiej (dawniej Muzeum Okręgowe) w kamienicach Rynek 20 i 21; siedziba muzeum
+    # (Rynek 3) i Galeria „Panorama” to inne budynki.
+    Venue("muzeum-historii", "Muzeum Historii Tarnowa i Regionu", "Muzeum Historii Tarnowa", "Rynek 20–21, Tarnów", 50.01291, 20.98840,
+          names=r"muzeum historii tarnowa", streets=(("rynek", "20"), ("rynek", "21")),
+          credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
+    # Park z pałacem Sanguszków w Gumniskach (rysunek: pałac); inny „pałac Sanguszków” bywa w mieście – stąd not_names.
+    Venue("park-sanguszkow", "Park Sanguszków", "Park Sanguszków", "ul. Sanguszków 28, Tarnów", 50.00528, 21.00699,
+          names=r"\bpark(u|iem)? sanguszk|\bpalac(u|em)? sanguszk", not_names=r"sobieskiego|starostw",
+          streets=(("sanguszkow", "28"),), credit="Januszk57, Wikimedia Commons, CC BY-SA 4.0"),
+    # "Hala widowiskowo-sportowa Pałacu Młodzieży", "Hala Gumniska", "hala Pałacu Młodzieży, ul. Gumniska 28" (też
+    # „Gumińska 28”); duża sala – poza filią biblioteki w tym budynku. Rysunek wg zdjęcia z fotopolska.eu (bez wolnej licencji).
+    Venue("hala-palacu-mlodziezy", "Hala Widowiskowo-Sportowa Pałacu Młodzieży", "Hala Pałacu Młodzieży", "ul. Gumniska 28, Tarnów",
+          50.00876, 21.00050, names=r"\bhal\w*\b.{0,40}\b(palac\w* mlodziezy|gumnisk)",
+          streets=(("gumniska", "28"), ("guminska", "28")),
+          big=True, small_rooms=r"\bfilia\b|bibliotek|\bmbp\b"),
+    # Wieża ciśnień na os. Jasna (zbiornik toroidalny, zabytek); niedostępna, ale bywa tłem wydarzeń i spacerów.
+    Venue("bania", "Bania – wieża ciśnień", "Bania", "os. Jasna, Tarnów", 50.02475, 21.00668,
+          names=r"\b(tarnowsk\w* )?bani[aei]?\b", credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
+    # Staw Kantoria i Przystań Kantoria (rysunek: taras kawiarni, boisko, leżaki – wg zdjęcia bez wolnej licencji); Hotel Kantoria (Piłsudskiego 28A)
+    # to inny budynek.
+    Venue("kantoria", "Przystań Kantoria", "Kantoria", "Przystań Kantoria, ul. Piłsudskiego, Tarnów", 50.02441, 20.98946,
+          names=r"\bkantori", not_names=r"\bhotel"),
+    # Ogród społeczny na podwórku przy Krętej 10 (róg Bramy Pilzneńskiej i Żydowskiej), prowadzony przez Tęczowy
+    # Tarnów; pod tym samym adresem Tarnowskie Centrum Równości. Rysunek wg zdjęć stowarzyszenia (bez wolnej licencji).
+    Venue("ogrod-jednego-drzewa", "Ogród Jednego Drzewa", "Ogród Jednego Drzewa", "ul. Kręta 10, Tarnów", 50.01283, 20.99018,
+          names=r"\bogrod\w* jednego drzewa", streets=(("kreta", "10"), ("kretej", "10"))),
 )
 BY_KEY = {v.key: v for v in VENUES}
 
@@ -92,9 +128,6 @@ class BigPlace:
 
 
 BIG_PLACES: tuple[BigPlace, ...] = (
-    # "Hala widowiskowo-sportowa Pałacu Młodzieży", "Hala Gumniska", "hala Pałacu Młodzieży, ul. Gumniska 28".
-    BigPlace("Hala widowiskowo-sportowa Pałacu Młodzieży (Hala Gumniska)", names=r"\bhal\w*\b.{0,40}\b(palac\w* mlodziezy|gumnisk)",
-             streets=(("gumniska", "28"),), tarnow=True),
     BigPlace("Stadion Miejski w Tarnowie (Unia Tarnów)", streets=(("zbylitowska", "3"),), tarnow=True),
     # The kind of building, anywhere: a town's sports arena (Mielec), an amphitheatre, a stadium.
     BigPlace("hala widowiskowo-sportowa", names=r"\bhal\w* (widowiskowo sportow|sportowo widowiskow)"),

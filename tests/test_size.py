@@ -93,6 +93,7 @@ def test_ticket_shops_come_from_the_ticketing_group():
     ("Kino Millenium (CSM)", "ul. Traugutta 1", "Tarnów", False),
     ("Filia nr 8 Miejskiej Biblioteki Publicznej (Centrum Sztuki Mościce)", "ul. Traugutta 1", "Tarnów", False),
     ("Pałac Młodzieży w Tarnowie", "ul. Piłsudskiego 24", "Tarnów", False),
+    ("Filia nr 1 MBP (hala Pałacu Młodzieży)", "ul. Gumniska 28", "Tarnów", False),
     ("Tarnowskie Centrum Dialogu", "ul. Gumniska 30", "Tarnów", False),
     ("hala Miejskiego Domu Sportu", "ul. Traugutta 5A", "Tarnów", False),
     ("Teatr im. Ludwika Solskiego", "ul. Mickiewicza 4", "Tarnów", False),

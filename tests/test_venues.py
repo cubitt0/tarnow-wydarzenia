@@ -38,6 +38,29 @@ def ev(loc, town="Tarnów", lat=None, lon=None, address=None):
     ("Regionalne Centrum Edukacji o Pamięci im. gen. bryg. Zdzisława Baszaka, ul. Mościckiego 27A, Tarnów", "rcep"),
     ("ul. Ignacego Mościckiego 27 a, 33-100 Tarnów", "rcep"),
     ("RCEP – Oddział Muzeum Okręgowego w Tarnowie, Tarnów", "rcep"),
+    ("Sala Lustrzana, Wałowa 10, Tarnów", "sala-lustrzana"),
+    ("Sala Lustrzana, Tarnów", "sala-lustrzana"),
+    ("Tarnowskie Centrum Przedsiębiorczości, ul. Wałowa 10, Tarnów", "sala-lustrzana"),  # the same building
+    ("Tarnowskie Centrum Dialogu, ul. Gumniska 30 Tarnów", "centrum-dialogu"),
+    ("Centrum Dialogu w Tarnowie-Gumniskach, Tarnów", "centrum-dialogu"),
+    ("Pałac Ślubów, Tarnów", "centrum-dialogu"),
+    ("Hala widowiskowo - sportowa Pałacu Młodzieży, ul. Gumniska 28, Tarnów", "hala-palacu-mlodziezy"),  # the hall, not the palace
+    ("Hala Gumniska, Gumniska 28, Tarnów", "hala-palacu-mlodziezy"),
+    ("Hala Sportowo-Widowiskowa Pałacu Młodzieży w Tarnowie, Gumińska 28, Tarnów", "hala-palacu-mlodziezy"),
+    ("Park Strzelecki, Tarnów", "park-strzelecki"),
+    ("Mauzoleum gen. Józefa Bema w Parku Strzeleckim, Tarnów", "park-strzelecki"),
+    ("Muzeum Historii Tarnowa i Regionu, Rynek 20-21, Tarnów", "muzeum-historii"),
+    ("Rynek 21, Tarnów", "muzeum-historii"),
+    ("Park Sanguszków, Tarnów", "park-sanguszkow"),
+    ("Pałac Sanguszków, ul. Sanguszków 28, Tarnów", "park-sanguszkow"),
+    ("BWA w Pałacyku Strzeleckim, ul. Słowackiego 1, Tarnów", "bwa"),    # at the edge of the park: the gallery
+    ("Tarnowska Bania, os. Jasna, Tarnów", "bania"),
+    ("pod Banią, Tarnów", "bania"),
+    ("Przystań Kantoria, ul. Piłsudskiego, Tarnów", "kantoria"),
+    ("nad Kantorią, Tarnów", "kantoria"),
+    ("Ogród Jednego Drzewa na rogu ul. Żydowskiej i Bramy Pilznieńskiej, Kręta 10, Tarnów", "ogrod-jednego-drzewa"),
+    ("Ogród Jednego Drzewa przy ul. Krętej 10, Tarnów", "ogrod-jednego-drzewa"),
+    ("ul. Kręta 10, Tarnów", "ogrod-jednego-drzewa"),
     ("Katedra w Tarnowie, Tarnów", "katedra"),
     ("Rynek, Tarnów", "rynek"),
     ("Tarnów Rynek", "rynek"),
@@ -52,16 +75,22 @@ def test_venue_by_name_or_exact_address(loc, key):
     ("hala Miejskiego Domu Sportu, ul. Traugutta 5A, Tarnów", "Tarnów"),  # same street as CSM and the Arena
     ("Dział dla Dzieci i Młodzieży, ul. Staszica 6, Tarnów", "Tarnów"),   # next door to Kino Marzenie
     ("Maranto Vibe, ul.Wałowa 26, Tarnów", "Tarnów"),                    # across the street from MCA
+    ("Sala Lustrzana, Zamek w Nowym Wiśniczu", "Nowy Wiśnicz"),          # a mirror hall in another town
+    ("Kawiarnia, ul. Wałowa 1, Tarnów", "Tarnów"),                       # another house on Wałowa
+    ("Park Strzelecki, Amfiteatr - MOSiR Nowy Sącz, ulica Ogrodowa 27", "Nowy Sącz"),  # a park of the same name
+    ("Galeria Bema20, ul. Bema 20, Tarnów", "Tarnów"),                   # a gallery on Bem street, not the mausoleum
+    ("Siedziba Muzeum Ziemi Tarnowskiej, Rynek 3, Tarnów", "Tarnów"),    # the museum's seat, another house
     ("Pasaż Odkryć, Rynek 4, Tarnów", "Tarnów"),                         # another house on the square
     ("Najmniejsza Scena Świata, Rynek 9/5, Tarnów", "Tarnów"),
     ("Muzeum Diecezjalne, Pl. Katedralny 6, Tarnów", "Tarnów"),          # beside the cathedral, not in it
-    ("Hala widowiskowo - sportowa Pałacu Młodzieży, ul. Gumniska 28, Tarnów", "Tarnów"),  # the hall, not the palace
     ("Galeria Sztuki Miejskiego Ośrodka w Dębicy, Akademicka 8, Dębica", "Dębica"),
     ("Rynek w Gorlicach, Gorlice", "Gorlice"),
-    ("Tarnowskie Centrum Dialogu, ul. Gumniska 30 Tarnów", "Tarnów"),
     ("Muzeum Armii Krajowej, ul. Wita Stwosza 12, Kraków", "Kraków"),       # a memory museum in another town
     ("ul. Mościckiego 27, Tarnów", "Tarnów"),                             # the number without the letter
     ("Gabinet Weterynaryjny, ul. Mościckiego 27A, Tarnów", "Tarnów"),     # the vet next door shares 27A
+    ("Hotel Kantoria, ul. Piłsudskiego 28A, Tarnów", "Tarnów"),          # the hotel by the pond, another building
+    ("Park Wodny, ul. Piłsudskiego 30, Tarnów", "Tarnów"),               # the aquapark next to Kantoria
+    ("Banie Mazurskie, ul. Rynek 1", "Banie Mazurskie"),                 # a village named Banie
 ])
 def test_other_buildings_are_not_the_venue(loc, town):
     assert match_venue(ev(loc, town=town)) is None, loc
