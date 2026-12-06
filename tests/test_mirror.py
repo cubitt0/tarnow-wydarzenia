@@ -222,3 +222,42 @@ def test_a_page_whose_picture_is_pasted_in_names_it():
     poster = base64.b64encode(noisy_jpeg(600, 800)).decode()
     html = f'<html><body><article><h1>Judo</h1><img src="data:image/jpeg;base64,{poster}"></article></body></html>'
     assert page_image(html, "https://www.pm.tarnow.pl/a/1778").startswith("https://www.pm.tarnow.pl/a/1778#obraz-")
+
+
+def poster(w, h, date_box=(0, 0, 0)) -> bytes:
+    """A poster: picture-like noise, a title band and, near the bottom, a line with the date."""
+    from PIL import ImageDraw
+    import random
+    rnd = random.Random(7)
+    im = Image.new("RGB", (990, 1400), (240, 220, 40))
+    d = ImageDraw.Draw(im)
+    for _ in range(60):
+        x, y = rnd.randrange(990), rnd.randrange(250, 1000)
+        d.ellipse((x, y, x + rnd.randrange(40, 200), y + rnd.randrange(40, 200)), fill=tuple(rnd.randrange(256) for _ in range(3)))
+    d.rectangle((80, 60, 910, 200), fill=(20, 20, 20))
+    d.rectangle((330, 1250, 660, 1300), fill=date_box)  # "6 grudnia 2026": the line two posters of a series differ in
+    out = io.BytesIO()
+    im.resize((w, h), Image.Resampling.LANCZOS).save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
+def test_two_sites_copies_of_one_poster_are_shown_once(tmp_path, site):
+    """it.tarnow.pl and kultura.tarnow.pl each had the concert's poster under their own file name."""
+    pics, _, _ = site
+    a, b = "https://www.it.tarnow.pl/wp-content/uploads/TOK-2.webp", "https://kultura.tarnow.pl/wp-content/uploads/plakat-tok.jpg"
+    pics[a], pics[b] = poster(700, 990), poster(1086, 1536)
+    e = event(a, [b])
+    stats = mirror.mirror_pictures([e], {}, tmp_path / "out", tmp_path / "cache", BASE)
+    # One picture, the sharper copy, in the poster's place; the other is not published.
+    assert e.image == f"{BASE}/img/{mirror.file_name(b)}" and e.images == []
+    assert [p.name for p in (tmp_path / "out" / "img").iterdir()] == [mirror.file_name(b)]
+    assert stats["pictures_same"] == 1
+
+
+def test_posters_of_one_series_with_another_date_both_stay(tmp_path, site):
+    pics, _, _ = site
+    a, b, c = "https://mbp.pl/filia-12.jpg", "https://mbp.pl/filia-8.jpg", "https://mbp.pl/program.jpg"
+    pics[a], pics[b], pics[c] = poster(990, 1400), poster(990, 1400, date_box=(200, 0, 120)), noisy_jpeg(990, 1400)
+    e = event(a, [b, c])
+    stats = mirror.mirror_pictures([e], {}, tmp_path / "out", tmp_path / "cache", BASE)
+    assert len(e.images) == 2 and stats["pictures_same"] == 0

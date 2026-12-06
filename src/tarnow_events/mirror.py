@@ -29,7 +29,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 from . import http
 from .models import Event
@@ -72,6 +72,47 @@ def encode(data: bytes) -> bytes:
         out = io.BytesIO()
         pic.save(out, "WEBP", quality=QUALITY, method=5)
         return out.getvalue()
+
+
+# Two of an event's pictures showing the same poster: each site's copy of one file under its own name
+# (it.tarnow.pl's TOK-2-1086x1536-1.webp and kultura.tarnow.pl's poster of the same concert), which
+# pictures.same_picture cannot tell from the names. Compared from our copies: a gradient hash of the whole
+# picture, then every 8×8 px area of both at 256×256, because posters of one series differ only in a line:
+# the library's "Szkoła angielskiego z innej bajki" for two branches and dates is 2 bits apart in the hash,
+# but an area of 13+; the two copies of one poster stay within 12 even when one was cut a little differently.
+_HASH_SIDE = 16  # a 256-bit hash
+SAME_HASH_BITS = 8
+_AREA_SIDE, _AREA = 256, 8
+SAME_AREA_DIFF = 12  # of 255: mean grey difference in the most different area
+SAME_RATIO = 0.05
+
+
+class _Look:
+    """What two copies are compared by."""
+
+    def __init__(self, path: Path):
+        with Image.open(path) as im:
+            self.size = im.size
+            grey = im.convert("L")
+        small = grey.resize((_HASH_SIDE + 1, _HASH_SIDE), Image.Resampling.LANCZOS).tobytes()
+        self.hash = 0
+        for y in range(_HASH_SIDE):
+            row = small[y * (_HASH_SIDE + 1):(y + 1) * (_HASH_SIDE + 1)]
+            for x in range(_HASH_SIDE):
+                self.hash = self.hash << 1 | (row[x] < row[x + 1])
+        self.areas = grey.resize((_AREA_SIDE, _AREA_SIDE), Image.Resampling.BOX).filter(ImageFilter.GaussianBlur(1.5))
+
+    @property
+    def pixels(self) -> int:
+        return self.size[0] * self.size[1]
+
+    def same(self, other: _Look) -> bool:
+        (w, h), (ow, oh) = self.size, other.size
+        if abs(w * oh / (h * ow) - 1) > SAME_RATIO or (self.hash ^ other.hash).bit_count() > SAME_HASH_BITS:
+            return False
+        diff = ImageChops.difference(self.areas, other.areas)
+        side = _AREA_SIDE // _AREA
+        return max(diff.resize((side, side), Image.Resampling.BOX).tobytes()) <= SAME_AREA_DIFF
 
 
 def _download(url: str) -> bytes:
@@ -197,11 +238,47 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
             pass
         else:
             return None if is_embedded(url) else url
-        published.add(name)
         return prefix + name
 
+    looks: dict[str, _Look | None] = {}
+    same = 0
+
+    def look(pic: str) -> _Look | None:
+        """None for a picture still on its site (not compared) or a copy that cannot be read."""
+        if not pic.startswith(prefix):
+            return None
+        name = pic[len(prefix):]
+        if name not in looks:
+            try:
+                looks[name] = _Look(store / name)
+            except Exception as e:
+                log.info("pictures: cannot compare %s: %s", name, e)
+                looks[name] = None
+        return looks[name]
+
+    def distinct(pics: list[str]) -> list[str]:
+        """Each picture once: a later copy of an earlier one is left out, and the larger of the two is kept
+        in the earlier one's place."""
+        nonlocal same
+        kept: list[str] = []
+        for pic in pics:
+            if pic in kept:
+                continue
+            mine = look(pic) if len(pics) > 1 else None
+            for i, other in enumerate(kept):
+                theirs = look(other) if mine else None
+                if theirs and mine.same(theirs):
+                    same += 1
+                    if mine.pixels > theirs.pixels:
+                        kept[i] = pic
+                    break
+            else:
+                kept.append(pic)
+        return kept
+
     def localize(image: str | None, images: list[str]) -> tuple[str | None, list[str]]:
-        pics = [p for p in map(local, [image, *images]) if p]
+        pics = distinct([p for p in map(local, [image, *images]) if p])
+        published.update(p[len(prefix):] for p in pics if p.startswith(prefix))
         return (pics[0], pics[1:]) if image and pics else (None, pics)
 
     for e in events:
@@ -229,7 +306,8 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
 
     remote = {u for e in events for u in (e.image, *e.images) if u and not u.startswith(prefix)}
     ok = sum(1 for _, name in copied if name)
-    log.info("pictures: %d copied, %d failed, %d fetched back, %d published, %d still from their sites",
-             ok, len(copied) - ok, restored, len(published), len(remote))
+    log.info("pictures: %d copied, %d failed, %d fetched back, %d published, %d still from their sites, "
+             "%d left out as another copy of an event's picture",
+             ok, len(copied) - ok, restored, len(published), len(remote), same)
     return {"pictures_copied": ok, "pictures_failed": len(copied) - ok, "pictures_fetched_back": restored,
-            "pictures_published": len(published), "pictures_remote": len(remote)}
+            "pictures_published": len(published), "pictures_remote": len(remote), "pictures_same": same}
