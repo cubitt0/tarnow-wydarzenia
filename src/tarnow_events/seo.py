@@ -27,7 +27,7 @@ from .places import place
 from .prices import Price, price_parts
 from .pictures import is_svg
 from .series import is_long
-from .venues import BY_KEY, VENUES, Venue, match_venue
+from .venues import BY_KEY, VENUES, Venue, match_venue, watermark
 
 SITE = "Wydarzenia Tarnów"
 DAYS = ["poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela"]
@@ -717,7 +717,7 @@ def _card(o: Event, p: str, dated: bool) -> str:
             f'<span class="lbl"><span class="ms f">{ICONS.get(c, "event")}</span>{escape(SHORT.get(c, "Inne"))}</span>'
             f'<span class="tbig">{day}{time}</span></div>'
             f'<div class="body">'
-            + (f'<img class="vwm" src="/miejsca/{v.key}.svg" alt="" loading="lazy">' if v else "")
+            + (f'<img class="vwm" src="/{watermark(v.key)}" alt="" loading="lazy">' if v else "")
             + f'<h3>{escape(o.title)}</h3>'
             + (f'<div class="place"><span class="ms">location_on</span><span>{escape(place)}</span></div>' if place else "")
             + '</div></a>')

@@ -1021,7 +1021,8 @@ function filmwebDay(u, k) {
   return m ? m[1] + (n ? "?day=" + n : "") + (m[2] || "") : u;
 }
 const EVENTS = prepare(CAL.events || []);
-const VENUES = CAL.venues || {};  // key -> {n: name, s: short name}: the drawn Tarnów venues (venues.py)
+const VENUES = CAL.venues || {};  // key -> {n: name, s: short name, w: small grey drawing}: the drawn Tarnów venues (venues.py)
+const wmSrc = k => (VENUES[k] && VENUES[k].w) || `miejsca/${k}.svg`;  // a scene's version without background (miejsca/znak/)
 const BY_ID = new Map(EVENTS.map(e => [e.id, e]));
 
 // ================= state =================
@@ -1148,7 +1149,7 @@ function cardHTML(e, k, i) {
       <span class="tbig">${big}${!e.span && e.emin != null && e.emin > e.smin ? `<small>–${hm(e.emin)}</small>` : ""}</span>
     </div>
     <div class="body">
-      ${e.v ? `<img class="vwm" src="miejsca/${esc(e.v)}.svg" alt="" loading="lazy" aria-hidden="true">` : ""}
+      ${e.v ? `<img class="vwm" src="${esc(wmSrc(e.v))}" alt="" loading="lazy" aria-hidden="true">` : ""}
       ${rel}
       <h3>${esc(e.t)}</h3>
       ${e.loc ? `<div class="place"><span class="ms">location_on</span><span>${esc(e.loc)}</span></div>` : ""}
@@ -1205,7 +1206,7 @@ function longCardHTML(e, a, i) {
   const lbl = inf.fresh
     ? `<span class="lbl new"><span class="ms f">new_releases</span><span class="t">Nowa</span></span>`
     : `<span class="lbl"><span class="ms f">${ICONS[e.cat]}</span><span class="t">${esc(SHORT[e.cat])}</span></span>`;
-  return `<button class="card lcard sl stag ${poster ? "poster" : "txt"}${inf.soon ? " soon" : ""}${e.x ? " x" : ""}" data-id="${esc(e.id)}" style="${catVars(e.cat)};--i:${Math.min(i, 14)}">
+  return `<button class="card lcard sl stag ${poster ? "poster" : "txt"}${inf.soon ? " soon" : ""}${e.v ? " vn" : ""}${e.x ? " x" : ""}" data-id="${esc(e.id)}" style="${catVars(e.cat)};--i:${Math.min(i, 14)}">
     <div class="media">
       ${poster ? `<img src="${esc(e.img)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ""}
       <span class="ms glyph" aria-hidden="true">${ICONS[e.cat]}</span>
@@ -1213,6 +1214,7 @@ function longCardHTML(e, a, i) {
       <span class="until"><span class="ms">${icon}</span>${esc(untilText(e, a))}</span>
     </div>
     <div class="body">
+      ${e.v ? `<img class="vwm" src="${esc(wmSrc(e.v))}" alt="" loading="lazy" aria-hidden="true">` : ""}
       <h3>${esc(e.t)}</h3>
       ${e.loc ? `<div class="place"><span class="ms">location_on</span><span>${esc(e.loc)}</span></div>` : ""}
       <div class="foot">${srcFoot(e)}<span class="grow"></span>${priceHTML(e.p)}</div>
@@ -2329,7 +2331,7 @@ function drawPins(d) {
     const n = p.evs.length;
     const vn = p.v && VENUES[p.v];
     wrap.innerHTML = vn
-      ? `<button class="vpin" style="${catVars(p.cat)}" aria-label="${esc(vn.n)}: ${n} ${plural(n)}" title="${esc(vn.n)}"><img src="miejsca/${esc(p.v)}.svg" alt="">`
+      ? `<button class="vpin" style="${catVars(p.cat)}" aria-label="${esc(vn.n)}: ${n} ${plural(n)}" title="${esc(vn.n)}"><img src="${esc(wmSrc(p.v))}" alt="">`
         + `<span class="vlab"><span class="ms" aria-hidden="true">${ICONS[p.cat] || "event"}</span>${esc(vn.s)}<b>${n}</b>`
         + `${p.cats.length > 1 ? `<span class="dots">${p.cats.slice(1, 4).map(c => `<i style="background:var(--ka-${c})"></i>`).join("")}</span>` : ""}</span>`
         + `<span class="vcnt">${n}</span></button>`

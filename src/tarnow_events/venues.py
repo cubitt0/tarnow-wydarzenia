@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from unidecode import unidecode
 
@@ -123,6 +124,14 @@ VENUES: tuple[Venue, ...] = (
           credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
 )
 BY_KEY = {v.key: v for v in VENUES}
+
+_ZNAK = Path(__file__).parent / "web" / "miejsca" / "znak"
+
+
+def watermark(key: str) -> str:
+    """Path of the drawing used small and grey (calendar cards, map pins): a scene drawn edge to edge (Kantoria,
+    Ogród Jednego Drzewa) has a version without its background in miejsca/znak/; any other venue its own drawing."""
+    return f"miejsca/znak/{key}.svg" if (_ZNAK / f"{key}.svg").exists() else f"miejsca/{key}.svg"
 
 
 @dataclass(frozen=True)

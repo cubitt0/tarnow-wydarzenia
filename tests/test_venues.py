@@ -147,3 +147,9 @@ def test_event_page_shows_the_place_box_and_venue_page_lists_it(tmp_path):
     assert 'class="card vn"' in page_b  # the same-day card of the theatre event has its building
     venue = (tmp_path / "miejsce" / "teatr" / "index.html").read_text()
     assert "Kopciuszek" in venue and f'href="/{pages[a.uid]}"' in venue and "Jazz" not in venue
+
+
+def test_scenes_have_a_watermark_without_background():
+    from tarnow_events.venues import watermark
+    assert watermark("kantoria") == "miejsca/znak/kantoria.svg"   # a scene edge to edge: its version without background
+    assert watermark("teatr") == "miejsca/teatr.svg"              # a building: the drawing itself

@@ -32,7 +32,7 @@ from .site import render_index
 from .timeinfer import infer_time
 from .places import place
 from .prices import price_parts
-from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues
+from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
 from .sources import REGISTRY
 from .sources.base import is_machine_url
 from .sources.facebook import FacebookSource, find_event_ids
@@ -490,6 +490,6 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
         "groups": SOURCE_GROUPS,
         "howto": howto_html(),
         "apps": [{**a, "icon": app_icon(a["icon"])} for a in APPS],
-        "venues": {v.key: {"n": v.name, "s": v.short, "a": v.address} for v in DRAWN_VENUES},
+        "venues": {v.key: {"n": v.name, "s": v.short, "a": v.address, "w": watermark(v.key)} for v in DRAWN_VENUES},
         "events": rows,
     }
