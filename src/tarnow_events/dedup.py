@@ -176,9 +176,24 @@ def same_slot(a: Event, b: Event) -> bool:
     if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
         return False  # one source never lists the same event twice
     shared = _stems(a.title) & _stems(b.title)
+    if gap <= SLOT_TOLERANCE_MIN * 60:
+        # At the same minute a short word counts too: "Piotr Góryjowski „All that jazz”" and "„All that jazz” –
+        # niezwykłe oblicze jazzu na wystawie fotografii" share only "jazz".
+        return bool(shared or _short_words(a.title) & _short_words(b.title))
     # Sources disagree on the start (doors at 19:00, the bands at 19:30): within the hour, two shared
     # distinctive words ("SICK SAINTS + HYPNOSAUR" / "SICK SAINTS Hypnosaur TENETband") make it one event.
-    return bool(shared) if gap <= SLOT_TOLERANCE_MIN * 60 else len(shared) >= 2
+    return len(shared) >= 2
+
+
+# Four-letter words that say nothing about which event it is.
+SHORT_NOISE = {
+    "that", "this", "with", "from", "your", "what", "live", "show", "przy", "jest", "jako", "albo",
+    "dnia", "roku", "nowy", "nowa", "nowe", "czas", "nasz", "wasz", "jego", "jaki", "jaka",
+}
+
+
+def _short_words(title: str) -> set[str]:
+    return {w for w in norm_title(title).split() if len(w) == 4 and w not in SHORT_NOISE and not w.isdigit()}
 
 
 # ---- multi-day / all-day events whose sources disagree on the dates

@@ -653,6 +653,24 @@ def test_same_venue_within_the_hour_with_two_shared_words():
     assert any({r.source_id for r in x.all_sources()} == {"biletomat", "it-tarnow"} for x in out)
 
 
+def test_same_venue_same_time_merges_on_a_short_shared_word():
+    """Biblioteka, kultura.tarnow and tarnowska.tv all list the exhibition at Traugutta 1 at 17:00; tarnowska's
+    title shares only "jazz" with kultura's, four letters, which distinctive stems (five letters and up) skip."""
+    t = datetime(2026, 12, 9, 17, 0, tzinfo=TZ)
+    filia = dict(lat=50.00941, lon=20.92585)
+    a = ev("Piotr Góryjowski", t, src="biblioteka-tarnow", **filia)
+    b = ev("Piotr Góryjowski „All that jazz”", t, src="kultura-tarnow", **filia)
+    c = ev("„All that jazz” – niezwykłe oblicze jazzu na wystawie fotografii w Tarnowie", t, src="tarnowska-tv", **filia)
+    # Same minute, but the only shared short word is filler: two events.
+    d = ev("This is not that – stand-up", t, src="csm", **filia)
+    # "jazz" again, but half an hour later: one short word is not enough past the same minute.
+    e = ev("Jazz Jam Session", t + timedelta(minutes=30), src="csm-klub", **filia)
+    out = deduplicate([a, b, c, d, e], {})
+    assert len(out) == 3
+    assert any({r.source_id for r in x.all_sources()} == {"biblioteka-tarnow", "kultura-tarnow", "tarnowska-tv"}
+               for x in out)
+
+
 def test_clean_address_for_nominatim():
     from tarnow_events.geo import clean_address
     assert clean_address("ul. Krakowska 4 (parter), Tarnów") == "Krakowska 4, Tarnów"
