@@ -62,7 +62,7 @@ def link_key(url: str) -> str:
     return f"facebook.com/events/{m.group(1)}" if m else norm_url(url)
 
 
-def titles_match(a: str, b: str) -> bool:
+def titles_match(a: str, b: str, inflected: bool = True) -> bool:
     na, nb = norm_title(a), norm_title(b)
     if not na or not nb:
         return fuzz.ratio(unidecode(a).lower(), unidecode(b).lower()) >= 95
@@ -71,6 +71,8 @@ def titles_match(a: str, b: str) -> bool:
         return fuzz.ratio(na, nb) >= 90 or (na in nb.split() and len(na) >= 6) or (nb in na.split() and len(nb) >= 6)
     if fuzz.token_set_ratio(na, nb) >= TITLE_THRESHOLD:
         return True
+    if not inflected:
+        return False
     # Polish inflection defeats fuzzy matching: "Dyskusyjny Klub Sportowy" and "Spotkanie Dyskusyjnego
     # Klubu Sportowego" are one event. Same distinctive stems (at least two) on one side → same title.
     sa, sb = _stems(a), _stems(b)
@@ -94,18 +96,24 @@ def same_event(a: Event, b: Event) -> bool:
         return True
     if same_slot(a, b):
         return True
+    # One source lists an event twice only as copies (mok-brzesko's event page and its news post): the same
+    # title at the same time. Otherwise two of its entries are two events: biblioteka's "Spotkanie Klubu"
+    # (Filia nr 12, 15:00) and "Spotkanie Klubu „13”" (Filia nr 13, 16:00), or "Szkolenie RODO dla
+    # bibliotekarzy" and "Szkolenie dla bibliotek powiatu", whose stems are a subset of one another.
+    same_source = bool({r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()})
     # Same URL alone proves nothing: AI-extracted events all point at their listing page.
-    if not titles_match(a.title, b.title):
+    if not titles_match(a.title, b.title, inflected=not same_source):
         return False
     if not a.in_main and not b.in_main:
         # Cinema screenings: one per showtime, so a film's 10:00 and 10:45 shows stay apart. Only the
         # same screening reported by two sources (Filmweb and Bilety24) merges.
-        if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
+        if same_source:
             return False
         if abs((a.start - b.start).total_seconds()) > SCREENING_TOLERANCE_MIN * 60:
             return False
     elif not a.all_day and not b.all_day:
-        if abs((a.start - b.start).total_seconds()) > TIME_TOLERANCE_MIN * 60:
+        limit = SLOT_TOLERANCE_MIN if same_source else TIME_TOLERANCE_MIN
+        if abs((a.start - b.start).total_seconds()) > limit * 60:
             return False
     return same_place(a, b)
 
@@ -216,6 +224,18 @@ def _stems(title: str) -> set[str]:
 # Days every venue celebrates: on one date "Mikołajki" in two titles is two shops' offers, not one event.
 SEASONAL_STEMS = {"mikola", "andrze", "sylwes", "wigili", "walent", "hallow", "karnaw", "ostatk"}
 
+# The town's name and its adjective ("Gorlice", "Gorlicki", "w Brzesku", "Dębickie"): the place, not the event.
+# A word's first letters, as many as the name and its inflections share. Tarnów has its own rule in _stems;
+# Zabawa is also the word for "fun".
+_TOWN_PREFIXES = {
+    w[:6] if len(w) >= 7 else w[:5]
+    for w in {n.replace("-", " ").split()[0] for n in KNOWN_TOWNS} - {"tarnow", "zabawa"} if len(w) >= 5
+}
+
+
+def _town_stem(stem: str) -> bool:
+    return stem.startswith(tuple(_TOWN_PREFIXES))
+
 
 def _first_last(e: Event) -> tuple:
     first = e.start.astimezone(TZ).date()
@@ -240,7 +260,13 @@ def same_span(a: Event, b: Event) -> bool:
         return fuzz.token_set_ratio(norm_title(a.title), norm_title(b.title)) >= SPAN_SAME_SOURCE_MIN
     if af > bl or bf > al or not same_place(a, b):
         return False
-    if not (_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS:
+    sa, sb = _stems(a.title), _stems(b.title)
+    shared = (sa & sb) - SEASONAL_STEMS
+    if not shared:
+        return False
+    if all(_town_stem(s) for s in shared) and not all(_town_stem(s) for s in (sa | sb) - SEASONAL_STEMS):
+        # Only the town in common: maratonypolskie's "XXXV Gorlicki Bieg Sylwestrowy" (31.12) is not halogorlice's
+        # "XV Gorlicki Wielobój Sportowy" (3.02–31.12). Titles that are nothing but the town ("Dni Gorlic") still count.
         return False
     return fuzz.token_set_ratio(norm_title(a.title), norm_title(b.title)) >= SPAN_TITLE_MIN
 
@@ -381,6 +407,17 @@ def merge_same_page(events: list[Event]) -> list[Event]:
     return [e for e in events if id(e) not in gone]
 
 
+def _two_showings(xs: list[Event], ys: list[Event]) -> bool:
+    """Would joining these clusters put two of one source's entries at different times in one event? kupbilecik
+    sells "Kłam, kręć i klękaj" on 23.01 at 15:30 and at 18:30: two shows, even though an allevents entry with
+    only the date matches both."""
+    return any(
+        x.source.source_id == y.source.source_id and not x.all_day and not y.all_day
+        and abs((x.start - y.start).total_seconds()) > SLOT_TOLERANCE_MIN * 60
+        for x in xs for y in ys
+    )
+
+
 def deduplicate(events: list[Event], uid_state: dict[str, str]) -> list[Event]:
     """Returns merged events with stable UIDs. `uid_state` (member key → uid) is updated in place."""
     events = merge_same_page(events)
@@ -391,6 +428,7 @@ def deduplicate(events: list[Event], uid_state: dict[str, str]) -> list[Event]:
     out: list[Event] = []
     for day_events in by_day.values():
         parent = list(range(len(day_events)))
+        members_of: dict[int, list[Event]] = {i: [e] for i, e in enumerate(day_events)}
 
         def find(i: int) -> int:
             while parent[i] != i:
@@ -398,10 +436,14 @@ def deduplicate(events: list[Event], uid_state: dict[str, str]) -> list[Event]:
                 i = parent[i]
             return i
 
-        for i in range(len(day_events)):
-            for j in range(i + 1, len(day_events)):
-                if find(i) != find(j) and same_event(day_events[i], day_events[j]):
-                    parent[find(j)] = find(i)
+        # Timed pairs first, so an entry without a time joins a cluster that is already formed and cannot bridge two.
+        pairs = [(i, j) for i in range(len(day_events)) for j in range(i + 1, len(day_events))]
+        pairs.sort(key=lambda p: day_events[p[0]].all_day or day_events[p[1]].all_day)
+        for i, j in pairs:
+            ri, rj = find(i), find(j)
+            if ri != rj and not _two_showings(members_of[ri], members_of[rj]) and same_event(day_events[i], day_events[j]):
+                parent[rj] = ri
+                members_of[ri] += members_of.pop(rj)
 
         clusters: dict[int, list[Event]] = defaultdict(list)
         for i, e in enumerate(day_events):

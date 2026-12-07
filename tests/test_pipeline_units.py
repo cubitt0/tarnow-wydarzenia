@@ -671,6 +671,67 @@ def test_same_venue_same_time_merges_on_a_short_shared_word():
                for x in out)
 
 
+def test_one_sources_two_entries_merge_only_as_copies():
+    """biblioteka.tarnow lists two clubs and two trainings with near titles, 0.3 km and 1 km apart; mok-brzesko
+    lists one event on its event page and in a news post."""
+    t = datetime(2026, 12, 10, 15, 0, tzinfo=TZ)
+    a = ev("Spotkanie Klubu", t, src="biblioteka-tarnow", url="https://b.pl/spotkanie-klubu-52", lat=50.02485, lon=21.01132)
+    b = ev("Spotkanie Klubu „13”", t + timedelta(hours=1), src="biblioteka-tarnow", url="https://b.pl/spotkanie-klubu-13",
+           lat=50.0272808, lon=21.008609)
+    t2 = datetime(2026, 12, 11, 10, 0, tzinfo=TZ)
+    c = ev("Szkolenie RODO dla bibliotekarzy", t2, src="biblioteka-tarnow", url="https://b.pl/rodo", lat=50.0171243, lon=21.0036173)
+    d = ev("Szkolenie dla bibliotek powiatu", t2, src="biblioteka-tarnow", url="https://b.pl/powiat", lat=50.0121, lon=20.9858)
+    t3 = datetime(2026, 12, 11, 17, 0, tzinfo=TZ)
+    brzesko = dict(town="Brzesko", lat=49.9692, lon=20.6083)
+    e = ev("Premiera książki „Z dziejów Ziemi Brzeskiej”", t3, src="mok-brzesko", url="https://mok.pl/event/premiera", **brzesko)
+    f = ev("Premiera książki „Z dziejów Ziemi Brzeskiej”", t3, src="mok-brzesko", url="https://mok.pl/2026/11/23/premiera", **brzesko)
+    # Two sources, an inflected title and an hour apart: still the same event.
+    t4 = datetime(2026, 12, 12, 18, 0, tzinfo=TZ)
+    g = ev("Spotkanie Dyskusyjnego Klubu Sportowego", t4, src="it-tarnow", lat=50.0171243, lon=21.0036173)
+    h = ev("Dyskusyjny Klub Sportowy", t4 + timedelta(hours=1), src="kultura-tarnow", lat=50.0171243, lon=21.0036173)
+    out = deduplicate([a, b, c, d, e, f, g, h], {})
+    assert len(out) == 6
+    assert any(len(x.all_sources()) == 2 and x.source.source_id == "mok-brzesko" for x in out)
+    assert any({r.source_id for r in x.all_sources()} == {"it-tarnow", "kultura-tarnow"} for x in out)
+
+
+def test_entry_without_time_does_not_join_two_showings():
+    """kupbilecik sells the play at 15:30 and 18:30; biletyna has 15:30; allevents, when its page is not read,
+    only the date. The date-only entry matches both shows, but the two showings stay two events."""
+    t = datetime(2027, 1, 23, 15, 30, tzinfo=TZ)
+    hall = dict(lat=50.0087636, lon=21.000495)
+
+    def entries():
+        return [
+            ev("Kłam, kręć i klękaj", t, src="kupbilecik", url="https://kb.pl/218350", **hall),
+            ev("Kłam, kręć i klękaj", t + timedelta(hours=3), src="kupbilecik", url="https://kb.pl/218430", **hall),
+            ev("Kłam, kręć i klękaj", t, src="biletyna", url="https://bt.pl/klam", **hall),
+            ev("Tarnów: Kłam, kręć i klękaj", t.replace(hour=0, minute=0), src="allevents", all_day=True),
+        ]
+
+    for order in (entries(), entries()[::-1]):
+        out = deduplicate(order, {})
+        assert sorted(x.start.strftime("%H:%M") for x in out) == ["15:30", "18:30"]
+        early = next(x for x in out if x.start.hour == 15)
+        assert {r.url for r in early.all_sources()} >= {"https://kb.pl/218350", "https://bt.pl/klam"}
+
+
+def test_multi_day_events_sharing_only_the_town_stay_apart():
+    """maratonypolskie's New Year's Eve run lies inside halogorlice's year-long multi-sport contest; "Gorlicki" is
+    the only word they share."""
+    gorlice = dict(town="Gorlice", lat=49.655, lon=21.16)
+    run = ev("XXXV Gorlicki Bieg Sylwestrowy", datetime(2026, 12, 31, tzinfo=TZ), src="maratonypolskie", all_day=True, **gorlice)
+    contest = ev("XV GORLICKI WIELOBÓJ SPORTOWY", datetime(2026, 2, 3, 9, 53, tzinfo=TZ), src="halogorlice-wydarzenia", **gorlice)
+    contest.end = datetime(2026, 12, 31, 9, 55, tzinfo=TZ)
+    # Titles that are only the town's days do merge.
+    d = lambda day: datetime(2026, 6, day, tzinfo=TZ)
+    x = ev("Dni Gorlic", d(12), src="gck", all_day=True, **gorlice); x.end = d(14)
+    y = ev("Dni Miasta Gorlice 2026", d(13), src="halo", all_day=True, **gorlice); y.end = d(14)
+    out = deduplicate([run, contest, x, y], {})
+    assert len(out) == 3
+    assert any(e.title.startswith("XXXV") and e.day.day == 31 and len(e.all_sources()) == 1 for e in out)
+
+
 def test_clean_address_for_nominatim():
     from tarnow_events.geo import clean_address
     assert clean_address("ul. Krakowska 4 (parter), Tarnów") == "Krakowska 4, Tarnów"
