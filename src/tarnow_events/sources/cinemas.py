@@ -99,48 +99,59 @@ class FilmwebSource(Source):
 
 
 class KinoMarzenieSource(Source):
-    """Kino Marzenie, Tarnów: the site's per-day listing (/embed/events?start_date=D&end_date=D) has every
-    film with its poster, and each screening's time, version and booking link (marzenieonline.tck.pl).
-    It shows one day per request whatever the range, so the days are read one by one. A screening
-    links to the cinema's repertoire for its day.
+    """Kino Marzenie, Tarnów, read from its ticket shop (marzenieonline.tck.pl, MSI): /AllDates lists the
+    days that have screenings, and each day's page (?sort=Date&date=D) has every film with its poster,
+    running time and each screening's time and booking link. The cinema's own site (kinomarzenie.pl)
+    sits on TCK's server, which answers GitHub's runners after ~9 s with an empty page; the shop is on
+    another host. A screening links to the cinema's repertoire for its day.
 
-    Options: days (default 14), category_id (default 8: films).
+    Options: days (default 14).
     """
 
     type = "kinomarzenie"
-    BASE = "https://www.kinomarzenie.pl"
+    SITE = "https://www.kinomarzenie.pl"
+    SHOP = "https://marzenieonline.tck.pl/MSI"
 
     def fetch(self):
         days = int(self.cfg.options.get("days", 14))
-        cat = self.cfg.options.get("category_id", 8)
-        for n in range(days):
-            d = (date.today() + timedelta(days=n)).isoformat()
+        today = date.today()
+        dates = []
+        for row in http.get(f"{self.SHOP}/mvc/pl/AllDates", params={"sort": "Date"}).json():
             try:
-                page = HTMLParser(http.get(f"{self.BASE}/embed/events",
-                                           params={"start_date": d, "end_date": d, "category_id": cat}).text)
+                d, m, y = (int(x) for x in str(row[0]).split("/"))
+                dates.append(date(y, m, d))
+            except (ValueError, TypeError, IndexError):
+                continue
+        for d in sorted(x for x in set(dates) if 0 <= (x - today).days < days):
+            try:
+                page = HTMLParser(http.get(f"{self.SHOP}/mvc/pl", params={"sort": "Date", "date": d.isoformat(),
+                                                                          "datestart": 0}).text)
             except Exception as e:
                 log.info("kino marzenie %s: %s", d, e)
-                break
+                continue
             time.sleep(0.3)
-            yield from self.parse_day(page, d)
+            yield from self.parse_day(page, d.isoformat())
 
     def parse_day(self, page: HTMLParser, d: str):
-        day_url = f"{self.BASE}/repertuar?start_date={d}&end_date={d}"
-        for item in page.css(".row.item"):
-            title_a = item.css_first("h4 a[href]")
-            if not title_a:
+        day_url = f"{self.SITE}/repertuar?start_date={d}&end_date={d}"
+        for item in page.css(".js-event-details-filter"):
+            h3 = item.css_first(".movies-movie__single__title")
+            if not h3:
                 continue
-            title = " ".join(title_a.text(deep=False, strip=True).split()) or title_a.text(strip=True)
-            img = item.css_first("img[src]")
-            genre = item.css_first("span.small")
-            for a in item.css("a[href*='MSI']"):
-                m = HM.search(a.text(separator=" ", strip=True))
-                if not m:
-                    continue  # past days keep the films but drop their screenings
-                version = a.parent.css_first(".flex-wrap") if a.parent else None
-                ev = _screening(self, film=title, cinema=self.cfg.name, day=d, hm=m.group(1), url=day_url,
-                                kinds=[version.text(strip=True) if version else ""], image=img.attributes["src"] if img else None,
-                                extra=genre.text(strip=True) if genre else None, tickets=a.attributes["href"])
+            title = " ".join(h3.text(strip=True).split())
+            img = item.css_first(".movies-movie__single__poster img[src]")
+            image = self.SHOP + img.attributes["src"].removeprefix("/MSI") if img else None
+            info = [li.text(strip=True) for li in item.css(".movies-movie__single__moreinfo li")]
+            seen: set[str] = set()  # the desktop and the mobile layout list the same screenings
+            for a in item.css("a.js-link-popup[data-event]"):
+                eid = a.attributes["data-event"]
+                m = HM.search(a.text(strip=True))
+                if eid in seen or not m:
+                    continue
+                seen.add(eid)
+                ev = _screening(self, film=title, cinema=self.cfg.name, day=d, hm=m.group(1), url=day_url, kinds=[],
+                                image=image, extra=", ".join(i for i in info if i) or None,
+                                tickets=f"{self.SHOP}/Default.aspx?event_id={eid}&returnlink={self.SITE}&typetran=0")
                 if ev:
                     yield ev
 

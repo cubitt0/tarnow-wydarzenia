@@ -684,25 +684,28 @@ def test_kino_marzenie_one_event_per_screening_with_ticket_link():
     from selectolax.lexbor import LexborHTMLParser as HTMLParser
     from tarnow_events.config import SourceConfig, Settings
     from tarnow_events.sources.cinemas import KinoMarzenieSource
-    html = """
-    <div class="row item"><a href="/repertuar/1052,ebenezer"><img src="https://www.kinomarzenie.pl/p.jpeg"/></a>
-      <h4><a class="color-0" href="/repertuar/1052,ebenezer"><span class="sr-only">Zobacz więcej na temat:</span>
-        EBENEZER SCROOGE</a></h4><span class="d-block color-3 small">FANTASY | 12+ LAT</span>
-      <div class="d-flex"><div class="d-flex flex-wrap"><span>DUBBING</span></div>
-        <a class="btn" href="https://marzenieonline.tck.pl/MSI/Default.aspx?event_id=1"><span>Kup bilet</span>
-          <span><span class="sr-only">Czwartek 26-11-2026 na godzinę</span> 16:45</span></a></div>
-      <div class="d-flex"><div class="d-flex flex-wrap"><span>NAPISY</span></div>
-        <a class="btn" href="https://marzenieonline.tck.pl/MSI/Default.aspx?event_id=2"><span>Kup bilet</span>
-          <span><span class="sr-only">Czwartek 26-11-2026 na godzinę</span> 19:30</span></a></div>
+    # The ticket shop's day page (marzenieonline.tck.pl): each screening twice, desktop and mobile layout.
+    shows = """<ul class="js-event-hours"><li><a href="/MSI/Default.aspx?event_id=37279&amp;typetran=0" class="js-link-popup"
+        data-event="37279">14:00    </a></li><li><a href="/MSI/Default.aspx?event_id=37280" class="js-link-popup"
+        data-event="37280">16:00</a></li></ul>"""
+    html = f"""
+    <div class="js-event-details-filter row movies-movie__single js-event">
+      <div class="movies-movie__single__poster"><button><img src="/MSI/ImageData.ashx?id=1059&mode=thumb" alt=""></button></div>
+      <h3 class="movies-movie__single__title">HOKUS: KR&#211;LESTWO MAGII</h3>
+      <ul class="movies-movie__single__moreinfo"><li>czas: 109 min.</li></ul>
+      <div class="d-none d-md-block">{shows}</div><div class="d-md-none">{shows}</div>
     </div>
-    <div class="row item"><h4><a href="/repertuar/1051,lalka">LALKA</a></h4></div>"""
+    <div class="js-event-details-filter row movies-movie__single js-event">
+      <h3 class="movies-movie__single__title">LALKA</h3>
+    </div>"""
     cfg = SourceConfig(id="kino-marzenie", name="Kino Marzenie", type="kinomarzenie", url="https://www.kinomarzenie.pl/repertuar",
                        town="Tarnów", options={"main_feed": False})
-    out = list(KinoMarzenieSource(cfg, Settings.from_env()).parse_day(HTMLParser(html), "2026-11-26"))
-    assert [(e.start.hour, e.start.minute) for e in out] == [(16, 45), (19, 30)]  # a film without screenings is skipped
-    assert [e.tickets[-1] for e in out] == ["1", "2"]
-    assert out[0].title == "EBENEZER SCROOGE (Kino Marzenie)" and out[0].description.startswith("Seans: DUBBING")
-    assert out[0].source.url == "https://www.kinomarzenie.pl/repertuar?start_date=2026-11-26&end_date=2026-11-26"
+    out = list(KinoMarzenieSource(cfg, Settings.from_env()).parse_day(HTMLParser(html), "2026-12-07"))
+    assert [(e.start.hour, e.start.minute) for e in out] == [(14, 0), (16, 0)]  # a film without screenings is skipped
+    assert out[0].tickets.startswith("https://marzenieonline.tck.pl/MSI/Default.aspx?event_id=37279&")
+    assert out[0].title == "HOKUS: KRÓLESTWO MAGII (Kino Marzenie)" and out[0].description == "Seans\nczas: 109 min."
+    assert out[0].image == "https://marzenieonline.tck.pl/MSI/ImageData.ashx?id=1059&mode=thumb"
+    assert out[0].source.url == "https://www.kinomarzenie.pl/repertuar?start_date=2026-12-07&end_date=2026-12-07"
     assert not out[0].in_main
 
 

@@ -124,6 +124,8 @@ sources:
     name: Dom Kultury Westerplatte (TCK)
     type: html_ai
     url: https://dkwesterplatte.pl/wydarzenia
+    # TCK's server (also tck.pl, kinomarzenie.pl) answers GitHub's runners after ~9 s with an empty page.
+    proxy: true
     selector: main ul.list-unstyled
     group: kultura
     town: Tarnów
@@ -494,7 +496,7 @@ sources:
   - {id: ck-pilzno, name: Centrum Kultury Pilzno, type: rss, url: "https://ckpilzno.pl/feed/?post_type=event", group: region, town: Pilzno, priority: 70, max_age_days: 365}
   - {id: sport-brzesko, name: BOSiR Brzesko, type: rss, url: "https://sportbrzeski.pl/feed/?post_type=event", group: region, category: sport, town: Brzesko, priority: 70, max_age_days: 365}
   - {id: gck-gorlice, name: Gorlickie Centrum Kultury, type: rss, url: "https://gck.gorlice.pl/feed/", group: region, town: Gorlice, priority: 70}
-  - {id: ck-ciezkowice, name: CK Gminy Ciężkowice, type: rss, url: "https://kultura.ciezkowice.pl/feed/", group: region, town: Ciężkowice, priority: 70}
+  - {id: ck-ciezkowice, name: CK Gminy Ciężkowice, type: rss, url: "https://kultura.ciezkowice.pl/feed/", group: region, town: Ciężkowice, priority: 70, proxy: true}
   - {id: moksir-czchow, name: MOKSiR Czchów, type: rss, url: "https://moksir.czchow.pl/feed/", group: region, town: Czchów, priority: 70}
   - {id: gckib-skrzyszow, name: GCKiB Skrzyszów, type: rss, url: "https://gckib-skrzyszow.pl/feed/", group: region, town: Skrzyszów, priority: 70}
   - {id: dom-malarek, name: Dom Malarek w Zalipiu, type: rss, url: "https://dommalarek.pl/feed/", group: region, town: Zalipie, priority: 70}
