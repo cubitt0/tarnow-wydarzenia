@@ -421,7 +421,7 @@ footer a{color:var(--on-surface-var)}
 .card.vn .body{position:relative;overflow:hidden;flex:1 1 auto}
 .card.vn .body>:not(.vwm){position:relative}
 .card.vn .place{padding-right:64px}
-.card .vwm{position:absolute;right:-12px;bottom:-8px;width:128px;height:128px;opacity:.26;filter:grayscale(1) contrast(.85);pointer-events:none}
+.card .vwm{position:absolute;right:-12px;bottom:-8px;width:128px;height:128px;opacity:.24;filter:grayscale(1) contrast(1.1);pointer-events:none}
 /* Phones: two cards a row leave ~150px, so the place wraps to two lines over the drawing instead of stopping at ten letters. */
 @media (max-width:860px){.card .place{align-items:flex-start}.card .place .ms{margin-top:-1px}
   .card .place span:last-child{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
@@ -459,9 +459,9 @@ footer a{color:var(--on-surface-var)}
 .otile .art img{width:86%;margin-bottom:-3%}
 .otile b{font-size:15px;line-height:1.2;padding:0 4px}
 .otile small{color:var(--on-surface-var);font-size:12.5px;padding:0 4px}
-:root[data-theme="dark"] .card .vwm{filter:grayscale(1) invert(1) contrast(.8);opacity:.2}
+:root[data-theme="dark"] .card .vwm{filter:grayscale(1) brightness(1.3) contrast(1.1);opacity:.2}
 :root[data-theme="dark"] .vhero,:root[data-theme="dark"] .otile .art{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .card .vwm{filter:grayscale(1) invert(1) contrast(.8);opacity:.2}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .card .vwm{filter:grayscale(1) brightness(1.3) contrast(1.1);opacity:.2}
   :root:not([data-theme="light"]) .vhero,:root:not([data-theme="light"]) .otile .art{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}}
 @media (max-width:760px){.vhero{grid-template-columns:1fr;padding:20px 18px 0}.vhero>img{width:200px;height:200px;margin:0 auto -6px;order:2}
   .vlist{padding:8px 16px 16px}.vli{grid-template-columns:64px 1fr auto}.vli .th{display:none}}
