@@ -99,6 +99,45 @@ def town_in_text(text: str | None) -> str | None:
     return TOWN_NAMES[m.group(1)] if m else None
 
 
+# Cities beyond the radius that event texts name ("w Nowohuckim Centrum Kultury w Krakowie"): an event placed there
+# is dropped as too far instead of landing in the source's town.
+FAR_CITIES = ("Kraków", "Rzeszów", "Katowice", "Warszawa", "Kielce", "Nowy Targ", "Zakopane", "Wieliczka", "Limanowa",
+              "Częstochowa", "Lublin", "Wrocław", "Łódź", "Poznań", "Gdańsk")
+
+
+def _inflected(name: str) -> re.Pattern:
+    """Every word of a town's name cut to its stem, so "Rynek Brzeski", "w Lisiej Górze", "w Nowym Sączu" and
+    "Tarnowie" count. Stems are at most five letters and drop the last one ("brzesko" → "brzes", "lisia" → "lisi")."""
+    words = unidecode(name).lower().split()
+    return re.compile(r"\b" + r"\w*\s+".join(re.escape(w[:max(3, min(5, len(w) - 1))]) for w in words) + r"\w*")
+
+
+# Parts of Tarnów that event titles name instead of the city ("Kino Mikołajkowe z Radą Osiedla Gumniska").
+TARNOW_DISTRICTS = ("Mościce", "Gumniska", "Zabłocie", "Klikowa", "Rzędzin", "Grabówka", "Strusina")  # not Krzyż: "Droga Krzyżowa"
+
+_INFLECTED = [*((n, _inflected(n)) for n in sorted(TOWN_NAMES.values(), key=len, reverse=True)),
+              *(("Tarnów", _inflected(d)) for d in TARNOW_DISTRICTS)]
+_FAR_INFLECTED = [(n, _inflected(n)) for n in FAR_CITIES]
+
+
+def town_named(text: str | None) -> str | None:
+    """The town an event's title or text names in any grammatical form (local towns first, then far cities).
+    For sources that give no place at all (rdn.pl's events: a poster, a title and a date)."""
+    t = unidecode(text or "").lower()
+    for far, table in ((False, _INFLECTED), (True, _FAR_INFLECTED)):
+        for name, rx in table:
+            for m in rx.finditer(t):
+                if _STREET_BEFORE.search(t[max(0, m.start() - 8):m.start()]):
+                    continue  # "ul. Krakowska 2", "ul. Tarnowska": a street, not the town
+                if far and re.search(r"(sk|ck)\w*$", m.group(0)):
+                    continue  # "krakowski", "Rzeszowska": an adjective; only the city itself is far
+                return name
+    return None
+
+
+_STREET_BEFORE = re.compile(r"\b(ul|ulica|ulicy|al|aleja|alei|os|osiedle)\.?\s*$")
+
+
 def nearest_town(lat: float, lon: float, max_km: float = 10.0) -> str | None:
     best = min(KNOWN_TOWNS.items(), key=lambda kv: haversine_km(lat, lon, *kv[1]))
     return TOWN_NAMES.get(best[0], best[0].title()) if haversine_km(lat, lon, *best[1]) <= max_km else None

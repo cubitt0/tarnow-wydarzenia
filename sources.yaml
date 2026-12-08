@@ -233,8 +233,42 @@ sources:
     name: Radio RDN Małopolska – wydarzenia
     type: mec
     url: https://rdn.pl/events/feed/
+    # The feed (and the event pages) give no place: it is on the poster. All 7 events were dropped as "no location".
+    town_from_text: true
     group: media
     priority: 40
+  - id: rdn-pielgrzymki
+    name: Radio RDN – pielgrzymki
+    # RDN's news about pilgrimages (walks from Tarnów to Odporyszów, Szczepanów, Jasna Góra) and its listeners' trips
+    # ("Szlakiem Piastów. Słuchacze RDN odwiedzą Poznań i Lednicę"): the newest posts that mention one, only those
+    # with it in the headline. A few a month, so they cost almost no AI calls.
+    type: rss
+    format: wp_json
+    url: https://rdn.pl/wp-json/wp/v2/posts?search=pielgrzym&orderby=date&per_page=30
+    homepage: https://rdn.pl/kategorie/religia/
+    only_titles: 'pielgrzym|sluchacze rdn (odwiedz|pojad|wyrusz|jad)|wycieczk'
+    max_age_days: 60
+    group: religia
+    category: wycieczki
+    priority: 40
+  - id: pttk-tarnow
+    name: PTTK Oddział „Ziemi Tarnowskiej” – wycieczki
+    # Day trips, kuligi and "Pagóry dla Seniora" walks with a coach from Tarnów; the date is in each title.
+    # The feed has the 10 newest; the WordPress list of the "wycieczki" post type has all ~30 announced.
+    # A trip is placed where it leaves from (trips: true), not at its destination 100 km away.
+    type: rss
+    format: wp_json
+    url: https://tarnow.pttk.pl/wp-json/wp/v2/wycieczki?per_page=50
+    homepage: https://tarnow.pttk.pl/wycieczki/
+    max_items: 50
+    max_age_days: 150
+    trips: true
+    max_days: 3  # day trips and weekends; week-long tours abroad (Romania, Italy) are holidays
+    group: edukacja
+    category: wycieczki
+    town: Tarnów
+    location: {name: "Stara Kapłanówka (zbiórka PTTK)", address: "al. Matki Bożej Fatimskiej", town: Tarnów}
+    priority: 80
 
   # ─────────────────────────── TARNÓW · venues, bars, restaurants ───────────────────────────
   - id: aurora
@@ -426,17 +460,15 @@ sources:
   - id: wrotatarnowa
     name: Wrota Tarnowa – wydarzenia
     # Local portal that writes up events weeks ahead (KAEN in Piwnica Przepraszam was there from 25.09), incl.
-    # PTTK/PTT trips and talks nobody else lists. No feed; the list's JSON-LD covers only the first 20 and names
-    # every place "Tarnów", so each article is read: the venue (and a town other than Tarnów) is in its text.
-    # The list starts with the upcoming events in date order, then the past ones.
-    type: rss
-    format: html_links
+    # PTTK/PTT trips and talks nobody else lists. Cloudflare answers GitHub's runners 403, so one request a day
+    # through the PL proxy: the list's "Kolejne wydarzenia" section (only upcoming ones, each with its exact
+    # datetime, link and a lead that names the place), read by the AI. The articles themselves cannot be
+    # fetched (one proxied request per host and day).
+    type: html_ai
     url: https://wrotatarnowa.pl/wydarzenie/
-    follow: 'wrotatarnowa\.pl/wydarzenie/[^/?#]+$'
-    # Only the write-up: the rest of the article element is the "Nadchodzące wydarzenia" list and links that
-    # change daily (every article would be re-sent to the AI each day) and name other events (duplicates).
-    article_selector: 'article.article-content > div.mb-6:not(.not-prose)'
-    max_items: 60
+    proxy: true
+    selector: '#upcoming-monthly article'
+    ignore_jsonld: true
     group: media
     town: Tarnów
     priority: 30

@@ -56,10 +56,10 @@ class Settings:
             gemini_models=os.environ.get(
                 "GEMINI_MODELS", "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash-lite"
             ).split(","),
-            ai_max_calls=int(os.environ.get("TE_AI_MAX_CALLS", "60")),
+            ai_max_calls=int(os.environ.get("TE_AI_MAX_CALLS", "100")),
             # Hard cap per calendar day across all runs. Free tier for flash-lite is ~500/day;
             # this keeps the project at a fraction of the key's quota.
-            ai_daily_limit=int(os.environ.get("TE_AI_DAILY_LIMIT", "60")),
+            ai_daily_limit=int(os.environ.get("TE_AI_DAILY_LIMIT", "100")),
             # Separate cap for merged events' descriptions (describe.py), about 10 events per request.
             ai_desc_daily_limit=int(os.environ.get("TE_AI_DESC_DAILY_LIMIT", "15")),
             radius_km=float(os.environ.get("TE_RADIUS_KM", "50")),

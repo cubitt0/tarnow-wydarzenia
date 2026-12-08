@@ -136,10 +136,10 @@ WEB = Path(__file__).parent / "web"
 # Category icons and short names, as on the calendar (kalendarz.html: ICONS, SHORT).
 ICONS = {"koncerty": "music_note", "teatr": "theater_comedy", "kino": "movie", "sport": "sports_soccer", "wystawy": "palette",
          "dzieci": "child_care", "spotkania": "forum", "imprezy": "nightlife", "festiwale": "festival",
-         "uroczystosci": "church", "inne": "event"}
+         "uroczystosci": "church", "wycieczki": "hiking", "inne": "event"}
 SHORT = {"koncerty": "Koncerty", "teatr": "Teatr i stand-up", "kino": "Kino", "sport": "Sport", "wystawy": "Wystawy",
          "dzieci": "Dzieci", "spotkania": "Spotkania", "imprezy": "Imprezy", "festiwale": "Festiwale",
-         "uroczystosci": "Uroczystości", "inne": "Inne"}
+         "uroczystosci": "Uroczystości", "wycieczki": "Wycieczki", "inne": "Inne"}
 DAYS_SHORT = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"]
 # Google Fonts wants the icon names sorted.
 _ICON_NAMES = ",".join(sorted({*ICONS.values(), "calendar_month", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "download", "event_available", "event_busy",

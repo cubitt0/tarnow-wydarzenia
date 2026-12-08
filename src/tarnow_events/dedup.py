@@ -21,6 +21,7 @@ from datetime import timedelta
 from rapidfuzz import fuzz
 from unidecode import unidecode
 
+from .categorize import exclusive
 from .geo import KNOWN_TOWNS, clean_address, haversine_km, norm_town
 from .models import TZ, Event, SourceRef
 from .pictures import same_picture
@@ -355,6 +356,7 @@ def merge(cluster: list[Event]) -> Event:
                 primary.images.append(img)
     if len(primary.categories) > 1 and "inne" in primary.categories:
         primary.categories.remove("inne")
+    primary.categories = exclusive(primary.categories)  # a trip reported by a source that called it sport stays a trip
     refs: list[SourceRef] = []
     seen: set[str] = set()
     occurrences: set[tuple[str, str]] = set()

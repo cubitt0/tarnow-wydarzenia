@@ -14,13 +14,14 @@ from html import escape
 from . import archive
 from .ai import gemini
 from .describe import improve_descriptions
-from .categorize import categorize, is_junk
+from .categorize import TRIPS, categorize, is_junk
 from .config import Settings, SourceConfig, load_sources
 from .dedup import deduplicate
 from .howto import APPS, app_icon, howto_html
 from .images import enrich_images, tidy_gallery
 from .mirror import mirror_pictures
-from .geo import Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, nearest_town, norm_town, venue_point
+from .geo import (Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, nearest_town, norm_town, town_named,
+                  venue_point)
 from .ical_out import build_calendar
 from .models import CATEGORIES, TZ, Event
 from .series import collapse_series, is_long
@@ -54,6 +55,19 @@ def run_source(src, stats: dict) -> list[Event]:
         stats[src.cfg.id] = {"ok": False, "events": 0, "error": f"{type(e).__name__}: {e}"[:300]}
         log.warning("%-32s FAILED: %s: %s", src.cfg.id, type(e).__name__, e)
         return []
+
+
+def depart_from(ev: Event, loc: dict) -> None:
+    """A trip (sources.yaml `trips: true`) is where it leaves from: PTTK's walk on the Babia Góra near Strzyżów or its
+    kulig in the Bieszczady starts in Tarnów, and the destination's distance must not drop it. A meeting point in the
+    source's own town ("stara Kapłanówka") stays; anywhere else becomes the source's place, named in the description."""
+    if ev.town and norm_town(ev.town) == norm_town(loc.get("town")):
+        return
+    goal = ", ".join(p for p in (ev.location_name, ev.town) if p)
+    if goal and goal not in (ev.description or ""):
+        ev.description = f"{ev.description}\n\nCel: {goal}" if ev.description else f"Cel: {goal}"
+    ev.location_name, ev.address, ev.town = loc.get("name"), loc.get("address"), loc.get("town")
+    ev.lat, ev.lon = loc.get("lat"), loc.get("lon")
 
 
 def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> float | None:
@@ -142,6 +156,16 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
         if (ev.end or ev.start) < lo or ev.start > hi:
             dropped["window"] += 1
             continue
+        if cfg.options.get("town_from_text") and not (ev.town or ev.location_name or ev.address):
+            # rdn.pl's events have a poster, a title and a date, the place only on the poster: the town named in the
+            # title or text ("Jarmark Bożonarodzeniowy – Rynek Brzeski"), else nothing and the event is dropped.
+            ev.town = town_named(ev.title) or town_named(ev.description)
+        if cfg.options.get("trips") and cfg.location:
+            # A week touring Romania with PTTK is a holiday, not a day out from Tarnów.
+            if ev.end and (ev.end.date() - ev.start.date()).days + 1 > int(cfg.options.get("max_days", 3)):
+                dropped["window"] += 1
+                continue
+            depart_from(ev, cfg.location)
         dist = locate(ev, cfg, geo, settings.radius_km)
         if dist is None:
             dropped["no_location"] += 1
@@ -329,7 +353,8 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
 
     # Multi-week exhibitions would sit as all-day banners on every day of the main feeds;
     # they get their own feed (and stay in the category feeds).
-    short = [e for e in events if not is_long(e) and e.in_main]
+    # Trips are opt-in on the calendar too (kalendarz.html: off by default): only in their own feeds.
+    short = [e for e in events if not is_long(e) and e.in_main and TRIPS not in e.categories]
     long_ = [e for e in events if is_long(e)]
     feed("wszystkie.ics", "Tarnów i okolice – wszystko", f"Wszystkie wydarzenia: Tarnów + {radius} km", short, "main",
          region="all")

@@ -167,7 +167,7 @@ i stronę z kalendarzem.
 
 **Zużycie Gemini (oszczędnie z kluczem):**
 
-- Twardy limit **60 zapytań dziennie** (zmienna `TE_AI_DAILY_LIMIT`; w GitHub: *Settings → Secrets and variables →
+- Twardy limit **100 zapytań dziennie** (zmienna `TE_AI_DAILY_LIMIT`; w GitHub: *Settings → Secrets and variables →
   Actions → Variables*). Licznik jest zapisywany w cache, więc obejmuje wszystkie uruchomienia danego dnia.
 - Źródła z AI idą po kolei według priorytetu: gdy limit się kończy, czekają portale informacyjne, nie teatr.
 - Strona HTML trafia do AI tylko, gdy jej treść się zmieniła i minęło `refresh_hours` (20 h domyślnie, 48–72 h
@@ -177,7 +177,7 @@ i stronę z kalendarzem.
 - Roczne kalendarze PDF: jedno zapytanie na nowy plik.
 - Zmiana promptu nie kasuje zapisanych odpowiedzi: stara wersja trafia do `LEGACY_PROMPT_VERSIONS` (`ai.py`)
   i jej odpowiedzi działają dalej, aż strona, artykuł albo PDF się zmieni. Inaczej ~90 źródeł z AI czekałoby
-  na ponowne odczytanie przy limicie 60 dziennie, a ich wydarzenia znikałyby z kalendarza.
+  na ponowne odczytanie przy limicie 100 dziennie, a ich wydarzenia znikałyby z kalendarza.
 - Strona z listą aktualności bez kanału RSS: `type: rss` + `format: html_links` + `follow` (wzorzec linków do
   artykułów) i `article_selector`. AI czyta całe nowe artykuły, nie tylko zajawki z listy (np. UM Tarnów).
 - Opisy przez AI (`describe.py`), w dwóch przypadkach: gdy dwa lub więcej źródeł podaje różne teksty o tym samym

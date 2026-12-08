@@ -34,8 +34,27 @@ RULES: list[tuple[str, list[str]]] = [
                  "open mic", "dancing", "koncert zyczen"]),
     ("spotkania", ["warsztat", "wyklad", "spacer", "zwiedzani", "oprowadzani", "spotkanie autorskie", "prelekcj", "szkoleni", "konferencj", "kurs ", "kursy ", "kursu ",
                   "webinar", "spotkanie", "debat", "seminari", "dyskusyjny klub", "promocja ksiazki"]),
-    ("uroczystosci", ["msza", "nabozenstw", "uroczystosc", "rocznic", "patriotyczn", "apel pamieci", "swieto niepodleglosci", "rekolekcj", "pielgrzymk", "odpust", "modlitw", "rozaniec"]),
+    ("uroczystosci", ["msza", "nabozenstw", "uroczystosc", "rocznic", "patriotyczn", "apel pamieci", "swieto niepodleglosci", "rekolekcj", "odpust", "modlitw", "rozaniec"]),
 ]
+
+# Trips and pilgrimages that leave from here (PTTK's "Sabat na Babiej Górze", a parish's walk to Odporyszów): their own
+# category, off on the calendar until switched on, and the only one such an event has (an event shows when any of its
+# categories is on). Read from the title alone: a description's "wycieczka" (a school trip mentioned at a concert)
+# would hide the event. "rajd" alone is also a car rally (sport).
+TRIPS = "wycieczki"
+TRIP_TITLE = re.compile(
+    r"(?:^|\W)(wycieczk|pielgrzymk|rajd (piesz|gorsk|rowerow|turystyczn|pttk|kolarsk)|zlaz |zlazu |zlazie |wedrowk"
+    r"|pa\W*gory dla seniora|kulig (z |do |w biesz)|wyjazd (do|na|w) |trekking|rowerem do |wyprawa (do|na) )"
+)
+
+
+def exclusive(cats: list[str]) -> list[str]:
+    """A trip is only a trip (see TRIPS)."""
+    return [TRIPS] if TRIPS in cats else cats
+
+
+def is_trip_title(title: str) -> bool:
+    return bool(TRIP_TITLE.search(" " + unidecode(title).lower() + " "))
 
 
 
@@ -117,6 +136,8 @@ def normalize(cat: str | None) -> str | None:
 def categorize(ev: Event, source_default: str, from_source: bool) -> None:
     """Title wins over description: 'Koncert dla dzieci' is muzyka first, dzieci second."""
     title_cats = detect(ev.title)
+    if is_trip_title(ev.title):
+        title_cats.insert(0, TRIPS)
     desc_cats = detect((ev.description or "")[:400]) if not title_cats else []
     cats: list[str] = []
     if from_source:  # the source (or the AI) already classified it
@@ -133,4 +154,4 @@ def categorize(ev: Event, source_default: str, from_source: bool) -> None:
             seen.append(c)
     seen = resolve_pairs(seen, f"{ev.title} {(ev.description or '')[:400]}", trusted)
     # Keep "inne" only when nothing else matched.
-    ev.categories = [c for c in seen if c != "inne"] or ["inne"]
+    ev.categories = exclusive([c for c in seen if c != "inne"] or ["inne"])

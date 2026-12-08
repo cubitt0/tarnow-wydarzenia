@@ -21,6 +21,7 @@ CATEGORIES = {
     "imprezy": "Imprezy, kluby, puby",
     "festiwale": "Festiwale, jarmarki, plenery",
     "uroczystosci": "Uroczystości religijne i patriotyczne",
+    "wycieczki": "Wycieczki, rajdy i pielgrzymki",
     "inne": "Inne",
 }
 

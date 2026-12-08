@@ -24,6 +24,8 @@ class HtmlAiSource(Source):
     Options:
       pages: extra URLs besides `url` (e.g. page 2 of the listing, next month)
       selector: CSS selector narrowing the page to the event list (cuts tokens a lot)
+      ignore_jsonld: true when the page's JSON-LD is worse than its text (wrotatarnowa: only the first 20 events,
+        each placed in "Tarnów", while the list names the venues)
       card_links: true when each event is one <a> wrapping its blocks (date, title, place): they stay on
         separate lines instead of one run-together link text
       max_chars: per-page text cap (default 60000)
@@ -39,7 +41,7 @@ class HtmlAiSource(Source):
         refresh = float(opts.get("refresh_hours", 20)) * 3600
         for page in [self.cfg.url, *opts.get("pages", [])]:
             html = http.get(page, insecure=bool(opts.get("insecure_tls"))).text
-            if extract_jsonld_events(html):
+            if not opts.get("ignore_jsonld") and extract_jsonld_events(html):
                 yield from JsonLdSource(self.cfg, self.settings)._events(html, page)
                 continue
             text = html_to_text(html, page, opts.get("selector"),

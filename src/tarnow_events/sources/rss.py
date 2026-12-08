@@ -20,6 +20,7 @@ from ..models import TZ
 from ..pictures import feed_picture, logo_like
 from ..categorize import is_junk
 from rapidfuzz import fuzz
+from unidecode import unidecode
 
 from ..dedup import norm_title
 from .base import Source, absolutize, clean_text, is_machine_url
@@ -57,6 +58,8 @@ class RssSource(Source):
       follow: (html_links) regex for the article links on the page
       article_selector: CSS selector for the article on its page (fetch_full), so menus do not use up the
         6000 characters sent along
+      only_titles: regex (case and Polish letters ignored); only items whose headline matches it are read, so a
+        busy feed costs AI calls only for what we want from it (RDN's religion news: its pilgrimages)
 
     Items with a junk title (accidents, promotions, council sessions) or without any date or time
     in their text are dropped before the AI sees them.
@@ -87,9 +90,12 @@ class RssSource(Source):
         fresh: list[tuple[str, str]] = []  # (item key, text) never sent to the AI
         skipped = 0
         articles = self._remember_articles(feed, ai.cache_dir)
+        only = re.compile(opts["only_titles"]) if opts.get("only_titles") else None
         for entry in feed.entries[: int(opts.get("max_items", 40))]:
             if is_junk(entry.get("title") or ""):
                 skipped += 1
+                continue
+            if only and not only.search(unidecode(clean_text(entry.get("title")) or "").lower()):
                 continue
             published = entry.get("published_parsed") or entry.get("updated_parsed")
             if published and datetime(*published[:6], tzinfo=TZ) < cutoff:

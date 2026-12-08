@@ -34,7 +34,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=add,all_inclusive,arrow_forward,bedtime,brightness_auto,calendar_add_on,calendar_month,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,download,east,event,event_available,event_busy,event_upcoming,expand_more,festival,forest,forum,history,hourglass_bottom,light_mode,link,local_activity,location_city,location_on,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,radar,redeem,schedule,search,sports_soccer,theater_comedy,today,visibility,weekend,west,zoom_in,zoom_out&amp;display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=add,all_inclusive,arrow_forward,bedtime,brightness_auto,calendar_add_on,calendar_month,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,download,east,event,event_available,event_busy,event_upcoming,expand_more,festival,forest,forum,hiking,history,hourglass_bottom,light_mode,link,local_activity,location_city,location_on,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,radar,redeem,schedule,search,sports_soccer,theater_comedy,today,visibility,weekend,west,zoom_in,zoom_out&amp;display=block">
 <style>
 /* ============================================================
    Variant C - "Plakat". Ink-on-paper neutrals + 11 category hues.
@@ -43,7 +43,7 @@
    --ka-* accent (filled)  --koa-* on-accent      (≥ 5.6:1)
    Hue wheel: imprezy 22°, kino 52°, wystawy 82°, festiwale 118°,
    sport 150°, dzieci 188°, uroczystości 222°, spotkania 262°,
-   teatr 298°, koncerty 340°, inne = neutral slate.
+   teatr 298°, koncerty 340°, inne = neutral slate; wycieczki = trail brown (62°, ~60% chroma, apart from kino's orange).
    ============================================================ */
 /* TOKENS-START (event pages reuse everything up to TOKENS-END, see seo.py) */
 :root{
@@ -64,6 +64,7 @@
   --k-sport:#c8f3d0;--ko-sport:#013916;--ka-sport:#057836;--koa-sport:#ffffff;
   --k-dzieci:#b5f5ee;--ko-dzieci:#003633;--ka-dzieci:#04736c;--koa-dzieci:#ffffff;
   --k-uroczystosci:#c2efff;--ko-uroczystosci:#023441;--ka-uroczystosci:#026e89;--koa-uroczystosci:#ffffff;
+  --k-wycieczki:#f8e2cf;--ko-wycieczki:#41270d;--ka-wycieczki:#845830;--koa-wycieczki:#ffffff;
   --k-spotkania:#dae7fe;--ko-spotkania:#0f2a5f;--ka-spotkania:#285cc2;--koa-spotkania:#ffffff;
   --k-teatr:#e9e1ff;--ko-teatr:#351f58;--ka-teatr:#7145b5;--koa-teatr:#ffffff;
   --k-koncerty:#ffdaf1;--ko-koncerty:#4c133d;--ka-koncerty:#9e3081;--koa-koncerty:#ffffff;
@@ -89,6 +90,7 @@
   --k-sport:#0b441f;--ko-sport:#c9f1d0;--ka-sport:#7cd591;--koa-sport:#00270d;
   --k-dzieci:#00423e;--ko-dzieci:#b7f2ec;--ka-dzieci:#32d8cd;--koa-dzieci:#002523;
   --k-uroczystosci:#033f4e;--ko-uroczystosci:#beedff;--ka-uroczystosci:#43d0f9;--koa-uroczystosci:#00242e;
+  --k-wycieczki:#4d3118;--ko-wycieczki:#f6e0cd;--ka-wycieczki:#e4b389;--koa-wycieczki:#2d1b0a;
   --k-spotkania:#1e3663;--ko-spotkania:#d7e5ff;--ka-spotkania:#9bbeff;--koa-spotkania:#0c1d40;
   --k-teatr:#3e2c5e;--ko-teatr:#e8dfff;--ka-teatr:#c7adff;--koa-teatr:#24163c;
   --k-koncerty:#542446;--ko-koncerty:#fed7f0;--ka-koncerty:#f59cd8;--koa-koncerty:#340f29;
@@ -110,6 +112,7 @@
   --k-sport:#0b441f;--ko-sport:#c9f1d0;--ka-sport:#7cd591;--koa-sport:#00270d;
   --k-dzieci:#00423e;--ko-dzieci:#b7f2ec;--ka-dzieci:#32d8cd;--koa-dzieci:#002523;
   --k-uroczystosci:#033f4e;--ko-uroczystosci:#beedff;--ka-uroczystosci:#43d0f9;--koa-uroczystosci:#00242e;
+  --k-wycieczki:#4d3118;--ko-wycieczki:#f6e0cd;--ka-wycieczki:#e4b389;--koa-wycieczki:#2d1b0a;
   --k-spotkania:#1e3663;--ko-spotkania:#d7e5ff;--ka-spotkania:#9bbeff;--koa-spotkania:#0c1d40;
   --k-teatr:#3e2c5e;--ko-teatr:#e8dfff;--ka-teatr:#c7adff;--koa-teatr:#24163c;
   --k-koncerty:#542446;--ko-koncerty:#fed7f0;--ka-koncerty:#f59cd8;--koa-koncerty:#340f29;
@@ -949,9 +952,9 @@ const MONTHS = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "l
 const MONTHS_GEN = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"];
 const MON_SHORT = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
 const ICONS = {koncerty: "music_note", teatr: "theater_comedy", kino: "movie", sport: "sports_soccer", wystawy: "palette", dzieci: "child_care",
-  spotkania: "forum", imprezy: "nightlife", festiwale: "festival", uroczystosci: "church", inne: "event", dlugie: "museum"};
+  spotkania: "forum", imprezy: "nightlife", festiwale: "festival", uroczystosci: "church", wycieczki: "hiking", inne: "event", dlugie: "museum"};
 const SHORT = {koncerty: "Koncerty", teatr: "Teatr i stand-up", kino: "Kino", sport: "Sport", wystawy: "Wystawy", dzieci: "Dzieci",
-  spotkania: "Spotkania", imprezy: "Imprezy", festiwale: "Festiwale", uroczystosci: "Uroczystości", inne: "Inne"};
+  spotkania: "Spotkania", imprezy: "Imprezy", festiwale: "Festiwale", uroczystosci: "Uroczystości", wycieczki: "Wycieczki", inne: "Inne"};
 
 const fmtParts = new Intl.DateTimeFormat("sv-SE", {timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false});
 function local(d) { const s = fmtParts.format(d); return {key: s.slice(0, 10), min: (+s.slice(11, 13) % 24) * 60 + +s.slice(14, 16)}; }
@@ -1030,7 +1033,7 @@ const T0 = todayKey();
 const state = {
   view: store.get("view", "day"),
   from: T0, to: T0,
-  off: new Set(store.get("off", ["kino"])),
+  off: new Set(store.get("off", ["kino", "wycieczki"])),
   q: "",
   theme: store.get("theme", "system"),
   pastOpen: false,
@@ -1038,6 +1041,8 @@ const state = {
 };
 // "dlugie" (a separate "Wystawy wielodniowe" chip) is now part of "wystawy"; drop it from saved filters.
 if (state.off.delete("dlugie")) store.set("off", [...state.off]);
+// Trips and pilgrimages (new in 12.2026) start switched off, also for filters saved before they existed.
+if (!store.get("wyc-default", false)) { state.off.add("wycieczki"); store.set("off", [...state.off]); store.set("wyc-default", true); }
 
 function matchQ(e) { return !state.q || e.hay.includes(state.q); }
 function catOK(e) { return e.c.some(c => !state.off.has(c)); }
