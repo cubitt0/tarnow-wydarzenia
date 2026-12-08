@@ -370,6 +370,8 @@ html{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--on-surface) 28
 .foot .sname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .foot .grow{flex:1}
 .fav{width:16px;height:16px;border-radius:4px;flex:none;object-fit:contain;background:#fff}
+/* logos that are a whole badge already (Facebook's blue disc): no white plate, whose corners showed in dark mode */
+.fav.bare{background:none;border-radius:50%}
 .fav.av{display:inline-grid;place-items:center;background:var(--inverse);color:var(--on-inverse);font-size:10px;font-weight:800;text-transform:uppercase}
 .nsrc{font-size:10.5px;font-weight:750;padding:1px 6px;border-radius:8px;background:var(--sec-c);color:var(--on-sec-c);flex:none}
 .price{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:650;padding:2px 7px;border-radius:8px;background:var(--surface-c-high);
@@ -1086,8 +1088,10 @@ function favChain(host) {
   }
   return out;
 }
+const BARE_ICON = new Set(["facebook.com", "fb.me", "fb.com", "instagram.com"]);
 function favHTML(url, name, cls = "fav") {
   let host = ""; try { host = new URL(url).hostname; } catch {}
+  if (BARE_ICON.has(host.toLowerCase().replace(/^(www|m|web)\./, ""))) cls += " bare";
   const letter = esc((name || host || "?").replace(/^www\./, "").charAt(0));
   if (!host) return `<span class="${cls} av" aria-hidden="true">${letter}</span>`;
   const [first, ...rest] = favChain(host);
