@@ -777,44 +777,46 @@ sources:
   # from docs/sources-catalogue.json (`fb`) or allowed_pages. Both empty: no form, no submissions.
   # Upcoming events of the venues that publish only on Facebook (docs/sources-catalogue.json: "tylko FB/IG").
   # Facebook serves a Page's event list only to a real browser and, to a visitor not logged in, its first
-  # few events: the pages come rendered through the Polish proxy (only these URLs: proxy_exact), once a day.
-  # Signed in there (a separate account, in the proxy's own login screen) the lists are complete and the
-  # age-restricted clubs at the end (login form only otherwise) open too. Left out: Arche (the chain's page,
-  # events across Poland).
+  # few events: the pages come rendered through the Polish proxy (only these URLs: proxy_exact), once a day
+  # at 10:00. As few Facebook requests as possible: anonymous (cookies off) except the age-restricted clubs.
+  # Left out (checked 8.12.2026), no event for over a year: Bistro Przepis (11.2025), Whiplash (09.2025),
+  # Leprikon (07.2025), Wall Street Bull (2024), Pub Przepraszam (2022), Bila, IKS (2021), Hotel Bristol (2019);
+  # never any: Meksyk, Kwazar, Hotel GAL; Arche (the chain's page, events across Poland).
   - id: facebook-strony
     name: Facebook – wydarzenia lokali
     type: facebook_pages
-    url: https://www.facebook.com/amfiteatrletniwtarnowie/upcoming_hosted_events  # Amfiteatr Letni w Tarnowie (TCK)
+    url: https://www.facebook.com/goldangelsnightclub/upcoming_hosted_events  # Gold Angels Night Club
     pages:
-      - https://www.facebook.com/100048997603409/upcoming_hosted_events  # Whiplash Music Bar
-      - https://www.facebook.com/pubprzepraszam/upcoming_hosted_events  # Pub Przepraszam
-      - https://www.facebook.com/SrodmiesciePUB/upcoming_hosted_events  # Śródmieście Pub
-      - https://www.facebook.com/goldangelsnightclub/upcoming_hosted_events  # Gold Angels Night Club
-      - https://www.facebook.com/wallstreetbull.tarnow/upcoming_hosted_events  # Wall Street Bull (The Wall)
-      - https://www.facebook.com/profile.php?id=61585022370398&sk=upcoming_hosted_events  # Deja Vu
       - https://www.facebook.com/RestauracjaBombayMusic/upcoming_hosted_events  # BombayMusic
-      - https://www.facebook.com/BistroPRZEPISTarnow/upcoming_hosted_events  # Bistro Przepis
-      - https://www.facebook.com/PilowanaKosc/upcoming_hosted_events  # Klub gier „Piłowana Kość”
-      - https://www.facebook.com/LOLObawialnia/upcoming_hosted_events  # LOLO bawialnia & kawiarnia
-      - https://www.facebook.com/BilaKlubBilardowy/upcoming_hosted_events  # Klub Bilardowy „Bila”
-      - https://www.facebook.com/profile.php?id=100057717750496&sk=upcoming_hosted_events  # Klub bilardowy „IKS”
+      - https://www.facebook.com/TarnoviaHotel/upcoming_hosted_events  # Hotel Tarnovia
+      - https://www.facebook.com/kulturairozwoj/upcoming_hosted_events  # Polska Fundacja Kultury i Rozwoju
       - https://www.facebook.com/SciankaLaRoca/upcoming_hosted_events  # Ścianka wspinaczkowa La Roca
       - https://www.facebook.com/flyparktarnow/upcoming_hosted_events  # FlyPark Tarnów
-      - https://www.facebook.com/TarnoviaHotel/upcoming_hosted_events  # Hotel Tarnovia
-      - https://www.facebook.com/bristoltarnow/upcoming_hosted_events  # Hotel Bristol
-      - https://www.facebook.com/hotel.cristalpark.tarnow/upcoming_hosted_events  # Hotel Cristal Park Tarnów
-      - https://www.facebook.com/TSFSMASH/upcoming_hosted_events  # Tarnowskie Stowarzyszenie Fantastyki „Da SMash”
+      - https://www.facebook.com/PilowanaKosc/upcoming_hosted_events  # Klub gier „Piłowana Kość”
+      - https://www.facebook.com/amfiteatrletniwtarnowie/upcoming_hosted_events  # Amfiteatr Letni w Tarnowie (TCK)
+      - https://www.facebook.com/LOLObawialnia/upcoming_hosted_events  # LOLO bawialnia & kawiarnia
+      - https://www.facebook.com/profile.php?id=61585022370398&sk=upcoming_hosted_events  # Deja Vu
       - https://www.facebook.com/osrodekalegoria/upcoming_hosted_events  # Fundacja Alegoria
-      - https://www.facebook.com/kulturairozwoj/upcoming_hosted_events  # Polska Fundacja Kultury i Rozwoju
-      - https://www.facebook.com/leprikon.irish/upcoming_hosted_events  # Leprikon Irish Pub (login only)
-      - https://www.facebook.com/woodasoodowa/upcoming_hosted_events  # Woda Sodowa (login only)
-      - https://www.facebook.com/alfaclub24/upcoming_hosted_events  # Alfa Club (login only)
-      - https://www.facebook.com/bluevelvetdiscoclub/upcoming_hosted_events  # Blue Velvet Club (login only)
-      - https://www.facebook.com/206672589371276/upcoming_hosted_events  # Klub Muzyczny „Meksyk” (login only)
-      - https://www.facebook.com/169601803070567/upcoming_hosted_events  # Kwazar (kręgielnia/bilard) (login only)
-      - https://www.facebook.com/721245877970351/upcoming_hosted_events  # Hotel GAL (login only)
+      - https://www.facebook.com/hotel.cristalpark.tarnow/upcoming_hosted_events  # Hotel Cristal Park Tarnów
+      - https://www.facebook.com/SrodmiesciePUB/upcoming_hosted_events  # Śródmieście Pub
+      - https://www.facebook.com/TSFSMASH/upcoming_hosted_events  # Tarnowskie Stowarzyszenie Fantastyki „Da SMash”
     proxy: render
     proxy_exact: true
+    group: facebook
+    town: Tarnów
+    priority: 45
+  # The age-restricted clubs: their pages show only the login form unless signed in (proxy_login: the proxy's
+  # separate Facebook account, used for these pages only).
+  - id: facebook-kluby
+    name: Facebook – kluby (18+)
+    type: facebook_pages
+    url: https://www.facebook.com/bluevelvetdiscoclub/upcoming_hosted_events  # Blue Velvet Club
+    pages:
+      - https://www.facebook.com/alfaclub24/upcoming_hosted_events  # Alfa Club
+      - https://www.facebook.com/woodasoodowa/upcoming_hosted_events  # Woda Sodowa
+    proxy: render
+    proxy_exact: true
+    proxy_login: true
     group: facebook
     town: Tarnów
     priority: 45

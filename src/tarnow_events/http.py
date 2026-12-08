@@ -68,6 +68,7 @@ _proxy_hosts: set[str] = set()
 _proxy_urls: set[str] = set()
 _render_urls: set[str] = set()
 _insecure_urls: set[str] = set()
+_login_urls: set[str] = set()
 _wanted: dict[str, dict] = {}
 _bundle_lock = threading.Lock()
 _bundle_info: dict | None = None
@@ -78,7 +79,8 @@ class ProxyLimitReached(RuntimeError):
     pass
 
 
-def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host: bool = True) -> None:
+def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host: bool = True,
+                    login: bool = False) -> None:
     """Fetch this exact URL (a source's own) through the proxy from now on. render: the tablet
     loads it in a WebView (scripts run, a browser check passes) instead of a plain request.
     insecure: the site's certificate chain is broken (sources.yaml insecure_tls)."""
@@ -87,6 +89,8 @@ def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host
         _render_urls.add(url)
     if insecure:
         _insecure_urls.add(url)
+    if login:  # opened signed in on the proxy (Facebook pages that show only the login form otherwise)
+        _login_urls.add(url)
     # host=False: only these URLs (Facebook Pages' lists); the site's other pages are fetched as usual.
     if host and (name := urlparse(url).hostname):
         _proxy_hosts.add(name.lower().removeprefix("www."))
@@ -128,7 +132,7 @@ def _cached(target: str) -> tuple[str, httpx.Response] | None:
     try:
         meta = json.loads(meta_path.read_text())
         resp = httpx.Response(meta["status"], content=body_path.read_bytes(),
-                              headers={"Content-Type": meta["content_type"]},
+                              headers={"Content-Type": meta["content_type"], "X-Proxy-Day": meta["day"]},
                               request=httpx.Request("GET", meta["final_url"]))
         return meta["day"], resp
     except (OSError, ValueError, KeyError):
@@ -253,7 +257,8 @@ def write_wanted(path: Path) -> int:
         log.warning("proxy: no TE_PROXY_KEY, the tablet gets no list (it takes only a signed one)")
         return 0
     own = [{"url": u, **({"render": True} if u in _render_urls else {}),
-            **({"insecure": True} if u in _insecure_urls else {})} for u in sorted(_proxy_urls)]
+            **({"insecure": True} if u in _insecure_urls else {}),
+            **({"login": True} if u in _login_urls else {})} for u in sorted(_proxy_urls)]
     extra = [w for u, w in _wanted.items() if u not in _proxy_urls]
     urls = (own + extra)[:WANTED_MAX]
     payload = json.dumps({"v": 1, "made": datetime.now(WARSAW).isoformat(timespec="seconds"), "urls": urls},

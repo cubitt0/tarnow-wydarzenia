@@ -29,5 +29,10 @@ def test_sentences():
     assert sentence_dates("Pt, 11 gru", today) == (date(2026, 12, 11), None)
     start, end = sentence_dates("11 gru o 18:00 – 13 gru o 22:00", today)
     assert (start.day, end.day, end.hour) == (11, 13, 22)
-    assert sentence_dates("Jutro o 19:00 CET", today) is None  # the copy may be days old
+    # signed in, the near ones are relative, counted from the day the page was fetched (Tue 8.12)
+    assert sentence_dates("piątek w tym tygodniu o 21:00", today)[0] == datetime(2026, 12, 11, 21, 0, tzinfo=TZ)
+    assert sentence_dates("niedziela w tym tygodniu o 17:00", today)[0].day == 13
+    assert sentence_dates("wtorek w przyszłym tygodniu o 18:00", today)[0].day == 15
+    assert sentence_dates("jutro o 19:00", today)[0] == datetime(2026, 12, 9, 19, 0, tzinfo=TZ)
+    assert sentence_dates("Wydarzenie trwa", today) is None
     assert sentence_dates("Śr, 6 sty o 18:00", date(2026, 12, 28))[0].year == 2027

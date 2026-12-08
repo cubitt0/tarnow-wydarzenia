@@ -18,6 +18,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -323,12 +324,33 @@ def parse_page_listing(html: str) -> list[dict]:
     return list(out.values())
 
 
+WEEKDAYS_PL = ("poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela")
+RELATIVE_RE = re.compile(r"(?i)^\s*(dzisiaj|dziś|jutro|poniedziałek|wtorek|środa|czwartek|piątek|sobota|niedziela)"
+                         r"(\s+w\s+(tym|przyszłym)\s+tygodniu)?(?:\s+o\s+(\d{1,2}):(\d{2}))?")
+
+
 def sentence_dates(sentence: str, today) -> tuple | None:
-    """(start, end) from "Pt, 11 gru o 19:30 CET" / "Sob, 2 sty 2027 o 19:30 CET" / "11 gru – 13 gru";
-    None for relative ones ("Jutro o 19:00", "Dzisiaj") and anything else."""
-    from datetime import datetime
+    """(start, end) from "Pt, 11 gru o 19:30 CET" / "Sob, 2 sty 2027 o 19:30 CET" / "11 gru – 13 gru", and,
+    as a signed-in visitor sees the near ones, "piątek w tym tygodniu o 21:00" / "jutro o 19:00" counted from
+    `today`, which must be the day the page was fetched. None for anything else."""
+    from datetime import datetime, timedelta
 
     from ..models import TZ
+
+    rel = RELATIVE_RE.match(sentence)
+    if rel and not SENTENCE_DATE_RE.search(sentence):
+        word, _, which, hh, mm = rel.groups()
+        word = word.lower()
+        if word in ("dzisiaj", "dziś", "jutro"):
+            day = today + timedelta(days=1 if word == "jutro" else 0)
+        else:
+            monday = today - timedelta(days=today.weekday())
+            day = monday + timedelta(days=WEEKDAYS_PL.index(word) + (7 if (which or "").lower() == "przyszłym" else 0))
+            if day < today:  # "piątek" alone: the next one
+                day += timedelta(days=7)
+        if hh is None:
+            return day, None
+        return datetime(day.year, day.month, day.day, int(hh), int(mm), tzinfo=TZ), None
 
     found = []
     for m in SENTENCE_DATE_RE.finditer(sentence):
@@ -362,18 +384,23 @@ class FacebookPagesSource(FacebookSource):
         seen: set[str] = set()
         for page in [self.cfg.url, *(self.cfg.options.get("pages") or [])]:
             try:
-                html = http.get(page).text
+                html = http.get(page)
             except Exception as e:  # one page not fetched yet must not cost the others
                 log.info("%s: %s not read: %s", self.cfg.id, page, e)
                 continue
-            cards = parse_page_listing(html)
-            if not cards and "Zaloguj" in html and "Wydarzenia" not in html:
+            cards = parse_page_listing(html.text)
+            # Near dates are relative ("piątek w tym tygodniu"): to the day the proxy fetched the page.
+            try:
+                fetched = date.fromisoformat(html.headers.get("X-Proxy-Day", ""))
+            except ValueError:
+                fetched = date.today()
+            if not cards and "Zaloguj" in html.text and "Wydarzenia" not in html.text:
                 log.info("%s: %s shows only the login form", self.cfg.id, page)
             for card in cards:
                 if card["id"] in seen or card["cancelled"]:
                     continue
                 seen.add(card["id"])
-                when = sentence_dates(card["sentence"], date.today())
+                when = sentence_dates(card["sentence"], fetched)
                 if when is None:  # relative or unknown: the event's own page has the exact time
                     data = self._read(card["id"])
                     if data is False:
@@ -384,7 +411,8 @@ class FacebookPagesSource(FacebookSource):
                     # Facebook's place is often just an address ("Krakowska 5, 33-100 Tarnów"): then the venue
                     # is the Page that holds the event.
                     is_address = bool(re.search(r"\d{2}-\d{3}|^(ul\.|al\.|os\.)|^\D+ \d+[a-z]?,", place, re.I))
-                    ev = self.make_event(title=card["title"], start=when[0], end=when[1],
+                    # "𝟮𝟱𝗞 𝗣𝗔𝗥𝗧𝗬" (styled letters some clubs use) → "25K PARTY": searchable, sortable
+                    ev = self.make_event(title=unicodedata.normalize("NFKC", card["title"]), start=when[0], end=when[1],
                                          url=CANONICAL.format(card["id"]),
                                          location_name=card["host"] if is_address else place,
                                          address=place if is_address else None,

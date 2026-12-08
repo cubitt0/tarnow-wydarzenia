@@ -63,7 +63,7 @@ def tablet(monkeypatch, tmp_path):
     monkeypatch.setattr(http, "PROXY_BUNDLE", str(tmp_path / "bundle"))
     monkeypatch.setattr(http, "PROXY_KEY", KEY)
     for name, val in (("_proxy_hosts", set()), ("_proxy_urls", set()), ("_render_urls", set()),
-                      ("_insecure_urls", set()), ("_wanted", {}),
+                      ("_insecure_urls", set()), ("_login_urls", set()), ("_wanted", {}),
                       ("_bundle_info", None)):
         monkeypatch.setattr(http, name, val)
     monkeypatch.setattr(http, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
@@ -190,3 +190,14 @@ def test_tablets_copy_of_an_event_page_is_used_before_asking_the_site(tablet):
     tmp, seen = tablet
     bundle(tmp / "bundle" / "b.zip", [(EVENT, "<p>KAEN</p>", day(1))])
     assert http.get(EVENT).text == "<p>KAEN</p>" and not seen
+
+
+def test_login_pages_are_marked_and_only_they(tablet):
+    tmp, _ = tablet
+    club = "https://www.facebook.com/bluevelvetdiscoclub/upcoming_hosted_events"
+    http.route_via_proxy(club, render=True, host=False, login=True)
+    http.route_via_proxy("https://www.facebook.com/TarnoviaHotel/upcoming_hosted_events", render=True, host=False)
+    http.write_wanted(tmp / "w.json")
+    flags = {u["url"]: u.get("login", False) for u in wanted(tmp)}
+    assert flags[club] is True and flags["https://www.facebook.com/TarnoviaHotel/upcoming_hosted_events"] is False
+    assert "facebook.com" not in http._proxy_hosts  # proxy_exact: Facebook's other pages are not proxied
