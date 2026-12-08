@@ -408,7 +408,9 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         catalogue = []
     totals = {"all": len(events), "tarnow": sum(1 for e in events if e.in_main and is_tarnow(e)),
               "okolice": sum(1 for e in events if e.in_main and not is_tarnow(e)), "kino": sum(1 for e in events if not e.in_main)}
-    fb_form = next((c.options.get("form_url") for c in configs if c.type == "facebook" and c.options.get("form_url")), None)
+    # form_button: false hides the button (and the list of pages it accepts) while the sheet is still read.
+    fb_form = next((c.options.get("form_url") for c in configs if c.type == "facebook" and c.options.get("form_url")
+                    and c.options.get("form_button", True)), None)
     (out / "zrodla.html").write_text(render_index(settings, feeds, events, configs, stats, SOURCE_GROUPS, totals=totals,
                                                   catalogue=catalogue, fb_form=fb_form), encoding="utf-8")
     (out / "katalog-zrodel.html").unlink(missing_ok=True)  # merged into zrodla.html
