@@ -92,6 +92,12 @@ VENUES: tuple[Venue, ...] = (
     Venue("muzeum-historii", "Muzeum Historii Tarnowa i Regionu", "Muzeum Historii Tarnowa", "Rynek 20–21, Tarnów", 50.01291, 20.98840,
           names=r"muzeum historii tarnowa", streets=(("rynek", "20"), ("rynek", "21")),
           credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
+    # Siedziba Muzeum Ziemi Tarnowskiej (dawniej Muzeum Okręgowe): żółta kamienica z podcieniami i napisem MUZEUM.
+    # Sama nazwa muzeum nie wystarcza (to też Ratusz, Muzeum Etnograficzne, RCEP, Galeria „Panorama”…): tylko
+    # „siedziba” albo adres Rynek 3.
+    Venue("muzeum-ziemi", "Muzeum Ziemi Tarnowskiej – siedziba", "Muzeum Ziemi Tarnowskiej", "Rynek 3, Tarnów", 50.01244, 20.98761,
+          names=r"\bsiedzib\w* muzeum\b|\bmuzeum (ziemi tarnowskiej|okregowe\w*)( w tarnowie)? siedzib",
+          streets=(("rynek", "3"),), credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0"),
     # Park z pałacem Sanguszków w Gumniskach (rysunek: pałac); inny „pałac Sanguszków” bywa w mieście – stąd not_names.
     Venue("park-sanguszkow", "Park Sanguszków", "Park Sanguszków", "ul. Sanguszków 28, Tarnów", 50.00528, 21.00699,
           names=r"\bpark(u|iem)? sanguszk|\bpalac(u|em)? sanguszk", not_names=r"sobieskiego|starostw",

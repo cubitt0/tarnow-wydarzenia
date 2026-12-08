@@ -51,6 +51,10 @@ def ev(loc, town="Tarnów", lat=None, lon=None, address=None):
     ("Mauzoleum gen. Józefa Bema w Parku Strzeleckim, Tarnów", "park-strzelecki"),
     ("Muzeum Historii Tarnowa i Regionu, Rynek 20-21, Tarnów", "muzeum-historii"),
     ("Rynek 21, Tarnów", "muzeum-historii"),
+    ("Siedziba Muzeum Ziemi Tarnowskiej, Rynek 3, Tarnów", "muzeum-ziemi"),
+    ("Muzeum Ziemi Tarnowskiej, Rynek 3, Tarnów", "muzeum-ziemi"),
+    ("Muzeum Ziemi Tarnowskiej – siedziba, Tarnów", "muzeum-ziemi"),
+    ("Siedziba Muzeum Okręgowego, Tarnów", "muzeum-ziemi"),
     ("Park Sanguszków, Tarnów", "park-sanguszkow"),
     ("Pałac Sanguszków, ul. Sanguszków 28, Tarnów", "park-sanguszkow"),
     ("BWA w Pałacyku Strzeleckim, ul. Słowackiego 1, Tarnów", "bwa"),    # at the edge of the park: the gallery
@@ -84,7 +88,7 @@ def test_venue_by_name_or_exact_address(loc, key):
     ("Kawiarnia, ul. Wałowa 1, Tarnów", "Tarnów"),                       # another house on Wałowa
     ("Park Strzelecki, Amfiteatr - MOSiR Nowy Sącz, ulica Ogrodowa 27", "Nowy Sącz"),  # a park of the same name
     ("Galeria Bema20, ul. Bema 20, Tarnów", "Tarnów"),                   # a gallery on Bem street, not the mausoleum
-    ("Siedziba Muzeum Ziemi Tarnowskiej, Rynek 3, Tarnów", "Tarnów"),    # the museum's seat, another house
+    ("Muzeum Ziemi Tarnowskiej, Tarnów", "Tarnów"),                      # the museum, but which of its buildings?
     ("Pasaż Odkryć, Rynek 4, Tarnów", "Tarnów"),                         # another house on the square
     ("Najmniejsza Scena Świata, Rynek 9/5, Tarnów", "Tarnów"),
     ("Muzeum Diecezjalne, Pl. Katedralny 6, Tarnów", "Tarnów"),          # beside the cathedral, not in it
