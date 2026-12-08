@@ -179,6 +179,7 @@ def to_datetime(v: Any) -> tuple[datetime | None, bool]:
         return datetime.fromtimestamp(v, TZ), False
     else:
         s = str(v).strip()
+        s = re.sub(r"T(\d{2}:\d{2}(?::\d{2})?)([+-])(\d):(\d{2})$", r"T\1\g<2>0\3:\4", s)  # EventON: +1:00
         all_day = bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", s))
         try:
             dt = dtparser.isoparse(s) if re.match(r"\d{4}-\d{2}-\d{2}", s) else dtparser.parse(s, dayfirst=True)

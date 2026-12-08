@@ -86,6 +86,7 @@ def load_sources(path: Path) -> list[SourceConfig]:
             from .sources.base import expand_url  # here: sources import config
             for u in [cfg.url, *cfg.options.get("pages", [])]:
                 http.route_via_proxy(expand_url(u), render=cfg.options["proxy"] == "render",
-                                     insecure=bool(cfg.options.get("insecure_tls")))
+                                     insecure=bool(cfg.options.get("insecure_tls")),
+                                     host=not cfg.options.get("proxy_exact"))
         out.append(cfg)
     return out

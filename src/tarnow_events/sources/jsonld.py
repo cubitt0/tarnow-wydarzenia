@@ -75,8 +75,10 @@ class JsonLdSource(Source):
                     href = absolutize(node.get("url"), page) if isinstance(node.get("url"), str) else None
                     if href and follow.search(href) and href not in detail_urls:
                         detail_urls.append(href)
-                for a in HTMLParser(html).css("a[href]"):
-                    href = absolutize(a.attributes.get("href"), page)
+                links = [a.attributes.get("href") for a in HTMLParser(html).css("a[href]")]
+                links += re.findall(r"<link>\s*(https?://[^<\s]+)\s*</link>", html)  # an RSS feed as the listing
+                for link in links:
+                    href = absolutize(link, page)
                     if href and follow.search(href) and href not in detail_urls:
                         detail_urls.append(href)
         for url in detail_urls[: int(opts.get("max_follow", 80))]:

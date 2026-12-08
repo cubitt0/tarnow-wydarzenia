@@ -73,7 +73,8 @@ class RssSource(Source):
         if opts.get("format") == "wp_json":
             feed = _wp_json_feed(http.get(self.cfg.url, bare=True).json())
         elif opts.get("format") == "html_links":
-            feed = _html_links_feed(http.get(self.cfg.url).text, self.cfg.url, opts["follow"])
+            feed = _html_links_feed(http.get(self.cfg.url, insecure=bool(opts.get("insecure_tls"))).text,
+                                    self.cfg.url, opts["follow"])
         else:
             feed = feedparser.parse(http.get(self.cfg.url, insecure=bool(opts.get("insecure_tls"))).content)
         cutoff = datetime.now(TZ) - timedelta(days=int(opts.get("max_age_days", 30)))
@@ -105,7 +106,8 @@ class RssSource(Source):
                 body = entry.get("content")[0].get("value", body)
             if (opts.get("fetch_full") or opts.get("format") == "html_links") and entry.get("link"):
                 try:
-                    body = html_to_text(http.get(entry.get("link")).text, entry.get("link"),
+                    body = html_to_text(http.get(entry.get("link"), insecure=bool(opts.get("insecure_tls"))).text,
+                                        entry.get("link"),
                                         opts.get("article_selector"))[:6000]
                 except Exception as e:
                     log.info("%s: full text %s failed: %s", self.cfg.id, entry.get("link"), e)

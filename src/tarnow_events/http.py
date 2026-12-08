@@ -78,7 +78,7 @@ class ProxyLimitReached(RuntimeError):
     pass
 
 
-def route_via_proxy(url: str, render: bool = False, insecure: bool = False) -> None:
+def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host: bool = True) -> None:
     """Fetch this exact URL (a source's own) through the proxy from now on. render: the tablet
     loads it in a WebView (scripts run, a browser check passes) instead of a plain request.
     insecure: the site's certificate chain is broken (sources.yaml insecure_tls)."""
@@ -87,8 +87,9 @@ def route_via_proxy(url: str, render: bool = False, insecure: bool = False) -> N
         _render_urls.add(url)
     if insecure:
         _insecure_urls.add(url)
-    if host := urlparse(url).hostname:
-        _proxy_hosts.add(host.lower().removeprefix("www."))
+    # host=False: only these URLs (Facebook Pages' lists); the site's other pages are fetched as usual.
+    if host and (name := urlparse(url).hostname):
+        _proxy_hosts.add(name.lower().removeprefix("www."))
 
 
 def _live_proxy() -> bool:
@@ -189,7 +190,8 @@ def _bundle_entries(zf: zipfile.ZipFile) -> tuple[dict, list[tuple[dict, bytes]]
     for e in entries:
         url = str(e["url"])
         host = (urlparse(url).hostname or "").lower().removeprefix("www.")
-        if not url.startswith(("https://", "http://")) or not (host in _proxy_hosts or host in SHORTENERS):
+        if not url.startswith(("https://", "http://")) or not (
+                url in _proxy_urls or host in _proxy_hosts or host in SHORTENERS):
             continue  # nothing this build routes to the tablet
         body = _read_capped(zf, str(e["file"]), BUNDLE_MAX_PAGE)
         total += len(body)

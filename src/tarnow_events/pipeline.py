@@ -241,7 +241,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
         **img_stats,
         **pic_stats,
         "seconds": round(time.monotonic() - t0, 1),
-        **({"proxy_tablet": {**http.load_bundle(), "wanted": http.write_wanted(out / "proxy-wanted.json")}}
+        **({"proxy_pages": {**http.load_bundle(), "wanted": http.write_wanted(out / "proxy-wanted.json")}}
            if http.PROXY_BUNDLE else {}),
         "sources": stats,
     }

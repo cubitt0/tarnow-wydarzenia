@@ -273,3 +273,121 @@ class FacebookSource(Source):
         if ev:
             ev.tickets = data.get("tickets")  # absent from submissions accepted before it was read
         return ev
+
+
+# ── A page's list of upcoming events ──────────────────────────────────────────────────────────
+# Facebook serves a Page's "upcoming events" list only to a real browser, and only part of it to a
+# visitor who is not logged in (the first few events, which for a venue is the next weeks). The
+# pages come from the Polish proxy's WebView (`proxy: render`); each card is in the page as JSON:
+# {"__typename":"Event","id":…,"name":…,"is_canceled":…,"event_place":{…},"day_time_sentence":
+# "Pt, 11 gru o 19:30 CET","url":…} followed by its "image". The sentence gives the date and hour;
+# one that says "Jutro"/"Dzisiaj" or no date (the copy may be days old) is read from the event's
+# own page instead, as the `facebook` source does.
+
+EVENT_NODE_RE = re.compile(r'\{"__typename":"Event","id":"(\d{6,})"')
+MONTHS_PL = {"sty": 1, "lut": 2, "mar": 3, "kwi": 4, "maj": 5, "cze": 6, "lip": 7, "sie": 8, "wrz": 9,
+             "paź": 10, "paz": 10, "lis": 11, "gru": 12}
+SENTENCE_DATE_RE = re.compile(
+    r"(\d{1,2})\s+(sty|lut|mar|kwi|maj|cze|lip|sie|wrz|pa[źz]|lis|gru)\w*\.?(?:\s+(\d{4}))?(?:\s+o\s+(\d{1,2}):(\d{2}))?",
+    re.I)
+
+
+def parse_page_listing(html: str) -> list[dict]:
+    """The event cards in a Page's events list, in page order, each once."""
+    decoder = json.JSONDecoder()
+    out: dict[str, dict] = {}
+    for m in EVENT_NODE_RE.finditer(html):
+        try:
+            node, end = decoder.raw_decode(html, m.start())
+        except ValueError:
+            continue
+        if not isinstance(node, dict) or not node.get("name") or not node.get("day_time_sentence"):
+            continue
+        place = node.get("event_place") or {}
+        city = ((place.get("location") or {}).get("reverse_geocode") or {}).get("city") if isinstance(place, dict) else None
+        image = None
+        im = re.match(r'\s*,\s*"image"\s*:\s*\{\s*"uri"\s*:\s*"((?:[^"\\]|\\.)*)"', html[end:end + 2000])
+        if im:
+            image = json.loads(f'"{im.group(1)}"')
+        prev = out.get(m.group(1))
+        if prev and (prev.get("image") or not image):
+            continue
+        creator = node.get("event_creator") or {}
+        out[m.group(1)] = {
+            "id": m.group(1), "title": node["name"], "sentence": node["day_time_sentence"],
+            "host": creator.get("name") if isinstance(creator, dict) else None,
+            "cancelled": bool(node.get("is_canceled")),
+            "place": (place.get("contextual_name") or place.get("name")) if isinstance(place, dict) else None,
+            "town": city, "image": image,
+        }
+    return list(out.values())
+
+
+def sentence_dates(sentence: str, today) -> tuple | None:
+    """(start, end) from "Pt, 11 gru o 19:30 CET" / "Sob, 2 sty 2027 o 19:30 CET" / "11 gru – 13 gru";
+    None for relative ones ("Jutro o 19:00", "Dzisiaj") and anything else."""
+    from datetime import datetime
+
+    from ..models import TZ
+
+    found = []
+    for m in SENTENCE_DATE_RE.finditer(sentence):
+        day, mon, year, hh, mm = m.groups()
+        month = MONTHS_PL[mon.lower()]
+        try:
+            # Facebook writes the year only when it is not this one; a date long past is next year's
+            # (a list read in late December, shown in January).
+            dt = datetime(int(year or today.year), month, int(day), int(hh or 0), int(mm or 0), tzinfo=TZ)
+            if not year and (today - dt.date()).days > 60:
+                dt = dt.replace(year=dt.year + 1)
+        except ValueError:
+            return None
+        found.append((dt, hh is not None))
+    if not found:
+        return None
+    start, timed = found[0]
+    end = found[1][0] if len(found) > 1 else None
+    return (start if timed else start.date()), end
+
+
+class FacebookPagesSource(FacebookSource):
+    """Upcoming events of the Facebook Pages in `url` + `pages` (each a …/upcoming_hosted_events)."""
+
+    type = "facebook_pages"
+
+    def fetch(self):
+        from datetime import date
+
+        self._streak = 0
+        seen: set[str] = set()
+        for page in [self.cfg.url, *(self.cfg.options.get("pages") or [])]:
+            try:
+                html = http.get(page).text
+            except Exception as e:  # one page not fetched yet must not cost the others
+                log.info("%s: %s not read: %s", self.cfg.id, page, e)
+                continue
+            cards = parse_page_listing(html)
+            if not cards and "Zaloguj" in html and "Wydarzenia" not in html:
+                log.info("%s: %s shows only the login form", self.cfg.id, page)
+            for card in cards:
+                if card["id"] in seen or card["cancelled"]:
+                    continue
+                seen.add(card["id"])
+                when = sentence_dates(card["sentence"], date.today())
+                if when is None:  # relative or unknown: the event's own page has the exact time
+                    data = self._read(card["id"])
+                    if data is False:
+                        return
+                    ev = self._event(card["id"], data) if data else None
+                else:
+                    place = re.sub(r",\s*(Poland|Polska)$", "", card["place"] or "").strip()
+                    # Facebook's place is often just an address ("Krakowska 5, 33-100 Tarnów"): then the venue
+                    # is the Page that holds the event.
+                    is_address = bool(re.search(r"\d{2}-\d{3}|^(ul\.|al\.|os\.)|^\D+ \d+[a-z]?,", place, re.I))
+                    ev = self.make_event(title=card["title"], start=when[0], end=when[1],
+                                         url=CANONICAL.format(card["id"]),
+                                         location_name=card["host"] if is_address else place,
+                                         address=place if is_address else None,
+                                         town=card["town"], image=card["image"])
+                if ev:
+                    yield ev
