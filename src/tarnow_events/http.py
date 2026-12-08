@@ -328,19 +328,14 @@ def get(
     insecure=True skips TLS verification, for public pages of sites with a broken certificate chain."""
     if not (_bundle_mode() and _on_proxied_host(url) and not _uses_proxy(url)):
         return _get(url, params=params, headers=headers, retries=retries, bare=bare, insecure=insecure)
-    # An event page on a host that blocks GitHub: the tablet's copy; else directly, and when that fails
-    # or comes back empty (TCK's server answers GitHub with an empty page), the tablet is asked for it.
+    # An event page on a host that blocks GitHub: the tablet's copy. Without one it is asked for anyway
+    # (what GitHub gets can look fine and still be useless: TCK's server answers with a page without its
+    # content), and this time it is tried directly.
     target = str(httpx.URL(url, params=params)) if params else url
     if resp := _from_bundle(target):
         return resp
-    try:
-        resp = _get(url, params=params, headers=headers, retries=retries, bare=bare, insecure=insecure)
-    except (httpx.TransportError, httpx.HTTPStatusError):
-        want(target, insecure)
-        raise
-    if len(resp.content.strip()) < 200:
-        want(target, insecure)
-    return resp
+    want(target, insecure)
+    return _get(url, params=params, headers=headers, retries=retries, bare=bare, insecure=insecure)
 
 
 def _get(

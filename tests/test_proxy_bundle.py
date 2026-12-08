@@ -177,10 +177,11 @@ def test_no_key_no_list(tablet, monkeypatch):
     assert http.write_wanted(tmp / "w.json") == 0
 
 
-def test_empty_answer_on_a_proxied_host_asks_the_tablet(tablet, monkeypatch):
+def test_page_on_a_proxied_host_without_a_copy_is_asked_for_even_when_it_answers(tablet, monkeypatch):
     tmp, _ = tablet
-    monkeypatch.setattr(http, "_client", httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=""))))
-    assert http.get(EVENT).text == ""  # as before: the source decides what an empty page means
+    shell = "<html><head><title>Pasaż</title></head><body>" + " " * 5000 + "</body></html>"  # no content
+    monkeypatch.setattr(http, "_client", httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=shell))))
+    assert http.get(EVENT).text == shell  # used this time: the source decides what it is worth
     http.write_wanted(tmp / "w.json")
     assert EVENT in [u["url"] for u in wanted(tmp)]
 
