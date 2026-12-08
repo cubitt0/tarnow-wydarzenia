@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlsplit
 from .. import http
 from ..submissions import FILE as LEDGER_FILE
 from ..submissions import Ledger, event_ids_in, host_match, read_csv, whitelist
+from ..models import SourceRef
 from .base import Source
 
 log = logging.getLogger(__name__)
@@ -376,6 +377,36 @@ class FacebookPagesSource(FacebookSource):
     """Upcoming events of the Facebook Pages in `url` + `pages` (each a …/upcoming_hosted_events)."""
 
     type = "facebook_pages"
+    DETAILS_DAYS = 7      # an event's own page is read once a week at most…
+    MISS_DAYS = 2         # …one that could not be read, again after two days
+    DETAILS_PER_BUILD = 30
+
+    def _details(self, event_id: str) -> dict | None:
+        """The event's own page (public permalink, read from GitHub's servers like the `facebook` source: not
+        through the proxy, nor with its account), kept in cache/facebook_pages.json. For the age-restricted
+        clubs' events too: when Facebook asks to log in, the list's thumbnail stays."""
+        path = self.settings.cache_dir / "facebook_pages.json"
+        if not hasattr(self, "_store"):
+            try:
+                self._store = json.loads(path.read_text())
+            except (OSError, ValueError):
+                self._store = {}
+            self._reads = 0
+        now = time.time()
+        rec = self._store.get(event_id)
+        if rec and now - rec["t"] < 86400 * (self.DETAILS_DAYS if rec["data"] else self.MISS_DAYS):
+            return rec["data"]
+        if self._reads >= self.DETAILS_PER_BUILD or self._streak >= 5:
+            return rec["data"] if rec else None
+        self._reads += 1
+        data = self._read(event_id) or None
+        self._store[event_id] = {"t": now, "data": data}
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(self._store, ensure_ascii=False))
+        except OSError as e:
+            log.warning("%s: cannot store %s: %s", self.cfg.id, path, e)
+        return data
 
     def fetch(self):
         from datetime import date
@@ -406,11 +437,15 @@ class FacebookPagesSource(FacebookSource):
                     log.info("%s: %s is a series (%s), left out", self.cfg.id, card["title"], card["sentence"])
                     continue
                 when = sentence_dates(card["sentence"], fetched)
-                if when is None:  # relative or unknown: the event's own page has the exact time
-                    data = self._read(card["id"])
-                    if data is False:
-                        return
-                    ev = self._event(card["id"], data) if data else None
+                details = self._details(card["id"])
+                if details:  # the event's own page: exact time, description, the poster in full size
+                    ev = self._event(card["id"], details)
+                    if ev:
+                        ev.title = unicodedata.normalize("NFKC", ev.title)
+                        ev.image = ev.image or card["image"]
+                elif when is None:  # relative or unknown, and no event page: left out
+                    log.info("%s: %s: date %r not understood", self.cfg.id, card["title"], card["sentence"])
+                    ev = None
                 else:
                     place = re.sub(r"^(Poland|Polska),\s*|,\s*(Poland|Polska)$", "", card["place"] or "").strip()
                     # Facebook's place is often just an address ("Krakowska 5, 33-100 Tarnów"): then the venue
@@ -421,6 +456,8 @@ class FacebookPagesSource(FacebookSource):
                                          url=CANONICAL.format(card["id"]),
                                          location_name=card["host"] if is_address else place,
                                          address=place if is_address else None,
-                                         town=card["town"], image=card["image"])
+                                         town=card["town"], image=card["image"])  # a 173 px thumbnail
                 if ev:
+                    # Credited to the venue's Page ("Blue Velvet Club"), not to this source's name.
+                    ev.source = SourceRef(self.cfg.id, card["host"] or self.cfg.name, ev.source.url)
                     yield ev
