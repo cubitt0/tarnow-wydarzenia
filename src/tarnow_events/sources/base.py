@@ -32,6 +32,11 @@ class Source:
     def fetch(self) -> Iterable[Event]:  # pragma: no cover - interface
         raise NotImplementedError
 
+    def venue_kind(self, ev: Event) -> tuple[str | None, bool]:
+        """(the category of the place this event was listed by, whether every event there has it) – see
+        categorize(): Facebook Pages of clubs and venues."""
+        return None, False
+
     # --- helpers shared by all adapters -------------------------------------------------
 
     def ref(self, url: str | None, description: str | None = None) -> SourceRef:

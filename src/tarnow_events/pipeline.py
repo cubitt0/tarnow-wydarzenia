@@ -14,7 +14,7 @@ from html import escape
 from . import archive, http
 from .ai import gemini
 from .describe import improve_descriptions
-from .categorize import TRIPS, categorize, is_junk
+from .categorize import TRIPS, categorize, is_junk, recategorize_unknown
 from .config import Settings, SourceConfig, load_sources
 from .dedup import deduplicate
 from .howto import APPS, app_icon, howto_html
@@ -137,6 +137,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
         events += run_source(fb, stats)
 
     cfg_by_id = {c.id: c for c in configs}
+    src_by_id = {s.cfg.id: s for s in sources}
     now = datetime.now(TZ)
     lo, hi = now - timedelta(days=settings.days_back), now + timedelta(days=settings.days_ahead)
     geo = Geocoder(settings.cache_dir)
@@ -173,7 +174,9 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
         if dist > settings.radius_km:
             dropped["too_far"] += 1
             continue
-        categorize(ev, cfg.category, from_source=ev.categories != [cfg.category])
+        src = src_by_id.get(ev.source.source_id)
+        venue, club = src.venue_kind(ev) if src else (None, False)
+        categorize(ev, cfg.category, from_source=ev.categories != [cfg.category], venue=venue, club=club)
         kept.append(ev)
     # Drawn venues (venues.py): one pin per building before dedup, so its reports by several sources merge.
     assign_venues(kept)
@@ -221,6 +224,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     no_ai = {c.id for c in configs if c.options.get("ai_description") is False}
     new = {e.uid for e in merged if e.uid not in published_before} if published_before else set()
     desc_stats = improve_descriptions(merged, ai, now, no_ai, new)
+    for e in merged:  # a category from the text that came after categorize(): the event's page, the AI's
+        recategorize_unknown(e)
 
     pic_stats = write_outputs(settings, merged, configs, stats)
     summary = {

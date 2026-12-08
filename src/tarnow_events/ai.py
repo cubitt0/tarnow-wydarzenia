@@ -41,6 +41,15 @@ EVENT_SCHEMA = {
                     "public_event": {"type": "boolean", "description": "true only for events open to the public that someone can attend"},
                     "category": {
                         "type": "string",
+                        "description": "koncerty: koncerty i muzyka na żywo; teatr: spektakle, kabarety, stand-up; "
+                                       "kino: seanse i projekcje filmów; wystawy: wystawy, wernisaże, muzea; "
+                                       "sport: mecze, zawody, biegi, zajęcia ruchowe; dzieci: wydarzenia dla dzieci "
+                                       "i rodzin; spotkania: spotkania autorskie, wykłady, warsztaty, zwiedzanie, "
+                                       "spacery; imprezy: tylko imprezy taneczne, kluby, puby, karaoke, quizy, "
+                                       "potańcówki, sylwester (NIE jarmarki, kiermasze, festyny ani koncerty); "
+                                       "festiwale: festiwale, jarmarki, kiermasze, festyny, pikniki, targi, plenery; "
+                                       "uroczystosci: msze, nabożeństwa, uroczystości religijne i patriotyczne; "
+                                       "inne: wszystko inne (np. akcje krwiodawstwa, badania)",
                         "enum": ["koncerty", "teatr", "kino", "wystawy", "sport", "dzieci", "spotkania",
                                  "imprezy", "festiwale", "uroczystosci", "inne"],
                     },
@@ -95,7 +104,7 @@ PROMPT_VERSION = hashlib.sha256((PROMPT + json.dumps(EVENT_SCHEMA, sort_keys=Tru
 # Earlier versions whose saved answers stay in use until their page, feed item or PDF changes. Without this a
 # prompt edit would drop every saved answer at once, and the daily budget (60) cannot re-read ~90 AI sources
 # in a day: their events would vanish until it did. Add the old PROMPT_VERSION here when editing the prompt.
-LEGACY_PROMPT_VERSIONS = ("2474443497", "acb3ad8823")
+LEGACY_PROMPT_VERSIONS = ("2474443497", "acb3ad8823", "5db24a299f")
 
 # One description written from what several sources say about the same event (describe.py).
 DESC_SCHEMA = {

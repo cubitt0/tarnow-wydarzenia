@@ -810,6 +810,23 @@ sources:
       - https://www.facebook.com/mdkbochnia/upcoming_hosted_events  # MDK Bochnia (Jazz Sabbath, Ripper Owens)
       - https://www.facebook.com/miastodebicaum/upcoming_hosted_events  # UM Dębica (Miasteczko Bożonarodzeniowe)
       - https://www.facebook.com/bibliotekabrzesko/upcoming_hosted_events  # Biblioteka w Brzesku (promocje książek)
+    # Gold Angels is a club: every event there is a club night ("Imprezy, kluby, puby"), whatever its title
+    # ("WINTER GLOW", "SNOW BASS NIGHT").
+    clubs: [goldangelsnightclub]
+    # The other Pages' kind of place: their events' category only when neither title nor text names one
+    # (Przepraszam's band line-ups: "STARA CZACHA DYMI: FUTRO Z RYBY ✠ FALLEN ANGEL ✠ THELEMA").
+    venues:
+      StowarzyszeniePrzepraszam: koncerty
+      RestauracjaBombayMusic: koncerty
+      kulturairozwoj: koncerty
+      SrodmiesciePUB: imprezy
+      SciankaLaRoca: sport
+      flyparktarnow: sport
+      LOLObawialnia: dzieci
+      PilowanaKosc: spotkania
+      TSFSMASH: spotkania
+      osrodekalegoria: spotkania
+      bibliotekabrzesko: spotkania
     proxy: render
     proxy_exact: true
     group: facebook
@@ -824,6 +841,7 @@ sources:
     pages:
       - https://www.facebook.com/alfaclub24/upcoming_hosted_events  # Alfa Club
       - https://www.facebook.com/woodasoodowa/upcoming_hosted_events  # Woda Sodowa
+    clubs: all  # every event at a club is a club night ("Imprezy, kluby, puby"), whatever its title ("ICE & VELVET")
     proxy: render
     proxy_exact: true
     proxy_login: true

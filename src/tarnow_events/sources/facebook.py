@@ -381,8 +381,20 @@ def sentence_dates(sentence: str, today) -> tuple | None:
     return (start if timed else start.date()), end
 
 
+def page_key(url: str) -> str:
+    """A Page's name in its address ("goldangelsnightclub") or its number (profile.php?id=…), lowercased."""
+    parts = urlsplit(url)
+    if parts.path.rstrip("/").endswith("profile.php"):
+        return (parse_qs(parts.query).get("id") or [""])[0]
+    return parts.path.strip("/").split("/")[0].lower()
+
+
 class FacebookPagesSource(FacebookSource):
-    """Upcoming events of the Facebook Pages in `url` + `pages` (each a …/upcoming_hosted_events)."""
+    """Upcoming events of the Facebook Pages in `url` + `pages` (each a …/upcoming_hosted_events).
+
+    Options: `venues` maps a Page (page_key) to the kind of place it is: its events' category when neither the title
+    nor the text names one (a club's band line-up, "ECON | BLINDFOLDED | SIDRIS"). `clubs`: the Pages (or `all`)
+    whose every event is a club night ("imprezy", first), whatever the title ("WINTER GLOW", "Koncert X")."""
 
     type = "facebook_pages"
     DETAILS_DAYS = 7      # an event's own page is read once a week at most…
@@ -420,6 +432,7 @@ class FacebookPagesSource(FacebookSource):
         from datetime import date
 
         self._streak = 0
+        self._page_of: dict[str, str] = {}
         seen: set[str] = set()
         for page in [self.cfg.url, *(self.cfg.options.get("pages") or [])]:
             try:
@@ -468,4 +481,14 @@ class FacebookPagesSource(FacebookSource):
                 if ev:
                     # Credited to the venue's Page ("Facebook – Blue Velvet Club"), not to this source's name.
                     ev.source = SourceRef(self.cfg.id, fb_label(card["host"]), ev.source.url)
+                    self._page_of[ev.source.url] = page_key(page)
                     yield ev
+
+    def venue_kind(self, ev):
+        page = getattr(self, "_page_of", {}).get(ev.source.url)
+        if page is None:
+            return None, False
+        clubs = self.cfg.options.get("clubs") or []
+        club = clubs == "all" or page in {str(c).lower() for c in clubs}
+        venues = {str(k).lower(): v for k, v in (self.cfg.options.get("venues") or {}).items()}
+        return venues.get(page), club

@@ -14,27 +14,49 @@ RULES: list[tuple[str, list[str]]] = [
     # Forms of "mecz", not "męczący" ("Kabaret Skeczów Męczących"): no bare "mecz" prefix.
     ("sport", ["mecz ", "meczu", "mecze ", "meczow", "meczem", "meczach", "meczami", "turniej", "bieg ", "biegi", "biegu ", "biegow", "biegacz", "maraton", "polmaraton", "zawody", "zuzel", "speedway", "handball", "superliga", "pilka reczna", "futsal", "liga mezczyzn", "liga kobiet",
                "liga", "rajd", "parkrun", "siatkow", "pilka", "pilkars", "koszykow", "triathlon", "nordic",
-               "boks", "bokser", "boxing", "kickbox", "mma ", "gole piesci", "freak fight"]),
+               "boks", "bokser", "boxing", "kickbox", "mma ", "gole piesci", "freak fight",
+               # "Bobowa Biega dla Gabrysia – Sztafeta Dobra"; recreation: yoga, fitness, sauna evenings.
+               "biega ", "sztafet", "joga", "jogi ", "yoga", "fitness", "zumba", "saun"]),
     # Forms of "wystawa", not of "wystawić" (a play is "wystawiany"): no bare "wystaw" prefix.
     ("wystawy", ["wystawa", "wystawy", "wystawie ", "wystawe ", "wystaw ", "wystawow", "wystawach", "wystawami", "wystawom",
-                 "wystawienn", "wernisaz", "ekspozycj", "finisaz"]),
+                 "wystawienn", "wernisaz", "ekspozycj", "finisaz", "malarstw"]),
     ("teatr", ["spektakl", "teatr", "kabaret", "stand-up", "standup", "stand up", "monodram", "musical",
                "operetk", "balet", "przedstawieni",
                # A comedian's evening rarely says "stand-up": "wieczór komediowy", "mistrz roastów"; plays: "komedia".
-               "komedi", "roast", "comedy", "farsa", "farsy", "farsie", "burlesk", "ballet"]),
+               "komedi", "roast", "comedy", "farsa", "farsy", "farsie", "burlesk", "ballet", "komik",
+               # A comedian's tour is "nowy program" ("Igor Kwiatkowski zaprasza na swój nowy program „Introwertyk”");
+               # every one of 13 texts that said so was stand-up or cabaret (9.12.2026).
+               "nowy program", "nowego program", "nowym program"]),
     ("koncerty", ["koncert", "recital", "jazz", "rock ", "rockow", "orkiestr", "filharmon", "chor ", "choru ",
                 "chorow", "opera ", "opery ", "operow", "symfoni", "kwartet", "trio ", "big band", "unplugged",
-                "hip-hop", "hip hop", "metal ", "metalow", "blues", "tribute", "punk ", "punkow", "muzyka z film", "muzyki z film", "muzyka filmow", "muzyki filmow", "zespol", "orkiestra", "koled", "piosenk", "muzyczn", "gala operow",
-                "szant", "muzyki elektroniczn", "muzyka elektroniczn"]),
-    ("dzieci", ["dla dzieci", "dzieci", "rodzin", "bajk", "mikolaj", "ferie", "przedszkol", "malucha",
-                "maluchow", "familijn"]),
+                "hip-hop", "hip hop", "metal ", "metalow", "blues", "tribute", "punk ", "punkow", "muzyka z film", "muzyki z film", "muzyka filmow", "muzyki filmow", "orkiestra", "koled", "piosenk", "muzyczn", "gala operow",
+                "szant", "muzyki elektroniczn", "muzyka elektroniczn", "tour ",
+                # Not a bare "zespol": "Zespół Szkół", "zespół biblioteki" are no band.
+                "zespol muzyczn", "zespolu muzyczn", "zespol ludow", "zespolu ludow", "zespol regionaln",
+                "zespolu regionaln", "zespol piesni", "zespolu piesni", "kapel"]),
+    ("dzieci", ["dla dzieci", "dzieci", "rodzinn", "rodzink", "dla rodzin", "rodzinami", "bajk", "ferie", "przedszkol",
+                "malucha", "maluchow", "familijn",
+                "mikolaj ", "mikolaja", "mikolajem", "mikolajowi", "mikolajki", "mikolajek"]),
     ("festiwale", ["festiwal", "jarmark", "piknik", "dni miasta", "dni gminy", "kiermasz", "targi", "festyn",
-                   "swieto ", "dozynk", "fiesta", "parada", "jarmark"]),
-    ("imprezy", ["impreza", "party", "taneczn", "quiz", "karaoke", " dj", "disco", "potancowk", "andrzejk", "sylwest",
-                 "open mic", "dancing", "koncert zyczen"]),
+                   "swieto ", "dozynk", "fiesta", "parada", "pchli targ", "targ staroci", "gielda winyl", "gielda plyt",
+                   "gielda staroci", "gielda kolekcj", "miasteczko bozonarodzeniow", "miasteczko swiateczn"]),
+    ("imprezy", ["impreza", "party", "taneczn", "quiz", "karaoke", " dj", "disco", "potancowk", "andrzejki", "sylwester ",
+                 "sylwestra", "sylwestrze", "bal sylwestr", "zabawa sylwestr", "noc sylwestr", "bal karnawal",
+                 "zabawa karnawal", "kizomb", "salsa ", "bachat", "open mic", "dancing", "koncert zyczen"]),
     ("spotkania", ["warsztat", "wyklad", "spacer", "zwiedzani", "oprowadzani", "spotkanie autorskie", "prelekcj", "szkoleni", "konferencj", "kurs ", "kursy ", "kursu ",
-                  "webinar", "spotkanie", "debat", "seminari", "dyskusyjny klub", "promocja ksiazki"]),
+                  "webinar", "spotkanie", "debat", "seminari", "dyskusyjny klub", "promocja ksiazk", "promocji ksiazk",
+                  "promocja tomik", "promocji tomik", "premiera ksiazk", "premiere ksiazk"]),
     ("uroczystosci", ["msza", "nabozenstw", "uroczystosc", "rocznic", "patriotyczn", "apel pamieci", "swieto niepodleglosci", "rekolekcj", "odpust", "modlitw", "rozaniec"]),
+]
+
+# A holiday's adjective says when, not what: "Sylwestrowy Bieg" is a run, "Koncert Sylwestrowy" a concert,
+# "Mikołajkowy Turniej Szachowy" chess. They count only when the text names nothing else ("Mikołajkowa Fabryka
+# Elfów" is for children). The nouns ("Sylwester na Rynku", "Mikołajki", "spotkanie z Mikołajem") are in RULES.
+WEAK: list[tuple[str, list[str]]] = [
+    ("imprezy", ["sylwestrow", "andrzejkow"]),
+    ("dzieci", ["mikolajkow"]),
+    # A comedian's text, when it names nothing else; a concert or a film "z humorem" is still a concert or a film.
+    ("teatr", ["humor", "zart", "smiech", "smiesz"]),
 ]
 
 # Trips and pilgrimages that leave from here (PTTK's "Sabat na Babiej Górze", a parish's walk to Odporyszów): their own
@@ -44,7 +66,7 @@ RULES: list[tuple[str, list[str]]] = [
 TRIPS = "wycieczki"
 TRIP_TITLE = re.compile(
     r"(?:^|\W)(wycieczk|pielgrzymk|rajd (piesz|gorsk|rowerow|turystyczn|pttk|kolarsk)|zlaz |zlazu |zlazie |wedrowk"
-    r"|pa\W*gory dla seniora|kulig (z |do |w biesz)|wyjazd (do|na|w) |trekking|rowerem do |wyprawa (do|na) )"
+    r"|pa\W*gory dla seniora|kulig (z |do |w biesz)|wyjazd (do|na|w|z) |trekking|rowerem do |wyprawa (do|na) )"
 )
 
 
@@ -63,6 +85,7 @@ def _kw(k: str) -> str:
 
 
 _COMPILED = [(cat, re.compile("|".join(_kw(k) for k in kws))) for cat, kws in RULES]
+_WEAK = [(cat, re.compile("|".join(_kw(k) for k in kws))) for cat, kws in WEAK]
 
 # Pairs that keywords alone get wrong: a film whose title sounds musical ("Orkiestra", "Jestem Rocky")
 # or a concert of film music ("Koncert Muzyki Filmowej"). When an event lands in both categories of a pair,
@@ -96,7 +119,10 @@ def resolve_pairs(cats: list[str], text: str, trusted: set[str]) -> list[str]:
 
 # Not events, whatever the source says: council business, shop promotions, incidents, outages.
 JUNK = re.compile(
-    r"(?:^|\W)(sesj[aie] rady|komisj[aiey]|posiedzeni|wybory do|black ?week|black ?friday|rabat|promocj|wyprzedaz"
+    r"(?:^|\W)(sesj[aie] rady|komisj[aiey]|posiedzeni|wybory do|black ?week|black ?friday|rabat|wyprzedaz"
+    # A shop's promotion, not a book's ("Promocja tomiku", "promocja książki" are author evenings).
+    r"|promocj(?!\w* (ksiazk|tomik|plyt|album|publikacj|powiesci|zbior|wierszy|monografi|reportaz|nowej ksiazk))"
+    r"|voucher|bon\w* podarunkow|kart\w* podarunkow"
     r"|-\d{2}%|wylaczeni[ae] pradu|przerwa w dostawie|zamkniecie drogi|utrudnieni|wypadek|potracon|uderzyl"
     r"|przed sadem|dyzur|przetarg|nabor|rekrutacj|godziny otwarcia|na snieg"
     # Collections and campaigns that run for months: something to join, not an event to attend.
@@ -105,13 +131,33 @@ JUNK = re.compile(
 )
 
 
+# The holiday itself, as a town's or parish's calendar lists it ("Wigilia Bożego Narodzenia", "Boże Narodzenie
+# drugi dzień"): a day, not an event. "Wigilia na Rynku" and "Orszak Trzech Króli" are events.
+HOLIDAY = re.compile(
+    r"^\W*(wigilia bozego narodzenia|swiet[ao] bozego narodzenia|boze narodzenie( (pierwszy|drugi) dzien)?"
+    r"|(pierwszy|drugi) dzien (swiat|bozego narodzenia|wielkanocy)|nowy rok|(swieto )?trzech kroli)\W*$"
+)
+
+
 def is_junk(title: str) -> bool:
-    return bool(JUNK.search(" " + unidecode(title).lower()))
+    t = unidecode(title).lower()
+    return bool(JUNK.search(" " + t) or HOLIDAY.search(t))
+
+
+def _found(text: str, rules) -> list[str]:
+    """Categories in the order the text names them: "Koncert Wiedeński „Operetki Czar!”" is a concert first."""
+    t = " " + unidecode(text).lower() + " "
+    hits = [(m.start(), i, cat) for i, (cat, rx) in enumerate(rules) if (m := rx.search(t))]
+    return [cat for _, _, cat in sorted(hits)]
 
 
 def detect(text: str) -> list[str]:
-    t = " " + unidecode(text).lower() + " "
-    return [cat for cat, rx in _COMPILED if rx.search(t)]
+    return _found(text, _COMPILED) or _found(text, _WEAK)
+
+
+def strong(text: str) -> list[str]:
+    """Categories the text names outright (RULES, not WEAK)."""
+    return _found(text, _COMPILED)
 
 
 # Older cache entries and source category slugs → our calendar slugs.
@@ -133,25 +179,111 @@ def normalize(cat: str | None) -> str | None:
     return cat if cat in CATEGORIES else None
 
 
-def categorize(ev: Event, source_default: str, from_source: bool) -> None:
-    """Title wins over description: 'Koncert dla dzieci' is muzyka first, dzieci second."""
+# What the title names outright outranks what an aggregator or the AI guessed (a Christmas fair the AI called
+# "imprezy", an exhibition's tour a concert hall's site files under concerts): a category the title does not
+# name is dropped when it is one the title's category rules out.
+OUTRANKS: dict[str, set[str]] = {
+    "festiwale": {"imprezy", "spotkania", "wystawy"},       # "Jarmark", "Kiermasz", "Pchli targ"
+    "sport": {"imprezy", "kino"},                           # "Sylwestrowy Bieg", "Wieczory saunowe" ("seans saunowy")
+    "koncerty": {"imprezy", "wystawy", "spotkania"},        # "Koncert Sylwestrowy", "Kolędowanie z Grupą STOLAT"
+    "teatr": {"imprezy", "wystawy"},                        # (koncerty: see STAGE_WORD below)
+    "wystawy": {"teatr", "koncerty", "kino", "imprezy"},
+    "spotkania": {"koncerty", "imprezy", "wystawy"},        # "Zwiedzanie Dworu", "Warsztaty", "Debata"
+    "kino": {"imprezy"},
+    "dzieci": {"imprezy", "uroczystosci"},                  # "Listy do Świętego Mikołaja"
+}
+
+# Blood drives and screenings are worth knowing about, but they are no meeting or show.
+HEALTH = re.compile(r"(?:^|\W)(krwiodaw|oddaj\w* krew|dawc\w* krwi|zbiork\w* krwi|mammobus|mammograf"
+                    r"|badani\w* (profilaktyczn|przesiewow|bezplatn)|szczepieni)")
+# A town's Christmas Eve on its square (soup, stalls, carols): an outdoor gathering, like a fair.
+SQUARE_EVE = re.compile(r"(?:^|\W)wigili[aie](?!\w)")
+SQUARE = re.compile(r"(?:^|\W)(rynek|rynku|plac\w*)(?!\w)")
+# A sale of art that runs for weeks in a gallery is an exhibition one can buy from.
+ART = re.compile(r"(?:^|\W)(galeri|sztuk|artyst|tworc|prac )")
+CONCERT_WORD = re.compile(r"(?:^|\W)(koncert|recital)")
+STAGE_WORD = re.compile(r"(?:^|\W)(spektakl|musical|kabaret|balet|stand.?up|przedstawieni)")
+CLUB = "imprezy"
+
+
+def _head(text: str | None, n: int = 400) -> str:
+    """The start of a description, cut between words: "przybywają święto|wać" is not "święto"."""
+    text = text or ""
+    return text if len(text) <= n else text[:n].rsplit(None, 1)[0]
+
+
+def _days(ev: Event) -> int:
+    if not ev.end:
+        return 1
+    return (ev.end.astimezone(ev.start.tzinfo).date() - ev.start.date()).days + 1
+
+
+def refine(cats: list[str], ev: Event) -> list[str]:
+    """Drop what the title rules out; the few kinds of event that are only one thing."""
+    title = " " + unidecode(ev.title).lower() + " "
+    if HEALTH.search(title):
+        return ["inne"]
+    place = unidecode(" ".join(p for p in (ev.location_name, ev.address) if p)).lower()
+    if SQUARE_EVE.search(title) and (SQUARE.search(title) or SQUARE.search(place) or "festiwale" in cats):
+        return ["festiwale"]
+    named = strong(ev.title)
+    out = [c for c in cats if c in named or not any(c in OUTRANKS.get(n, ()) for n in named)]
+    # "Koncert Wiedeński „Operetki Czar!”" at a theatre, the theatre's choir's carol concert: a concert, not a play.
+    if "koncerty" in out and CONCERT_WORD.search(title) and not STAGE_WORD.search(title):
+        out = [c for c in out if c != "teatr"]
+    # "Jezioro łabędzie – spektakl baletowy" is a play whatever a ticket shop says; "operetkowe szlagiery" may be a
+    # concert, so "operetka" alone does not rule koncerty out.
+    if "teatr" in out and STAGE_WORD.search(title) and "koncerty" not in named:
+        out = [c for c in out if c != "koncerty"]
+    # A party only when nothing better is known, or the title says so (a source's "imprezy" for a fair or a stand-up).
+    if CLUB in out and CLUB not in named and any(c not in (CLUB, "inne") for c in out):
+        out = [c for c in out if c != CLUB]
+    days = _days(ev)
+    if "wystawy" in out and days >= 7:  # an exhibition open for weeks, whatever its opening night had
+        return ["wystawy"]
+    if "festiwale" in out and days >= 14 and (ART.search(title) or ART.search(" " + place)):
+        return ["wystawy"]
+    return out or ["inne"]
+
+
+def categorize(ev: Event, source_default: str, from_source: bool,
+               venue: str | None = None, club: bool = False) -> None:
+    """Title wins over description: 'Koncert dla dzieci' is muzyka first, dzieci second.
+    venue: the kind of place a Facebook Page is (its events' category when nothing else says);
+    club: the Page is a club, and every event there is a club night ("imprezy") whatever its title."""
     title_cats = detect(ev.title)
     if is_trip_title(ev.title):
         title_cats.insert(0, TRIPS)
-    desc_cats = detect((ev.description or "")[:400]) if not title_cats else []
     cats: list[str] = []
     if from_source:  # the source (or the AI) already classified it
         cats += [n for c in ev.categories if (n := normalize(c)) and n != "inne"]
     trusted = set(cats)
+    # The text only when neither the title nor the source says what it is: a match's "spotkanie" is a game,
+    # not a meeting.
+    desc_cats = detect(_head(ev.description)) if not title_cats and not cats else []
     cats += title_cats or desc_cats[:1]
     if source_default and source_default != "inne":
         cats.append(source_default)
         trusted.add(source_default)
+    if venue and not cats:
+        cats.append(venue)
+        trusted.add(venue)
     cats.append("inne")
     seen: list[str] = []
     for c in cats:
         if c not in seen:
             seen.append(c)
-    seen = resolve_pairs(seen, f"{ev.title} {(ev.description or '')[:400]}", trusted)
+    seen = resolve_pairs(seen, f"{ev.title} {_head(ev.description)}", trusted)
     # Keep "inne" only when nothing else matched.
-    ev.categories = exclusive([c for c in seen if c != "inne"] or ["inne"])
+    seen = refine([c for c in seen if c != "inne"] or ["inne"], ev)
+    if club and TRIPS not in seen:
+        seen = [CLUB] + [c for c in seen if c not in (CLUB, "inne")]
+    ev.categories = exclusive(seen)
+
+
+def recategorize_unknown(ev: Event) -> None:
+    """An event left in "inne" whose full description arrived later (its own page, the AI's text)."""
+    if ev.categories == ["inne"] and ev.description:
+        found = detect(_head(ev.description))[:1]
+        if found:
+            ev.categories = refine(found, ev)

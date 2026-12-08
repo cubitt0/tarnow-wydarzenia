@@ -116,7 +116,23 @@ def same_event(a: Event, b: Event) -> bool:
         limit = SLOT_TOLERANCE_MIN if same_source else TIME_TOLERANCE_MIN
         if abs((a.start - b.start).total_seconds()) > limit * 60:
             return False
+    if a.in_main != b.in_main and not proven_same_venue(a, b):
+        # A screening and a show of the same name at the same hour: Multikino's cartoon "Ebenezer Scrooge.
+        # Opowieść wigilijna" and Teatr Solskiego's play, which a ticket shop pinned to the town centre.
+        return False
     return same_place(a, b)
+
+
+SCREENING_VENUE_KM = 0.5
+
+
+def proven_same_venue(a: Event, b: Event) -> bool:
+    """One building, shown by the written venue or by two real pins (not a town's centre) close together."""
+    if same_venue_text(a, b):
+        return True
+    if None in (a.lat, a.lon, b.lat, b.lon) or _at_town_centre(a.lat, a.lon) or _at_town_centre(b.lat, b.lon):
+        return False
+    return haversine_km(a.lat, a.lon, b.lat, b.lon) <= SCREENING_VENUE_KM
 
 
 def same_place(a: Event, b: Event) -> bool:
