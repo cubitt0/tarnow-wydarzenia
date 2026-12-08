@@ -800,6 +800,9 @@ sources:
       - https://www.facebook.com/hotel.cristalpark.tarnow/upcoming_hosted_events  # Hotel Cristal Park Tarnów
       - https://www.facebook.com/SrodmiesciePUB/upcoming_hosted_events  # Śródmieście Pub
       - https://www.facebook.com/TSFSMASH/upcoming_hosted_events  # Tarnowskie Stowarzyszenie Fantastyki „Da SMash”
+      # Piwnica „Przepraszam” (Krakowska 2): its ticketed concerts come via Biletyna/eBilet, but karaoke,
+      # dances, quizzes, vinyl fairs and most gigs are only here (8 upcoming, 8 in the last two weeks: 8.12.2026).
+      - https://www.facebook.com/StowarzyszeniePrzepraszam/upcoming_hosted_events  # Piwnica „Przepraszam”
     proxy: render
     proxy_exact: true
     group: facebook
