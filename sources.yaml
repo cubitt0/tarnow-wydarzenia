@@ -778,76 +778,37 @@ sources:
   # Visitors send links through a Google Form (form_url); its Sheet published as CSV
   # (submissions_csv) is read once per build. A link is kept only when the event's host is a page
   # from docs/sources-catalogue.json (`fb`) or allowed_pages. Both empty: no form, no submissions.
-  # Upcoming events of the venues that publish only on Facebook (docs/sources-catalogue.json: "tylko FB/IG").
-  # Facebook serves a Page's event list only to a real browser and, to a visitor not logged in, its first
-  # few events: the pages come rendered through the Polish proxy (only these URLs: proxy_exact), once a day
-  # at 10:00. As few Facebook requests as possible: anonymous (cookies off) except the age-restricted clubs.
-  # Left out (checked 8.12.2026), no event for over a year: Bistro Przepis (11.2025), Whiplash (09.2025),
-  # Leprikon (07.2025), Wall Street Bull (2024), Pub Przepraszam (2022), Bila, IKS (2021), Hotel Bristol (2019);
-  # never any: Meksyk, Kwazar, Hotel GAL; Arche (the chain's page, events across Poland).
-  - id: facebook-strony
-    name: Facebook – wydarzenia lokali
-    type: facebook_pages
-    url: https://www.facebook.com/goldangelsnightclub/upcoming_hosted_events  # Gold Angels Night Club
-    pages:
-      - https://www.facebook.com/RestauracjaBombayMusic/upcoming_hosted_events  # BombayMusic
-      - https://www.facebook.com/TarnoviaHotel/upcoming_hosted_events  # Hotel Tarnovia
-      - https://www.facebook.com/kulturairozwoj/upcoming_hosted_events  # Polska Fundacja Kultury i Rozwoju
-      - https://www.facebook.com/SciankaLaRoca/upcoming_hosted_events  # Ścianka wspinaczkowa La Roca
-      - https://www.facebook.com/flyparktarnow/upcoming_hosted_events  # FlyPark Tarnów
-      - https://www.facebook.com/PilowanaKosc/upcoming_hosted_events  # Klub gier „Piłowana Kość”
-      - https://www.facebook.com/amfiteatrletniwtarnowie/upcoming_hosted_events  # Amfiteatr Letni w Tarnowie (TCK)
-      - https://www.facebook.com/LOLObawialnia/upcoming_hosted_events  # LOLO bawialnia & kawiarnia
-      - https://www.facebook.com/profile.php?id=61585022370398&sk=upcoming_hosted_events  # Deja Vu
-      - https://www.facebook.com/osrodekalegoria/upcoming_hosted_events  # Fundacja Alegoria
-      - https://www.facebook.com/hotel.cristalpark.tarnow/upcoming_hosted_events  # Hotel Cristal Park Tarnów
-      - https://www.facebook.com/SrodmiesciePUB/upcoming_hosted_events  # Śródmieście Pub
-      - https://www.facebook.com/TSFSMASH/upcoming_hosted_events  # Tarnowskie Stowarzyszenie Fantastyki „Da SMash”
-      # Piwnica „Przepraszam” (Krakowska 2): its ticketed concerts come via Biletyna/eBilet, but karaoke,
-      # dances, quizzes, vinyl fairs and most gigs are only here (8 upcoming, 8 in the last two weeks: 8.12.2026).
-      - https://www.facebook.com/StowarzyszeniePrzepraszam/upcoming_hosted_events  # Piwnica „Przepraszam”
-      # Active sources whose Facebook page had events the site lacked (checked 8.12.2026, 115 pages):
-      - https://www.facebook.com/mdkbochnia/upcoming_hosted_events  # MDK Bochnia (Jazz Sabbath, Ripper Owens)
-      - https://www.facebook.com/miastodebicaum/upcoming_hosted_events  # UM Dębica (Miasteczko Bożonarodzeniowe)
-      - https://www.facebook.com/bibliotekabrzesko/upcoming_hosted_events  # Biblioteka w Brzesku (promocje książek)
-    # Gold Angels is a club: every event there is a club night ("Imprezy, kluby, puby"), whatever its title
-    # ("WINTER GLOW", "SNOW BASS NIGHT").
-    clubs: [goldangelsnightclub]
-    # The other Pages' kind of place: their events' category only when neither title nor text names one
-    # (Przepraszam's band line-ups: "STARA CZACHA DYMI: FUTRO Z RYBY ✠ FALLEN ANGEL ✠ THELEMA").
-    venues:
-      StowarzyszeniePrzepraszam: koncerty
-      RestauracjaBombayMusic: koncerty
-      kulturairozwoj: koncerty
-      SrodmiesciePUB: imprezy
-      SciankaLaRoca: sport
-      flyparktarnow: sport
-      LOLObawialnia: dzieci
-      PilowanaKosc: spotkania
-      TSFSMASH: spotkania
-      osrodekalegoria: spotkania
-      bibliotekabrzesko: spotkania
-    proxy: render
-    proxy_exact: true
-    group: facebook
-    town: Tarnów
-    priority: 45
-  # The age-restricted clubs: their pages show only the login form unless signed in (proxy_login: the proxy's
-  # separate Facebook account, used for these pages only).
-  - id: facebook-kluby
-    name: Facebook – kluby (18+)
-    type: facebook_pages
-    url: https://www.facebook.com/bluevelvetdiscoclub/upcoming_hosted_events  # Blue Velvet Club
-    pages:
-      - https://www.facebook.com/alfaclub24/upcoming_hosted_events  # Alfa Club
-      - https://www.facebook.com/woodasoodowa/upcoming_hosted_events  # Woda Sodowa
-    clubs: all  # every event at a club is a club night ("Imprezy, kluby, puby"), whatever its title ("ICE & VELVET")
-    proxy: render
-    proxy_exact: true
-    proxy_login: true
-    group: facebook
-    town: Tarnów
-    priority: 45
+  # One source per Facebook Page ("Facebook – <place>" on zrodla.html and on its events): the Page's upcoming
+  # events. Facebook serves the list only to a real browser and, to a visitor not logged in, its first few
+  # events: rendered through the Polish proxy (only these URLs: proxy_exact), once a day at 10:00. Each event's
+  # own page (full poster, description, exact time) is read from GitHub's servers once a week (facebook.py).
+  # Facebook-only venues (docs/sources-catalogue.json), plus active sources whose Page had events the site lacked
+  # (checked 8.12.2026: Piwnica „Przepraszam”, MDK Bochnia, UM Dębica, Biblioteka w Brzesku).
+  # Left out (8.12.2026), no event for over a year: Bistro Przepis, Whiplash, Leprikon, Wall Street Bull, Pub
+  # Przepraszam, Bila, IKS, Hotel Bristol; never any: Meksyk, Kwazar, Hotel GAL; Arche (the chain's page).
+  - {id: fb-gold-angels, name: "Facebook – Gold Angels", type: facebook_pages, url: "https://www.facebook.com/goldangelsnightclub/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-bombay-music, name: "Facebook – Bombay Music", type: facebook_pages, url: "https://www.facebook.com/RestauracjaBombayMusic/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-hotel-tarnovia, name: "Facebook – Hotel Tarnovia", type: facebook_pages, url: "https://www.facebook.com/TarnoviaHotel/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-pfkir, name: "Facebook – Polska Fundacja Kultury i Rozwoju", type: facebook_pages, url: "https://www.facebook.com/kulturairozwoj/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-la-roca, name: "Facebook – Ścianka La Roca", type: facebook_pages, url: "https://www.facebook.com/SciankaLaRoca/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-flypark, name: "Facebook – FlyPark Tarnów", type: facebook_pages, url: "https://www.facebook.com/flyparktarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-pilowana-kosc, name: "Facebook – Klub gier „Piłowana Kość”", type: facebook_pages, url: "https://www.facebook.com/PilowanaKosc/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-amfiteatr, name: "Facebook – Amfiteatr Letni w Tarnowie", type: facebook_pages, url: "https://www.facebook.com/amfiteatrletniwtarnowie/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-lolo, name: "Facebook – LOLO bawialnia & kawiarnia", type: facebook_pages, url: "https://www.facebook.com/LOLObawialnia/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-deja-vu, name: "Facebook – Deja Vu", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61585022370398&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-alegoria, name: "Facebook – Fundacja Alegoria", type: facebook_pages, url: "https://www.facebook.com/osrodekalegoria/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-cristal-park, name: "Facebook – Hotel Cristal Park", type: facebook_pages, url: "https://www.facebook.com/hotel.cristalpark.tarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-srodmiescie-pub, name: "Facebook – Śródmieście Pub", type: facebook_pages, url: "https://www.facebook.com/SrodmiesciePUB/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-tsf-smash, name: "Facebook – TSF „Da SMash”", type: facebook_pages, url: "https://www.facebook.com/TSFSMASH/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-piwnica-przepraszam, name: "Facebook – Piwnica „Przepraszam”", type: facebook_pages, url: "https://www.facebook.com/StowarzyszeniePrzepraszam/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-mdk-bochnia, name: "Facebook – MDK Bochnia", type: facebook_pages, url: "https://www.facebook.com/mdkbochnia/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Bochnia, priority: 45}
+  - {id: fb-um-debica, name: "Facebook – Urząd Miasta Dębica", type: facebook_pages, url: "https://www.facebook.com/miastodebicaum/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Dębica, priority: 45}
+  - {id: fb-biblioteka-brzesko, name: "Facebook – Biblioteka w Brzesku", type: facebook_pages, url: "https://www.facebook.com/bibliotekabrzesko/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Brzesko, priority: 45}
+  # Age-restricted clubs: the Page shows only the login form unless signed in (proxy_login: the proxy's separate
+  # Facebook account, used for these Pages only; every other one is opened with cookies off).
+  - {id: fb-blue-velvet, name: "Facebook – Blue Velvet Club", type: facebook_pages, url: "https://www.facebook.com/bluevelvetdiscoclub/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-alfa-club, name: "Facebook – Alfa Club", type: facebook_pages, url: "https://www.facebook.com/alfaclub24/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-woda-sodowa, name: "Facebook – Woda Sodowa", type: facebook_pages, url: "https://www.facebook.com/woodasoodowa/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, priority: 45}
   - id: facebook
     name: Facebook
     type: facebook
@@ -857,7 +818,7 @@ sources:
     priority: 50
     events: []
     form_url: https://forms.gle/nUEmBWzEhKBGB4ym6
-    # No "Wydarzenie z FB" button on the site while Pages' events are read directly (facebook-strony);
+    # No "Wydarzenie z FB" button on the site while Pages' events are read directly (the fb-* sources);
     # links already sent through the form (submissions_csv) are still read.
     form_button: false
     submissions_csv: https://docs.google.com/spreadsheets/d/e/2PACX-1vTinr9pCc0JhgKEj9dQClXisiIiacE7e8-M2fDjiDueE17DnhdydytiglimNGVbNuXVzkb7mPhUVkHw/pub?gid=1464273150&single=true&output=csv

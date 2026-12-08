@@ -399,7 +399,8 @@ class FacebookPagesSource(FacebookSource):
     type = "facebook_pages"
     DETAILS_DAYS = 7      # an event's own page is read once a week at most…
     MISS_DAYS = 2         # …one that could not be read, again after two days
-    DETAILS_PER_BUILD = 30
+    DETAILS_PER_BUILD = 30  # across all the Pages' sources of one build
+    _reads_total = 0
 
     def _details(self, event_id: str) -> dict | None:
         """The event's own page (public permalink, read from GitHub's servers like the `facebook` source: not
@@ -411,14 +412,13 @@ class FacebookPagesSource(FacebookSource):
                 self._store = json.loads(path.read_text())
             except (OSError, ValueError):
                 self._store = {}
-            self._reads = 0
         now = time.time()
         rec = self._store.get(event_id)
         if rec and now - rec["t"] < 86400 * (self.DETAILS_DAYS if rec["data"] else self.MISS_DAYS):
             return rec["data"]
-        if self._reads >= self.DETAILS_PER_BUILD or self._streak >= 5:
+        if FacebookPagesSource._reads_total >= self.DETAILS_PER_BUILD or self._streak >= 5:
             return rec["data"] if rec else None
-        self._reads += 1
+        FacebookPagesSource._reads_total += 1
         data = self._read(event_id) or None
         self._store[event_id] = {"t": now, "data": data}
         try:
