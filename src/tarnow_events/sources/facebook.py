@@ -392,9 +392,9 @@ def page_key(url: str) -> str:
 class FacebookPagesSource(FacebookSource):
     """Upcoming events of the Facebook Pages in `url` + `pages` (each a …/upcoming_hosted_events).
 
-    Options: `venues` maps a Page (page_key) to the kind of place it is: its events' category when neither the title
-    nor the text names one (a club's band line-up, "ECON | BLINDFOLDED | SIDRIS"). `clubs`: the Pages (or `all`)
-    whose every event is a club night ("imprezy", first), whatever the title ("WINTER GLOW", "Koncert X")."""
+    Options: `venue`: the kind of place the Page is, its events' category when neither the title nor the text names
+    one (a club's band line-up, "ECON | BLINDFOLDED | SIDRIS"). `club: true`: every event there is a club night
+    ("imprezy", first), whatever the title ("WINTER GLOW", "Koncert X")."""
 
     type = "facebook_pages"
     DETAILS_DAYS = 7      # an event's own page is read once a week at most…
@@ -485,10 +485,6 @@ class FacebookPagesSource(FacebookSource):
                     yield ev
 
     def venue_kind(self, ev):
-        page = getattr(self, "_page_of", {}).get(ev.source.url)
-        if page is None:
-            return None, False
-        clubs = self.cfg.options.get("clubs") or []
-        club = clubs == "all" or page in {str(c).lower() for c in clubs}
-        venues = {str(k).lower(): v for k, v in (self.cfg.options.get("venues") or {}).items()}
-        return venues.get(page), club
+        if ev.source.url not in getattr(self, "_page_of", {}):
+            return None, False  # not one of this Page's listed events
+        return self.cfg.options.get("venue"), bool(self.cfg.options.get("club"))

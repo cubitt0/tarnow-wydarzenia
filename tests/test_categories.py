@@ -1,6 +1,7 @@
 """Categories: what the title names outranks guesses; clubs, blood drives, long exhibitions, holidays."""
 
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from tarnow_events.categorize import categorize, detect, is_junk
 from tarnow_events.models import TZ, Event, SourceRef
@@ -98,20 +99,22 @@ def test_holidays_and_vouchers_are_no_events():
 
 
 def test_facebook_page_kinds():
+    from tarnow_events.config import load_sources
     assert page_key("https://www.facebook.com/goldangelsnightclub/upcoming_hosted_events") == "goldangelsnightclub"
     assert page_key("https://www.facebook.com/profile.php?id=61585022370398&sk=upcoming_hosted_events") == "61585022370398"
-    cfg = SourceConfig(id="fb", name="FB", type="facebook_pages", url="https://www.facebook.com/a/upcoming_hosted_events",
-                       options={"clubs": ["goldangelsnightclub"], "venues": {"StowarzyszeniePrzepraszam": "koncerty"}})
-    src = FacebookPagesSource.__new__(FacebookPagesSource)
-    src.cfg = cfg
-    src._page_of = {"https://www.facebook.com/events/1/": "goldangelsnightclub",
-                    "https://www.facebook.com/events/2/": "stowarzyszenieprzepraszam"}
-    e = Event(title="x", start=T, source=SourceRef("fb", "FB", "https://www.facebook.com/events/1/"))
-    assert src.venue_kind(e) == (None, True)
-    e.source = SourceRef("fb", "FB", "https://www.facebook.com/events/2/")
-    assert src.venue_kind(e) == ("koncerty", False)
-    e.source = SourceRef("other", "O", "https://o.pl/")
-    assert src.venue_kind(e) == (None, False)
+    by_id = {c.id: c for c in load_sources(Path(__file__).parent.parent / "sources.yaml")}
+
+    def kind(sid, url="https://www.facebook.com/events/1/"):
+        src = FacebookPagesSource.__new__(FacebookPagesSource)
+        src.cfg = by_id[sid]
+        src._page_of = {"https://www.facebook.com/events/1/": "x"}
+        return src.venue_kind(Event(title="x", start=T, source=SourceRef(sid, "FB", url)))
+
+    for club in ("fb-gold-angels", "fb-blue-velvet", "fb-alfa-club", "fb-woda-sodowa"):
+        assert kind(club) == (None, True), club
+    assert kind("fb-piwnica-przepraszam") == ("koncerty", False)
+    assert kind("fb-hotel-tarnovia") == (None, False)
+    assert kind("fb-gold-angels", "https://o.pl/") == (None, False)  # not an event of its list
 
 
 def test_comedian_from_the_text():
