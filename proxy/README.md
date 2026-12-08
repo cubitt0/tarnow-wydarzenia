@@ -13,7 +13,7 @@ and the connection is DS-Lite behind Play's carrier NAT, so nothing can reach it
 1. Each build writes `proxy-wanted.json` to the site. It holds the proxied sources' own URLs, the event
    pages on those hosts that failed or came back empty, and short links (tiny.pl…) to resolve. The list
    is signed (HMAC-SHA256) with `TE_PROXY_KEY`.
-2. Every day at 10:00 (two hours before the noon build) the tablet reads the list and takes it only if the signature checks out. It fetches
+2. Every morning at a random time between 7:00 and 9:59 (at least two hours before the noon build) the tablet reads the list and takes it only if the signature checks out. It fetches
    each page about once a day, from these hosts only: those of the `proxy:` sources plus the link
    shorteners. That allowlist is given over USB by the setup script, never by the site.
    - Plain requests go out as desktop Chrome.
