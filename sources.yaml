@@ -102,6 +102,9 @@ sources:
     name: BWA Tarnów
     type: html_ai
     url: https://bwa.tarnow.pl/kalendarium/wydarzenia?start={today}&end={today+60}
+    # The exhibitions are a separate list (with their dates and the three venues: Pałacyk, MCA, Dworzec PKP).
+    pages:
+      - https://bwa.tarnow.pl/kalendarium/wystawy?start={today}&end={today+60}
     group: kultura
     category: wystawy
     town: Tarnów

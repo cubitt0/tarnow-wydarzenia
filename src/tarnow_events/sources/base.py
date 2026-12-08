@@ -86,6 +86,10 @@ class Source:
         if end_dt is not None and end_dt < start_dt:
             end_dt = None
         loc = self.cfg.location or {}
+        # The source's default address belongs to its default place: an event elsewhere ("Dworzec PKP" for
+        # BWA's branch) keeps no address rather than the gallery's, and is geocoded by its own name.
+        own_place = clean_text(location_name)
+        elsewhere = bool(own_place and loc.get("name")) and not (_place_words(own_place) & _place_words(loc["name"]))
         ev = Event(
             title=title,
             start=start_dt,
@@ -94,10 +98,10 @@ class Source:
             source=self.ref(url, description),
             description=clean_text(description, keep_newlines=True),
             location_name=clean_text(location_name) or loc.get("name"),
-            address=clean_text(address) or loc.get("address"),
+            address=clean_text(address) or (None if elsewhere else loc.get("address")),
             town=clean_town(town) or loc.get("town") or self.cfg.town,
-            lat=to_float(lat) if lat is not None else loc.get("lat"),
-            lon=to_float(lon) if lon is not None else loc.get("lon"),
+            lat=to_float(lat) if lat is not None else (None if elsewhere else loc.get("lat")),
+            lon=to_float(lon) if lon is not None else (None if elsewhere else loc.get("lon")),
             image=absolutize(image, self.cfg.url),
             images=[u for u in (absolutize(i, self.cfg.url) for i in images) if u] if images is not None
             else content_images(description, self.cfg.url),
@@ -134,6 +138,12 @@ def clean_text(text: str | None, keep_newlines: bool = False) -> str | None:
         text = " ".join(text.split())
     text = text.strip()
     return text or None
+
+
+def _place_words(name: str) -> set[str]:
+    """Words that tell a place apart ("Teatr im. Ludwika Solskiego" ~ "Teatr Solskiego"; not the town)."""
+    words = {w for w in re.findall(r"\w{3,}", name.lower())}
+    return words - {"tarnów", "tarnowie", "tarnowa", "ul", "al", "im", "pl"}
 
 
 def expand_url(url: str) -> str:
