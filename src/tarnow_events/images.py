@@ -374,7 +374,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
     def readable(page: str) -> bool:
         host = urlparse(page).hostname or ""
         return page.startswith("http") and host not in SKIP_HOSTS and page not in listing_urls \
-            and not is_machine_url(page) and not is_ticket_url(page)
+            and not is_machine_url(page) and not is_ticket_url(page) \
+            and not http.is_short_link(page)  # kept unresolved because the shortener blocks scripts
 
     free = 0
     for ev in events:
@@ -458,7 +459,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             page = ref.url or ""
             host = urlparse(page).hostname or ""
             if ref.source_id in full_text and page.startswith("http") and host not in SKIP_HOSTS \
-                    and page not in listing_urls and not is_machine_url(page):  # a play's page serves every show
+                    and page not in listing_urls and not is_machine_url(page) \
+                    and not http.is_short_link(page):  # a play's page serves every show
                 desc_spec[page] = full_text[ref.source_id]
                 entry = cache.get(page)
                 if (entry is None or now - entry["t"] > TTL or "d" not in entry) and page not in todo \

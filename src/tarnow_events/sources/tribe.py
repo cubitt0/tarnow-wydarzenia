@@ -66,6 +66,9 @@ class TribeSource(Source):
             if not data.get("next_rest_url"):
                 break
             params["page"] += 1
+        if kept := self.__dict__.get("_kept_short"):
+            log.info("%s: %d short links kept as they are (the shortener does not tell scripts where they "
+                     "lead; a browser gets there)", self.cfg.id, len(kept))
 
     def add_website(self, ev, website) -> None:
         url = htmllib.unescape(website or "").strip()
@@ -78,7 +81,9 @@ class TribeSource(Source):
         if url.rstrip("/") == ev.source.url.rstrip("/"):
             return
         host = (urlsplit(url).hostname or "").removeprefix("www.").removeprefix("m.")
-        name = "Facebook" if host in ("facebook.com", "fb.me", "fb.com") else f"Strona wydarzenia ({host})"
+        name = ("Facebook" if host in ("facebook.com", "fb.me", "fb.com")
+                else "Strona wydarzenia" if http.is_short_link(url)  # "(tiny.pl)" would say nothing
+                else f"Strona wydarzenia ({host})")
         ev.sources = [ev.source, SourceRef(self.cfg.id, name, url)]
 
     def _resolve(self, url: str) -> str | None:
@@ -86,8 +91,12 @@ class TribeSource(Source):
         facebook = (urlsplit(url).hostname or "").removeprefix("www.") == "fb.me"
         if facebook and (not target or "/login" in target):
             return url  # Facebook will not say or asks to log in: keep the short link, people get there
-        if not target:
-            # tiny.pl's Cloudflare check with no proxy to ask through, or a dead link. Left out: the
-            # event's own page has the details.
-            log.info("%s: short link %s leads nowhere we can see, left out", self.cfg.id, url)
-        return target
+        if target:
+            return target
+        if http.short_link_gone(url):
+            log.info("%s: short link %s no longer exists, left out", self.cfg.id, url)
+            return None
+        # tiny.pl's Cloudflare blocks scripts (GitHub, the proxy, any IP), yet a browser gets through:
+        # the short link itself is kept. Counted, and said once at the end of the fetch.
+        self.__dict__.setdefault("_kept_short", set()).add(url)
+        return url

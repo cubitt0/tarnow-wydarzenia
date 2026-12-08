@@ -1450,6 +1450,23 @@ def test_short_link_resolved_through_the_proxy_when_cloudflare_checks(monkeypatc
     monkeypatch.setattr(http, "client", asked_again)
     assert http.resolve_short("https://tiny.pl/j9w7rvyq8") == "https://puellaeorantes.pl/"
     assert http.resolve_short("https://tiny.pl/gone") is None  # a miss waits a week
+    assert http.short_link_gone("https://tiny.pl/gone") and not http.short_link_gone("https://bit.ly/y")
+
+
+def test_proxy_not_asked_again_while_the_shortener_blocks_it(monkeypatch, tmp_path):
+    from tarnow_events import http
+    direct = {f"https://tiny.pl/{k}": (403, None) for k in "abc"}  # Cloudflare blocks every script
+    proxied = {f"https://tiny.pl/{k}": (403, None) for k in "abc"}  # Warsaw included
+    calls = _short_links(monkeypatch, tmp_path, direct, proxied)
+    assert [http.resolve_short(f"https://tiny.pl/{k}") for k in "abc"] == [None] * 3
+    assert calls == ["https://tiny.pl/a"]  # one try of the proxy's quota, then a week's rest
+    assert not http.short_link_gone("https://tiny.pl/a")  # blocked, not gone
+
+    # A refusal of the proxy (its cap) says nothing of the shortener: the next link asks again.
+    calls = _short_links(monkeypatch, tmp_path / "2", direct, proxied)
+    monkeypatch.setattr(http, "_proxied_location", lambda url: calls.append(url) or (-1, None))
+    assert http.resolve_short("https://tiny.pl/a") is None and http.resolve_short("https://tiny.pl/b") is None
+    assert calls == ["https://tiny.pl/a", "https://tiny.pl/b"]
 
 
 def test_tribe_short_link_becomes_the_second_link(monkeypatch, tmp_path):
@@ -1458,14 +1475,19 @@ def test_tribe_short_link_becomes_the_second_link(monkeypatch, tmp_path):
     src = TribeSource.__new__(TribeSource)
     src.cfg = SimpleNamespace(id="it-tarnow")
     direct = {"https://tiny.pl/x": (301, "https://puellaeorantes.pl/"),  # from a Polish IP: a plain redirect
-              "https://tiny.pl/stuck": (403, None),  # no proxy configured: left out
+              "https://tiny.pl/stuck": (403, None),  # Cloudflare blocks scripts: kept, a browser gets there
+              "https://tiny.pl/gone": (404, None),  # no such link: left out
               "https://fb.me/z": (302, "https://www.facebook.com/login/?next=…"), "https://fb.me/q": (200, None)}
     _short_links(monkeypatch, tmp_path, direct)
     e = ev("Koncerty Mikołajkowe", T, src="it-tarnow", url="https://www.it.tarnow.pl/wydarzenie/koncerty-mikolajkowe/")
     src.add_website(e, "https://tiny.pl/x")
     assert [(r.source_name, r.url) for r in e.all_sources()][1] == ("Strona wydarzenia (puellaeorantes.pl)",
                                                                    "https://puellaeorantes.pl/")
-    assert src._resolve("https://tiny.pl/stuck") is None
+    assert src._resolve("https://tiny.pl/stuck") == "https://tiny.pl/stuck"
+    assert src._resolve("https://tiny.pl/gone") is None
+    stuck = ev("Jarmark", T, src="it-tarnow", url="https://www.it.tarnow.pl/wydarzenie/jarmark/")
+    src.add_website(stuck, "https://tiny.pl/stuck")
+    assert [(r.source_name, r.url) for r in stuck.all_sources()][1] == ("Strona wydarzenia", "https://tiny.pl/stuck")
     assert src._resolve("https://fb.me/z") == "https://fb.me/z"  # Facebook's login wall: people get through
     assert src._resolve("https://fb.me/q") == "https://fb.me/q"
 

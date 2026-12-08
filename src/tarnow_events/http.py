@@ -223,32 +223,59 @@ def _location(url: str) -> tuple[int, str | None]:
 
 
 def _proxied_location(url: str) -> tuple[int, str | None]:
+    """(the shortener's status, Location) as the proxy saw them; status -1 when the proxy refused."""
     resp = client().get(PROXY_URL, params={"url": url, "resolve": "1"}, headers={"X-Proxy-Token": PROXY_TOKEN},
                         timeout=httpx.Timeout(40.0, connect=15.0))
     if resp.status_code != 200:  # refused: over its cap, or a shortener it does not serve
         log.info("proxy: short link %s not resolved: %s %s", url, resp.status_code,
                  resp.headers.get("X-Proxy-Limit") or resp.text[:120])
-        return resp.status_code, None
+        return -1, None
     loc = resp.headers.get("X-Location")
     return int(resp.headers.get("X-Status") or 0), urljoin(url, loc) if loc else None
 
 
-def _follow_short(url: str) -> str | None:
-    """Where the short link leads; a chain of shorteners is followed, at most three deep."""
+def _blocked_key(url: str) -> str:
+    return "blocked:" + (urlparse(url).hostname or "").lower().removeprefix("www.")
+
+
+def _proxy_may_ask(url: str, now: float) -> bool:
+    """Not while the shortener answers the proxy with its check too (since 12.2026 tiny.pl's Cloudflare
+    blocks every script, from Warsaw and from home alike): each try would spend proxy quota on nothing."""
+    with _short_lock:
+        blocked = _short_store().get(_blocked_key(url))
+    return _proxy_on() and not (isinstance(blocked, dict) and now - blocked.get("miss", 0) < SHORT_MISS_RETRY)
+
+
+def _follow_short(url: str) -> tuple[str | None, bool]:
+    """(where the short link leads, whether it is gone: the shortener says there is no such link).
+    A chain of shorteners is followed, at most three deep."""
+    now = time.time()
     for _ in range(3):
         try:
             status, target = _location(url)
         except httpx.HTTPError:
             status, target = 0, None
-        if not target and status not in (404, 410) and _proxy_on():
+        if not target and status not in (404, 410) and _proxy_may_ask(url, now):
             # Not a redirect, and not "no such link": Cloudflare's check (a 403, or a page in place).
             status, target = _proxied_location(url)
+            if not target and status not in (-1, 404, 410):  # the check for Warsaw too
+                log.info("short links: %s answers the proxy with its check too, not asked again for a week",
+                         urlparse(url).hostname)
+                with _short_lock:
+                    _short_store()[_blocked_key(url)] = {"miss": now}
         if not target or not target.startswith("http"):
-            return None
+            return None, status in (404, 410)
         if not is_short_link(target):
-            return target
+            return target, False
         url = target
-    return None
+    return None, False
+
+
+def short_link_gone(url: str) -> bool:
+    """The shortener said it has no such link (as opposed to not telling scripts where it leads)."""
+    with _short_lock:
+        known = _short_store().get(url)
+    return isinstance(known, dict) and bool(known.get("gone"))
 
 
 def resolve_short(url: str) -> str | None:
@@ -260,10 +287,10 @@ def resolve_short(url: str) -> str | None:
         return known
     if isinstance(known, dict) and now - known.get("miss", 0) < SHORT_MISS_RETRY:
         return None
-    target = _follow_short(url)
+    target, gone = _follow_short(url)
     with _short_lock:
         store = _short_store()
-        store[url] = target if target else {"miss": now}
+        store[url] = target if target else {"miss": now, **({"gone": True} if gone else {})}
         try:
             _short_path().parent.mkdir(parents=True, exist_ok=True)
             _short_path().write_text(json.dumps(store, ensure_ascii=False, indent=0))
