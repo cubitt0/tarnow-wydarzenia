@@ -606,8 +606,8 @@ sources:
     town: Dębica
     priority: 70
   # MOSiR Dębica serves a broken certificate chain; public page, so TLS verification is skipped.
-  # Off: the calendar is drawn by JavaScript: no events in the page (2026-12-08).
-  - {id: mosir-debica, enabled: false, name: MOSiR Dębica, type: html_ai, url: "https://www.mosir.debica.pl/kalendarz/", group: region, category: sport, town: Dębica, priority: 60, refresh_hours: 48, insecure_tls: true}
+  # Its MEC month grid is in the page; empty when nothing is planned (December 2026), not broken.
+  - {id: mosir-debica, name: MOSiR Dębica, type: html_ai, url: "https://www.mosir.debica.pl/kalendarz/", group: region, category: sport, town: Dębica, priority: 60, refresh_hours: 48, insecure_tls: true}
   - {id: penderecki, name: ECM Krzysztofa Pendereckiego (Lusławice), type: html_ai, url: "https://penderecki-center.pl/bilety", selector: "main .tekst-container", group: region, category: koncerty, town: Lusławice, priority: 80, refresh_hours: 48}  # /bilety: every concert with date and hour (free and on reservation too); /aktualnosci had none
   - {id: ciezkowice-gov, name: Gmina Ciężkowice, type: html_ai, url: "https://samorzad.gov.pl/web/gmina-ciezkowice/wydarzenia", group: region, town: Ciężkowice, priority: 60, refresh_hours: 48}
   - {id: bobowa-gov, name: Gmina Bobowa, type: html_ai, url: "https://samorzad.gov.pl/web/gmina-bobowa/wydarzenia", group: region, town: Bobowa, priority: 60, refresh_hours: 48}
@@ -651,13 +651,15 @@ sources:
   - {id: debica-um, name: Urząd Miasta Dębica – aktualności, type: html_ai, url: "https://debica.pl/aktualnosci", group: region, town: Dębica, priority: 50, refresh_hours: 48}
   # Off: only an intro paragraph; the programme is not in the page text (2026-12-08).
   - {id: szczucin-kalendarium, enabled: false, name: Gmina Szczucin – kalendarium, type: html_ai, url: "https://szczucin.pl/700-lat-szczucina/kalendarium", group: region, town: Szczucin, priority: 60, refresh_hours: 72}
-  # Off: homepage; its calendar link is for 2025 (2026-12-08).
-  - {id: osir-brzostek, enabled: false, name: OSiR Brzostek, type: html_ai, url: "https://osir.brzostek.pl/", group: region, category: sport, town: Brzostek, priority: 60, refresh_hours: 72}
+  # The calendar page is per year (kalendarz-2026/); the homepage had none of it.
+  - {id: osir-brzostek, name: OSiR Brzostek, type: html_ai, url: "https://osir.brzostek.pl/kalendarz-{year}/", group: region, category: sport, town: Brzostek, priority: 60, refresh_hours: 72}
   - {id: muzeum-biecz, name: Muzeum Ziemi Bieckiej, type: html_ai, url: "https://muzeumbiecz.pl/pl/7904/0/aktualnosci.html", group: region, category: wystawy, town: Biecz, priority: 70, refresh_hours: 48}
   - {id: mdk-bochnia, name: MDK Bochnia, type: html_ai, url: "https://mdk.bochnia.pl/aktualnosci/", group: region, town: Bochnia, priority: 70, refresh_hours: 48}
   - {id: kopalnia-bochnia, name: Kopalnia Soli Bochnia, type: html_ai, url: "https://kopalnia-bochnia.pl/", group: region, town: Bochnia, priority: 60, refresh_hours: 72}
   # Off: the page is contacts only, never events (2026-12-08).
   - {id: zegocina, enabled: false, name: Gmina Żegocina – kultura, type: html_ai, url: "https://zegocina.pl/kultura", group: region, town: Żegocina, priority: 50, refresh_hours: 72, proxy: true}
+  # Replaces it: the culture centre's own WordPress news (jarmark, warsztaty, rajdy).
+  - {id: cksit-zegocina, name: CKSiT Żegocina, type: rss, url: "https://cksitzegocina.pl/feed/", group: region, town: Żegocina, priority: 70}
   - {id: podkarpackie-travel, name: Podkarpackie.travel, type: html_ai, url: "https://podkarpackie.travel/aktualnosci", group: region, priority: 30, refresh_hours: 72}
   # Off: an 'about us' page, never events (2026-12-08).
   - {id: lgd-dunajec-biala, enabled: false, name: LGD Dunajec-Biała, type: html_ai, url: "https://www.dunajecbiala.pl/", group: region, priority: 40, refresh_hours: 72}
@@ -665,6 +667,23 @@ sources:
   - {id: elektronicznezapisy, enabled: false, name: elektronicznezapisy.pl – biegi Tarnów, type: html_ai, url: "https://elektronicznezapisy.pl/events.html?district=6&city_id=464", group: sport, category: sport, priority: 50, refresh_hours: 72}
   # Off: sportowefakty shows only 2024 matches; Tarnów's team is now EMES Handball Pałac Tarnów (2026-12-08).
   - {id: spr-tarnow, enabled: false, name: SPR Tarnów (piłka ręczna) – terminarz, type: html_ai, url: "https://sportowefakty.wp.pl/pilka-reczna/spr-tarnow/terminarz", group: sport, category: sport, town: Tarnów, priority: 50, refresh_hours: 72, max_chars: 30000}
+  # Handball: replaces spr-tarnow (sportowefakty, stuck in 2024). The federation's API has every match with its hour.
+  - id: zprp-pilka-reczna
+    name: ZPRP – piłka ręczna, mecze w regionie
+    type: zprp
+    url: http://rozgrywki.zprp.pl/api/pokaz_terminarz.php
+    homepage: https://rozgrywki.zprp.pl/
+    skip_competitions: '(?i)młodzi|junior|dzieci|żak|mini|dziewcz|chłop'
+    # The club's hall; a team not listed here gets the town in its name (no hall).
+    home_teams:
+      'Handball Pałac Tarnów': {name: Arena Jaskółka Tarnów, address: "ul. Traugutta 3B", town: Tarnów}
+      'Pałac Młodzieży Tarnów': {name: Hala widowiskowo-sportowa Pałacu Młodzieży, address: "ul. Gumniska 30", town: Tarnów}
+      'Stal Mielec': {name: Hala MOSiR Mielec, town: Mielec}
+      'Bochnia': {name: Hala MOSiR Bochnia, town: Bochnia}
+      '(?i)d[eę]bic|brzesk|gorlic|tuch[oó]w|d[aą]browa tarn|wojnicz': {}
+    group: sport
+    category: sport
+    priority: 60
   # Annual PDF calendars: one AI call per new file.
   - {id: lipnica-kalendarz-pdf, name: GDK Lipnica Murowana – kalendarz imprez 2026, type: pdf_ai, url: "https://kulturalipnica.pl/wp-content/uploads/2026/01/KALENDARZ-IMPREZ-KULTURALNYCH-NA-2026-ROK-1.pdf", group: region, town: Lipnica Murowana, priority: 70}
   - {id: brzostek-kalendarz-pdf, name: Wiadomości Brzosteckie – kalendarz 2026, type: pdf_ai, url: "https://www.wiadomoscibrzosteckie.pl/kalendarz/2026.pdf", group: region, town: Brzostek, priority: 50, insecure_tls: true, proxy: true}

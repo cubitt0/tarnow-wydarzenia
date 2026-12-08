@@ -7,7 +7,7 @@ import re
 from datetime import date
 
 from .. import http
-from ..geo import KNOWN_TOWNS, norm_town
+from ..geo import KNOWN_TOWNS, norm_town, town_named
 from .base import Source
 
 MONTHS = {"stycznia": 1, "lutego": 2, "marca": 3, "kwietnia": 4, "maja": 5, "czerwca": 6, "lipca": 7,
@@ -94,6 +94,55 @@ class NinetyMinutSource(Source):
                 description=f"Mecz {league}. Wynik: {score}" if score.strip() not in ("", "-") else f"Mecz {league}, gospodarz: {home}.",
                 location_name=f"Stadion – {home}",
                 town=teams[home],
+                categories=["sport"],
+            )
+            if ev:
+                yield ev
+
+
+class ZprpSource(Source):
+    """Handball: the Polish federation's (ZPRP) public schedule API. One request gives every match in Poland for the
+    next weeks (`url`, with Sezon/DniPlus added); home matches of the teams named in `home_teams` become events.
+    The season changes every summer, so its id is read from pokaz_sezony.php (the one with Stan "1").
+
+    Options:
+      home_teams: {regex on the home team's name: {name, address, town}} – the club's hall (the API names none)
+      skip_competitions: regex on the competition's name (youth leagues)
+      days_ahead: how far to look (default 60)
+    """
+
+    type = "zprp"
+
+    def fetch(self):
+        o = self.cfg.options
+        base = self.cfg.url.rsplit("/", 1)[0]
+        seasons = http.get(f"{base}/pokaz_sezony.php").json()
+        rows = seasons.values() if isinstance(seasons, dict) else seasons
+        season = next((s["ID_sezon"] for s in rows if isinstance(s, dict) and str(s.get("Stan")) == "1"), None)
+        if not season:
+            return
+        data = http.get(self.cfg.url, params={"Sezon": season, "Sort": 2, "DniPlus": int(o.get("days_ahead", 60))}).json()
+        teams = [(re.compile(rx), place) for rx, place in o.get("home_teams", {}).items()]
+        skip = re.compile(o["skip_competitions"]) if o.get("skip_competitions") else None
+        for m in (data.values() if isinstance(data, dict) else data):
+            if not isinstance(m, dict) or str(m.get("wycofany")) == "1":
+                continue
+            home, away = m.get("ID_zespoly_gosp_ZespolNazwa") or "", m.get("ID_zespoly_gosc_ZespolNazwa") or ""
+            comp = m.get("RozgrywkiNazwa") or ""
+            place = next((p for rx, p in teams if rx.search(home)), None)
+            if place is None or (skip and skip.search(comp)):
+                continue
+            when = m.get("data_fakt") or m.get("data_prop")
+            if not when:
+                continue
+            ev = self.make_event(
+                title=f"{home} – {away} ({comp})",
+                start=when.replace(" ", "T"),
+                url=f"https://rozgrywki.zprp.pl/?Sezon={season}&Rozgrywki={m.get('IdRozgrywki')}",
+                description=f"Mecz piłki ręcznej, {comp}, {m.get('Nazwa') or ''}. Gospodarz: {home}, goście: {away}.".replace(", .", "."),
+                location_name=place.get("name"),
+                address=place.get("address"),
+                town=place.get("town") or town_named(home),
                 categories=["sport"],
             )
             if ev:
