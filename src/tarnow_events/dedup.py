@@ -187,10 +187,23 @@ def same_slot(a: Event, b: Event) -> bool:
     if gap <= SLOT_TOLERANCE_MIN * 60:
         # At the same minute a short word counts too: "Piotr Góryjowski „All that jazz”" and "„All that jazz” –
         # niezwykłe oblicze jazzu na wystawie fotografii" share only "jazz".
-        return bool(shared or _short_words(a.title) & _short_words(b.title))
+        if shared or _short_words(a.title) & _short_words(b.title):
+            return True
+        # One names the comedian, the other the programme ("Kucharz Maciej" / "Kuchnia Polska", "Stand-up: Darek
+        # Gadowski" / "CICHA WODA"): each description names the other's title.
+        return len(_named_in_description(a, b) | _named_in_description(b, a)) >= 2
     # Sources disagree on the start (doors at 19:00, the bands at 19:30): within the hour, two shared
     # distinctive words ("SICK SAINTS + HYPNOSAUR" / "SICK SAINTS Hypnosaur TENETband") make it one event.
     return len(shared) >= 2
+
+
+# Words of a show's title that say what kind of show, not which one.
+SLOT_GENERIC = {"progra", "stand", "koncer", "spekta", "kabare", "premie", "testy", "wystep", "muzycz", "teatra"}
+
+
+def _named_in_description(a: Event, b: Event) -> set[str]:
+    """a's distinctive title words that b's description mentions."""
+    return (_stems(a.title) - SLOT_GENERIC) & _stems(b.description or "")
 
 
 # Four-letter words that say nothing about which event it is.

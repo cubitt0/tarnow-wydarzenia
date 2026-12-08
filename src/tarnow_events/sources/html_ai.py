@@ -24,6 +24,8 @@ class HtmlAiSource(Source):
     Options:
       pages: extra URLs besides `url` (e.g. page 2 of the listing, next month)
       selector: CSS selector narrowing the page to the event list (cuts tokens a lot)
+      card_links: true when each event is one <a> wrapping its blocks (date, title, place): they stay on
+        separate lines instead of one run-together link text
       max_chars: per-page text cap (default 60000)
       refresh_hours: minimum time between AI reads of a changed page (default 20; media 72)
       insecure_tls: true for sites with a broken certificate chain (public pages only)
@@ -40,7 +42,8 @@ class HtmlAiSource(Source):
             if extract_jsonld_events(html):
                 yield from JsonLdSource(self.cfg, self.settings)._events(html, page)
                 continue
-            text = html_to_text(html, page, opts.get("selector"))[: int(opts.get("max_chars", 60000))]
+            text = html_to_text(html, page, opts.get("selector"),
+                                card_links=bool(opts.get("card_links")))[: int(opts.get("max_chars", 60000))]
             if len(text) < 80:
                 log.info("%s: page %s has almost no text (JS-rendered?)", self.cfg.id, page)
                 continue

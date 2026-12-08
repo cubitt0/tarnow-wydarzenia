@@ -49,7 +49,10 @@ sources:
   - id: teatr-solskiego
     name: Teatr im. L. Solskiego
     type: embedded_json
-    url: https://teatr.tarnow.pl/repertuar/
+    # The repertoire page inlines only the current month. Its plugin ("Weekly Class Schedule") serves the same
+    # objects for any range from admin-ajax, so January's plays no longer reach us only via Bilety24/kultura.tarnow.
+    url: https://teatr.tarnow.pl/wp-admin/admin-ajax.php?action=wcs_get_events_json&start={today}&end={today+120}
+    homepage: https://teatr.tarnow.pl/repertuar/
     group: kultura
     category: teatr
     town: Tarnów
@@ -82,11 +85,18 @@ sources:
     full_text: ".mec-single-event-description"  # the feed's summary is cut; the event page has the whole text
   - id: tck
     name: Tarnowskie Centrum Kultury
-    type: rss
-    url: https://tck.pl/feed
+    # tck.pl/feed is news only; /wydarzenia is the event list (newest first, 12 cards, a date but no hour:
+    # kultura.tarnow has the hour, dedup joins them). TCK's server gives GitHub's runners empty pages.
+    type: html_ai
+    url: https://tck.pl/wydarzenia
+    proxy: true
+    selector: a.event-v-item
+    card_links: true
     group: kultura
     town: Tarnów
-    location: {name: Tarnowskie Centrum Kultury, address: "ul. Mickiewicza 4", town: Tarnów}
+    # No street: the events are in Piwnice TCK (Rynek 5), Kino Marzenie, Galeria TCK…, and the AI was giving
+    # all of them the seat's address.
+    location: {name: Tarnowskie Centrum Kultury, town: Tarnów}
     priority: 80
   - id: bwa-tarnow
     name: BWA Tarnów
@@ -100,7 +110,10 @@ sources:
   - id: csm-moscice
     name: Centrum Sztuki Mościce
     type: html_ai
-    url: https://bilety.csm.tarnow.pl/Imprezy/default.aspx
+    # The ticket shop (bilety.csm.tarnow.pl) renders its list with JS: without it one show was visible. The
+    # institution's own list is plain HTML, one card per event with every date ("Termin:"), free events included.
+    url: https://csm.tarnow.pl/wydarzenia?start={today}&end={today+365}
+    selector: div.article-box-1
     group: kultura
     town: Tarnów
     location: {name: Centrum Sztuki Mościce, address: "ul. Traugutta 1", town: Tarnów}
@@ -410,6 +423,34 @@ sources:
     article_selector: .event-single
     group: media
     priority: 30
+  - id: wrotatarnowa
+    name: Wrota Tarnowa – wydarzenia
+    # Local portal that writes up events weeks ahead (KAEN in Piwnica Przepraszam was there from 25.09), incl.
+    # PTTK/PTT trips and talks nobody else lists. No feed; the list's JSON-LD covers only the first 20 and names
+    # every place "Tarnów", so each article is read: the venue (and a town other than Tarnów) is in its text.
+    # The list starts with the upcoming events in date order, then the past ones.
+    type: rss
+    format: html_links
+    url: https://wrotatarnowa.pl/wydarzenie/
+    follow: 'wrotatarnowa\.pl/wydarzenie/[^/?#]+$'
+    # Only the write-up: the rest of the article element is the "Nadchodzące wydarzenia" list and links that
+    # change daily (every article would be re-sent to the AI each day) and name other events (duplicates).
+    article_selector: 'article.article-content > div.mb-6:not(.not-prose)'
+    max_items: 60
+    group: media
+    town: Tarnów
+    priority: 30
+  - id: twoje-miasto-tarnow
+    name: tarnow.twoje-miasto.pl – kalendarz
+    # Every event page has schema.org Event JSON-LD with the venue, street and coordinates; the calendar
+    # lists ~70 upcoming events across months. Adds talks and fairs (PTT, Arteka) missing elsewhere.
+    type: jsonld
+    url: https://tarnow.twoje-miasto.pl/kalendarz
+    follow: 'tarnow\.twoje-miasto\.pl/wydarzenie/\d+-'
+    max_follow: 90
+    group: media
+    town: Tarnów
+    priority: 30
   - id: radiokrakow-tarnow
     name: Radio Kraków – Tarnów
     type: rss
@@ -532,7 +573,7 @@ sources:
     priority: 70
   # MOSiR Dębica serves a broken certificate chain; public page, so TLS verification is skipped.
   - {id: mosir-debica, name: MOSiR Dębica, type: html_ai, url: "https://www.mosir.debica.pl/kalendarz/", group: region, category: sport, town: Dębica, priority: 60, refresh_hours: 48, insecure_tls: true}
-  - {id: penderecki, name: ECM Krzysztofa Pendereckiego (Lusławice), type: html_ai, url: "https://penderecki-center.pl/aktualnosci", group: region, category: koncerty, town: Lusławice, priority: 80, refresh_hours: 48}
+  - {id: penderecki, name: ECM Krzysztofa Pendereckiego (Lusławice), type: html_ai, url: "https://penderecki-center.pl/bilety", selector: "main .tekst-container", group: region, category: koncerty, town: Lusławice, priority: 80, refresh_hours: 48}  # /bilety: every concert with date and hour (free and on reservation too); /aktualnosci had none
   - {id: ciezkowice-gov, name: Gmina Ciężkowice, type: html_ai, url: "https://samorzad.gov.pl/web/gmina-ciezkowice/wydarzenia", group: region, town: Ciężkowice, priority: 60, refresh_hours: 48}
   - {id: bobowa-gov, name: Gmina Bobowa, type: html_ai, url: "https://samorzad.gov.pl/web/gmina-bobowa/wydarzenia", group: region, town: Bobowa, priority: 60, refresh_hours: 48}
   - {id: luzna-gov, name: Gmina Łużna, type: html_ai, url: "https://samorzad.gov.pl/web/gmina-luzna/wydarzenia", group: region, town: Łużna, priority: 60, refresh_hours: 48}

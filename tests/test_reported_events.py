@@ -136,3 +136,34 @@ def test_real_ticket_prices_stay():
     assert not drop_promo_price(e) and e.price == "30 zł"
     e.description = "Koncert zespołu. Kawa w kawiarni w specjalnej cenie 5 zł."
     assert not drop_promo_price(e) and e.price == "30 zł"  # 30 zł is not the offer's amount
+
+
+J31 = datetime(2027, 1, 31, 18, 0, tzinfo=TZ)
+PIWNICA = dict(lat=50.011363, lon=20.984212)
+
+
+def _show(title, src, desc, start=J31, place="Piwnica „Przepraszam”", **geo):
+    e = ev(title, start, src, f"https://{src}.pl/{len(title)}", **(geo or PIWNICA))
+    e.location_name, e.description = place, desc
+    return e
+
+
+def test_programme_title_and_comedian_title_are_one_show():
+    # KupBilecik names the comedian, twoje-miasto the programme; each description names the other.
+    a = _show("Kucharz Maciej", "kupbilecik", "Kucharz Maciej w nowym programie „Kuchnia Polska”. Stand-up.")
+    b = _show("Kuchnia Polska", "twoje-miasto", "Kucharz Maciej zaprasza na stand-up. Bilety od 60 zł.")
+    assert len(deduplicate([a, b], {})) == 1
+
+
+def test_one_shared_generic_word_at_one_venue_is_not_enough():
+    # Two shows in one place at one time whose descriptions only share "program" stay apart.
+    a = _show("Kucharz Maciej", "kupbilecik", "Nowy program stand-up. Bilety od 60 zł.")
+    b = _show("Wieczór poezji", "twoje-miasto", "Program wieczoru: wiersze lokalnych autorów, stand-up.")
+    assert len(deduplicate([a, b], {})) == 2
+
+
+def test_description_match_needs_the_same_place():
+    a = _show("Kucharz Maciej", "kupbilecik", "Kucharz Maciej w programie „Kuchnia Polska”.")
+    b = _show("Kuchnia Polska", "twoje-miasto", "Kucharz Maciej gotuje na scenie.", place="Hala Pałacu Młodzieży",
+              lat=50.0333, lon=21.0174)
+    assert len(deduplicate([a, b], {})) == 2

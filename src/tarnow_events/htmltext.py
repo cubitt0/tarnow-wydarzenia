@@ -9,23 +9,26 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser, LexborNode as Node
 
 DROP = "script, style, noscript, svg, iframe, form, nav, footer, header, template"
 BLOCK = {"p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "article", "section", "br", "dd", "dt", "time"}
+BLOCK_CSS = ", ".join(sorted(BLOCK - {"br", "time"}))
 
 
-def html_to_text(html: str, base_url: str, selector: str | None = None) -> str:
+def html_to_text(html: str, base_url: str, selector: str | None = None, card_links: bool = False) -> str:
+    """card_links: a link wrapping a whole card (date, title, venue, price as separate blocks) keeps those
+    blocks on their own lines, its address after them; otherwise a link's text is joined into one line."""
     tree = HTMLParser(html)
     root: Node | None = None
     if selector:
         nodes = tree.css(selector)
         if nodes:
             # Concatenate all matches - e.g. every ".event-item" on a listing page.
-            return "\n\n".join(_render(n, base_url) for n in nodes).strip()
+            return "\n\n".join(_render(n, base_url, card_links) for n in nodes).strip()
     for n in tree.css(DROP):
         n.decompose()
     root = tree.css_first("main") or tree.body or tree.root
-    return _render(root, base_url) if root else ""
+    return _render(root, base_url, card_links) if root else ""
 
 
-def _render(node: Node, base_url: str) -> str:
+def _render(node: Node, base_url: str, card_links: bool = False) -> str:
     out: list[str] = []
 
     def walk(n: Node) -> None:
@@ -38,6 +41,17 @@ def _render(node: Node, base_url: str) -> str:
         if tag == "a":
             text = " ".join(n.text().split())
             href = n.attributes.get("href") or ""
+            if card_links and n.css_first(BLOCK_CSS):
+                # TCK's cards: "11.12.2026Więcej o wydarzeniu: Jazzowa Jesień…Piwnice TCKbilety: 50 zł" read as one
+                # word salad, and the AI skipped some of them.
+                out.append("\n")
+                child = n.child
+                while child is not None:
+                    walk(child)
+                    child = child.next
+                if href and not href.startswith(("#", "javascript:", "mailto:", "tel:")):
+                    out.append(f"\n[więcej]({urljoin(base_url, href)})\n")
+                return
             if href and not href.startswith(("#", "javascript:", "mailto:", "tel:")) and text:
                 out.append(f"[{text}]({urljoin(base_url, href)})")
             elif text:
