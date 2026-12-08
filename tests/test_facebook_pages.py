@@ -59,7 +59,7 @@ def test_event_page_poster_and_venue_name(tmp_path, monkeypatch):
     monkeypatch.setattr(src, "_read", lambda eid: reads.append(eid) or full)
     [ev] = list(src.fetch())
     assert ev.image == "https://scontent.xx.fbcdn.net/full.jpg" and ev.description == "Jazz."
-    assert ev.source.source_name == "Tarnowskie Centrum Kultury"  # the venue, not the source's name
+    assert ev.source.source_name == "Facebook – Tarnowskie Centrum Kultury"  # the venue, not the source's name
     list(FacebookPagesSource(cfg, SimpleNamespace(cache_dir=tmp_path)).fetch())
     assert reads == ["2602444163551539"]  # read once, then from cache/facebook_pages.json
 

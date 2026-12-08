@@ -34,6 +34,12 @@ EVENT_ID_RE = re.compile(r"facebook\.com/events/(?:[^/\s\"']+/)*?(\d{6,})")
 CANONICAL = "https://www.facebook.com/events/{}/"
 
 
+def fb_label(place: str | None) -> str:
+    """How a Facebook event names where it came from: "Facebook – Blue Velvet Club" (the Page holding it)."""
+    place = " ".join(unicodedata.normalize("NFKC", place or "").split())
+    return f"Facebook – {place}" if place else "Facebook"
+
+
 def find_event_ids(text: str | None) -> set[str]:
     return set(EVENT_ID_RE.findall(text or ""))
 
@@ -274,6 +280,8 @@ class FacebookSource(Source):
         )
         if ev:
             ev.tickets = data.get("tickets")  # absent from submissions accepted before it was read
+            hosts = data.get("hosts") or []
+            ev.source = SourceRef(self.cfg.id, fb_label(hosts[0].get("name") if hosts else None), ev.source.url)
         return ev
 
 
@@ -458,6 +466,6 @@ class FacebookPagesSource(FacebookSource):
                                          address=place if is_address else None,
                                          town=card["town"], image=card["image"])  # a 173 px thumbnail
                 if ev:
-                    # Credited to the venue's Page ("Blue Velvet Club"), not to this source's name.
-                    ev.source = SourceRef(self.cfg.id, card["host"] or self.cfg.name, ev.source.url)
+                    # Credited to the venue's Page ("Facebook – Blue Velvet Club"), not to this source's name.
+                    ev.source = SourceRef(self.cfg.id, fb_label(card["host"]), ev.source.url)
                     yield ev
