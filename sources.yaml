@@ -803,6 +803,10 @@ sources:
       # Piwnica „Przepraszam” (Krakowska 2): its ticketed concerts come via Biletyna/eBilet, but karaoke,
       # dances, quizzes, vinyl fairs and most gigs are only here (8 upcoming, 8 in the last two weeks: 8.12.2026).
       - https://www.facebook.com/StowarzyszeniePrzepraszam/upcoming_hosted_events  # Piwnica „Przepraszam”
+      # Active sources whose Facebook page had events the site lacked (checked 8.12.2026, 115 pages):
+      - https://www.facebook.com/mdkbochnia/upcoming_hosted_events  # MDK Bochnia (Jazz Sabbath, Ripper Owens)
+      - https://www.facebook.com/miastodebicaum/upcoming_hosted_events  # UM Dębica (Miasteczko Bożonarodzeniowe)
+      - https://www.facebook.com/bibliotekabrzesko/upcoming_hosted_events  # Biblioteka w Brzesku (promocje książek)
     proxy: render
     proxy_exact: true
     group: facebook

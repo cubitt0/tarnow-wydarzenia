@@ -400,6 +400,11 @@ class FacebookPagesSource(FacebookSource):
                 if card["id"] in seen or card["cancelled"]:
                     continue
                 seen.add(card["id"])
+                if re.search(r"i jeszcze \d+", card["sentence"]):
+                    # A series ("Śr, 9 gru o 10:00 i jeszcze 27": an exhibition's open days): the sentence names
+                    # only the next day; as a one-day event it would be wrong. The organiser's site has it.
+                    log.info("%s: %s is a series (%s), left out", self.cfg.id, card["title"], card["sentence"])
+                    continue
                 when = sentence_dates(card["sentence"], fetched)
                 if when is None:  # relative or unknown: the event's own page has the exact time
                     data = self._read(card["id"])
@@ -407,7 +412,7 @@ class FacebookPagesSource(FacebookSource):
                         return
                     ev = self._event(card["id"], data) if data else None
                 else:
-                    place = re.sub(r",\s*(Poland|Polska)$", "", card["place"] or "").strip()
+                    place = re.sub(r"^(Poland|Polska),\s*|,\s*(Poland|Polska)$", "", card["place"] or "").strip()
                     # Facebook's place is often just an address ("Krakowska 5, 33-100 Tarnów"): then the venue
                     # is the Page that holds the event.
                     is_address = bool(re.search(r"\d{2}-\d{3}|^(ul\.|al\.|os\.)|^\D+ \d+[a-z]?,", place, re.I))
