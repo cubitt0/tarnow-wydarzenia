@@ -82,7 +82,10 @@ def load_sources(path: Path) -> list[SourceConfig]:
         if cfg.id in seen:
             raise ValueError(f"duplicate source id {cfg.id!r} in {path}")
         seen.add(cfg.id)
-        if cfg.options.get("proxy"):
-            http.route_via_proxy(cfg.url)
+        if cfg.options.get("proxy") and cfg.enabled:
+            from .sources.base import expand_url  # here: sources import config
+            for u in [cfg.url, *cfg.options.get("pages", [])]:
+                http.route_via_proxy(expand_url(u), render=cfg.options["proxy"] == "render",
+                                     insecure=bool(cfg.options.get("insecure_tls")))
         out.append(cfg)
     return out

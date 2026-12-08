@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import os
+import re
 import threading
 import time
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
@@ -37,15 +40,37 @@ BROWSER_HEADERS = {
 _client: httpx.Client | None = None
 
 # Some Polish sites refuse or drop GitHub Actions' (Azure, US) IPs. The URLs of sources marked
-# `proxy: true` in sources.yaml are fetched through a proxy in GCP europe-central2 (Warsaw), see
-# proxy/gcp/, which allows one request per site host per day. Each answer is kept in
-# cache/proxy/, so later builds that day reuse it instead of asking again, and a refusal falls
-# back to the last copy. Other pages on those hosts (event pages, pictures) are not proxied.
-# Without TE_PROXY_URL/TE_PROXY_TOKEN (local runs) everything is fetched directly.
+# `proxy: true` in sources.yaml are fetched from a Polish IP instead, in one of two ways:
+#
+# - The home tablet (TE_PROXY_BUNDLE): each build publishes proxy-wanted.json, the tablet at home
+#   (Android app "Pobieracz", in the tablet project) fetches those pages from a home IP, plainly or
+#   in a real WebView (`proxy: render`), and uploads them as one zip to a private GitHub release.
+#   The next build reads that zip: nothing at home listens for connections and nothing is paid for.
+#   A page fetched up to BUNDLE_MAX_AGE_DAYS ago is used; one not fetched yet is put on the list.
+#   Event pages on those hosts that fail directly are put on the list too, for the next build.
+# - A live proxy (TE_PROXY_URL/TE_PROXY_TOKEN, proxy/gcp/: GCP europe-central2, one request per
+#   site host per day, a monthly cap), asked only for what the tablet has no copy of.
+#
+# Each answer is kept in cache/proxy/, so later builds reuse it, and a refusal falls back to the
+# last copy. Without either (local runs) everything is fetched directly.
 PROXY_URL = os.environ.get("TE_PROXY_URL", "").strip()
 PROXY_TOKEN = os.environ.get("TE_PROXY_TOKEN", "").strip()
+PROXY_BUNDLE = os.environ.get("TE_PROXY_BUNDLE", "").strip()
+# Shared with the tablet only (GitHub secret TE_PROXY_KEY, the tablet's keystore): signs the list it
+# is given and the zip it sends back, so neither can be forged by someone who is not the two of them.
+PROXY_KEY = os.environ.get("TE_PROXY_KEY", "").strip()
+BUNDLE_MAX_AGE_DAYS = 3
+BUNDLE_MAX_PAGES = 400
+BUNDLE_MAX_PAGE = 20 * 1024 * 1024
+BUNDLE_MAX_TOTAL = 200 * 1024 * 1024
+WANTED_MAX = 250  # pages the tablet is asked for at most, the sources' own first
 _proxy_hosts: set[str] = set()
 _proxy_urls: set[str] = set()
+_render_urls: set[str] = set()
+_insecure_urls: set[str] = set()
+_wanted: dict[str, dict] = {}
+_bundle_lock = threading.Lock()
+_bundle_info: dict | None = None
 WARSAW = ZoneInfo("Europe/Warsaw")
 
 
@@ -53,15 +78,29 @@ class ProxyLimitReached(RuntimeError):
     pass
 
 
-def route_via_proxy(url: str) -> None:
-    """Fetch this exact URL (a source's own) through the proxy from now on."""
+def route_via_proxy(url: str, render: bool = False, insecure: bool = False) -> None:
+    """Fetch this exact URL (a source's own) through the proxy from now on. render: the tablet
+    loads it in a WebView (scripts run, a browser check passes) instead of a plain request.
+    insecure: the site's certificate chain is broken (sources.yaml insecure_tls)."""
     _proxy_urls.add(url)
+    if render:
+        _render_urls.add(url)
+    if insecure:
+        _insecure_urls.add(url)
     if host := urlparse(url).hostname:
         _proxy_hosts.add(host.lower().removeprefix("www."))
 
 
-def _proxy_on() -> bool:
+def _live_proxy() -> bool:
     return bool(PROXY_URL and PROXY_TOKEN)
+
+
+def _bundle_mode() -> bool:
+    return bool(PROXY_BUNDLE)
+
+
+def _proxy_on() -> bool:
+    return _live_proxy() or _bundle_mode()
 
 
 def _uses_proxy(url: str) -> bool:
@@ -95,21 +134,149 @@ def _cached(target: str) -> tuple[str, httpx.Response] | None:
         return None
 
 
-def _store(target: str, resp: httpx.Response) -> None:
+def _store(target: str, resp: httpx.Response, day: str | None = None, via: str = "gcp") -> None:
     meta_path, body_path = _cache_paths(target)
     try:
         meta_path.parent.mkdir(parents=True, exist_ok=True)
         body_path.write_bytes(resp.content)
         meta_path.write_text(json.dumps({
-            "day": f"{datetime.now(WARSAW):%Y-%m-%d}", "status": resp.status_code, "url": target,
-            "final_url": str(resp.url), "content_type": resp.headers.get("Content-Type", ""),
+            "day": day or f"{datetime.now(WARSAW):%Y-%m-%d}", "status": resp.status_code, "url": target,
+            "final_url": str(resp.url), "content_type": resp.headers.get("Content-Type", ""), "via": via,
         }))
     except OSError as e:
         log.warning("proxy cache: cannot store %s: %s", target, e)
 
 
+def _age_days(day: str) -> int:
+    try:
+        return (datetime.now(WARSAW).date() - datetime.strptime(day, "%Y-%m-%d").date()).days
+    except ValueError:
+        return 10**6
+
+
+def want(url: str, insecure: bool = False, resolve: bool = False) -> None:
+    """Ask the home tablet for this page (it is on proxy-wanted.json from this build on).
+    resolve: a short link; the tablet opens it in its WebView and notes only where it leads."""
+    if _bundle_mode() and url not in _wanted:
+        _wanted[url] = {"url": url, **({"render": True} if url in _render_urls else {}),
+                        **({"insecure": True} if insecure else {}), **({"resolve": True} if resolve else {})}
+
+
+def _sign(kind: str, payload: bytes) -> str:
+    return hmac.new(bytes.fromhex(PROXY_KEY), kind.encode() + b"\n" + payload, hashlib.sha256).hexdigest()
+
+
+def _read_capped(zf: zipfile.ZipFile, name: str, cap: int) -> bytes:
+    """An entry, refused when it unpacks to more than cap (a zip bomb lies in its header)."""
+    with zf.open(name) as f:
+        data = f.read(cap + 1)
+    if len(data) > cap:
+        raise ValueError(f"{name} over {cap} bytes")
+    return data
+
+
+def _bundle_entries(zf: zipfile.ZipFile) -> tuple[dict, list[tuple[dict, bytes]]]:
+    """The tablet's index and pages, only when its signature and every page's hash check out."""
+    raw = _read_capped(zf, "index.json", 2 * 1024 * 1024)
+    sig = _read_capped(zf, "index.sig", 200).decode().strip()
+    if not PROXY_KEY or not hmac.compare_digest(sig, _sign("bundle", raw)):
+        raise ValueError("signature does not match (TE_PROXY_KEY)")
+    index = json.loads(raw)
+    entries = index.get("entries", [])
+    if not isinstance(entries, list) or len(entries) > BUNDLE_MAX_PAGES:
+        raise ValueError("too many pages")
+    out, total = [], 0
+    for e in entries:
+        url = str(e["url"])
+        host = (urlparse(url).hostname or "").lower().removeprefix("www.")
+        if not url.startswith(("https://", "http://")) or not (host in _proxy_hosts or host in SHORTENERS):
+            continue  # nothing this build routes to the tablet
+        body = _read_capped(zf, str(e["file"]), BUNDLE_MAX_PAGE)
+        total += len(body)
+        if total > BUNDLE_MAX_TOTAL:
+            raise ValueError("pages over the size limit")
+        if hashlib.sha256(body).hexdigest() != e.get("sha256"):
+            raise ValueError(f"{url}: page does not match its hash")
+        out.append((e, body))
+    return index, out
+
+
+def load_bundle() -> dict:
+    """Puts the pages in the tablet's zip(s) into cache/proxy/ (a newer copy already there stays).
+    {"made": when the tablet made it, "pages": how many, "fresh": fetched today} or {} without one.
+    A zip whose signature or hashes do not check out is ignored as a whole."""
+    global _bundle_info
+    with _bundle_lock:
+        if _bundle_info is not None:
+            return _bundle_info
+        _bundle_info = {}
+        path = Path(PROXY_BUNDLE) if PROXY_BUNDLE else None
+        zips = sorted(path.glob("*.zip")) if path and path.is_dir() else [path] if path and path.is_file() else []
+        today = f"{datetime.now(WARSAW):%Y-%m-%d}"
+        for z in zips:  # names carry the time they were made: the newest is read last and wins
+            try:
+                with zipfile.ZipFile(z) as zf:
+                    index, entries = _bundle_entries(zf)
+                    pages = fresh = 0
+                    for e, body in entries:
+                        day = str(e.get("fetched", ""))[:10]
+                        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+                            continue
+                        old = _cached(e["url"])
+                        if old and old[0] > day:
+                            continue
+                        resp = httpx.Response(int(e.get("status", 200)), content=body,
+                                              headers={"Content-Type": e.get("content_type", "")},
+                                              request=httpx.Request("GET", e.get("final_url") or e["url"]))
+                        _store(e["url"], resp, day=day, via="tablet:" + str(e.get("via", "http")))
+                        pages += 1
+                        fresh += day == today
+                    _bundle_info = {"made": index.get("made", ""), "pages": pages, "fresh": fresh}
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as ex:
+                log.warning("proxy: cannot read the tablet's %s: %s", z.name, ex)
+        if _bundle_info:
+            log.info("proxy: the tablet's pages from %s: %d (%d fetched today)",
+                     _bundle_info["made"], _bundle_info["pages"], _bundle_info["fresh"])
+        elif PROXY_BUNDLE:
+            log.warning("proxy: no pages from the home tablet (%s)", PROXY_BUNDLE)
+        return _bundle_info
+
+
+def write_wanted(path: Path) -> int:
+    """proxy-wanted.json for the home tablet: the proxied sources' own URLs, then the pages that
+    were missed. Written only in bundle mode."""
+    if not _bundle_mode():
+        return 0
+    if not PROXY_KEY:
+        log.warning("proxy: no TE_PROXY_KEY, the tablet gets no list (it takes only a signed one)")
+        return 0
+    own = [{"url": u, **({"render": True} if u in _render_urls else {}),
+            **({"insecure": True} if u in _insecure_urls else {})} for u in sorted(_proxy_urls)]
+    extra = [w for u, w in _wanted.items() if u not in _proxy_urls]
+    urls = (own + extra)[:WANTED_MAX]
+    payload = json.dumps({"v": 1, "made": datetime.now(WARSAW).isoformat(timespec="seconds"), "urls": urls},
+                         ensure_ascii=False)
+    path.write_text(json.dumps({"payload": payload, "sig": _sign("list", payload.encode())}, ensure_ascii=False))
+    return len(urls)
+
+
+def _from_bundle(target: str) -> httpx.Response | None:
+    load_bundle()
+    cached = _cached(target)
+    if cached and _age_days(cached[0]) <= BUNDLE_MAX_AGE_DAYS:
+        log.info("proxy: %s from the copy of %s", target, cached[0])
+        return cached[1]
+    return None
+
+
 def _proxied_get(url: str, params: dict | None, headers: dict | None, insecure: bool) -> httpx.Response:
     target = str(httpx.URL(url, params=params)) if params else url
+    if _bundle_mode():
+        if resp := _from_bundle(target):
+            return resp
+        want(target, insecure)
+        if not _live_proxy():
+            raise ProxyLimitReached("PL proxy: the home tablet has not fetched this page yet (asked for it)")
     cached = _cached(target)
     if cached and cached[0] == f"{datetime.now(WARSAW):%Y-%m-%d}":
         log.info("proxy: %s already fetched today, reusing that copy", target)
@@ -159,6 +326,26 @@ def get(
 ) -> httpx.Response:
     """bare=True sends only a User-Agent: some JSON APIs (Multikino) reject the full browser set.
     insecure=True skips TLS verification, for public pages of sites with a broken certificate chain."""
+    if not (_bundle_mode() and _on_proxied_host(url) and not _uses_proxy(url)):
+        return _get(url, params=params, headers=headers, retries=retries, bare=bare, insecure=insecure)
+    # An event page on a host that blocks GitHub: the tablet's copy; else directly, and when that fails
+    # or comes back empty (TCK's server answers GitHub with an empty page), the tablet is asked for it.
+    target = str(httpx.URL(url, params=params)) if params else url
+    if resp := _from_bundle(target):
+        return resp
+    try:
+        resp = _get(url, params=params, headers=headers, retries=retries, bare=bare, insecure=insecure)
+    except (httpx.TransportError, httpx.HTTPStatusError):
+        want(target, insecure)
+        raise
+    if len(resp.content.strip()) < 200:
+        want(target, insecure)
+    return resp
+
+
+def _get(
+    url: str, *, params: dict | None, headers: dict | None, retries: int, bare: bool, insecure: bool,
+) -> httpx.Response:
     last: Exception | None = None
     for attempt in range(retries + 1):
         try:
@@ -234,6 +421,17 @@ def _proxied_location(url: str) -> tuple[int, str | None]:
     return int(resp.headers.get("X-Status") or 0), urljoin(url, loc) if loc else None
 
 
+def _tablet_location(url: str) -> tuple[int, str | None]:
+    """Where the home tablet's WebView (which passes tiny.pl's check) saw the short link lead;
+    not seen yet: asked for, (0, None)."""
+    resp = _from_bundle(url)
+    target = str(resp.url) if resp is not None else ""
+    if target.startswith("http") and target != url and (urlparse(target).hostname or "") != urlparse(url).hostname:
+        return 200, target
+    want(url, resolve=True)
+    return 0, None
+
+
 def _blocked_key(url: str) -> str:
     return "blocked:" + (urlparse(url).hostname or "").lower().removeprefix("www.")
 
@@ -243,7 +441,7 @@ def _proxy_may_ask(url: str, now: float) -> bool:
     blocks every script, from Warsaw and from home alike): each try would spend proxy quota on nothing."""
     with _short_lock:
         blocked = _short_store().get(_blocked_key(url))
-    return _proxy_on() and not (isinstance(blocked, dict) and now - blocked.get("miss", 0) < SHORT_MISS_RETRY)
+    return _live_proxy() and not (isinstance(blocked, dict) and now - blocked.get("miss", 0) < SHORT_MISS_RETRY)
 
 
 def _follow_short(url: str) -> tuple[str | None, bool]:
@@ -255,6 +453,8 @@ def _follow_short(url: str) -> tuple[str | None, bool]:
             status, target = _location(url)
         except httpx.HTTPError:
             status, target = 0, None
+        if not target and status not in (404, 410) and _bundle_mode():
+            status, target = _tablet_location(url)
         if not target and status not in (404, 410) and _proxy_may_ask(url, now):
             # Not a redirect, and not "no such link": Cloudflare's check (a 403, or a page in place).
             status, target = _proxied_location(url)
@@ -286,14 +486,30 @@ def resolve_short(url: str) -> str | None:
     if isinstance(known, str):
         return known
     if isinstance(known, dict) and now - known.get("miss", 0) < SHORT_MISS_RETRY:
-        return None
+        if not (_bundle_mode() and not known.get("gone")):
+            return None
+        # Not resolved from here, but the tablet may have opened it since: no request to the shortener.
+        status, target = _tablet_location(url)
+        if not target:
+            return None
+        if is_short_link(target):  # a chain: the rest from here as usual
+            target, _ = _follow_short(target)
+        if not target:
+            return None
+        with _short_lock:
+            _short_store()[url] = target
+            _save_short()
+        return target
     target, gone = _follow_short(url)
     with _short_lock:
-        store = _short_store()
-        store[url] = target if target else {"miss": now, **({"gone": True} if gone else {})}
-        try:
-            _short_path().parent.mkdir(parents=True, exist_ok=True)
-            _short_path().write_text(json.dumps(store, ensure_ascii=False, indent=0))
-        except OSError as e:
-            log.warning("short links: cannot store %s: %s", _short_path(), e)
+        _short_store()[url] = target if target else {"miss": now, **({"gone": True} if gone else {})}
+        _save_short()
     return target
+
+
+def _save_short() -> None:
+    try:
+        _short_path().parent.mkdir(parents=True, exist_ok=True)
+        _short_path().write_text(json.dumps(_short_store(), ensure_ascii=False, indent=0))
+    except OSError as e:
+        log.warning("short links: cannot store %s: %s", _short_path(), e)

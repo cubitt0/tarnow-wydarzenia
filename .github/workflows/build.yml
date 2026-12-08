@@ -86,6 +86,20 @@ jobs:
           # Facebook events sent in through the form: which were handled (src/tarnow_events/submissions.py).
           curl -fsSL "${{ steps.pages.outputs.base_url }}/submissions.json" -o public/submissions.json || rm -f public/submissions.json
 
+      # Pages that sites blocking GitHub's servers gave the home tablet (Android app "Pobieracz", which
+      # reads proxy-wanted.json from the site): zips in a private repository's release, each signed with
+      # TE_PROXY_KEY and checked before use (src/tarnow_events/http.py). Nothing at home is called.
+      - name: Pages from the home tablet
+        env:
+          GH_TOKEN: ${{ secrets.TE_PROXY_CACHE_TOKEN }}
+          REPO: ${{ vars.TE_PROXY_REPO || 'cubitt0/tarnow-wydarzenia-tablet' }}
+        run: |
+          mkdir -p proxy-bundle
+          if [ -n "$GH_TOKEN" ]; then
+            gh release download proxy -R "$REPO" -p 'bundle-*.zip' -D proxy-bundle --clobber \
+              || echo "::warning::no pages from the home tablet"
+          fi
+
       - name: Build feeds
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -94,8 +108,10 @@ jobs:
           # Separate cap for descriptions of events reported by several sources (src/tarnow_events/describe.py).
           TE_AI_DESC_DAILY_LIMIT: ${{ vars.TE_AI_DESC_DAILY_LIMIT || '15' }}
           TE_PUBLIC_BASE_URL: ${{ steps.pages.outputs.base_url }}
-          # Fetch proxy in GCP Warsaw (proxy/gcp/) for sources marked `proxy: true`: their sites
-          # refuse GitHub's US datacenter IPs. Unset: those sources are fetched directly (and fail).
+          # Sources marked `proxy:` (their sites refuse GitHub's US datacenter IPs): the home tablet's
+          # pages first, the fetch proxy in GCP Warsaw (proxy/gcp/) only for a page it has no copy of.
+          TE_PROXY_BUNDLE: proxy-bundle
+          TE_PROXY_KEY: ${{ secrets.TE_PROXY_KEY }}
           TE_PROXY_URL: ${{ secrets.TE_PROXY_URL }}
           TE_PROXY_TOKEN: ${{ secrets.TE_PROXY_TOKEN }}
           # AdSense (Settings → Secrets and variables → Actions → Variables). CLIENT alone: verification

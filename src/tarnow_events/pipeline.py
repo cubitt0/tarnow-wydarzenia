@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from html import escape
 
-from . import archive
+from . import archive, http
 from .ai import gemini
 from .describe import improve_descriptions
 from .categorize import TRIPS, categorize, is_junk
@@ -241,6 +241,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
         **img_stats,
         **pic_stats,
         "seconds": round(time.monotonic() - t0, 1),
+        **({"proxy_tablet": {**http.load_bundle(), "wanted": http.write_wanted(out / "proxy-wanted.json")}}
+           if http.PROXY_BUNDLE else {}),
         "sources": stats,
     }
     # Prune UIDs not seen for a while is unnecessary at this scale; state stays small.

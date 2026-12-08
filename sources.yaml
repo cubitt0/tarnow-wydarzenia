@@ -127,6 +127,9 @@ sources:
     type: rss
     format: html_links
     url: https://pasazodkryc.pl/co-nowego
+    # TCK's server answers GitHub's runners with an empty page: the list and its articles come from the
+    # home tablet (an article seen for the first time a build later).
+    proxy: true
     follow: 'pasazodkryc\.pl/co-nowego/\d+,[^/?#]+$'
     article_selector: main article
     group: kultura
@@ -458,13 +461,12 @@ sources:
     group: media
     priority: 30
   - id: wrotatarnowa
-    enabled: false  # Cloudflare answers 403 to GitHub's runners and to the PL proxy (Google Cloud) alike (2026-12-08)
     name: Wrota Tarnowa – wydarzenia
     # Local portal that writes up events weeks ahead (KAEN in Piwnica Przepraszam was there from 25.09), incl.
-    # PTTK/PTT trips and talks nobody else lists. Cloudflare answers GitHub's runners 403, so one request a day
-    # through the PL proxy: the list's "Kolejne wydarzenia" section (only upcoming ones, each with its exact
-    # datetime, link and a lead that names the place), read by the AI. The articles themselves cannot be
-    # fetched (one proxied request per host and day).
+    # PTTK/PTT trips and talks nobody else lists. Cloudflare answers 403 to GitHub's runners and to Google
+    # Cloud alike, but not to a home connection: the page comes from the home tablet (proxy-wanted.json).
+    # The list's "Kolejne wydarzenia" section (only upcoming ones, each with its exact datetime, link and a
+    # lead that names the place) is read by the AI.
     type: html_ai
     url: https://wrotatarnowa.pl/wydarzenie/
     proxy: true
@@ -594,6 +596,8 @@ sources:
   - {id: wojnicz, name: Gmina Wojnicz – wydarzenia, type: html_ai, url: "https://wojnicz.pl/wydarzenia", group: region, town: Wojnicz, priority: 60, refresh_hours: 48}
   - {id: radlow, name: Gmina Radłów – wydarzenia, type: html_ai, url: "https://www.gminaradlow.pl/aktualnosci/wydarzenia", group: region, town: Radłów, priority: 60, refresh_hours: 48}
   - {id: gromnik, name: Gmina Gromnik – kalendarz, type: html_ai, url: "https://www.gromnik.pl/asp/kalendarz,0,listawydarzen,,,26", group: region, town: Gromnik, priority: 60, refresh_hours: 48, proxy: true}
+  # The cultural centre's own calendar (a Nuxt site; the list is in the served HTML). Empty in 12.2026.
+  - {id: gckic-lisia-gora, name: GCKiCz Lisia Góra – kalendarz, type: html_ai, url: "https://gck.lisiagora.pl/kalendarz", selector: main, group: region, town: Lisia Góra, priority: 70, refresh_hours: 48}
   - {id: sckib-szczucin, name: SCKiB Szczucin, type: html_ai, url: "https://sckibszczucin.pl/wydarzenia", selector: "div.eventslist-event", group: region, town: Szczucin, priority: 70, refresh_hours: 48}  # the whole page is ~100k characters and the upcoming events came after the 60k cut
   # Off: the annual calendar is from 2024 (2026-12-08).
   - {id: mok-nowy-wisnicz, enabled: false, name: MOK Nowy Wiśnicz, type: html_ai, url: "https://moknowywisnicz.pl/mok/kalendarium-roczne", group: region, town: Nowy Wiśnicz, priority: 70, refresh_hours: 48}
@@ -629,7 +633,8 @@ sources:
     location: {name: Kino Marzenie, address: "ul. Staszica 4", town: Tarnów}
     priority: 70
     main_feed: false
-  - {id: temi, name: TEMI – tygodnik tarnowski, type: rss, format: wp_json, url: "https://www.temi.pl/wp-json/wp/v2/posts?per_page=30", group: media, town: Tarnów, priority: 30, max_age_days: 10}
+  # Answers GitHub's runners 429 (Too Many Requests), a home connection 200: via the home tablet.
+  - {id: temi, name: TEMI – tygodnik tarnowski, type: rss, format: wp_json, url: "https://www.temi.pl/wp-json/wp/v2/posts?per_page=30", group: media, town: Tarnów, priority: 30, max_age_days: 10, proxy: true}
   - {id: naszemiasto-tarnow, name: tarnow.naszemiasto.pl, type: rss, url: "https://tarnow.naszemiasto.pl/rss/artykuly/1.xml", group: media, town: Tarnów, priority: 30, max_age_days: 10}
   - {id: bochnianin, name: Bochnianin.pl – kalendarz, type: rss, url: "https://bochnianin.pl/feed/?post_type=ajde_events", group: media, town: Bochnia, priority: 40, max_age_days: 365}
   - {id: gorlice24, name: gorlice24.pl – wydarzenia, type: html_ai, url: "https://gorlice24.pl/pl/377_polecamy/571_wydarzenia", group: media, town: Gorlice, priority: 30, refresh_hours: 72}
