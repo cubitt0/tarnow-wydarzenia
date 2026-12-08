@@ -1061,7 +1061,8 @@ function orderCats() {
     e.cat = e.c[0];
   }
 }
-function visible(e) { return baseOK(e) && catOK(e) && !(inBox(e) && state.off.has("wystawy")); }
+// Shown when any of its categories is on; a box item (long-running) also when "wystawy" is, which switches the box.
+function visible(e) { return baseOK(e) && (catOK(e) || (inBox(e) && !state.off.has("wystawy"))); }
 function overlaps(e, a, b) { return e.sk <= b && e.ek >= a; }
 // "What's on this day" count: dated items on that day; multi-day items count on their first day only.
 function dayItems(k) { return EVENTS.filter(e => !inBox(e) && e.sk === k && visible(e)); }
@@ -1226,17 +1227,17 @@ function longCardHTML(e, a, i) {
     </div></button>`;
 }
 function longBox(a, b) {
-  if (state.off.has("wystawy")) {
-    const n = EVENTS.filter(e => inBox(e) && overlaps(e, a, b) && baseOK(e)).length;
-    if (!n) return "";
-    return `<div class="hint"><span class="ms">museum</span><span><b>${n}</b> wystaw i wydarzeń trwających tygodniami jest ukrytych.</span>
-      <button class="btn tonal sl" data-act="showlong"><span class="ms">visibility</span>Pokaż wystawy</button></div>`;
-  }
+  // With "wystawy" off the box still holds the long-running items one of whose own categories is on
+  // (a play running for weeks under "Teatr"); the rest are counted in the hint.
+  const hidden = state.off.has("wystawy")
+    ? EVENTS.filter(e => inBox(e) && overlaps(e, a, b) && baseOK(e) && !visible(e)).length : 0;
+  const hint = hidden ? `<div class="hint"><span class="ms">museum</span><span><b>${hidden}</b> wystaw i wydarzeń trwających tygodniami jest ukrytych.</span>
+      <button class="btn tonal sl" data-act="showlong"><span class="ms">visibility</span>Pokaż wystawy</button></div>` : "";
   const longs = longsFor(a, b);
-  if (!longs.length) return "";
+  if (!longs.length) return hint;
   const T = todayKey(), r = a <= T && T <= b ? T : a;  // count "jeszcze N dni" from today when it is in view
   return `<div class="sec"><span class="ms">museum</span>Wydarzenia wielodniowe<span class="cnt">${longs.length}</span><span class="line"></span></div>
-    <div class="grid">${longs.map((e, i) => longCardHTML(e, r, i)).join("")}</div>`;
+    <div class="grid">${longs.map((e, i) => longCardHTML(e, r, i)).join("")}</div>${hint}`;
 }
 
 function dayView() {
@@ -1436,13 +1437,8 @@ function renderChips(first) {
   const [a, b] = periodRange();
   const inP = EVENTS.filter(e => overlaps(e, a, b) && baseOK(e));
   const counts = {};
-  // Box items (long-running) count under "wystawy", which switches the box, and under their own categories
-  // only while the box is shown: with "wystawy" off, switching on "Teatr" would not bring them back.
-  const boxOn = !state.off.has("wystawy");
-  for (const e of inP) {
-    const cs = inBox(e) ? (boxOn ? [...e.c, "wystawy"] : ["wystawy"]) : e.c;
-    for (const c of new Set(cs)) counts[c] = (counts[c] || 0) + 1;
-  }
+  // Box items (long-running) count under "wystawy", which switches the box, as well as under their own categories.
+  for (const e of inP) for (const c of new Set(inBox(e) ? [...e.c, "wystawy"] : e.c)) counts[c] = (counts[c] || 0) + 1;
   const list = CATS.map(c => [c, SHORT[c] || c, counts[c] || 0, c]);
   if (first) {
     box.innerHTML = list.map(([c, n, , col]) => `<button class="chip sl" data-c="${c}" style="${catVars(col)}" title="${esc(c === "wystawy" ? "Wystawy oraz wydarzenia trwające ponad tydzień" : CAL.categories[c] || n)}">

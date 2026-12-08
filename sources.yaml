@@ -778,8 +778,9 @@ sources:
   # Upcoming events of the venues that publish only on Facebook (docs/sources-catalogue.json: "tylko FB/IG").
   # Facebook serves a Page's event list only to a real browser and, to a visitor not logged in, its first
   # few events: the pages come rendered through the Polish proxy (only these URLs: proxy_exact), once a day.
-  # Left out: pages that show only the login form (age-restricted clubs: Woda Sodowa, Blue Velvet,
-  # Leprikon, Alfa Club, Meksyk, Kwazar, Hotel GAL) and Arche (the chain's page, events across Poland).
+  # Signed in there (a separate account, in the proxy's own login screen) the lists are complete and the
+  # age-restricted clubs at the end (login form only otherwise) open too. Left out: Arche (the chain's page,
+  # events across Poland).
   - id: facebook-strony
     name: Facebook – wydarzenia lokali
     type: facebook_pages
@@ -805,6 +806,13 @@ sources:
       - https://www.facebook.com/TSFSMASH/upcoming_hosted_events  # Tarnowskie Stowarzyszenie Fantastyki „Da SMash”
       - https://www.facebook.com/osrodekalegoria/upcoming_hosted_events  # Fundacja Alegoria
       - https://www.facebook.com/kulturairozwoj/upcoming_hosted_events  # Polska Fundacja Kultury i Rozwoju
+      - https://www.facebook.com/leprikon.irish/upcoming_hosted_events  # Leprikon Irish Pub (login only)
+      - https://www.facebook.com/woodasoodowa/upcoming_hosted_events  # Woda Sodowa (login only)
+      - https://www.facebook.com/alfaclub24/upcoming_hosted_events  # Alfa Club (login only)
+      - https://www.facebook.com/bluevelvetdiscoclub/upcoming_hosted_events  # Blue Velvet Club (login only)
+      - https://www.facebook.com/206672589371276/upcoming_hosted_events  # Klub Muzyczny „Meksyk” (login only)
+      - https://www.facebook.com/169601803070567/upcoming_hosted_events  # Kwazar (kręgielnia/bilard) (login only)
+      - https://www.facebook.com/721245877970351/upcoming_hosted_events  # Hotel GAL (login only)
     proxy: render
     proxy_exact: true
     group: facebook
