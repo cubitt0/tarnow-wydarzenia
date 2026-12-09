@@ -443,13 +443,18 @@ class FacebookPagesSource(FacebookSource):
         # the next build, not in two days (the club's event may be over by then): the tablet itself opens a page
         # at most about once a day, so Facebook sees no more requests.
         miss_days = 0 if signed_in else self.MISS_DAYS
-        if rec and (signed_in and rec["data"]
-                    or now - rec["t"] < 86400 * (self.DETAILS_DAYS if rec["data"] else miss_days)):
+        # Read without a picture (before a parser fix, or the poster added later): again after 6 hours, not a week.
+        data_ok = bool(rec and rec["data"])
+        keep = (self.DETAILS_DAYS if rec["data"].get("image") else 0.25) if data_ok else miss_days
+        if rec and (signed_in and data_ok and rec["data"].get("image") or now - rec["t"] < 86400 * keep):
             return rec["data"]
-        # The search counts its own reads: it must not use up the Pages' budget, nor they its.
-        if self._reads_count() >= self.DETAILS_PER_BUILD or self._streak >= 5:
+        # The search counts its own reads: it must not use up the Pages' budget, nor they its. A signed-in page is
+        # the tablet's copy (it limits itself), not a read from GitHub's servers: no cap, so the clubs (last in
+        # the list) do not wait behind the Pages' reads, as their posters did (9.12.2026).
+        if not signed_in and (self._reads_count() >= self.DETAILS_PER_BUILD or self._streak >= 5):
             return rec["data"] if rec else None
-        self._count_read()
+        if not signed_in:
+            self._count_read()
         if signed_in:
             data = self._read_signed_in(event_id)
             if data is _ASKED:  # on tomorrow's list for the tablet; nothing to remember yet
