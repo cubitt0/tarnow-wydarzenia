@@ -152,10 +152,14 @@ sources:
     priority: 80
   - id: muzeum-ziemi-tarnowskiej
     name: Muzeum Ziemi Tarnowskiej
-    type: rss
-    url: https://muzeum.tarnow.pl/rss.xml
+    # The events list (concerts, vernissages, talks in every branch) and the exhibitions list, newest first.
+    # rss.xml is only the museum lessons ("lekcje muzealne"): 0 events for weeks (2026-12-09).
+    type: html_ai
+    url: https://muzeum.tarnow.pl/pl/wydarzenia
+    pages: ["https://muzeum.tarnow.pl/pl/wystawy"]
+    selector: div.view-content.row
+    max_chars: 12000
     group: kultura
-    category: wystawy
     town: Tarnów
     priority: 80
   - id: muzeum-diecezjalne
@@ -170,7 +174,8 @@ sources:
   - id: centrum-paderewskiego
     name: Centrum Paderewskiego Tarnów-Kąśna Dolna
     type: html_ai
-    url: https://centrumpaderewskiego.pl/
+    # The home page is only banners of past festivals; the news list announces what is coming (2026-12-09).
+    url: https://centrumpaderewskiego.pl/aktualnosci.html
     group: kultura
     category: koncerty
     town: Kąśna Dolna
@@ -536,17 +541,18 @@ sources:
     group: region
     town: Wierzchosławice
     priority: 60
+  # Lisia Góra and Pleśna: their Events Calendars stay empty (API total 0); events are announced as news posts.
   - id: lisia-gora
     name: Gmina Lisia Góra
-    type: tribe
-    url: https://lisiagora.pl
+    type: rss
+    url: https://lisiagora.pl/feed/
     group: region
     town: Lisia Góra
     priority: 60
   - id: plesna
     name: Gmina Pleśna
-    type: tribe
-    url: https://www.plesna.pl
+    type: rss
+    url: https://www.plesna.pl/feed/
     group: region
     town: Pleśna
     priority: 60
@@ -569,9 +575,10 @@ sources:
   - {id: tuchow, name: Gmina Tuchów – wydarzenia, type: rss, url: "https://www.tuchow.pl/wydarzenia/feed/", group: region, town: Tuchów, priority: 60, max_age_days: 365}
   - {id: dk-tuchow, name: Dom Kultury w Tuchowie, type: rss, url: "https://dktuchow.pl/feed/", group: region, town: Tuchów, priority: 70}
   - {id: ropczyce, enabled: false, name: Ropczyce – kalendarium, type: rss, url: "https://ropczyce.eu/kalendarium/feed/", group: region, town: Ropczyce, priority: 60}
-  - {id: lipnica, name: Gmina Lipnica Murowana, type: rss, url: "https://www.lipnicamurowana.pl/feed/?post_type=event", group: region, town: Lipnica Murowana, priority: 60, max_age_days: 365}
-  - {id: ryglice, name: Urząd Miejski w Ryglicach, type: rss, url: "https://ryglice.pl/feed/?post_type=event", group: region, town: Ryglice, priority: 60, max_age_days: 365}
-  - {id: olesno-zalipie, name: Gmina Olesno (Zalipie), type: rss, url: "https://gminaolesno.pl/category/wydarzenia/feed/", group: region, town: Olesno, priority: 60}
+  # Lipnica, Ryglice, Olesno: their event post types stopped in 2022–2024; events now come as news posts (2026-12-09).
+  - {id: lipnica, name: Gmina Lipnica Murowana, type: rss, url: "https://www.lipnicamurowana.pl/category/aktualnosci/feed/", group: region, town: Lipnica Murowana, priority: 60}
+  - {id: ryglice, name: Urząd Miejski w Ryglicach, type: rss, url: "https://ryglice.pl/feed/", group: region, town: Ryglice, priority: 60}
+  - {id: olesno-zalipie, name: Gmina Olesno (Zalipie), type: rss, url: "https://gminaolesno.pl/feed/", group: region, town: Olesno, priority: 60}
   - {id: ck-pilzno, name: Centrum Kultury Pilzno, type: rss, url: "https://ckpilzno.pl/feed/?post_type=event", group: region, town: Pilzno, priority: 70, max_age_days: 365}
   - {id: sport-brzesko, name: BOSiR Brzesko, type: rss, url: "https://sportbrzeski.pl/feed/?post_type=event", group: region, category: sport, town: Brzesko, priority: 70, max_age_days: 365}
   - {id: gck-gorlice, name: Gorlickie Centrum Kultury, type: rss, url: "https://gck.gorlice.pl/feed/", group: region, town: Gorlice, priority: 70}
@@ -603,7 +610,7 @@ sources:
   - {id: gckic-lisia-gora, name: GCKiCz Lisia Góra – kalendarz, type: html_ai, url: "https://gck.lisiagora.pl/kalendarz", selector: main, group: region, town: Lisia Góra, priority: 70, refresh_hours: 48}
   - {id: sckib-szczucin, name: SCKiB Szczucin, type: html_ai, url: "https://sckibszczucin.pl/wydarzenia", selector: "div.eventslist-event", group: region, town: Szczucin, priority: 70, refresh_hours: 48}  # the whole page is ~100k characters and the upcoming events came after the 60k cut
   # The annual calendar is from 2024; the news on the home page are current (Jarmark Bożonarodzeniowy, warsztaty).
-  - {id: mok-nowy-wisnicz, name: MOK Nowy Wiśnicz, type: rss, format: html_links, url: "https://moknowywisnicz.pl/?strona=1", follow: 'moknowywisnicz\.pl/n,', article_selector: div.content-subpage, max_items: 15, group: region, town: Nowy Wiśnicz, priority: 70}
+  - {id: mok-nowy-wisnicz, name: MOK Nowy Wiśnicz, type: rss, format: html_links, url: "https://moknowywisnicz.pl/?strona=1", follow: 'moknowywisnicz\.pl/n,', article_selector: div.content-subpage, max_items: 15, group: region, town: Nowy Wiśnicz, priority: 70, proxy: true}
   - id: mok-debica
     name: MOK Dębica
     type: html_ai
@@ -652,13 +659,14 @@ sources:
   - {id: lgd-liwocz, name: LGD Liwocz, type: rss, url: "https://www.lgdliwocz.pl/index.php/aktualnosci?format=feed&type=rss", group: region, priority: 40, proxy: true}
   - {id: biecz-um, name: Urząd Miejski w Bieczu, type: rss, url: "https://www.biecz.pl/asp/_private/rss.xml", group: region, town: Biecz, priority: 50, proxy: true}
   - {id: nowy-wisnicz-gmina, name: Miasto i Gmina Nowy Wiśnicz, type: rss, url: "https://nowywisnicz.pl/rss/aktualnosci_pl.xml", group: region, town: Nowy Wiśnicz, priority: 50, proxy: true}
-  - {id: powiat-gorlicki, name: Powiat Gorlicki, type: rss, url: "https://powiat.gorlice.pl/feed/", group: region, priority: 40}
+  # powiat.gorlice.pl is an abandoned domain now full of unrelated articles; the powiat moved to gov.pl (2026-12-09).
+  - {id: powiat-gorlicki, name: Powiat Gorlicki, type: html_ai, url: "https://samorzad.gov.pl/web/powiat-gorlicki/wydarzenia", group: region, priority: 40, refresh_hours: 48}
   - {id: powiat-dabrowski, name: Powiat Dąbrowski, type: html_ai, url: "https://samorzad.gov.pl/web/powiat-dabrowski/informacje-biezace", group: region, town: Dąbrowa Tarnowska, priority: 50, refresh_hours: 48}
   - {id: powiat-brzeski, name: Starostwo Powiatowe w Brzesku, type: html_ai, url: "https://www.powiatbrzeski.pl/", group: region, town: Brzesko, priority: 40, refresh_hours: 72}
   - {id: biblioteka-brzesko, name: Biblioteka w Brzesku, type: html_ai, url: "https://www.bibliotekabrzesko.pl/aktualnosci.html", group: region, category: spotkania, town: Brzesko, priority: 70, refresh_hours: 48}
   - {id: debica-um, name: Urząd Miasta Dębica – aktualności, type: html_ai, url: "https://debica.pl/aktualnosci", group: region, town: Dębica, priority: 50, refresh_hours: 48}
   # The jubilee calendar lists its events as links ("Mikołajki w Szczucinie! … »"); each page has the date and hour.
-  - {id: szczucin-kalendarium, name: Gmina Szczucin – kalendarium 700-lecia, type: rss, format: html_links, url: "https://szczucin.pl/700-lat-szczucina/kalendarium", follow: 'szczucin\.pl/700-lat-szczucina/kalendarium/w,', article_selector: div.content-subpage, group: region, town: Szczucin, priority: 60}
+  - {id: szczucin-kalendarium, name: Gmina Szczucin – kalendarium 700-lecia, type: rss, format: html_links, url: "https://szczucin.pl/700-lat-szczucina/kalendarium", follow: 'szczucin\.pl/700-lat-szczucina/kalendarium/w,', article_selector: div.content-subpage, group: region, town: Szczucin, priority: 60, proxy: true}
   # The calendar page is per year (kalendarz-2026/); the homepage had none of it.
   - {id: osir-brzostek, name: OSiR Brzostek, type: html_ai, url: "https://osir.brzostek.pl/kalendarz-{year}/", group: region, category: sport, town: Brzostek, priority: 60, refresh_hours: 72}
   - {id: muzeum-biecz, name: Muzeum Ziemi Bieckiej, type: html_ai, url: "https://muzeumbiecz.pl/pl/7904/0/aktualnosci.html", group: region, category: wystawy, town: Biecz, priority: 70, refresh_hours: 48}
@@ -670,8 +678,9 @@ sources:
   # Replaces it: the culture centre's own WordPress news (jarmark, warsztaty, rajdy).
   - {id: cksit-zegocina, name: CKSiT Żegocina, type: rss, url: "https://cksitzegocina.pl/feed/", group: region, town: Żegocina, priority: 70}
   # Arena Jaskółka's own calendar (EventON): the feed names the events, each page has JSON-LD with the hour,
-  # the poster and the address.
-  - {id: arena-jaskolka, name: Arena Jaskółka Tarnów, type: jsonld, url: "https://arena.tarnow.pl/feed/?post_type=ajde_events", homepage: "https://arena.tarnow.pl/kalendarz-wydarzen/", follow: 'arena\.tarnow\.pl/events/[a-z0-9-]+/?$', max_follow: 30, group: miasto, town: Tarnów, location: {name: Arena Jaskółka, address: "ul. Traugutta 3B", town: Tarnów}, priority: 70}
+  # the poster and the address. The feed is ordered by publication, not by date: the winter shows were all
+  # posted on 30 May and sit on its pages 2–3, so four pages are read (page 1 alone gave only past events).
+  - {id: arena-jaskolka, name: Arena Jaskółka Tarnów, type: jsonld, url: "https://arena.tarnow.pl/feed/?post_type=ajde_events", pages: ["https://arena.tarnow.pl/feed/?post_type=ajde_events&paged=2", "https://arena.tarnow.pl/feed/?post_type=ajde_events&paged=3", "https://arena.tarnow.pl/feed/?post_type=ajde_events&paged=4"], homepage: "https://arena.tarnow.pl/kalendarz-wydarzen/", follow: 'arena\.tarnow\.pl/events/[a-z0-9-]+/?$', max_follow: 40, group: miasto, town: Tarnów, location: {name: Arena Jaskółka, address: "ul. Traugutta 3B", town: Tarnów}, priority: 70}
   # Concerts, conferences and workshops whose organisers sell or register on Evenea. The page needs a browser.
   - {id: evenea, name: Evenea – Tarnów, type: html_ai, url: "https://evenea.pl/wydarzenia/miasto/tarnow", proxy: render, group: bilety, town: Tarnów, priority: 40, refresh_hours: 24}
   # The prison service pensioners' club: trips (Italy, Croatia; Wycieczki) and parties for members.

@@ -140,9 +140,13 @@ class RssSource(Source):
         items: list[dict] = []
         for key in batch_keys:
             items += ai.load(key) or []
+        waiting = 0
         for batch in batches:
-            if not batch or not ai.budget_left():
-                continue  # unseen items wait for tomorrow's budget
+            if not batch:
+                continue
+            if not ai.budget_left():
+                waiting += len(batch)  # unseen items wait for tomorrow's budget
+                continue
             text = "\n\n".join(b for _, b in batch)
             key = hashlib.sha256(("rss" + PROMPT_VERSION + self.cfg.id + text).encode()).hexdigest()
             result = ai.extract_events(
@@ -153,6 +157,8 @@ class RssSource(Source):
                 for item_key, _ in batch:
                     index[item_key] = key
             items += result
+        if waiting:  # without this line a source short of budget looks like one with nothing on
+            log.info("%s: no AI budget, %d new items wait for the next run", self.cfg.id, waiting)
         index_path.write_text(json.dumps(index))
 
         seen: set[tuple] = set()

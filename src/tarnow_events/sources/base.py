@@ -195,6 +195,8 @@ def to_datetime(v: Any) -> tuple[datetime | None, bool]:
     else:
         s = str(v).strip()
         s = re.sub(r"T(\d{2}:\d{2}(?::\d{2})?)([+-])(\d):(\d{2})$", r"T\1\g<2>0\3:\4", s)  # EventON: +1:00
+        # EventON also leaves month and day unpadded ("2027-1-6T17:00"): read day-first, that was 1 June.
+        s = re.sub(r"^(\d{4})-(\d{1,2})-(\d{1,2})(?=T|$)", lambda m: f"{m[1]}-{int(m[2]):02d}-{int(m[3]):02d}", s)
         all_day = bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", s))
         try:
             dt = dtparser.isoparse(s) if re.match(r"\d{4}-\d{2}-\d{2}", s) else dtparser.parse(s, dayfirst=True)

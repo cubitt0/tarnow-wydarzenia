@@ -99,6 +99,11 @@ def test_to_datetime():
     assert all_day and dt.tzinfo is not None
     dt, all_day = to_datetime("2026-12-05T19:00")
     assert not all_day and dt.hour == 19
+    # EventON (Arena Jaskółka): unpadded month and day, offset "+1:00". 6 January, not 1 June.
+    dt, all_day = to_datetime("2027-1-6T17:00+1:00")
+    assert (dt.month, dt.day, dt.hour, all_day) == (1, 6, 17, False)
+    dt, all_day = to_datetime("2027-3-5")
+    assert (dt.month, dt.day, all_day) == (3, 5, True)
 
 
 def test_ics_roundtrip():
