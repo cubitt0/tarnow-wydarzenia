@@ -117,6 +117,8 @@ def test_logo_is_a_word_of_the_file_name_not_part_of_a_word():
     assert not logo_like("https://static2.halogorlice.info/data/events/xga-16x9-mecz-halogorlice-info-1796285112.jpg")
     assert logo_like("https://bilety24.pl/img/sokol-kino-mck-logotyp.png")
     assert logo_like("https://x.pl/Logo_MOK.png") and logo_like("https://x.pl/firmalogo.jpg")
+    # Evenea files every event's banner as …/event/<id>/logo/logo2_<id>_<time>.png (IPH Tarnów, 9.12.2026)
+    assert not logo_like("https://cdn.evenea.pl/file/event/380818/logo/logo2_380818_20261117131430.png")
 
 
 def test_ice_cream_offer_is_not_a_ticket_price():

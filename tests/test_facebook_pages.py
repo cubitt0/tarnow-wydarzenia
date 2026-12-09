@@ -81,3 +81,96 @@ def test_event_page_refused_keeps_the_list_data(tmp_path, monkeypatch):
     monkeypatch.setattr(src, "_read", lambda eid: None)  # Facebook asks to log in
     [ev] = list(src.fetch())
     assert ev.image.startswith("https://scontent-waw2-2.xx.fbcdn.net/") and ev.start.hour == 19
+
+
+def test_event_page_with_a_bare_address_is_at_the_pages_venue(tmp_path, monkeypatch):
+    # Bombay Music's event page gives only "ul. Krakowska 11a, 33-100 Tarnów, Poland" as its place (10.12.2026)
+    from types import SimpleNamespace
+
+    import httpx
+
+    from tarnow_events import http
+    from tarnow_events.config import SourceConfig
+    from tarnow_events.sources.facebook import FacebookPagesSource
+
+    card = CARD.replace("Tarnowskie Centrum Kultury", "Restauracja Bombay Music")
+    listing = f"<script>{{\"edges\":[{{\"node\":{card}}}]}}</script>"
+    cfg = SourceConfig(id="fb-bombay-music", name="Facebook – Bombay Music", type="facebook_pages",
+                       url="https://www.facebook.com/RestauracjaBombayMusic/upcoming_hosted_events", town="Tarnów")
+    src = FacebookPagesSource(cfg, SimpleNamespace(cache_dir=tmp_path))
+    monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(200, text=listing, headers={"X-Proxy-Day": "2026-12-08"}))
+    full = {"title": "Świąteczny Jazzowy Czwartek", "start": 1797013800, "end": None, "description": "Jazz.",
+            "place": "ul. Krakowska 11a, 33-100 Tarnów, Poland", "address": None, "town": "Tarnów", "lat": None,
+            "lon": None, "online": False, "image": None, "cancelled": False, "hosts": [], "tickets": None}
+    monkeypatch.setattr(src, "_read", lambda eid: full)
+    [ev] = list(src.fetch())
+    assert ev.location_name == "Restauracja Bombay Music" and ev.address == "ul. Krakowska 11a, 33-100 Tarnów"
+
+
+def test_club_event_page_is_read_signed_in_by_the_tablet_once(tmp_path, monkeypatch):
+    # Blue Velvet's "ICE & VELVET": its page needs a signed-in visitor; the list has a 173 px thumbnail only.
+    from types import SimpleNamespace
+
+    import httpx
+
+    from tarnow_events import http
+    from tarnow_events.config import SourceConfig
+    from tarnow_events.sources import facebook
+    from tarnow_events.sources.facebook import FacebookPagesSource
+
+    listing = f"<script>{{\"edges\":[{{\"node\":{CARD}}}]}}</script>"
+    page = "https://www.facebook.com/events/2602444163551539/"
+    cfg = SourceConfig(id="fb-blue-velvet", name="Facebook – Blue Velvet Club", type="facebook_pages",
+                       url="https://www.facebook.com/bluevelvetdiscoclub/upcoming_hosted_events", town="Tarnów",
+                       options={"proxy_login": True})
+    routed, copies, gets = [], {}, []
+
+    def get(url, **kw):
+        gets.append(url)
+        if url == page:
+            if url not in copies:
+                raise http.ProxyLimitReached("asked")
+            return httpx.Response(200, text=copies[url])
+        return httpx.Response(200, text=listing, headers={"X-Proxy-Day": "2026-12-08"})
+
+    monkeypatch.setattr(http, "get", get)
+    monkeypatch.setattr(http, "route_via_proxy", lambda url, **kw: routed.append((url, kw)))
+    monkeypatch.setattr(FacebookPagesSource, "_read", lambda self, eid: (_ for _ in ()).throw(AssertionError("anonymous read")))
+    full = {"title": "ICE & VELVET", "start": 1797019200, "end": None, "description": "Zimowa noc.",
+            "place": "Krakowska 8, 33-100 Tarnów, Poland", "address": None, "town": "Tarnów", "lat": None, "lon": None,
+            "online": False, "image": "https://scontent.xx.fbcdn.net/full.jpg", "cancelled": False, "hosts": [],
+            "tickets": None}
+    monkeypatch.setattr(facebook, "parse_event_page", lambda html, eid: full if html == "event page" else None)
+
+    def run():
+        FacebookPagesSource._reads_total = 0
+        return list(FacebookPagesSource(cfg, SimpleNamespace(cache_dir=tmp_path)).fetch())
+
+    [ev] = run()  # day 1: the tablet is asked (signed in, only this page), the list's thumbnail meanwhile
+    assert routed == [(page, {"render": True, "host": False, "login": True})]
+    assert ev.image.startswith("https://scontent-waw2-2.xx.fbcdn.net/")
+    copies[page] = "event page"
+    [ev] = run()  # day 2: the tablet's copy
+    assert ev.image == "https://scontent.xx.fbcdn.net/full.jpg" and ev.description == "Zimowa noc."
+    assert ev.location_name == "Tarnowskie Centrum Kultury" and ev.address == "Krakowska 8, 33-100 Tarnów"
+    routed.clear(), gets.clear()
+    run()  # later: from cache/facebook_pages.json, never asked again
+    assert routed == [] and page not in gets
+
+
+def test_signed_in_pages_are_never_asked_of_the_warsaw_proxy(monkeypatch):
+    from tarnow_events import http
+
+    monkeypatch.setattr(http, "PROXY_BUNDLE", "/nowhere")
+    monkeypatch.setattr(http, "PROXY_URL", "https://proxy.example")
+    monkeypatch.setattr(http, "PROXY_TOKEN", "t")
+    monkeypatch.setattr(http, "_from_bundle", lambda target: None)
+    url = "https://www.facebook.com/events/1/"
+    http.route_via_proxy(url, render=True, host=False, login=True)
+    try:
+        http._proxied_get(url, None, None, False)
+        raise AssertionError("should not reach the Warsaw proxy")
+    except http.ProxyLimitReached:
+        pass
+    finally:
+        http._proxy_urls.discard(url), http._render_urls.discard(url), http._login_urls.discard(url), http._wanted.pop(url, None)

@@ -381,12 +381,25 @@ def sentence_dates(sentence: str, today) -> tuple | None:
     return (start if timed else start.date()), end
 
 
+def _no_country(place: str | None) -> str:
+    return re.sub(r"^(Poland|Polska),\s*|,\s*(Poland|Polska)$", "", place or "").strip()
+
+
+def _is_address(place: str) -> bool:
+    """Facebook's place is often just an address ("Krakowska 5, 33-100 Tarnów"): then the venue is the Page
+    that holds the event (its list and its own page alike)."""
+    return bool(re.search(r"\d{2}-\d{3}|^(ul\.|al\.|os\.)|^\D+ \d+[a-z]?,", place, re.I))
+
+
 def page_key(url: str) -> str:
     """A Page's name in its address ("goldangelsnightclub") or its number (profile.php?id=…), lowercased."""
     parts = urlsplit(url)
     if parts.path.rstrip("/").endswith("profile.php"):
         return (parse_qs(parts.query).get("id") or [""])[0]
     return parts.path.strip("/").split("/")[0].lower()
+
+
+_ASKED = object()
 
 
 class FacebookPagesSource(FacebookSource):
@@ -404,8 +417,11 @@ class FacebookPagesSource(FacebookSource):
 
     def _details(self, event_id: str) -> dict | None:
         """The event's own page (public permalink, read from GitHub's servers like the `facebook` source: not
-        through the proxy, nor with its account), kept in cache/facebook_pages.json. For the age-restricted
-        clubs' events too: when Facebook asks to log in, the list's thumbnail stays."""
+        through the proxy, nor with its account), kept in cache/facebook_pages.json.
+
+        The age-restricted clubs (`proxy_login`): Facebook shows their events' pages only to a signed-in
+        visitor, so the home tablet opens each one signed in at its next morning round. Read once and kept for
+        good (the account is used as little as possible); until then the list's 173 px thumbnail stays."""
         path = self.settings.cache_dir / "facebook_pages.json"
         if not hasattr(self, "_store"):
             try:
@@ -414,18 +430,41 @@ class FacebookPagesSource(FacebookSource):
                 self._store = {}
         now = time.time()
         rec = self._store.get(event_id)
-        if rec and now - rec["t"] < 86400 * (self.DETAILS_DAYS if rec["data"] else self.MISS_DAYS):
+        signed_in = bool(self.cfg.options.get("proxy_login"))
+        if rec and (signed_in and rec["data"]
+                    or now - rec["t"] < 86400 * (self.DETAILS_DAYS if rec["data"] else self.MISS_DAYS)):
             return rec["data"]
         if FacebookPagesSource._reads_total >= self.DETAILS_PER_BUILD or self._streak >= 5:
             return rec["data"] if rec else None
         FacebookPagesSource._reads_total += 1
-        data = self._read(event_id) or None
+        if signed_in:
+            data = self._read_signed_in(event_id)
+            if data is _ASKED:  # on tomorrow's list for the tablet; nothing to remember yet
+                return rec["data"] if rec else None
+        else:
+            data = self._read(event_id) or None
         self._store[event_id] = {"t": now, "data": data}
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(self._store, ensure_ascii=False))
         except OSError as e:
             log.warning("%s: cannot store %s: %s", self.cfg.id, path, e)
+        return data
+
+    def _read_signed_in(self, event_id: str):
+        """The event's page from the tablet's copy (opened signed in); _ASKED when it has none yet."""
+        url = CANONICAL.format(event_id)
+        http.route_via_proxy(url, render=True, host=False, login=True)
+        try:
+            html = http.get(url, retries=0).text
+        except http.ProxyLimitReached:
+            return _ASKED
+        except Exception as e:
+            log.info("%s: event %s not read: %s", self.cfg.id, event_id, e)
+            return None
+        data = parse_event_page(html, event_id)
+        if data is None:
+            log.info("%s: the tablet's copy of event %s has no event data (signed out?)", self.cfg.id, event_id)
         return data
 
     def fetch(self):
@@ -464,14 +503,15 @@ class FacebookPagesSource(FacebookSource):
                     if ev:
                         ev.title = unicodedata.normalize("NFKC", ev.title)
                         ev.image = ev.image or card["image"]
+                        place = _no_country(ev.location_name)
+                        if card["host"] and _is_address(place):  # "ul. Krakowska 11a, 33-100 Tarnów, Poland"
+                            ev.location_name, ev.address = card["host"], place
                 elif when is None:  # relative or unknown, and no event page: left out
                     log.info("%s: %s: date %r not understood", self.cfg.id, card["title"], card["sentence"])
                     ev = None
                 else:
-                    place = re.sub(r"^(Poland|Polska),\s*|,\s*(Poland|Polska)$", "", card["place"] or "").strip()
-                    # Facebook's place is often just an address ("Krakowska 5, 33-100 Tarnów"): then the venue
-                    # is the Page that holds the event.
-                    is_address = bool(re.search(r"\d{2}-\d{3}|^(ul\.|al\.|os\.)|^\D+ \d+[a-z]?,", place, re.I))
+                    place = _no_country(card["place"])
+                    is_address = _is_address(place)
                     # "𝟮𝟱𝗞 𝗣𝗔𝗥𝗧𝗬" (styled letters some clubs use) → "25K PARTY": searchable, sortable
                     ev = self.make_event(title=unicodedata.normalize("NFKC", card["title"]), start=when[0], end=when[1],
                                          url=CANONICAL.format(card["id"]),

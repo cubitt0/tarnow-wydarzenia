@@ -282,7 +282,8 @@ def _proxied_get(url: str, params: dict | None, headers: dict | None, insecure: 
         if resp := _from_bundle(target):
             return resp
         want(target, insecure)
-        if not _live_proxy():
+        # A page that needs the tablet's Facebook account is pointless to ask the Warsaw proxy for (logged out).
+        if not _live_proxy() or target in _login_urls:
             raise ProxyLimitReached("PL proxy: the home tablet has not fetched this page yet (asked for it)")
     cached = _cached(target)
     if cached and cached[0] == f"{datetime.now(WARSAW):%Y-%m-%d}":

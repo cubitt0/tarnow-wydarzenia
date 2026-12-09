@@ -47,6 +47,8 @@ def logo_like(img: str, declared: bool = False) -> bool:
     featured image). Then an SVG is a poster: the Tarnów library (and it.tarnow re-posting it) uploads every
     poster as an Inkscape SVG wrapping a JPEG."""
     folder, _, name = urlsplit(img).path.lower().rpartition("/")
+    if _EVENT_LOGO_FOLDER.search(folder):  # one event's own banner, whatever the shop calls it
+        return False
     # Category icons a CMS puts on every news item of a kind (biecz.pl: /asp/pliki/_db_ikonki/kondolencje.png),
     # and emoji: WordPress feeds turn each into an <img> (s.w.org/images/core/emoji/17.0.2/72x72/1f4c5.png).
     return (name.endswith(".svg") and not declared) or bool(_LOGO.search(name)) or bool(_ICON_FOLDER.search(folder))
@@ -64,6 +66,9 @@ def is_svg(img: str | None) -> bool:
 # tribe-loading.gif spinner sits on every it.tarnow event page without a picture).
 _LOGO = re.compile(r"(?:^|[^a-z])logo|logo(?:typ|[^a-z]|$)")
 _ICON_FOLDER = re.compile(r"ikon|icon|emoji|/wp-content/(?:plugins|themes)/")
+# Evenea keeps each event's banner as /file/event/380818/logo/logo2_380818_20261117131430.png: an event's
+# folder, not the site's mark.
+_EVENT_LOGO_FOLDER = re.compile(r"/events?/\d+/logo$")
 
 
 # WordPress serves one upload under several names: plakat.jpg, plakat-743x1024.jpg, plakat-scaled.jpg,
