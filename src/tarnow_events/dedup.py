@@ -88,8 +88,21 @@ def fb_events(e: Event) -> set[str]:
     return {i for r in e.all_sources() for i in FB_EVENT.findall(r.url)}
 
 
+BRANCH = re.compile(r"(?i)\bfili[ai]\s+(?:nr\.?\s*)?(\d+)")
+
+
+def branches(e: Event) -> set[str]:
+    """Library branch numbers the event's place names ("Filia nr 12 „Klikowska”")."""
+    return set(BRANCH.findall(" ".join(x for x in (e.location_name, e.address) if x)))
+
+
 def same_event(a: Event, b: Event) -> bool:
     if a.day != b.day:
+        return False
+    # Two library branches are two places: the knitting club at Filia nr 12 (15:00) is not the literary club's
+    # Hillar evening at Filia nr 13 (16:00), whatever the loose titles ("Spotkanie Klubu") say. 10.12.2026.
+    ba, bb = branches(a), branches(b)
+    if ba and bb and not ba & bb:
         return False
     # it.tarnow links the organiser's Facebook event and the Facebook source reads it: whatever the
     # two titles say ("Oczami i sercem - wernisaż…" / "Wernisaż: Oczami i sercem. Dwa spojrzenia…").

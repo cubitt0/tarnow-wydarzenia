@@ -31,3 +31,16 @@ def test_several_cover_pictures():
     html = f'<script type="application/json">{json.dumps({"data": {"event": node}})}</script>'
     data = parse_event_page(html, "1522285656478287")
     assert data and data["image"] == "https://scontent.xx.fbcdn.net/v/box.jpg"
+
+
+def test_two_library_branches_are_two_events():
+    from tarnow_events.dedup import same_event
+    from tarnow_events.models import Event, SourceRef
+
+    def ev(title, hour, place, sid):
+        return Event(title=title, start=datetime(2026, 12, 10, hour, tzinfo=TZ), location_name=place, town="Tarnów",
+                     source=SourceRef(sid, sid, f"https://x/{sid}"))
+
+    knit = ev("Spotkanie Klubu", 15, "Filia nr 12 „Klikowska”", "biblioteka-tarnow")
+    hillar = ev("Spotkanie Klubu „13” - o Małgorzacie Hillar", 16, "Filia nr 13 MBP, ul. Starodąbrowska", "wrotatarnowa")
+    assert not same_event(knit, hillar)
