@@ -357,11 +357,30 @@ def is_tarnow(e: Event) -> bool:
     return e.lat is not None and distance_from_tarnow(e.lat, e.lon) <= TARNOW_CITY_KM
 
 
+DASHES_RE = re.compile("[\u2012\u2013\u2014\u2015\u2212]")  # figure, en, em, bar, minus
+
+
+def plain(text: str | None) -> str | None:
+    """Only "-" on the site (user, 9.12.2026): "Facebook – Maranto VIBE" → "Facebook - Maranto VIBE"."""
+    return DASHES_RE.sub("-", text) if text else text
+
+
+def plain_dashes(events: list[Event], configs: list[SourceConfig]) -> None:
+    """Titles, places and source names as the site shows them: with "-" only. Descriptions stay as written."""
+    for e in events:
+        e.title, e.location_name = plain(e.title), plain(e.location_name)
+        for r in e.all_sources():
+            r.source_name = plain(r.source_name)
+    for c in configs:
+        c.name = plain(c.name)
+
+
 def write_outputs(settings: Settings, events: list[Event], configs: list[SourceConfig], stats: dict,
                   promos: list[promo.Promo] = ()) -> dict:
     """Write the site and feeds; returns the picture copying's stats (mirror.py). promos: the owner's
     promotions (promo.py), their corrections already on the events; here their pictures and the banner data."""
     out: Path = settings.out_dir
+    plain_dashes(events, configs)
     assign_sizes(events, configs)  # X-WIELKOSC in every feed, "size" in events.json
     (out / "kategoria").mkdir(parents=True, exist_ok=True)
     (out / "zrodlo").mkdir(parents=True, exist_ok=True)

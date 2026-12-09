@@ -38,7 +38,7 @@ sources:
     town: Tarnów
     priority: 60
   - id: tarnow-pl-sport
-    name: UM Tarnów – Kalendarz sportowy
+    name: UM Tarnów - Kalendarz sportowy
     type: html_ai
     url: https://www.tarnow.pl/Turystyka-i-sport/Sportowy-Tarnow/Kalendarz-sportowy
     group: miasto
@@ -46,7 +46,7 @@ sources:
     town: Tarnów
     priority: 60
   - id: tarnow-pl-aktualnosci
-    name: UM Tarnów – Aktualności
+    name: UM Tarnów - Aktualności
     # No feed, and the list shows only each article's first lines (a "three matches this weekend" teaser
     # has no days or places): the AI reads the articles themselves, new ones only, ~15 per request.
     type: rss
@@ -137,7 +137,7 @@ sources:
   # Pasaż Odkryć and Dom Kultury Westerplatte are TCK branches whose events were reaching us only via
   # it-tarnow (tck.pl/feed has none of them). Added 2026-12-01 as a backup.
   - id: pasaz-odkryc
-    name: Pasaż Odkryć – Centrum Nauki i Techniki
+    name: Pasaż Odkryć - Centrum Nauki i Techniki
     # No feed and no calendar: dated programmes sit in news articles ("Eksperymentalne Czwartki" with every
     # Thursday's topic, the month's planetarium shows), so the AI reads new articles.
     type: rss
@@ -232,7 +232,7 @@ sources:
 
   # ─────────────────────────── TARNÓW · religion ───────────────────────────
   - id: diecezja-wydarzenia
-    name: Diecezja Tarnowska – wydarzenia
+    name: Diecezja Tarnowska - wydarzenia
     # The list's cards have only a title, a day and an hour; the place ("Lokalizacja": Dom Rekolekcyjny
     # "EFEZ" w Czchowie), the end and the programme are on each event's page (kwestionariusz.,
     # katechizacjaprzedmalzenska. or the portal itself). The card's text is the item's headline, so the
@@ -254,7 +254,7 @@ sources:
     town: Tarnów
     priority: 70
   - id: rdn-wydarzenia
-    name: Radio RDN Małopolska – wydarzenia
+    name: Radio RDN Małopolska - wydarzenia
     type: mec
     url: https://rdn.pl/events/feed/
     # The feed (and the event pages) give no place: it is on the poster. All 7 events were dropped as "no location".
@@ -262,7 +262,7 @@ sources:
     group: media
     priority: 40
   - id: rdn-pielgrzymki
-    name: Radio RDN – pielgrzymki
+    name: Radio RDN - pielgrzymki
     # RDN's news about pilgrimages (walks from Tarnów to Odporyszów, Szczepanów, Jasna Góra) and its listeners' trips
     # ("Szlakiem Piastów. Słuchacze RDN odwiedzą Poznań i Lednicę"): the newest posts that mention one, only those
     # with it in the headline. A few a month, so they cost almost no AI calls.
@@ -276,7 +276,7 @@ sources:
     category: wycieczki
     priority: 40
   - id: pttk-tarnow
-    name: PTTK Oddział „Ziemi Tarnowskiej” – wycieczki
+    name: PTTK Oddział „Ziemi Tarnowskiej” - wycieczki
     # Day trips, kuligi and "Pagóry dla Seniora" walks with a coach from Tarnów; the date is in each title.
     # The feed has the 10 newest; the WordPress list of the "wycieczki" post type has all ~30 announced.
     # A trip is placed where it leaves from (trips: true), not at its destination 100 km away.
@@ -384,14 +384,14 @@ sources:
 
   # ─────────────────────────── TICKETING & AGGREGATORS ───────────────────────────
   - id: biletyna-tarnow
-    name: Biletyna – Tarnów
+    name: Biletyna - Tarnów
     type: jsonld
     url: https://biletyna.pl/Tarnow
     group: bilety
     town: Tarnów
     priority: 40
   - id: allevents-tarnow
-    name: allevents.in – Tarnów
+    name: allevents.in - Tarnów
     type: jsonld
     url: https://allevents.in/tarnow
     group: bilety
@@ -404,7 +404,7 @@ sources:
     full_text: ".event-description-html"  # the whole text, from the event's page
 
   - id: ebilet
-    name: eBilet – Tarnów i okolice
+    name: eBilet - Tarnów i okolice
     type: ebilet
     url: https://www.ebilet.pl/miasto/tarnow
     group: bilety
@@ -412,7 +412,7 @@ sources:
     cities: [tarnow, debica, brzesko, bochnia, mielec]
     full_text: "#opis .html-container"  # the listing cuts descriptions at ~250 characters; the event page has all
   - id: bilety24
-    name: Bilety24 – Tarnów + 50 km
+    name: Bilety24 - Tarnów + 50 km
     type: bilety24
     url: https://www.bilety24.pl/szukaj?location=Tarn%C3%B3w&distance=50
     excerpt: true  # descriptions stop at ~300 characters, mid-word: mark the cut ("…", "Czytaj dalej")
@@ -434,7 +434,7 @@ sources:
       1155: {name: ECM Krzysztofa Pendereckiego, address: "Lusławice 250"}
       1368: {name: Limanowski Dom Kultury, address: "ul. Bronisława Czecha 4"}
   - id: kupbilecik
-    name: KupBilecik – Tarnów i okolice
+    name: KupBilecik - Tarnów i okolice
     type: jsonld
     url: https://www.kupbilecik.pl/pl/search?q=Tarn%C3%B3w
     # Search results carry no Event JSON-LD since ~2026-12 (only Organization/FAQ): each event's own page
@@ -472,7 +472,7 @@ sources:
 
   # ─────────────────────────── MEDIA ───────────────────────────
   - id: tarnowska-tv
-    name: Tarnowska.tv – wydarzenia
+    name: Tarnowska.tv - wydarzenia
     type: rss
     url: https://www.tarnowska.tv/rss/events/pl
     # The feed's text is the article's first lines, cut mid-sentence ("…Miejska Biblioteka..."): the place,
@@ -482,7 +482,7 @@ sources:
     group: media
     priority: 30
   - id: wrotatarnowa
-    name: Wrota Tarnowa – wydarzenia
+    name: Wrota Tarnowa - wydarzenia
     # Local portal that writes up events weeks ahead (KAEN in Piwnica Przepraszam was there from 25.09), incl.
     # PTTK/PTT trips and talks nobody else lists. Cloudflare answers 403 to GitHub's runners and to Google
     # Cloud alike, but not to a home connection: the page comes from the home tablet (proxy-wanted.json).
@@ -497,7 +497,7 @@ sources:
     town: Tarnów
     priority: 30
   - id: twoje-miasto-tarnow
-    name: tarnow.twoje-miasto.pl – kalendarz
+    name: tarnow.twoje-miasto.pl - kalendarz
     # Every event page has schema.org Event JSON-LD with the venue, street and coordinates; the calendar
     # lists ~70 upcoming events across months. Adds talks and fairs (PTT, Arteka) missing elsewhere.
     type: jsonld
@@ -508,7 +508,7 @@ sources:
     town: Tarnów
     priority: 30
   - id: radiokrakow-tarnow
-    name: Radio Kraków – Tarnów
+    name: Radio Kraków - Tarnów
     type: rss
     url: https://radiokrakow.pl/wiadomosci/tarnow/rss.xml
     group: media
@@ -570,7 +570,7 @@ sources:
     town: Pleśna
     priority: 60
   - id: mielec-wydarzenia
-    name: Miasto Mielec – wydarzenia
+    name: Miasto Mielec - wydarzenia
     type: jsonld
     url: https://www.mielec.pl/wydarzenia/
     group: region
@@ -585,10 +585,10 @@ sources:
     priority: 60
 
   # ─────────────────────────── REGION · RSS (AI) ───────────────────────────
-  - {id: tuchow, name: Gmina Tuchów – wydarzenia, type: rss, url: "https://www.tuchow.pl/wydarzenia/feed/", group: region, town: Tuchów, priority: 60, max_age_days: 365}
+  - {id: tuchow, name: Gmina Tuchów - wydarzenia, type: rss, url: "https://www.tuchow.pl/wydarzenia/feed/", group: region, town: Tuchów, priority: 60, max_age_days: 365}
   - {id: dk-tuchow, name: Dom Kultury w Tuchowie, type: rss, url: "https://dktuchow.pl/feed/", group: region, town: Tuchów, priority: 70}
-  - {id: ropczyce, enabled: false, name: Ropczyce – kalendarium, type: rss, url: "https://ropczyce.eu/kalendarium/feed/", group: region, town: Ropczyce, priority: 60}
-  # Lipnica, Ryglice, Olesno: their event post types stopped in 2022–2024; events now come as news posts (2026-12-09).
+  - {id: ropczyce, enabled: false, name: Ropczyce - kalendarium, type: rss, url: "https://ropczyce.eu/kalendarium/feed/", group: region, town: Ropczyce, priority: 60}
+  # Lipnica, Ryglice, Olesno: their event post types stopped in 2022-2024; events now come as news posts (2026-12-09).
   - {id: lipnica, name: Gmina Lipnica Murowana, type: rss, url: "https://www.lipnicamurowana.pl/category/aktualnosci/feed/", group: region, town: Lipnica Murowana, priority: 60}
   - {id: ryglice, name: Urząd Miejski w Ryglicach, type: rss, url: "https://ryglice.pl/feed/", group: region, town: Ryglice, priority: 60}
   - {id: olesno-zalipie, name: Gmina Olesno (Zalipie), type: rss, url: "https://gminaolesno.pl/feed/", group: region, town: Olesno, priority: 60}
@@ -609,18 +609,18 @@ sources:
   - {id: lgd-zpt, name: LGD Zielony Pierścień Tarnowa, type: rss, url: "https://www.lgdzpt.pl/feed/", group: region, priority: 50}
   - {id: debica24, name: Debica24.pl, type: rss, url: "https://debica24.pl/rss", group: media, town: Dębica, priority: 30, max_age_days: 14, proxy: true}
   - {id: halogorlice, name: halogorlice.info, type: rss, url: "https://www.halogorlice.info/rss/articles/pl", group: media, town: Gorlice, priority: 30, max_age_days: 14}
-  - {id: halogorlice-wydarzenia, name: halogorlice.info – wydarzenia, type: halo_events, url: "https://www.halogorlice.info/rss/events/pl", group: media, town: Gorlice, priority: 40}
+  - {id: halogorlice-wydarzenia, name: halogorlice.info - wydarzenia, type: halo_events, url: "https://www.halogorlice.info/rss/events/pl", group: media, town: Gorlice, priority: 40}
   - {id: zakliczyninfo, name: Głos Zakliczyna, type: rss, url: "https://www.zakliczyninfo.pl/index.php?format=feed&type=rss", group: media, town: Zakliczyn, priority: 30}
-  - {id: bochnia-z-bliska, name: Bochnia i Brzesko z bliska – wydarzenia, type: rss, url: "https://bochniazbliska.pl/category/wydarzenia/feed/", group: media, priority: 30}
+  - {id: bochnia-z-bliska, name: Bochnia i Brzesko z bliska - wydarzenia, type: rss, url: "https://bochniazbliska.pl/category/wydarzenia/feed/", group: media, priority: 30}
   - {id: infodebica, name: Info Dębica, type: rss, url: "https://infodebica.pl/feed/", group: media, town: Dębica, priority: 30, max_age_days: 10}
 
   # ─────────────────────────── REGION · HTML pages (AI) ───────────────────────────
-  - {id: brzesko-eventy, name: Gmina Brzesko – wydarzenia, type: html_ai, url: "https://www.brzesko.pl/eventy", group: region, town: Brzesko, priority: 60, refresh_hours: 48}
-  - {id: wojnicz, name: Gmina Wojnicz – wydarzenia, type: html_ai, url: "https://wojnicz.pl/wydarzenia", group: region, town: Wojnicz, priority: 60, refresh_hours: 48}
-  - {id: radlow, name: Gmina Radłów – wydarzenia, type: html_ai, url: "https://www.gminaradlow.pl/aktualnosci/wydarzenia", group: region, town: Radłów, priority: 60, refresh_hours: 48}
-  - {id: gromnik, name: Gmina Gromnik – kalendarz, type: html_ai, url: "https://www.gromnik.pl/asp/kalendarz,0,listawydarzen,,,26", group: region, town: Gromnik, priority: 60, refresh_hours: 48, proxy: true}
+  - {id: brzesko-eventy, name: Gmina Brzesko - wydarzenia, type: html_ai, url: "https://www.brzesko.pl/eventy", group: region, town: Brzesko, priority: 60, refresh_hours: 48}
+  - {id: wojnicz, name: Gmina Wojnicz - wydarzenia, type: html_ai, url: "https://wojnicz.pl/wydarzenia", group: region, town: Wojnicz, priority: 60, refresh_hours: 48}
+  - {id: radlow, name: Gmina Radłów - wydarzenia, type: html_ai, url: "https://www.gminaradlow.pl/aktualnosci/wydarzenia", group: region, town: Radłów, priority: 60, refresh_hours: 48}
+  - {id: gromnik, name: Gmina Gromnik - kalendarz, type: html_ai, url: "https://www.gromnik.pl/asp/kalendarz,0,listawydarzen,,,26", group: region, town: Gromnik, priority: 60, refresh_hours: 48, proxy: true}
   # The cultural centre's own calendar (a Nuxt site; the list is in the served HTML). Empty in 12.2026.
-  - {id: gckic-lisia-gora, name: GCKiCz Lisia Góra – kalendarz, type: html_ai, url: "https://gck.lisiagora.pl/kalendarz", selector: main, group: region, town: Lisia Góra, priority: 70, refresh_hours: 48}
+  - {id: gckic-lisia-gora, name: GCKiCz Lisia Góra - kalendarz, type: html_ai, url: "https://gck.lisiagora.pl/kalendarz", selector: main, group: region, town: Lisia Góra, priority: 70, refresh_hours: 48}
   - {id: sckib-szczucin, name: SCKiB Szczucin, type: html_ai, url: "https://sckibszczucin.pl/wydarzenia", selector: "div.eventslist-event", group: region, town: Szczucin, priority: 70, refresh_hours: 48}  # the whole page is ~100k characters and the upcoming events came after the 60k cut
   # The annual calendar is from 2024; the news on the home page are current (Jarmark Bożonarodzeniowy, warsztaty).
   - {id: mok-nowy-wisnicz, name: MOK Nowy Wiśnicz, type: rss, format: html_links, url: "https://moknowywisnicz.pl/?strona=1", follow: 'moknowywisnicz\.pl/n,', article_selector: div.content-subpage, max_items: 15, group: region, town: Nowy Wiśnicz, priority: 70, proxy: true}
@@ -639,13 +639,13 @@ sources:
   - {id: ciezkowice-gov, name: Gmina Ciężkowice, type: html_ai, url: "https://samorzad.gov.pl/web/gmina-ciezkowice/wydarzenia", group: region, town: Ciężkowice, priority: 60, refresh_hours: 48}
   - {id: bobowa-gov, name: Gmina Bobowa, type: html_ai, url: "https://samorzad.gov.pl/web/gmina-bobowa/wydarzenia", group: region, town: Bobowa, priority: 60, refresh_hours: 48}
   - {id: luzna-gov, name: Gmina Łużna, type: html_ai, url: "https://samorzad.gov.pl/web/gmina-luzna/wydarzenia", group: region, town: Łużna, priority: 60, refresh_hours: 48}
-  - {id: gorlice-wydarzenia, name: UM Gorlice – wydarzenia, type: html_ai, url: "https://www.gorlice.pl/pl/235/0/wydarzenia.html", group: region, town: Gorlice, priority: 60, refresh_hours: 48}
+  - {id: gorlice-wydarzenia, name: UM Gorlice - wydarzenia, type: html_ai, url: "https://www.gorlice.pl/pl/235/0/wydarzenia.html", group: region, town: Gorlice, priority: 60, refresh_hours: 48}
   - {id: ck-zabno, name: Centrum Kultury Żabno, type: html_ai, url: "http://ck.zabno.pl/", group: region, town: Żabno, priority: 70, refresh_hours: 48}
   - {id: ryglice-turystyka, name: Turystyka w Gminie Ryglice, type: html_ai, url: "https://turystyka.ryglice.pl/wydarzenia/", group: region, town: Ryglice, priority: 60, refresh_hours: 48}
 
   # ─────────────────────────── ADDED 2026-11-23 (formerly "w planach") ───────────────────────────
   # refresh_hours: how often a changed page may be re-read by Gemini (budget control).
-  - {id: biletomat, name: Biletomat – Tarnów, type: jsonld, url: "https://biletomat.pl/wydarzenia/w/tarnow", group: bilety, town: Tarnów, priority: 40}
+  - {id: biletomat, name: Biletomat - Tarnów, type: jsonld, url: "https://biletomat.pl/wydarzenia/w/tarnow", group: bilety, town: Tarnów, priority: 40}
   - id: kino-marzenie
     name: Kino Marzenie
     type: kinomarzenie
@@ -657,13 +657,13 @@ sources:
     priority: 70
     main_feed: false
   # Answers GitHub's runners 429 (Too Many Requests), a home connection 200: via the home tablet.
-  - {id: temi, name: TEMI – tygodnik tarnowski, type: rss, format: wp_json, url: "https://www.temi.pl/wp-json/wp/v2/posts?per_page=30", group: media, town: Tarnów, priority: 30, max_age_days: 10, proxy: true}
+  - {id: temi, name: TEMI - tygodnik tarnowski, type: rss, format: wp_json, url: "https://www.temi.pl/wp-json/wp/v2/posts?per_page=30", group: media, town: Tarnów, priority: 30, max_age_days: 10, proxy: true}
   - {id: naszemiasto-tarnow, name: tarnow.naszemiasto.pl, type: rss, url: "https://tarnow.naszemiasto.pl/rss/artykuly/1.xml", group: media, town: Tarnów, priority: 30, max_age_days: 10}
-  - {id: bochnianin, name: Bochnianin.pl – kalendarz, type: rss, url: "https://bochnianin.pl/feed/?post_type=ajde_events", group: media, town: Bochnia, priority: 40, max_age_days: 365}
-  - {id: gorlice24, name: gorlice24.pl – wydarzenia, type: html_ai, url: "https://gorlice24.pl/pl/377_polecamy/571_wydarzenia", group: media, town: Gorlice, priority: 30, refresh_hours: 72}
-  - {id: hej-mielec, name: hej.mielec.pl – koncerty i imprezy, type: html_ai, url: "https://hej.mielec.pl/pl/14_kultura/688_koncerty-i-imprezy", group: media, town: Mielec, priority: 30, refresh_hours: 72}
+  - {id: bochnianin, name: Bochnianin.pl - kalendarz, type: rss, url: "https://bochnianin.pl/feed/?post_type=ajde_events", group: media, town: Bochnia, priority: 40, max_age_days: 365}
+  - {id: gorlice24, name: gorlice24.pl - wydarzenia, type: html_ai, url: "https://gorlice24.pl/pl/377_polecamy/571_wydarzenia", group: media, town: Gorlice, priority: 30, refresh_hours: 72}
+  - {id: hej-mielec, name: hej.mielec.pl - koncerty i imprezy, type: html_ai, url: "https://hej.mielec.pl/pl/14_kultura/688_koncerty-i-imprezy", group: media, town: Mielec, priority: 30, refresh_hours: 72}
   # The events feed is empty; the news list has the concerts and festivals (Big Mielec Band, Teatralia).
-  - {id: sck-mielec, name: SCK Mielec – aktualności, type: html_ai, url: "https://kultura.mielec.pl/aktualnosci-lista.html", group: region, town: Mielec, priority: 70, refresh_hours: 48, insecure_tls: true}
+  - {id: sck-mielec, name: SCK Mielec - aktualności, type: html_ai, url: "https://kultura.mielec.pl/aktualnosci-lista.html", group: region, town: Mielec, priority: 70, refresh_hours: 48, insecure_tls: true}
   - {id: skrzyszow-ug, name: Urząd Gminy Skrzyszów, type: rss, url: "https://skrzyszow.pl/pl/487/0/rss.html", group: region, town: Skrzyszów, priority: 50}
   - {id: biblioteka-tuchow, name: Biblioteka Publiczna w Tuchowie, type: rss, url: "https://biblioteka.tuchow.pl/feed/", group: region, category: spotkania, town: Tuchów, priority: 70}
   - {id: czchow-gmina, name: Gmina Czchów, type: rss, url: "https://www.czchow.pl/index.php?format=feed&type=rss", group: region, town: Czchów, priority: 50}
@@ -677,39 +677,39 @@ sources:
   - {id: powiat-dabrowski, name: Powiat Dąbrowski, type: html_ai, url: "https://samorzad.gov.pl/web/powiat-dabrowski/informacje-biezace", group: region, town: Dąbrowa Tarnowska, priority: 50, refresh_hours: 48}
   - {id: powiat-brzeski, name: Starostwo Powiatowe w Brzesku, type: html_ai, url: "https://www.powiatbrzeski.pl/", group: region, town: Brzesko, priority: 40, refresh_hours: 72}
   - {id: biblioteka-brzesko, name: Biblioteka w Brzesku, type: html_ai, url: "https://www.bibliotekabrzesko.pl/aktualnosci.html", group: region, category: spotkania, town: Brzesko, priority: 70, refresh_hours: 48}
-  - {id: debica-um, name: Urząd Miasta Dębica – aktualności, type: html_ai, url: "https://debica.pl/aktualnosci", group: region, town: Dębica, priority: 50, refresh_hours: 48}
+  - {id: debica-um, name: Urząd Miasta Dębica - aktualności, type: html_ai, url: "https://debica.pl/aktualnosci", group: region, town: Dębica, priority: 50, refresh_hours: 48}
   # The jubilee calendar lists its events as links ("Mikołajki w Szczucinie! … »"); each page has the date and hour.
-  - {id: szczucin-kalendarium, name: Gmina Szczucin – kalendarium 700-lecia, type: rss, format: html_links, url: "https://szczucin.pl/700-lat-szczucina/kalendarium", follow: 'szczucin\.pl/700-lat-szczucina/kalendarium/w,', article_selector: div.content-subpage, group: region, town: Szczucin, priority: 60, proxy: true}
+  - {id: szczucin-kalendarium, name: Gmina Szczucin - kalendarium 700-lecia, type: rss, format: html_links, url: "https://szczucin.pl/700-lat-szczucina/kalendarium", follow: 'szczucin\.pl/700-lat-szczucina/kalendarium/w,', article_selector: div.content-subpage, group: region, town: Szczucin, priority: 60, proxy: true}
   # The calendar page is per year (kalendarz-2026/); the homepage had none of it.
   - {id: osir-brzostek, name: OSiR Brzostek, type: html_ai, url: "https://osir.brzostek.pl/kalendarz-{year}/", group: region, category: sport, town: Brzostek, priority: 60, refresh_hours: 72}
   - {id: muzeum-biecz, name: Muzeum Ziemi Bieckiej, type: html_ai, url: "https://muzeumbiecz.pl/pl/7904/0/aktualnosci.html", group: region, category: wystawy, town: Biecz, priority: 70, refresh_hours: 48}
   - {id: mdk-bochnia, name: MDK Bochnia, type: html_ai, url: "https://mdk.bochnia.pl/aktualnosci/", group: region, town: Bochnia, priority: 70, refresh_hours: 48}
   - {id: kopalnia-bochnia, name: Kopalnia Soli Bochnia, type: html_ai, url: "https://kopalnia-bochnia.pl/", group: region, town: Bochnia, priority: 60, refresh_hours: 72}
   # The news list (titles carry the date: "Odpust … -6.12.2026") and the year's calendar of events by month.
-  - {id: zegocina, name: Gmina Żegocina – aktualności, type: html_ai, url: "https://zegocina.pl/aktualnosci", selector: "#articles", group: region, town: Żegocina, priority: 50, refresh_hours: 48, proxy: true}
-  - {id: zegocina-kalendarz, name: Gmina Żegocina – kalendarz wydarzeń, type: html_ai, url: "https://zegocina.pl/wydarzenia{year}", group: region, town: Żegocina, priority: 55, refresh_hours: 72, proxy: true}
+  - {id: zegocina, name: Gmina Żegocina - aktualności, type: html_ai, url: "https://zegocina.pl/aktualnosci", selector: "#articles", group: region, town: Żegocina, priority: 50, refresh_hours: 48, proxy: true}
+  - {id: zegocina-kalendarz, name: Gmina Żegocina - kalendarz wydarzeń, type: html_ai, url: "https://zegocina.pl/wydarzenia{year}", group: region, town: Żegocina, priority: 55, refresh_hours: 72, proxy: true}
   # Replaces it: the culture centre's own WordPress news (jarmark, warsztaty, rajdy).
   - {id: cksit-zegocina, name: CKSiT Żegocina, type: rss, url: "https://cksitzegocina.pl/feed/", group: region, town: Żegocina, priority: 70}
   # Arena Jaskółka's own calendar (EventON): the feed names the events, each page has JSON-LD with the hour,
   # the poster and the address. The feed is ordered by publication, not by date: the winter shows were all
-  # posted on 30 May and sit on its pages 2–3, so four pages are read (page 1 alone gave only past events).
+  # posted on 30 May and sit on its pages 2-3, so four pages are read (page 1 alone gave only past events).
   - {id: arena-jaskolka, name: Arena Jaskółka Tarnów, type: jsonld, url: "https://arena.tarnow.pl/feed/?post_type=ajde_events", pages: ["https://arena.tarnow.pl/feed/?post_type=ajde_events&paged=2", "https://arena.tarnow.pl/feed/?post_type=ajde_events&paged=3", "https://arena.tarnow.pl/feed/?post_type=ajde_events&paged=4"], homepage: "https://arena.tarnow.pl/kalendarz-wydarzen/", follow: 'arena\.tarnow\.pl/events/[a-z0-9-]+/?$', max_follow: 40, group: miasto, town: Tarnów, location: {name: Arena Jaskółka, address: "ul. Traugutta 3B", town: Tarnów}, priority: 70}
   # Concerts, conferences and workshops whose organisers sell or register on Evenea. The page needs a browser.
-  - {id: evenea, name: Evenea – Tarnów, type: html_ai, url: "https://evenea.pl/wydarzenia/miasto/tarnow", proxy: render, group: bilety, town: Tarnów, priority: 40, refresh_hours: 24}
+  - {id: evenea, name: Evenea - Tarnów, type: html_ai, url: "https://evenea.pl/wydarzenia/miasto/tarnow", proxy: render, group: bilety, town: Tarnów, priority: 40, refresh_hours: 24}
   # The prison service pensioners' club: trips (Italy, Croatia; Wycieczki) and parties for members.
   - {id: emeryci-z-tarnowa, name: Emeryci z Tarnowa (Koło Emerytów i Rencistów SW), type: rss, url: "https://emerycizktarnow.pl/index.php/feed/", group: miasto, town: Tarnów, location: {name: "Koło Emerytów i Rencistów SW", address: "ul. Konarskiego 2", town: Tarnów}, trips: true, max_days: 14, priority: 50, max_age_days: 120}
   # Local news portal: its "Imprezy" section (announcements and reports). Broken certificate chain.
-  - {id: tarnow-net-pl, name: Tarnow.net.pl – imprezy, type: rss, format: html_links, url: "https://tarnow.net.pl/articles/show/howmany/12/grid/nocards/widget/5/widgeth/31/widgeth2//section/357", follow: 'tarnow\.net\.pl/articles/s/i/\d+', article_selector: "div.col.l8", max_items: 12, insecure_tls: true, group: media, town: Tarnów, priority: 30, max_age_days: 21}
+  - {id: tarnow-net-pl, name: Tarnow.net.pl - imprezy, type: rss, format: html_links, url: "https://tarnow.net.pl/articles/show/howmany/12/grid/nocards/widget/5/widgeth/31/widgeth2//section/357", follow: 'tarnow\.net\.pl/articles/s/i/\d+', article_selector: "div.col.l8", max_items: 12, insecure_tls: true, group: media, town: Tarnów, priority: 30, max_age_days: 21}
   - {id: podkarpackie-travel, name: Podkarpackie.travel, type: html_ai, url: "https://podkarpackie.travel/aktualnosci", group: region, priority: 30, refresh_hours: 72}
   # Off: an 'about us' page, never events (2026-12-08).
   - {id: lgd-dunajec-biala, enabled: false, name: LGD Dunajec-Biała, type: html_ai, url: "https://www.dunajecbiala.pl/", group: region, priority: 40, refresh_hours: 72}
   # Off: the region filter is ignored: the list is the whole (mostly Pomeranian) calendar, all too far (2026-12-08).
-  - {id: elektronicznezapisy, enabled: false, name: elektronicznezapisy.pl – biegi Tarnów, type: html_ai, url: "https://elektronicznezapisy.pl/events.html?district=6&city_id=464", group: sport, category: sport, priority: 50, refresh_hours: 72}
+  - {id: elektronicznezapisy, enabled: false, name: elektronicznezapisy.pl - biegi Tarnów, type: html_ai, url: "https://elektronicznezapisy.pl/events.html?district=6&city_id=464", group: sport, category: sport, priority: 50, refresh_hours: 72}
   # Off: sportowefakty shows only 2024 matches; Tarnów's team is now EMES Handball Pałac Tarnów (2026-12-08).
-  - {id: spr-tarnow, enabled: false, name: SPR Tarnów (piłka ręczna) – terminarz, type: html_ai, url: "https://sportowefakty.wp.pl/pilka-reczna/spr-tarnow/terminarz", group: sport, category: sport, town: Tarnów, priority: 50, refresh_hours: 72, max_chars: 30000}
+  - {id: spr-tarnow, enabled: false, name: SPR Tarnów (piłka ręczna) - terminarz, type: html_ai, url: "https://sportowefakty.wp.pl/pilka-reczna/spr-tarnow/terminarz", group: sport, category: sport, town: Tarnów, priority: 50, refresh_hours: 72, max_chars: 30000}
   # Handball: replaces spr-tarnow (sportowefakty, stuck in 2024). The federation's API has every match with its hour.
   - id: zprp-pilka-reczna
-    name: ZPRP – piłka ręczna, mecze w regionie
+    name: ZPRP - piłka ręczna, mecze w regionie
     type: zprp
     url: http://rozgrywki.zprp.pl/api/pokaz_terminarz.php
     homepage: https://rozgrywki.zprp.pl/
@@ -725,12 +725,12 @@ sources:
     category: sport
     priority: 60
   # Annual PDF calendars: one AI call per new file.
-  - {id: lipnica-kalendarz-pdf, name: GDK Lipnica Murowana – kalendarz imprez 2026, type: pdf_ai, url: "https://kulturalipnica.pl/wp-content/uploads/2026/01/KALENDARZ-IMPREZ-KULTURALNYCH-NA-2026-ROK-1.pdf", group: region, town: Lipnica Murowana, priority: 70}
-  - {id: brzostek-kalendarz-pdf, name: Wiadomości Brzosteckie – kalendarz 2026, type: pdf_ai, url: "https://www.wiadomoscibrzosteckie.pl/kalendarz/2026.pdf", group: region, town: Brzostek, priority: 50, insecure_tls: true, proxy: true}
+  - {id: lipnica-kalendarz-pdf, name: GDK Lipnica Murowana - kalendarz imprez 2026, type: pdf_ai, url: "https://kulturalipnica.pl/wp-content/uploads/2026/01/KALENDARZ-IMPREZ-KULTURALNYCH-NA-2026-ROK-1.pdf", group: region, town: Lipnica Murowana, priority: 70}
+  - {id: brzostek-kalendarz-pdf, name: Wiadomości Brzosteckie - kalendarz 2026, type: pdf_ai, url: "https://www.wiadomoscibrzosteckie.pl/kalendarz/2026.pdf", group: region, town: Brzostek, priority: 50, insecure_tls: true, proxy: true}
 
   # ─────────────────────────── CINEMAS via Filmweb / Helios (no AI, kino.ics only) ───────────────────────────
   - id: filmweb
-    name: Filmweb – kina Tarnów i okolice
+    name: Filmweb - kina Tarnów i okolice
     type: filmweb
     url: https://www.filmweb.pl/showtimes/Tarn%C3%B3w
     group: kino
@@ -773,14 +773,14 @@ sources:
 
   # ─────────────────────────── SPORT without feeds (no AI) ───────────────────────────
   - id: maratonypolskie
-    name: maratonypolskie.pl – biegi w regionie
+    name: maratonypolskie.pl - biegi w regionie
     type: maratonypolskie
     url: https://www.maratonypolskie.pl/mp_index.php?dzial=3&action=1&grp=13
     group: sport
     category: sport
     priority: 50
   - id: 90minut-iv-liga
-    name: 90minut.pl – IV liga małopolska (mecze u siebie)
+    name: 90minut.pl - IV liga małopolska (mecze u siebie)
     type: 90minut
     url: http://www.90minut.pl/liga/1/liga14839.html
     group: sport
@@ -800,7 +800,7 @@ sources:
   # Visitors send links through a Google Form (form_url); its Sheet published as CSV
   # (submissions_csv) is read once per build. A link is kept only when the event's host is a page
   # from docs/sources-catalogue.json (`fb`) or allowed_pages. Both empty: no form, no submissions.
-  # One source per Facebook Page ("Facebook – <place>" on zrodla.html and on its events): the Page's upcoming
+  # One source per Facebook Page ("Facebook - <place>" on zrodla.html and on its events): the Page's upcoming
   # events. Facebook serves the list only to a real browser and, to a visitor not logged in, its first few
   # events: rendered through the Polish proxy (only these URLs: proxy_exact), once a day at 10:00. Each event's
   # own page (full poster, description, exact time) is read from GitHub's servers once a week (facebook.py).
@@ -808,52 +808,52 @@ sources:
   # (checked 8.12.2026: Piwnica „Przepraszam”, MDK Bochnia, UM Dębica, Biblioteka w Brzesku).
   # Left out (8.12.2026), no event for over a year: Bistro Przepis, Whiplash, Leprikon, Wall Street Bull, Pub
   # Przepraszam, Bila, IKS, Hotel Bristol; never any: Meksyk, Kwazar, Hotel GAL; Arche (the chain's page).
-  # club: true – a club: every event there is a club night ("Imprezy, kluby, puby", first), whatever its title
+  # club: true - a club: every event there is a club night ("Imprezy, kluby, puby", first), whatever its title
   # ("WINTER GLOW"). venue: the kind of place, its events' category only when neither title nor text names one
   # (Przepraszam's band line-ups: "STARA CZACHA DYMI: FUTRO Z RYBY ✠ FALLEN ANGEL ✠ THELEMA").
-  - {id: fb-gold-angels, name: "Facebook – Gold Angels", type: facebook_pages, url: "https://www.facebook.com/goldangelsnightclub/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, club: true, priority: 45}
-  - {id: fb-bombay-music, name: "Facebook – Bombay Music", type: facebook_pages, url: "https://www.facebook.com/RestauracjaBombayMusic/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
-  - {id: fb-hotel-tarnovia, name: "Facebook – Hotel Tarnovia", type: facebook_pages, url: "https://www.facebook.com/TarnoviaHotel/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
-  - {id: fb-pfkir, name: "Facebook – Polska Fundacja Kultury i Rozwoju", type: facebook_pages, url: "https://www.facebook.com/kulturairozwoj/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
-  - {id: fb-la-roca, name: "Facebook – Ścianka La Roca", type: facebook_pages, url: "https://www.facebook.com/SciankaLaRoca/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: sport, priority: 45}
-  - {id: fb-flypark, name: "Facebook – FlyPark Tarnów", type: facebook_pages, url: "https://www.facebook.com/flyparktarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: sport, priority: 45}
-  - {id: fb-pilowana-kosc, name: "Facebook – Klub gier „Piłowana Kość”", type: facebook_pages, url: "https://www.facebook.com/PilowanaKosc/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
-  - {id: fb-amfiteatr, name: "Facebook – Amfiteatr Letni w Tarnowie", type: facebook_pages, url: "https://www.facebook.com/amfiteatrletniwtarnowie/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
-  - {id: fb-lolo, name: "Facebook – LOLO bawialnia & kawiarnia", type: facebook_pages, url: "https://www.facebook.com/LOLObawialnia/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: dzieci, priority: 45}
-  - {id: fb-deja-vu, name: "Facebook – Deja Vu", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61585022370398&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
-  - {id: fb-alegoria, name: "Facebook – Fundacja Alegoria", type: facebook_pages, url: "https://www.facebook.com/osrodekalegoria/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
-  - {id: fb-cristal-park, name: "Facebook – Hotel Cristal Park", type: facebook_pages, url: "https://www.facebook.com/hotel.cristalpark.tarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
-  - {id: fb-srodmiescie-pub, name: "Facebook – Śródmieście Pub", type: facebook_pages, url: "https://www.facebook.com/SrodmiesciePUB/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: imprezy, priority: 45}
-  - {id: fb-tsf-smash, name: "Facebook – TSF „Da SMash”", type: facebook_pages, url: "https://www.facebook.com/TSFSMASH/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
-  - {id: fb-piwnica-przepraszam, name: "Facebook – Piwnica „Przepraszam”", type: facebook_pages, url: "https://www.facebook.com/StowarzyszeniePrzepraszam/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
-  - {id: fb-mdk-bochnia, name: "Facebook – MDK Bochnia", type: facebook_pages, url: "https://www.facebook.com/mdkbochnia/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Bochnia, priority: 45}
-  - {id: fb-um-debica, name: "Facebook – Urząd Miasta Dębica", type: facebook_pages, url: "https://www.facebook.com/miastodebicaum/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Dębica, priority: 45}
-  - {id: fb-biblioteka-brzesko, name: "Facebook – Biblioteka w Brzesku", type: facebook_pages, url: "https://www.facebook.com/bibliotekabrzesko/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Brzesko, venue: spotkania, priority: 45}
+  - {id: fb-gold-angels, name: "Facebook - Gold Angels", type: facebook_pages, url: "https://www.facebook.com/goldangelsnightclub/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, club: true, priority: 45}
+  - {id: fb-bombay-music, name: "Facebook - Bombay Music", type: facebook_pages, url: "https://www.facebook.com/RestauracjaBombayMusic/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
+  - {id: fb-hotel-tarnovia, name: "Facebook - Hotel Tarnovia", type: facebook_pages, url: "https://www.facebook.com/TarnoviaHotel/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-pfkir, name: "Facebook - Polska Fundacja Kultury i Rozwoju", type: facebook_pages, url: "https://www.facebook.com/kulturairozwoj/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
+  - {id: fb-la-roca, name: "Facebook - Ścianka La Roca", type: facebook_pages, url: "https://www.facebook.com/SciankaLaRoca/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: sport, priority: 45}
+  - {id: fb-flypark, name: "Facebook - FlyPark Tarnów", type: facebook_pages, url: "https://www.facebook.com/flyparktarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: sport, priority: 45}
+  - {id: fb-pilowana-kosc, name: "Facebook - Klub gier „Piłowana Kość”", type: facebook_pages, url: "https://www.facebook.com/PilowanaKosc/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
+  - {id: fb-amfiteatr, name: "Facebook - Amfiteatr Letni w Tarnowie", type: facebook_pages, url: "https://www.facebook.com/amfiteatrletniwtarnowie/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-lolo, name: "Facebook - LOLO bawialnia & kawiarnia", type: facebook_pages, url: "https://www.facebook.com/LOLObawialnia/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: dzieci, priority: 45}
+  - {id: fb-deja-vu, name: "Facebook - Deja Vu", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61585022370398&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-alegoria, name: "Facebook - Fundacja Alegoria", type: facebook_pages, url: "https://www.facebook.com/osrodekalegoria/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
+  - {id: fb-cristal-park, name: "Facebook - Hotel Cristal Park", type: facebook_pages, url: "https://www.facebook.com/hotel.cristalpark.tarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, priority: 45}
+  - {id: fb-srodmiescie-pub, name: "Facebook - Śródmieście Pub", type: facebook_pages, url: "https://www.facebook.com/SrodmiesciePUB/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: imprezy, priority: 45}
+  - {id: fb-tsf-smash, name: "Facebook - TSF „Da SMash”", type: facebook_pages, url: "https://www.facebook.com/TSFSMASH/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
+  - {id: fb-piwnica-przepraszam, name: "Facebook - Piwnica „Przepraszam”", type: facebook_pages, url: "https://www.facebook.com/StowarzyszeniePrzepraszam/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
+  - {id: fb-mdk-bochnia, name: "Facebook - MDK Bochnia", type: facebook_pages, url: "https://www.facebook.com/mdkbochnia/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Bochnia, priority: 45}
+  - {id: fb-um-debica, name: "Facebook - Urząd Miasta Dębica", type: facebook_pages, url: "https://www.facebook.com/miastodebicaum/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Dębica, priority: 45}
+  - {id: fb-biblioteka-brzesko, name: "Facebook - Biblioteka w Brzesku", type: facebook_pages, url: "https://www.facebook.com/bibliotekabrzesko/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Brzesko, venue: spotkania, priority: 45}
   # Added 9.12.2026 (venue sweep: FB event search for Tarnów, Pages with recent Facebook Events).
-  - {id: fb-maranto-vibe, name: "Facebook – Maranto VIBE", type: facebook_pages, url: "https://www.facebook.com/marantovibe/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
-  - {id: fb-gry-i-karty, name: "Facebook – Gry i Karty Tarnów", type: facebook_pages, url: "https://www.facebook.com/gryikartytarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
-  - {id: fb-szczescie, name: "Facebook – Restauracja Szczęście", type: facebook_pages, url: "https://www.facebook.com/szczescietarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
-  - {id: fb-podcienia, name: "Facebook – Restauracja Podcienia – 4 Music Art", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61582775323473&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
-  - {id: fb-pijalnia-bania, name: "Facebook – Pijalnia Bania", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61561153123428&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: imprezy, priority: 45}
-  - {id: fb-sun-salsa, name: "Facebook – Szkoła Tańca Sun Salsa", type: facebook_pages, url: "https://www.facebook.com/SunSalsaTarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: imprezy, priority: 45}
-  - {id: fb-kizomba-tarnow, name: "Facebook – Kizomba Tarnów", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61579534417827&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: imprezy, priority: 45}
-  - {id: fb-daytona, name: "Facebook – Tor Kartingowy Daytona", type: facebook_pages, url: "https://www.facebook.com/Daytona.Tarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: sport, priority: 45}
-  - {id: fb-sokol-tarnow, name: "Facebook – SS Sokół Tarnów", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=100064855713641&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: sport, priority: 45}
-  - {id: fb-manas-joga, name: "Facebook – Manas Centrum Jogi", type: facebook_pages, url: "https://www.facebook.com/Manas.Centrum.Jogi/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
-  - {id: fb-in-balance-joga, name: "Facebook – In Balance Joga", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61560910992341&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
-  - {id: fb-al-ritmo, name: "Facebook – Szkoła Tańca Al Ritmo", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61578448116686&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: imprezy, priority: 45}
-  - {id: fb-cottage-sauna, name: "Facebook – Cottage Sauna House", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61559080035291&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
+  - {id: fb-maranto-vibe, name: "Facebook - Maranto VIBE", type: facebook_pages, url: "https://www.facebook.com/marantovibe/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
+  - {id: fb-gry-i-karty, name: "Facebook - Gry i Karty Tarnów", type: facebook_pages, url: "https://www.facebook.com/gryikartytarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
+  - {id: fb-szczescie, name: "Facebook - Restauracja Szczęście", type: facebook_pages, url: "https://www.facebook.com/szczescietarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
+  - {id: fb-podcienia, name: "Facebook - Restauracja Podcienia - 4 Music Art", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61582775323473&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: koncerty, priority: 45}
+  - {id: fb-pijalnia-bania, name: "Facebook - Pijalnia Bania", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61561153123428&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: imprezy, priority: 45}
+  - {id: fb-sun-salsa, name: "Facebook - Szkoła Tańca Sun Salsa", type: facebook_pages, url: "https://www.facebook.com/SunSalsaTarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: imprezy, priority: 45}
+  - {id: fb-kizomba-tarnow, name: "Facebook - Kizomba Tarnów", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61579534417827&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: imprezy, priority: 45}
+  - {id: fb-daytona, name: "Facebook - Tor Kartingowy Daytona", type: facebook_pages, url: "https://www.facebook.com/Daytona.Tarnow/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: sport, priority: 45}
+  - {id: fb-sokol-tarnow, name: "Facebook - SS Sokół Tarnów", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=100064855713641&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: sport, priority: 45}
+  - {id: fb-manas-joga, name: "Facebook - Manas Centrum Jogi", type: facebook_pages, url: "https://www.facebook.com/Manas.Centrum.Jogi/upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
+  - {id: fb-in-balance-joga, name: "Facebook - In Balance Joga", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61560910992341&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
+  - {id: fb-al-ritmo, name: "Facebook - Szkoła Tańca Al Ritmo", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61578448116686&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: imprezy, priority: 45}
+  - {id: fb-cottage-sauna, name: "Facebook - Cottage Sauna House", type: facebook_pages, url: "https://www.facebook.com/profile.php?id=61559080035291&sk=upcoming_hosted_events", proxy: render, proxy_exact: true, group: facebook, town: Tarnów, venue: spotkania, priority: 45}
   # Age-restricted clubs: the Page shows only the login form unless signed in (proxy_login: the proxy's separate
   # Facebook account, used for these Pages only; every other one is opened with cookies off).
-  - {id: fb-blue-velvet, name: "Facebook – Blue Velvet Club", type: facebook_pages, url: "https://www.facebook.com/bluevelvetdiscoclub/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, club: true, priority: 45}
-  - {id: fb-alfa-club, name: "Facebook – Alfa Club", type: facebook_pages, url: "https://www.facebook.com/alfaclub24/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, club: true, priority: 45}
-  - {id: fb-woda-sodowa, name: "Facebook – Woda Sodowa", type: facebook_pages, url: "https://www.facebook.com/woodasoodowa/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, club: true, priority: 45}
+  - {id: fb-blue-velvet, name: "Facebook - Blue Velvet Club", type: facebook_pages, url: "https://www.facebook.com/bluevelvetdiscoclub/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, club: true, priority: 45}
+  - {id: fb-alfa-club, name: "Facebook - Alfa Club", type: facebook_pages, url: "https://www.facebook.com/alfaclub24/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, club: true, priority: 45}
+  - {id: fb-woda-sodowa, name: "Facebook - Woda Sodowa", type: facebook_pages, url: "https://www.facebook.com/woodasoodowa/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, club: true, priority: 45}
   # Facebook's event search for "Tarnów" (user, 9.12.2026: one search a day). Only a signed-in visitor gets it: the
   # home tablet opens it with its account at the morning round and scrolls it (proxy_scroll) so a few hundred
   # cards load. Each event's own page is then read signed out; kept only when its map point is within the radius.
   # Catches one-off organisers no source has (Festiwal Wina, parkrun, TROP LIGA). skip_*: trainings for professionals.
   - id: fb-search
-    name: "Facebook – wyszukiwarka wydarzeń"
+    name: "Facebook - wyszukiwarka wydarzeń"
     type: facebook_search
     url: "https://www.facebook.com/search/events?q=Tarn%C3%B3w"
     proxy: render
@@ -888,7 +888,7 @@ sources:
       - https://www.facebook.com/profile.php?id=100090569562290   # Diecezjalne Studium Organistowskie (Tarnów)
       - https://www.facebook.com/rdnnowysacz                      # Radio RDN Nowy Sącz edition
       - https://www.facebook.com/tarnowskieforummotocyklowe       # Moto-Tarnów: MotoMikołaj (early December), season opening
-      - https://www.facebook.com/profile.php?id=61578845399483    # Bazar na Starówce – Tarnów: flea market on Burek, about every two weeks
+      - https://www.facebook.com/profile.php?id=61578845399483    # Bazar na Starówce - Tarnów: flea market on Burek, about every two weeks
       - https://www.facebook.com/klub.gwiazda                     # Klub Gwiazda (ul. Kopernika 7): dance studio, rents its halls
       - https://www.facebook.com/profile.php?id=100057340305191   # Klub Gwiazda (older page)
       - https://www.facebook.com/targiunikatow                    # Targi Unikatów: touring fairs (Anime edition at Klub Gwiazda); 50 km radius applies

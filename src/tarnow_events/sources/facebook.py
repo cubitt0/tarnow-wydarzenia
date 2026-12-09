@@ -36,9 +36,9 @@ CANONICAL = "https://www.facebook.com/events/{}/"
 
 
 def fb_label(place: str | None) -> str:
-    """How a Facebook event names where it came from: "Facebook – Blue Velvet Club" (the Page holding it)."""
+    """How a Facebook event names where it came from: "Facebook - Blue Velvet Club" (the Page holding it)."""
     place = " ".join(unicodedata.normalize("NFKC", place or "").split())
-    return f"Facebook – {place}" if place else "Facebook"
+    return f"Facebook - {place}" if place else "Facebook"
 
 
 def find_event_ids(text: str | None) -> set[str]:

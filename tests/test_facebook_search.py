@@ -34,7 +34,7 @@ def test_cards_once_each_with_their_text():
 
 
 def test_kept_only_within_the_radius_with_a_map_point(tmp_path, monkeypatch):
-    cfg = SourceConfig(id="fb-search", name="Facebook – wyszukiwarka", type="facebook_search",
+    cfg = SourceConfig(id="fb-search", name="Facebook - wyszukiwarka", type="facebook_search",
                        url="https://www.facebook.com/search/events?q=Tarn%C3%B3w", town="Tarnów",
                        options={"skip_hosts": ["NPKU MILAlogo"], "skip_titles": r"\bszkoleni"})
     src = FacebookSearchSource(cfg, SimpleNamespace(cache_dir=tmp_path, radius_km=50.0))
@@ -49,3 +49,15 @@ def test_kept_only_within_the_radius_with_a_map_point(tmp_path, monkeypatch):
     assert [e.title for e in events] == ["Koncert w Maranto"]
     assert "2222222222" not in reads  # online: its page is not even read
     assert src.venue_kind(events[0]) == (None, False)
+
+
+def test_only_plain_dashes_on_the_site():
+    from tarnow_events.models import Event, SourceRef
+    from tarnow_events.pipeline import plain_dashes
+
+    ref = SourceRef("fb-x", "Facebook – Maranto VIBE", "https://www.facebook.com/events/1/")
+    ev = Event(title="Koncert — TSA", start=None, source=ref, location_name="Hala 1–2")
+    cfg = SourceConfig(id="um", name="UM Tarnów – Aktualności", type="rss", url="https://x", town="Tarnów")
+    plain_dashes([ev], [cfg])
+    assert (ev.title, ev.location_name, ref.source_name, cfg.name) == (
+        "Koncert - TSA", "Hala 1-2", "Facebook - Maranto VIBE", "UM Tarnów - Aktualności")

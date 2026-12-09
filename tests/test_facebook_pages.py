@@ -48,7 +48,7 @@ def test_event_page_poster_and_venue_name(tmp_path, monkeypatch):
     from tarnow_events.sources.facebook import FacebookPagesSource
 
     listing = f"<script>{{\"edges\":[{{\"node\":{CARD}}}]}}</script>"
-    cfg = SourceConfig(id="fb-tck", name="Facebook – TCK", type="facebook_pages",
+    cfg = SourceConfig(id="fb-tck", name="Facebook - TCK", type="facebook_pages",
                        url="https://www.facebook.com/tecek/upcoming_hosted_events", town="Tarnów")
     src = FacebookPagesSource(cfg, SimpleNamespace(cache_dir=tmp_path))
     monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(200, text=listing, headers={"X-Proxy-Day": "2026-12-08"}))
@@ -59,7 +59,7 @@ def test_event_page_poster_and_venue_name(tmp_path, monkeypatch):
     monkeypatch.setattr(src, "_read", lambda eid: reads.append(eid) or full)
     [ev] = list(src.fetch())
     assert ev.image == "https://scontent.xx.fbcdn.net/full.jpg" and ev.description == "Jazz."
-    assert ev.source.source_name == "Facebook – Tarnowskie Centrum Kultury"  # the venue, not the source's name
+    assert ev.source.source_name == "Facebook - Tarnowskie Centrum Kultury"  # the venue, not the source's name
     list(FacebookPagesSource(cfg, SimpleNamespace(cache_dir=tmp_path)).fetch())
     assert reads == ["2602444163551539"]  # read once, then from cache/facebook_pages.json
 
@@ -74,7 +74,7 @@ def test_event_page_refused_keeps_the_list_data(tmp_path, monkeypatch):
     from tarnow_events.sources.facebook import FacebookPagesSource
 
     listing = f"<script>{{\"edges\":[{{\"node\":{CARD}}}]}}</script>"
-    cfg = SourceConfig(id="fb-blue-velvet", name="Facebook – Blue Velvet Club", type="facebook_pages",
+    cfg = SourceConfig(id="fb-blue-velvet", name="Facebook - Blue Velvet Club", type="facebook_pages",
                        url="https://www.facebook.com/x/upcoming_hosted_events", town="Tarnów")
     src = FacebookPagesSource(cfg, SimpleNamespace(cache_dir=tmp_path))
     monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(200, text=listing, headers={"X-Proxy-Day": "2026-12-08"}))
@@ -95,7 +95,7 @@ def test_event_page_with_a_bare_address_is_at_the_pages_venue(tmp_path, monkeypa
 
     card = CARD.replace("Tarnowskie Centrum Kultury", "Restauracja Bombay Music")
     listing = f"<script>{{\"edges\":[{{\"node\":{card}}}]}}</script>"
-    cfg = SourceConfig(id="fb-bombay-music", name="Facebook – Bombay Music", type="facebook_pages",
+    cfg = SourceConfig(id="fb-bombay-music", name="Facebook - Bombay Music", type="facebook_pages",
                        url="https://www.facebook.com/RestauracjaBombayMusic/upcoming_hosted_events", town="Tarnów")
     src = FacebookPagesSource(cfg, SimpleNamespace(cache_dir=tmp_path))
     monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(200, text=listing, headers={"X-Proxy-Day": "2026-12-08"}))
@@ -120,7 +120,7 @@ def test_club_event_page_is_read_signed_in_by_the_tablet_once(tmp_path, monkeypa
 
     listing = f"<script>{{\"edges\":[{{\"node\":{CARD}}}]}}</script>"
     page = "https://www.facebook.com/events/2602444163551539/"
-    cfg = SourceConfig(id="fb-blue-velvet", name="Facebook – Blue Velvet Club", type="facebook_pages",
+    cfg = SourceConfig(id="fb-blue-velvet", name="Facebook - Blue Velvet Club", type="facebook_pages",
                        url="https://www.facebook.com/bluevelvetdiscoclub/upcoming_hosted_events", town="Tarnów",
                        options={"proxy_login": True})
     routed, copies, gets = [], {}, []
