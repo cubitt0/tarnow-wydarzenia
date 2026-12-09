@@ -69,6 +69,7 @@ _proxy_urls: set[str] = set()
 _render_urls: set[str] = set()
 _insecure_urls: set[str] = set()
 _login_urls: set[str] = set()
+_scroll_urls: dict[str, int] = {}
 _wanted: dict[str, dict] = {}
 _bundle_lock = threading.Lock()
 _bundle_info: dict | None = None
@@ -80,7 +81,7 @@ class ProxyLimitReached(RuntimeError):
 
 
 def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host: bool = True,
-                    login: bool = False) -> None:
+                    login: bool = False, scroll: int = 0) -> None:
     """Fetch this exact URL (a source's own) through the proxy from now on. render: the tablet
     loads it in a WebView (scripts run, a browser check passes) instead of a plain request.
     insecure: the site's certificate chain is broken (sources.yaml insecure_tls)."""
@@ -91,6 +92,8 @@ def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host
         _insecure_urls.add(url)
     if login:  # opened signed in on the proxy (Facebook pages that show only the login form otherwise)
         _login_urls.add(url)
+    if scroll:  # the tablet scrolls the page this many times before saving it (Facebook's event search)
+        _scroll_urls[url] = scroll
     # host=False: only these URLs (Facebook Pages' lists); the site's other pages are fetched as usual.
     if host and (name := urlparse(url).hostname):
         _proxy_hosts.add(name.lower().removeprefix("www."))
@@ -258,7 +261,8 @@ def write_wanted(path: Path) -> int:
         return 0
     own = [{"url": u, **({"render": True} if u in _render_urls else {}),
             **({"insecure": True} if u in _insecure_urls else {}),
-            **({"login": True} if u in _login_urls else {})} for u in sorted(_proxy_urls)]
+            **({"login": True} if u in _login_urls else {}),
+            **({"scroll": _scroll_urls[u]} if u in _scroll_urls else {})} for u in sorted(_proxy_urls)]
     extra = [w for u, w in _wanted.items() if u not in _proxy_urls]
     urls = (own + extra)[:WANTED_MAX]
     payload = json.dumps({"v": 1, "made": datetime.now(WARSAW).isoformat(timespec="seconds"), "urls": urls},

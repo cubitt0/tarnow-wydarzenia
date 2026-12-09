@@ -96,6 +96,7 @@ def load_sources(path: Path) -> list[SourceConfig]:
                 http.route_via_proxy(expand_url(u), render=cfg.options["proxy"] == "render",
                                      insecure=bool(cfg.options.get("insecure_tls")),
                                      host=not cfg.options.get("proxy_exact"),
-                                     login=bool(cfg.options.get("proxy_login")))
+                                     login=bool(cfg.options.get("proxy_login")),
+                                     scroll=int(cfg.options.get("proxy_scroll") or 0))
         out.append(cfg)
     return out

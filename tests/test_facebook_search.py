@@ -1,0 +1,51 @@
+"""Facebook's event search ("Tarnów"), as the home tablet saves it: signed in, scrolled, rendered cards."""
+
+from types import SimpleNamespace
+
+import httpx
+
+from tarnow_events import http
+from tarnow_events.config import SourceConfig
+from tarnow_events.sources.facebook import FacebookSearchSource, parse_search_cards
+
+
+def card(eid, *lines):
+    text = "".join(f"<span>{ln}</span>" for ln in lines)
+    return f'<div role="article" class="x"><a href="https://www.facebook.com/events/{eid}/">{text}</a></div>'
+
+
+PAGE = ("<html>" + card("1111111111", "FRI, DEC 18 AT 7 PM", "Koncert w Maranto", "Wałowa 26, Tarnów")
+        + card("1111111111", "again") + card("2222222222", "TUE, MAR 9", "Seminarium", "Online event · 175 people")
+        + card("3333333333", "SAT, DEC 12", "Koncert Awaria", "Klub Awaria in Kraków, Poland")
+        + card("4444444444", "SAT, DEC 12", "Szkolenie logopedyczne", "Parkowa 25, Tarnów")
+        + card("5555555555", "SUN, DEC 20", "Wydarzenie bez miejsca", "Tarnów") + "</html>")
+
+
+def data(title, lat, lon, host="Maranto VIBE"):
+    return {"title": title, "start": 1797013800, "end": None, "description": None, "place": "Maranto VIBE",
+            "address": "Wałowa 26", "town": "Tarnów", "lat": lat, "lon": lon, "online": False, "image": None,
+            "cancelled": False, "hosts": [{"id": "1", "name": host, "url": None}], "tickets": None}
+
+
+def test_cards_once_each_with_their_text():
+    cards = parse_search_cards(PAGE)
+    assert [c["id"] for c in cards] == ["1111111111", "2222222222", "3333333333", "4444444444", "5555555555"]
+    assert cards[0]["lines"] == ["FRI, DEC 18 AT 7 PM", "Koncert w Maranto", "Wałowa 26, Tarnów"]
+
+
+def test_kept_only_within_the_radius_with_a_map_point(tmp_path, monkeypatch):
+    cfg = SourceConfig(id="fb-search", name="Facebook – wyszukiwarka", type="facebook_search",
+                       url="https://www.facebook.com/search/events?q=Tarn%C3%B3w", town="Tarnów",
+                       options={"skip_hosts": ["NPKU MILAlogo"], "skip_titles": r"\bszkoleni"})
+    src = FacebookSearchSource(cfg, SimpleNamespace(cache_dir=tmp_path, radius_km=50.0))
+    monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(200, text=PAGE))
+    pages = {"1111111111": data("Koncert w Maranto", 50.0125, 20.9860),
+             "3333333333": data("Koncert Awaria", 50.0647, 19.9450),  # Kraków: 74 km
+             "4444444444": data("Szkolenie logopedyczne", 50.01, 20.98, host="NPKU MILAlogo"),
+             "5555555555": data("Wydarzenie bez miejsca", None, None)}
+    reads = []
+    monkeypatch.setattr(src, "_read", lambda eid: reads.append(eid) or pages.get(eid))
+    events = list(src.fetch())
+    assert [e.title for e in events] == ["Koncert w Maranto"]
+    assert "2222222222" not in reads  # online: its page is not even read
+    assert src.venue_kind(events[0]) == (None, False)

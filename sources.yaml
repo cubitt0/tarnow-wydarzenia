@@ -848,6 +848,23 @@ sources:
   - {id: fb-blue-velvet, name: "Facebook – Blue Velvet Club", type: facebook_pages, url: "https://www.facebook.com/bluevelvetdiscoclub/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, club: true, priority: 45}
   - {id: fb-alfa-club, name: "Facebook – Alfa Club", type: facebook_pages, url: "https://www.facebook.com/alfaclub24/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, club: true, priority: 45}
   - {id: fb-woda-sodowa, name: "Facebook – Woda Sodowa", type: facebook_pages, url: "https://www.facebook.com/woodasoodowa/upcoming_hosted_events", proxy: render, proxy_exact: true, proxy_login: true, group: facebook, town: Tarnów, club: true, priority: 45}
+  # Facebook's event search for "Tarnów" (user, 9.12.2026: one search a day). Only a signed-in visitor gets it: the
+  # home tablet opens it with its account at the morning round and scrolls it (proxy_scroll) so a few hundred
+  # cards load. Each event's own page is then read signed out; kept only when its map point is within the radius.
+  # Catches one-off organisers no source has (Festiwal Wina, parkrun, TROP LIGA). skip_*: trainings for professionals.
+  - id: fb-search
+    name: "Facebook – wyszukiwarka wydarzeń"
+    type: facebook_search
+    url: "https://www.facebook.com/search/events?q=Tarn%C3%B3w"
+    proxy: render
+    proxy_exact: true
+    proxy_login: true
+    proxy_scroll: 15
+    group: facebook
+    town: Tarnów
+    priority: 48
+    skip_hosts: ["NPKU MILAlogo", "Niepubliczna Placówka Kształcenia Ustawicznego MILAlogo"]
+    skip_titles: '(?i)\bszkoleni|\bkurs\b|seminarium|pranie dywan|logopedi|terapi[ai] '
   - id: facebook
     name: Facebook
     type: facebook

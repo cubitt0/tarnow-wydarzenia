@@ -14,6 +14,7 @@ Event URLs come from:
 
 from __future__ import annotations
 
+import html as htmllib
 import json
 import logging
 import re
@@ -430,7 +431,8 @@ class FacebookPagesSource(FacebookSource):
                 self._store = {}
         now = time.time()
         rec = self._store.get(event_id)
-        signed_in = bool(self.cfg.options.get("proxy_login"))
+        # Signed in only for the age-restricted clubs' Pages; the event search's events are read signed out.
+        signed_in = bool(self.cfg.options.get("proxy_login")) and self.type == FacebookPagesSource.type
         if rec and (signed_in and rec["data"]
                     or now - rec["t"] < 86400 * (self.DETAILS_DAYS if rec["data"] else self.MISS_DAYS)):
             return rec["data"]
@@ -528,3 +530,84 @@ class FacebookPagesSource(FacebookSource):
         if ev.source.url not in getattr(self, "_page_of", {}):
             return None, False  # not one of this Page's listed events
         return self.cfg.options.get("venue"), bool(self.cfg.options.get("club"))
+
+
+# ── Facebook's event search ("Tarnów") ────────────────────────────────────────────────────────
+# The search shows only to a signed-in visitor: the home tablet opens it once a day with its account and
+# scrolls it (proxy_scroll) so a few hundred cards load. The page it saves is the rendered list, no JSON:
+# each card is a role="article" block with the event's link and its text (date, title, place). Only the
+# event id is taken from it; the event itself (date, place and its map point) comes from the event's
+# public page, read signed out from GitHub's servers like the Pages' events. Kept only when that point lies
+# within the radius: the search also lists Kraków, Rzeszów, trips and online talks.
+
+SEARCH_CARD_RE = re.compile(r'role="article"')
+
+
+def parse_search_cards(html: str) -> list[dict]:
+    """The event cards of a rendered search page, in page order, each once: id and the card's text lines."""
+    out: dict[str, dict] = {}
+    for chunk in SEARCH_CARD_RE.split(html)[1:]:
+        m = re.search(r"facebook\.com/events/(\d{8,})|href=\"/events/(\d{8,})", chunk)
+        if not m:
+            continue
+        eid = m.group(1) or m.group(2)
+        if eid in out:
+            continue
+        body = re.sub(r"<[^>]*$", "", chunk[chunk.find(">") + 1:60000])  # the next card's tag, cut in half
+        text = htmllib.unescape(re.sub(r"<[^>]+>", "\n", body))
+        lines = [ln.strip() for ln in text.split("\n") if len(ln.strip()) > 1][:6]
+        out[eid] = {"id": eid, "lines": lines}
+    return list(out.values())
+
+
+ONLINE_RE = re.compile(r"(?i)\b(online event|wydarzenie online)\b")
+
+
+class FacebookSearchSource(FacebookPagesSource):
+    """Events found by Facebook's event search (`url`), kept when their own page places them within the radius.
+
+    Options: `skip_hosts`: organisers whose events are left out (trainings for therapists…); `skip_titles`: a
+    regular expression for titles left out ("szkolenie", "kurs …")."""
+
+    type = "facebook_search"
+    DETAILS_PER_BUILD = 90  # with the Pages' reads: the search brings many new events, read over a few builds
+
+    def fetch(self):
+        from ..geo import distance_from_tarnow
+
+        self._streak = 0
+        self._page_of = {}
+        try:
+            html = http.get(self.cfg.url).text
+        except Exception as e:
+            log.info("%s: the search page not read: %s", self.cfg.id, e)
+            return
+        cards = parse_search_cards(html)
+        if not cards:
+            log.info("%s: no event cards in the search page (signed out, or the page changed)", self.cfg.id)
+        skip_hosts = {h.lower() for h in self.cfg.options.get("skip_hosts") or []}
+        skip_titles = re.compile(self.cfg.options["skip_titles"], re.I) if self.cfg.options.get("skip_titles") else None
+        kept = far = 0
+        for card in cards:
+            if ONLINE_RE.search(" / ".join(card["lines"])):
+                continue
+            data = self._details(card["id"])
+            if not data or data.get("online") or data.get("cancelled"):
+                continue
+            if data.get("lat") is None or data.get("lon") is None \
+                    or distance_from_tarnow(float(data["lat"]), float(data["lon"])) > self.settings.radius_km:
+                far += 1  # no map point, or beyond the radius: not shown (the place cannot be checked)
+                continue
+            hosts = {(h.get("name") or "").lower() for h in data.get("hosts") or []}
+            if hosts & skip_hosts or (skip_titles and skip_titles.search(data.get("title") or "")):
+                continue
+            ev = self._event(card["id"], data)
+            if ev:
+                ev.title = unicodedata.normalize("NFKC", ev.title)
+                kept += 1
+                yield ev
+        log.info("%s: %d cards, %d events kept, %d outside the radius or without a place",
+                 self.cfg.id, len(cards), kept, far)
+
+    def venue_kind(self, ev):
+        return None, False
