@@ -11,9 +11,12 @@ import sys
 from datetime import datetime
 from urllib.request import Request, urlopen
 
+from tarnow_events import archive, promo
 from tarnow_events.config import Settings, load_sources
+from tarnow_events.geo import Geocoder
 from tarnow_events.models import Event, SourceRef
-from tarnow_events.pipeline import write_outputs
+from tarnow_events.pipeline import locate, write_outputs
+from tarnow_events.venues import assign_venues
 
 LIVE = sys.argv[1] if len(sys.argv) > 1 else "https://tarnow-wydarzenia.pl"
 
@@ -36,8 +39,24 @@ def main() -> None:
     stats = get("status.json").get("sources", {})
     configs = [c for c in load_sources(settings.sources_file) if c.enabled]
     settings.out_dir.mkdir(parents=True, exist_ok=True)
-    write_outputs(settings, events, configs, stats)
-    print(f"{len(events)} events from {LIVE} → {settings.out_dir}")
+    # The owner's promotion form (TE_PROMO_CSV), its links resolved against the live site's page archive; places
+    # from the geocoder's cache only. Without the secret: no promotions.
+    promos = []
+    if settings.promo_csv:
+        arch_file = settings.cache_dir / "preview-archive.json.gz"
+        arch_file.write_bytes(urlopen(Request(f"{LIVE}/{archive.FILE}", headers={"User-Agent": "Mozilla/5.0 (tarnow-wydarzenia preview)"})).read())
+        cfgs = {c.id: c for c in configs}
+        geo = Geocoder(settings.cache_dir, online=False)
+
+        def relocate(e: Event) -> float | None:
+            dist = locate(e, cfgs[e.source.source_id], geo, settings.radius_km) if e.source.source_id in cfgs else None
+            assign_venues([e])
+            return dist
+
+        promos = promo.load(settings, archive.load(arch_file), events, datetime.now().date())
+        promo.apply_fixes(promos, events, relocate, settings.radius_km)
+    write_outputs(settings, events, configs, stats, promos)
+    print(f"{len(events)} events, {len(promos)} promotion rows from {LIVE} → {settings.out_dir}")
 
 
 if __name__ == "__main__":

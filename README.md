@@ -137,6 +137,9 @@ sources.yaml ─► adaptery ─► normalizacja ─► geokodowanie + filtr 50 
                 facebook ◄── linki fb.com/events znalezione w innych źródłach
 ```
 
+Własne wydarzenia i promocje (baner nad listą, z poprawkami wydarzenia) dodaje właściciel przez dwa
+prywatne formularze Google: [docs/formularze/README.md](docs/formularze/README.md).
+
 | Adapter (`type`) | Do czego | AI |
 |---|---|---|
 | `ics` | strony publikujące iCal | nie |

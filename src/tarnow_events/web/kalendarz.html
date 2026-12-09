@@ -34,7 +34,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=add,all_inclusive,arrow_forward,bedtime,brightness_auto,calendar_add_on,calendar_month,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,download,east,event,event_available,event_busy,event_upcoming,expand_more,festival,forest,forum,hiking,history,hourglass_bottom,light_mode,link,local_activity,location_city,location_on,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,radar,redeem,schedule,search,sports_soccer,theater_comedy,today,visibility,weekend,west,zoom_in,zoom_out&amp;display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=add,all_inclusive,arrow_forward,bedtime,brightness_auto,calendar_add_on,calendar_month,campaign,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,download,east,event,event_available,event_busy,event_upcoming,expand_more,festival,forest,forum,hiking,history,hourglass_bottom,light_mode,link,local_activity,location_city,location_on,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,pause,play_arrow,radar,redeem,schedule,search,sports_soccer,theater_comedy,today,visibility,weekend,west,zoom_in,zoom_out&amp;display=block">
 <style>
 /* ============================================================
    Variant C - "Plakat". Ink-on-paper neutrals + 11 category hues.
@@ -862,6 +862,95 @@ dialog.lb.multi .lb-arrow{display:grid}
   .mwrap{margin:0 8px 8px;border-radius:18px}
   .mcard{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:55%}
 }
+/* ================= promoted events: one banner above the list (promo.py → CAL.promo) ================= */
+.promo a{text-decoration:none}
+.p-tag{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px 0 8px;border-radius:8px;font:650 12px/1 var(--font);letter-spacing:.4px}
+.p-tag .ms{font-size:16px}
+.p-title{margin:0;font:850 56px/.95 var(--font);font-stretch:72%;letter-spacing:-.4px;text-transform:uppercase;text-wrap:balance;overflow-wrap:anywhere}
+.p-meta{display:flex;flex-wrap:wrap;gap:4px 16px;font:550 14px/1.3 var(--font)}
+.p-meta>span{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.p-meta .tx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p-meta .ms{font-size:18px}
+.p-text{margin:0;font-size:15px;line-height:1.5;max-width:60ch;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.p-cta{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.p-x{position:absolute;top:12px;right:12px;z-index:5;width:36px;height:36px;border-radius:18px;border:0;display:grid;place-items:center;cursor:pointer}
+.p-x .ms{font-size:20px}
+/* one stacked grid cell per promotion: the banner keeps the tallest one's height and never jumps */
+.pa{position:relative;display:grid;overflow:hidden;border-radius:28px;background:#141210;color:#fff;margin:6px 0 10px;
+  box-shadow:var(--shadow-1);touch-action:pan-y}
+.pa .ps{grid-area:1/1;position:relative;isolation:isolate;overflow:hidden;display:flex;min-height:360px;
+  opacity:0;visibility:hidden;transition:opacity .6s var(--ease),visibility 0s linear .6s}
+.pa .ps.on{opacity:1;visibility:visible;transition:opacity .6s var(--ease)}
+.pa .slide{position:absolute;inset:0;opacity:0;transition:opacity .9s var(--ease);z-index:-1}
+.pa .slide.on{opacity:1}
+.pa .bg{position:absolute;inset:-60px;background:center/cover;filter:blur(40px) saturate(1.35) brightness(.5)}
+.pa .pic{position:absolute;top:28px;bottom:28px;right:32px;width:44%;display:flex;align-items:center;justify-content:flex-end}
+.pa .pic img{max-width:100%;max-height:100%;border-radius:16px;box-shadow:0 18px 50px rgb(0 0 0 / .55);
+  transform:scale(.97);transition:transform 6s linear}
+.pa .ps.on .slide.on .pic img{transform:scale(1)}
+.pa .txt{position:relative;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding:32px 36px 64px;width:56%;
+  background:linear-gradient(90deg,rgb(0 0 0 / .45),transparent);transition:transform .6s var(--ease)}
+.pa .ps:not(.on) .txt{transform:translateX(calc(var(--dir,1) * 28px))}
+.pa .ps.out .txt{transform:translateX(calc(var(--dir,1) * -28px))}
+.pa .tags{display:flex;gap:6px;flex-wrap:wrap}
+.pa .t-promo{background:rgb(255 255 255 / .16);color:#fff;backdrop-filter:blur(8px)}
+.pa .t-cat{background:var(--ka);color:var(--koa)}
+.pa .p-text{color:rgb(255 255 255 / .88)}
+.pa .b1{background:#fff;color:#1c1b1a;border:0}
+.pa .b2{border-color:rgb(255 255 255 / .55);color:#fff}
+.pa .p-x{background:rgb(0 0 0 / .35);color:#fff;backdrop-filter:blur(8px)}
+.pa .nav-a{position:absolute;inset:0;z-index:0}
+.pa :is(a,button):focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* no picture: the category's colour block, like a card without a poster */
+.pa .ps.nopic{background:var(--k);color:var(--ko)}
+.pa .ps.nopic .txt{width:100%;background:none}
+.pa .ps.nopic :is(.t-promo,.p-text){color:var(--ko)}
+.pa .ps.nopic .t-promo{background:color-mix(in srgb,var(--ko) 14%,transparent)}
+.pa .ps.nopic .b1{background:var(--ko);color:var(--k)}
+.pa .ps.nopic .b2{border-color:color-mix(in srgb,var(--ko) 55%,transparent);color:var(--ko)}
+/* controls: ‹ dots › pause; the dots step through promotions (or, with one promotion, its pictures) */
+.p-ctl{position:absolute;left:36px;bottom:18px;z-index:4;display:flex;align-items:center;gap:4px;color:#fff}
+.p-ctl .pn{width:32px;height:32px;border-radius:16px;border:0;padding:0;display:grid;place-items:center;color:inherit;cursor:pointer;
+  background:rgb(255 255 255 / .14);backdrop-filter:blur(8px)}
+.p-ctl .pn .ms{font-size:20px}
+.p-ctl .pp{background:transparent;margin-left:2px}
+.p-dots{display:flex;align-items:center;gap:6px;padding:0 8px}
+.p-dots button{position:relative;width:8px;height:8px;border-radius:4px;border:0;padding:0;background:currentColor;opacity:.4;cursor:pointer;
+  transition:width .3s var(--ease),opacity .3s}
+.p-dots button::after{content:"";position:absolute;inset:-12px -4px}   /* a bigger tap target than the dot */
+.p-dots button.on{width:22px;opacity:1}
+/* the promoted events' own cards in the list */
+.card.is-promo{box-shadow:0 0 0 2px var(--ka),var(--shadow-1)}
+.card.is-promo .media::after{content:"Promowane";position:absolute;top:10px;right:10px;z-index:2;padding:4px 8px;border-radius:8px;
+  background:#fff;color:#1c1b1a;font:700 11px/1 var(--font);letter-spacing:.4px}
+@media (prefers-reduced-motion:reduce){.pa .ps,.pa .ps.on,.pa .slide,.pa .txt,.pa .pic img{transition:none}}
+/* phones: kompakt, picture left, text right, ~190 px; switching by swipe or the dots */
+@media (max-width:760px){
+  .pa{margin:2px 0 14px;border-radius:20px}
+  .pa .ps{min-height:0;padding:12px}
+  .pa :is(.t-cat,.p-text,.b1 .w,.b2 .lbl),.p-ctl .pn{display:none}
+  .pa .p-tag{height:22px;font-size:11px;padding:0 8px 0 6px}
+  .pa .p-tag .ms{font-size:14px}
+  .pa .p-title{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2;padding-bottom:1px;font-size:26px}
+  .pa .p-meta{flex-direction:column;gap:3px;font-size:12.5px;font-weight:500}
+  .pa .p-meta>span{max-width:100%}
+  .pa .p-meta .ms{font-size:15px}
+  .pa .p-cta{gap:6px;margin-top:2px}
+  .pa .p-cta .btn{height:34px;padding:0 14px;font-size:13px;gap:6px}
+  .pa .p-cta .b2{width:34px;padding:0;justify-content:center}
+  .pa .p-x{top:8px;right:8px;width:30px;height:30px}
+  .pa .p-x .ms{font-size:18px}
+  .pa .pic{top:12px;bottom:12px;left:12px;right:auto;width:112px;justify-content:center}
+  .pa .pic img{border-radius:12px;box-shadow:0 6px 18px rgb(0 0 0 / .45)}
+  .pa .txt{width:auto;flex:1;min-width:0;margin-left:126px;padding:2px 28px 0 0;gap:7px;background:none;min-height:152px;justify-content:center}
+  .pa .ps.nopic .txt{margin-left:0;padding:2px 34px 14px 4px}
+  .pa .ps:not(.on) .txt{transform:translateX(calc(var(--dir,1) * 16px))}
+  .pa .ps.out .txt{transform:translateX(calc(var(--dir,1) * -16px))}
+  .p-ctl{left:12px;width:112px;bottom:3px;justify-content:center}
+  .p-dots{gap:5px;padding:0}
+  .p-dots button{width:6px;height:6px}
+  .p-dots button.on{width:16px}
+}
 </style>
 <script>document.documentElement.classList.add("js")</script>
 </head>
@@ -1150,7 +1239,7 @@ function cardHTML(e, k, i) {
   const big = e.multi ? `<span class="rng">${esc(rangeLabel(e.sk, e.ek))}</span>`
     : e.ad ? (k === todayKey() ? "Dziś" : `<span class="rng">Cały dzień</span>`) : hm(e.smin);
   const rel = k === T ? relHTML(e) : "";
-  return `<button class="card sl stag ${poster ? "poster" : "txt"}${e.v ? " vn" : ""}${e.x ? " x" : ""}${k === T && isPast(e) ? " past" : ""}" data-id="${esc(e.id)}" style="${catVars(e.cat)};--i:${Math.min(i, 14)}">
+  return `<button class="card sl stag ${poster ? "poster" : "txt"}${e.v ? " vn" : ""}${e.x ? " x" : ""}${PROMO_IDS.has(e.id) ? " is-promo" : ""}${k === T && isPast(e) ? " past" : ""}" data-id="${esc(e.id)}" style="${catVars(e.cat)};--i:${Math.min(i, 14)}">
     <div class="media">
       ${poster ? `<img src="${esc(e.img)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ""}
       <span class="ms glyph" aria-hidden="true">${ICONS[e.cat]}</span>
@@ -2402,6 +2491,127 @@ mapDlg.addEventListener("click", ev => {
   if (act === "mapclose") closeMap(); else if (act === "cardclose") closePlace();
 });
 
+// ================= promoted events (promo.py → CAL.promo) =================
+// One banner above the list: every promotion live today (the visitor's date), in CAL.promo's order. It switches
+// on its own and by hand (‹ › and dots, swipe, ← →); switching by hand stops the rotation for this page view.
+// ✕ closes all of them until the browser is closed: a cookie without an expiry date (sessionStorage would bring
+// the banner back in every new tab).
+const PROMO_CLOSED = "twc-promo-closed";
+const PROMOS = (CAL.promo || []).filter(p => {
+  const e = BY_ID.get(p.id), T = todayKey();
+  return e && !e.x && p.from <= T && T <= p.to && Date.now() < e.eMs;
+});
+const PROMO_IDS = new Set(PROMOS.map(p => p.id));
+const httpUrl = u => /^https?:\/\//i.test(u || "") ? u : "";
+function promoWhen(e) {
+  if (e.multi) return rangeLabel(e.sk, e.ek);
+  return `${DOW[dow(e.sk)]} ${dayNum(e.sk)} ${MONTHS_GEN[mon(e.sk)]}` + (e.ad ? "" : ` · ${hm(e.smin)}`);
+}
+function promoSlide(p, k, n) {
+  const e = BY_ID.get(p.id), cat = e.c0[0] || e.cat;
+  const pics = [e.img, ...(e.im || [])].filter(httpUrl).slice(0, 5);
+  const tk = httpUrl(e.tk), url = eventUrl(e);
+  return `<div class="ps${k ? "" : " on"}${pics.length ? "" : " nopic"}" style="${catVars(cat)}" role="group" aria-roledescription="slajd" aria-label="${k + 1} z ${n}"${k ? ' aria-hidden="true" inert' : ""}>
+    ${pics.map((s, i) => `<div class="slide${i ? "" : " on"}"><div class="bg" style="background-image:url('${esc(s)}')"></div>
+      <div class="pic"><img src="${esc(s)}" alt="" referrerpolicy="no-referrer"></div></div>`).join("")}
+    ${pics.length ? `<a class="nav-a" href="${esc(url)}" data-id="${esc(e.id)}" aria-hidden="true" tabindex="-1"></a>` : ""}
+    <div class="txt">
+      <div class="tags"><span class="p-tag t-promo"><span class="ms f">campaign</span>Promowane</span>
+        <span class="p-tag t-cat"><span class="ms f">${ICONS[cat]}</span>${esc(SHORT[cat])}</span></div>
+      <h3 class="p-title">${esc(p.t || e.t)}</h3>
+      <div class="p-meta"><span><span class="ms">event</span><span class="tx">${esc(promoWhen(e))}</span></span>
+        ${e.loc ? `<span><span class="ms">location_on</span><span class="tx">${esc(e.loc)}</span></span>` : ""}</div>
+      ${p.d ? `<p class="p-text">${esc(p.d)}</p>` : ""}
+      <div class="p-cta"><a class="btn b1" href="${esc(url)}" data-id="${esc(e.id)}"><span class="ms">arrow_forward</span><span>Zobacz<span class="w"> wydarzenie</span></span></a>
+        ${tk ? `<a class="btn b2" href="${esc(tk)}" target="_blank" rel="noopener nofollow" aria-label="Kup bilet"><span class="ms">confirmation_number</span><span class="lbl">Kup bilet</span></a>` : ""}</div>
+    </div></div>`;
+}
+function mountPromo() {
+  if (!PROMOS.length || document.cookie.split("; ").includes(PROMO_CLOSED + "=1")) return;
+  const head = document.querySelector("main .head");
+  if (!head || document.querySelector("section.promo")) return;
+  const multi = PROMOS.length > 1;
+  const picsOf = p => { const e = BY_ID.get(p.id); return [e.img, ...(e.im || [])].filter(httpUrl).slice(0, 5).length; };
+  const units = multi ? PROMOS.length : picsOf(PROMOS[0]);  // what the dots, arrows and swipe step through
+  const what = multi ? "Wydarzenie" : "Zdjęcie";
+  const ctl = units < 2 ? "" : `<div class="p-ctl">
+    <button class="pn" data-d="-1" aria-label="Poprzednie"><span class="ms">chevron_left</span></button>
+    <div class="p-dots">${Array.from({length: units}, (_, i) => `<button data-i="${i}" aria-label="${what} ${i + 1} z ${units}"${i ? "" : ' class="on" aria-current="true"'}></button>`).join("")}</div>
+    <button class="pn" data-d="1" aria-label="Następne"><span class="ms">chevron_right</span></button>
+    <button class="pn pp" aria-label="Wstrzymaj"><span class="ms">pause</span></button></div>`;
+  head.insertAdjacentHTML("beforebegin", `<section class="promo pa" aria-roledescription="karuzela" aria-label="Promowane wydarzenia">
+    ${PROMOS.map((p, k) => promoSlide(p, k, PROMOS.length)).join("")}${ctl}
+    <button class="p-x" aria-label="Zamknij promowane wydarzenia"><span class="ms">close</span></button></section>`);
+  const sec = head.previousElementSibling;
+  const ps = [...sec.querySelectorAll(".ps")], dots = [...sec.querySelectorAll(".p-dots button")], pp = sec.querySelector(".pp");
+  let cur = 0, pic = 0, auto = !reduced(), timer = 0, visible = true;
+  function paint(dir) {
+    sec.style.setProperty("--dir", dir);
+    ps.forEach((el, k) => {
+      const on = k === cur, was = el.classList.contains("on");
+      el.classList.toggle("out", was && !on);
+      el.classList.toggle("on", on);
+      el.inert = !on;
+      on ? el.removeAttribute("aria-hidden") : el.setAttribute("aria-hidden", "true");
+      if (on) el.querySelectorAll(".slide").forEach((s, i) => s.classList.toggle("on", i === pic));
+    });
+    setTimeout(() => ps.forEach(el => el.classList.remove("out")), 650);
+    const u = multi ? cur : pic;
+    dots.forEach((d, i) => { d.classList.toggle("on", i === u); i === u ? d.setAttribute("aria-current", "true") : d.removeAttribute("aria-current"); });
+  }
+  function go(u, dir) {
+    if (multi) { cur = (u + PROMOS.length) % PROMOS.length; pic = 0; } else pic = (u + units) % units;
+    paint(dir); schedule();
+  }
+  const step = d => go((multi ? cur : pic) + d, d);
+  // waits while the pointer is over the banner, the tab is hidden or the banner is scrolled away
+  const held = () => sec.matches(":hover") || document.hidden || !visible;
+  function schedule() {
+    clearTimeout(timer);
+    if (!auto || units < 2) return;
+    const n = picsOf(PROMOS[cur]);
+    // One promotion: a picture every 5 s. Several: a promotion's pictures every 4.5 s, the next promotion after all
+    // of them but never sooner than 7 s, so its title can be read.
+    const last = !multi || pic >= n - 1;
+    const wait = !multi ? 5000 : last ? Math.max(7000 - Math.max(n - 1, 0) * 4500, 4500) : 4500;
+    timer = setTimeout(function tick() {
+      if (held()) { timer = setTimeout(tick, 1000); return; }
+      if (multi && !last) { pic++; paint(1); schedule(); } else step(1);
+    }, wait);
+  }
+  function setAuto(on) {
+    auto = on;
+    if (pp) { pp.firstElementChild.textContent = on ? "pause" : "play_arrow"; pp.setAttribute("aria-label", on ? "Wstrzymaj" : "Odtwórz"); }
+    schedule();
+  }
+  const manual = d => { setAuto(false); step(d); };
+  sec.addEventListener("click", ev => {
+    const b = ev.target.closest("button, a");
+    if (!b) return;
+    if (b.matches("a[data-id]") && !(ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || ev.button)) ev.preventDefault();  // the sheet, like a card
+    if (b.matches(".pn[data-d]")) manual(+b.dataset.d);
+    else if (b.matches(".p-dots button")) { setAuto(false); const i = +b.dataset.i, u = multi ? cur : pic; if (i !== u) go(i, i > u ? 1 : -1); }
+    else if (b === pp) setAuto(!auto);
+    else if (b.matches(".p-x")) { document.cookie = `${PROMO_CLOSED}=1; path=/; SameSite=Lax`; clearTimeout(timer); sec.remove(); }
+  });
+  sec.addEventListener("keydown", ev => {
+    if (units < 2 || !["ArrowLeft", "ArrowRight"].includes(ev.key)) return;
+    ev.preventDefault(); ev.stopPropagation();  // not the calendar's own ← → (previous / next day)
+    manual(ev.key === "ArrowRight" ? 1 : -1);
+  });
+  let x0 = null, y0 = 0;
+  sec.addEventListener("touchstart", ev => { const t = ev.touches[0]; x0 = t.clientX; y0 = t.clientY; }, {passive: true});
+  sec.addEventListener("touchend", ev => {
+    if (x0 === null) return;
+    const t = ev.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    x0 = null;
+    if (units > 1 && Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) manual(dx < 0 ? 1 : -1);
+  }, {passive: true});
+  if ("IntersectionObserver" in window) new IntersectionObserver(([en]) => { visible = en.isIntersecting; }).observe(sec);
+  if (pp && !auto) setAuto(false);
+  schedule();
+}
+
 // ================= boot =================
 try {
   document.fonts.load('20px "Material Symbols Rounded"', "search").then(f => { if (f.length) document.documentElement.classList.add("icons"); });
@@ -2421,6 +2631,7 @@ applyTheme();
   if (!HASH[state.view]) state.view = "day";
   renderChips(true);
   render();
+  mountPromo();
   if (openId) { suppressHash = true; openEvent(openId, true); suppressHash = false; }
 }
 </script>
