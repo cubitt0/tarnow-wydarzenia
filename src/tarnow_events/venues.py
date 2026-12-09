@@ -128,6 +128,12 @@ VENUES: tuple[Venue, ...] = (
     Venue("dom-ksiazkow", "Dom Książków – modernistyczna willa", "Dom Książków", "ul. Chopina 16, Tarnów", 50.01406, 20.97949,
           names=r"\b(dom(u|em)?|will\w*) ksiazkow\b|\bksiazkow\w*\b.{0,3}\bwill", streets=(("chopina", "16"),),
           credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
+    # Siedziba Tarnowskiego Centrum Kultury, najstarsza kamienica przy Rynku: Galeria TCK, Piwnice TCK, kawiarnia
+    # Leliwa. TCK prowadzi też Kino Marzenie i DK Westerplatte (wyżej, więc ich adresy wygrywają), dlatego sama nazwa
+    # TCK liczy się tylko bez innego adresu; galeria i piwnice TCK – zawsze.
+    Venue("galeria-tck", "Galeria TCK – Tarnowskie Centrum Kultury", "Galeria TCK", "Rynek 5, Tarnów", 50.01215, 20.98768,
+          names=r"\b(galeri\w*|piwnic\w*) (tck|tarnowskiego centrum kultury)\b|^(tarnow )?(tck|tarnowskie centrum kultury)( tarnow)?$",
+          streets=(("rynek", "5"),), credit="Aktron, Wikimedia Commons, CC BY-SA 3.0"),
 )
 BY_KEY = {v.key: v for v in VENUES}
 

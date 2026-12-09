@@ -55,6 +55,13 @@ def ev(loc, town="Tarnów", lat=None, lon=None, address=None):
     ("Muzeum Ziemi Tarnowskiej, Rynek 3, Tarnów", "muzeum-ziemi"),
     ("Muzeum Ziemi Tarnowskiej – siedziba, Tarnów", "muzeum-ziemi"),
     ("Siedziba Muzeum Okręgowego, Tarnów", "muzeum-ziemi"),
+    ("Galeria TCK, Rynek 5, Tarnów", "galeria-tck"),
+    ("Piwnice TCK, Tarnów", "galeria-tck"),
+    ("Tarnowskie Centrum Kultury, Rynek 5, Tarnów", "galeria-tck"),
+    ("Tarnowskie Centrum Kultury, Tarnów", "galeria-tck"),
+    ("Galeria Tarnowskiego Centrum Kultury, Tarnów", "galeria-tck"),
+    ("Tarnowskie Centrum Kultury – Kino Marzenie, ul. Staszica 4, Tarnów", "kino-marzenie"),
+    ("Dom Kultury Westerplatte (Tarnowskie Centrum Kultury), ul. Westerplatte 8a, Tarnów", "odk-westerplatte"),
     ("Park Sanguszków, Tarnów", "park-sanguszkow"),
     ("Pałac Sanguszków, ul. Sanguszków 28, Tarnów", "park-sanguszkow"),
     ("BWA w Pałacyku Strzeleckim, ul. Słowackiego 1, Tarnów", "bwa"),    # at the edge of the park: the gallery
@@ -90,6 +97,8 @@ def test_venue_by_name_or_exact_address(loc, key):
     ("Galeria Bema20, ul. Bema 20, Tarnów", "Tarnów"),                   # a gallery on Bem street, not the mausoleum
     ("Muzeum Ziemi Tarnowskiej, Tarnów", "Tarnów"),                      # the museum, but which of its buildings?
     ("Pasaż Odkryć, Rynek 4, Tarnów", "Tarnów"),                         # another house on the square
+    ("Tarnowskie Centrum Kultury, ul. Szeroka 3, Tarnów", "Tarnów"),     # a TCK event at another address
+    ("Stary Sącz - miasteczko z klimatem, Rynek 5, Stary Sącz", "Stary Sącz"),
     ("Najmniejsza Scena Świata, Rynek 9/5, Tarnów", "Tarnów"),
     ("Muzeum Diecezjalne, Pl. Katedralny 6, Tarnów", "Tarnów"),          # beside the cathedral, not in it
     ("Galeria Sztuki Miejskiego Ośrodka w Dębicy, Akademicka 8, Dębica", "Dębica"),
