@@ -1217,7 +1217,7 @@ function relHTML(e) {
   const now = Date.now();
   if (e.ad) return "";
   if (now >= e.sMs && now < e.eMs) return `<span class="rel now">teraz</span>`;
-  if (now >= e.eMs) return `<span class="rel">minęło</span>`;
+  if (now >= e.eMs) return `<span class="rel">zakończone</span>`;
   const m = Math.round((e.sMs - now) / 6e4);
   if (m < 60) return `<span class="rel">za ${m} min</span>`;
   if (m < 6 * 60) return `<span class="rel">za ${Math.round(m / 60)} h</span>`;

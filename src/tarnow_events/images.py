@@ -438,12 +438,16 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             if not readable(page) or page in todo:
                 continue
             entry = cache.get(page)
-            # Entries from before text hints were read have no "h": their pages get one more look.
+            # Entries from before text hints were read have no "h": their pages get one more look. A page read with
+            # no picture is read again daily while its event is to come (tarnow.pl adds an article's graphic
+            # later, 12.12.2026); not on the tablet's list, which stays short.
             if entry is None or now - entry["t"] > TTL or (need_tk and "k" not in entry) \
                     or (need_text and "h" not in entry and linked[page] == 1) \
                     or (need_place and "p" not in entry and linked[page] == 1) \
                     or (need_img and entry.get("pv", 1) < PAGE_VERSION  # read before page_image() improved,
-                        and (not entry.get("i") or logo_like(entry["i"], declared=True) or is_logo(page, entry["i"]))):  # with no picture
+                        and (not entry.get("i") or logo_like(entry["i"], declared=True) or is_logo(page, entry["i"]))) \
+                    or (need_img and not entry.get("i") and not entry.get("g") and now - entry["t"] > CHECK_EVERY
+                        and ev.start.timestamp() > now and not http._on_proxied_host(page)):
                 if len(todo) < max_fetches:
                     todo.append(page)
             elif need_img and entry.get("i") and entry.get("pv", 1) < UPGRADED_IN \

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import calendar
 import hashlib
 import json
 import logging
@@ -39,6 +40,17 @@ DATE_HINT = re.compile(
 
 ARTICLE_DAYS = 45
 LOGO_REPEATS = 3
+
+
+def is_report(ev, published: float | None) -> bool:
+    """The article came out after the event: a one-day event, over an hour after its start (after midday for one
+    without an hour); one running several days, after its end (an exhibition still open is news to come)."""
+    if not published:
+        return False
+    start = ev.start.timestamp()
+    if ev.end and ev.end.date() > ev.start.date():
+        return published > ev.end.timestamp()
+    return published > start + (12 * 3600 if ev.all_day else 3600)
 
 
 class RssSource(Source):
@@ -91,6 +103,12 @@ class RssSource(Source):
         fresh: list[tuple[str, str]] = []  # (item key, text) never sent to the AI
         skipped = 0
         articles = self._remember_articles(feed, ai.cache_dir)
+        # When each article came out: the feed's date, else when a build first saw it (articles kept longer).
+        self._published = {a[1]: a[3] for a in articles}
+        for entry in feed.entries:
+            when = entry.get("published_parsed") or entry.get("updated_parsed")
+            if entry.get("link") and when:
+                self._published[entry["link"]] = calendar.timegm(when)
         only = re.compile(opts["only_titles"]) if opts.get("only_titles") else None
         for entry in feed.entries[: int(opts.get("max_items", 40))]:
             if is_junk(entry.get("title") or ""):
@@ -168,6 +186,7 @@ class RssSource(Source):
                 continue
             seen.add(ident)
             url = self._article_url(item, articles)
+            article = url
             url = self._own_page(item, url) or url
             ev = self.make_event(
                 title=item.get("title"),
@@ -182,6 +201,11 @@ class RssSource(Source):
                 price=item.get("price"),
                 categories=[item.get("category")] if item.get("category") else None,
             )
+            if ev and is_report(ev, self._published.get(article or "")):
+                # An article about an event that had already happened ("zapalono świece [zdjęcia]"): the site
+                # tells of events to come (user, 12.12.2026); the event itself comes from its organiser.
+                log.info("%s: %s: the article came out after the event, a report: left out", self.cfg.id, ev.title)
+                continue
             if ev:
                 yield ev
 

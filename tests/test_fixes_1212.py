@@ -1,0 +1,33 @@
+"""News reports after the event, and Facebook events with several cover pictures."""
+
+import json
+from datetime import datetime
+from types import SimpleNamespace
+
+from tarnow_events.models import TZ
+from tarnow_events.sources.facebook import parse_event_page
+from tarnow_events.sources.rss import is_report
+
+
+def ts(*a):
+    return datetime(*a, tzinfo=TZ).timestamp()
+
+
+def test_article_after_the_event_is_a_report():
+    day = SimpleNamespace(start=datetime(2026, 12, 9, tzinfo=TZ), end=None, all_day=True)
+    assert is_report(day, ts(2026, 12, 9, 19, 13))       # "zapalono świece [zdjęcia]", that evening
+    assert not is_report(day, ts(2026, 12, 8, 10, 0))    # announced the day before
+    evening = SimpleNamespace(start=datetime(2026, 12, 9, 18, tzinfo=TZ), end=None, all_day=False)
+    assert not is_report(evening, ts(2026, 12, 9, 12, 0)) and is_report(evening, ts(2026, 12, 9, 20, 0))
+    show = SimpleNamespace(start=datetime(2026, 11, 1, tzinfo=TZ), end=datetime(2026, 12, 30, tzinfo=TZ), all_day=True)
+    assert not is_report(show, ts(2026, 12, 9, 12, 0))   # an exhibition still open: news to come
+    assert not is_report(day, None)
+
+
+def test_several_cover_pictures():
+    node = {"id": "1522285656478287", "name": "Dzień Otwarty", "start_timestamp": 1797066000,
+            "cover_media_renderer": {"__typename": "EventMultiCoverMediaRenderer", "cover_media": [
+                {"__typename": "Photo", "full_image": {"uri": "https://scontent.xx.fbcdn.net/v/box.jpg", "height": 1920}}]}}
+    html = f'<script type="application/json">{json.dumps({"data": {"event": node}})}</script>'
+    data = parse_event_page(html, "1522285656478287")
+    assert data and data["image"] == "https://scontent.xx.fbcdn.net/v/box.jpg"

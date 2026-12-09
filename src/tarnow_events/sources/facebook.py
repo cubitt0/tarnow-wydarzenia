@@ -114,6 +114,12 @@ def parse_event_page(html: str, event_id: str) -> dict | None:
     if isinstance(renderer, dict):
         photo = (renderer.get("cover_photo") or {}).get("photo") or {}
         cover = (photo.get("full_image") or {}).get("uri")
+        # An event with several cover pictures (EventMultiCoverMediaRenderer): the first photo of the list.
+        for media in renderer.get("cover_media") or []:
+            if cover:
+                break
+            if isinstance(media, dict) and media.get("__typename") == "Photo":
+                cover = (media.get("full_image") or {}).get("uri")
 
     hosts: list[dict] = []
     for h in (first("event_hosts_that_can_view_guestlist") or []) + \
@@ -433,8 +439,11 @@ class FacebookPagesSource(FacebookSource):
         rec = self._store.get(event_id)
         # Signed in only for the age-restricted clubs' Pages; the event search's events are read signed out.
         signed_in = bool(self.cfg.options.get("proxy_login")) and self.type == FacebookPagesSource.type
+        # A signed-in page that gave nothing (the account's cookie choice was asked, 9.12.2026) is asked for again
+        # after 6 hours, not two days: the club's event may be over by then.
+        miss_days = 0.25 if signed_in else self.MISS_DAYS
         if rec and (signed_in and rec["data"]
-                    or now - rec["t"] < 86400 * (self.DETAILS_DAYS if rec["data"] else self.MISS_DAYS)):
+                    or now - rec["t"] < 86400 * (self.DETAILS_DAYS if rec["data"] else miss_days)):
             return rec["data"]
         # The search counts its own reads: it must not use up the Pages' budget, nor they its.
         if self._reads_count() >= self.DETAILS_PER_BUILD or self._streak >= 5:
