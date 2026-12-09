@@ -439,9 +439,10 @@ class FacebookPagesSource(FacebookSource):
         rec = self._store.get(event_id)
         # Signed in only for the age-restricted clubs' Pages; the event search's events are read signed out.
         signed_in = bool(self.cfg.options.get("proxy_login")) and self.type == FacebookPagesSource.type
-        # A signed-in page that gave nothing (the account's cookie choice was asked, 9.12.2026) is asked for again
-        # after 6 hours, not two days: the club's event may be over by then.
-        miss_days = 0.25 if signed_in else self.MISS_DAYS
+        # A signed-in page that gave nothing (the account's cookie choice was asked, 9.12.2026) is asked for again at
+        # the next build, not in two days (the club's event may be over by then): the tablet itself opens a page
+        # at most about once a day, so Facebook sees no more requests.
+        miss_days = 0 if signed_in else self.MISS_DAYS
         if rec and (signed_in and rec["data"]
                     or now - rec["t"] < 86400 * (self.DETAILS_DAYS if rec["data"] else miss_days)):
             return rec["data"]
