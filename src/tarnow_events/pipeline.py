@@ -16,7 +16,7 @@ from .ai import gemini
 from .describe import improve_descriptions
 from .categorize import TRIPS, categorize, is_junk, recategorize_unknown
 from .config import Settings, SourceConfig, load_sources
-from .dedup import deduplicate
+from .dedup import OWN_PRIORITY, deduplicate
 from .howto import APPS, app_icon, howto_html
 from .images import enrich_images, tidy_gallery
 from .mirror import mirror_pictures
@@ -145,14 +145,18 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     dropped = {"window": 0, "junk": 0, "no_location": 0, "too_far": 0}
     for ev in events:
         cfg = cfg_by_id[ev.source.source_id]
-        if is_junk(ev.title):
+        # The owner's own events (sources/private_sheet.py) are taken as written: no junk filter, no time or price
+        # guessed from the text, and never dropped for their place (a warning names them instead).
+        own = ev.priority >= OWN_PRIORITY
+        if not own and is_junk(ev.title):
             dropped["junk"] += 1
             continue
         if cfg.options.get("excerpt"):
             ev.description = mark_excerpt(ev.description)
         ev.town = correct_tarnow(canonical_town(ev.town), " ".join(p for p in (ev.location_name, ev.address) if p))
-        infer_time(ev)
-        drop_promo_price(ev)
+        if not own:
+            infer_time(ev)
+            drop_promo_price(ev)
         infer_free(ev)
         if (ev.end or ev.start) < lo or ev.start > hi:
             dropped["window"] += 1
@@ -168,10 +172,14 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
                 continue
             depart_from(ev, cfg.location)
         dist = locate(ev, cfg, geo, settings.radius_km)
-        if dist is None:
+        if own and (dist is None or dist > settings.radius_km):
+            log.warning("%s: „%s” (%s) – %s", cfg.id, ev.title, ev.start.date(),
+                        "nie udało się ustalić miejsca na mapie" if dist is None
+                        else f"miejsce {dist:.0f} km od Tarnowa, poza promieniem")
+        elif dist is None:
             dropped["no_location"] += 1
             continue
-        if dist > settings.radius_km:
+        elif dist > settings.radius_km:
             dropped["too_far"] += 1
             continue
         src = src_by_id.get(ev.source.source_id)
@@ -204,7 +212,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     relocated, gone = [e for e in merged if e.lat is None], set()
     for e in relocated:
         dist = locate(e, cfg_by_id[e.source.source_id], geo, settings.radius_km)
-        if dist is None or dist > settings.radius_km:
+        if (dist is None or dist > settings.radius_km) and e.priority < OWN_PRIORITY:  # own events stay (warned above)
             gone.add(id(e))
             dropped["no_location" if dist is None else "too_far"] += 1
     merged = [e for e in merged if id(e) not in gone]
@@ -229,16 +237,19 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
         recategorize_unknown(e)
     # The owner's promotion form (promo.py): its corrections go onto the events everywhere, after the AI and the
     # categories had their say, so neither overrides them. Links resolve through the page archive (read-only here).
-    arch_now = archive.load(settings.out_dir / archive.FILE, settings.cache_dir / archive.FILE)
-    promos = promo.load(settings, arch_now, merged, now.date())
-
     def relocate(e: Event) -> float | None:
         cfg = cfg_by_id.get(e.source.source_id) or SourceConfig(e.source.source_id, e.source.source_name, "", "")
         dist = locate(e, cfg, geo, settings.radius_km)
         assign_venues([e])
         return dist
 
-    promo.apply_fixes(promos, merged, relocate, settings.radius_km)
+    try:  # promotions must never break the build
+        arch_now = archive.load(settings.out_dir / archive.FILE, settings.cache_dir / archive.FILE)
+        promos = promo.load(settings, arch_now, merged, now.date())
+        promo.apply_fixes(promos, merged, relocate, settings.radius_km)
+    except Exception:  # noqa: BLE001
+        log.exception("promocje: pominięte w tej aktualizacji")
+        promos = []
     for p in promos:
         for line in p.changes:
             log.info("promocje: wiersz %d (%s): %s", p.row, p.path, line)
@@ -361,7 +372,10 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # The promotion form's pictures too: our copies (at least 800 px) replace the events' own.
     extra = {u: None for p in promos for u in p.fix.pictures}
     pic_stats = mirror_pictures(events, arch, out, settings.cache_dir, settings.public_base_url, extra=extra)
-    promo.apply_pictures(list(promos), events, extra)
+    try:  # promotions must never break the build
+        promo.apply_pictures(list(promos), events, extra)
+    except Exception:  # noqa: BLE001
+        log.exception("promocje: zdjęcia pominięte w tej aktualizacji")
 
     # Crawlable page per upcoming event, and for a year per past one (archive.py), sitemap.xml, robots.txt, 404.html.
     # A source that failed or listed nothing today proves nothing about its events having been removed.

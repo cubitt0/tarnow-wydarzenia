@@ -166,7 +166,7 @@ Sections are added with the **Add section** icon. Every `Date` question: include
 
 | # | Title | Type | Req. | Validation / settings | Help text (verbatim) |
 |---|---|---|---|---|---|
-| 4 | `Krótki tytuł na baner` | Short answer | no | Length → Maximum character count 40 | `Gdy tytuł wydarzenia jest za długi na baner. Do 26 znaków mieści się w całości na telefonie. Bez cudzysłowów, dat i „ZAPRASZAMY”. Puste = tytuł wydarzenia.` |
+| 4 | `Krótki tytuł na baner` | Short answer | no | Length → Maximum character count 40 | `Gdy tytuł wydarzenia jest za długi na baner. Do 20 znaków mieści się w całości na telefonie. Bez cudzysłowów, dat i „ZAPRASZAMY”. Puste = tytuł wydarzenia.` |
 | 5 | `Tekst na baner` | Paragraph | no | Length → Maximum character count 170 | `1–2 pełne zdania: co to jest i dlaczego warto przyjść. Bez daty i miejsca (baner pokazuje je sam), bez emoji, hasztagów i wielkich liter. Na telefonach niewidoczny. Puste = początek opisu wydarzenia.` |
 | 6 | `Kolejność` | Short answer | no | Number → Whole number | `Gdy trwa kilka promocji naraz: mniejsza liczba = wyświetlana wcześniej. Puste = 0.` |
 | 7 | `Wyłącz` | Checkboxes | no | one option: `Tak` | `Zaznacz, edytując tę odpowiedź, aby zdjąć baner od najbliższej aktualizacji. Poprawki wydarzenia zostają.` |
@@ -181,7 +181,7 @@ Sections are added with the **Add section** icon. Every `Date` question: include
 | 10 | `Opis` | Paragraph | no | — | `Pełny opis zamiast opisu ze źródła.` |
 | 11 | `Kategoria` | Dropdown | no | the 12 options of 1.3 | `Główna kategoria: decyduje o kolorze. Razem z dodatkowymi zastępuje kategorie wydarzenia.` |
 | 12 | `Dodatkowe kategorie` | Checkboxes | no | the 12 options of 1.3 | `Wydarzenie pojawi się też w tych kategoriach.` |
-| 13 | `Tytuł` | Short answer | no | Length → Maximum character count 120, error `Za długi tytuł` | `Nowy tytuł wydarzenia (wszędzie). Zmienia też adres strony wydarzenia.` |
+| 13 | `Tytuł` | Short answer | no | Length → Maximum character count 120, error `Za długi tytuł` | `Nowy tytuł wydarzenia (wszędzie). Adres strony wydarzenia zostaje.` |
 | 14 | `Data` | Date | no | — | `Nowa data rozpoczęcia. Godzina zostaje, jeśli jej nie zmienisz.` |
 | 15 | `Godzina` | Time | no | — | `Nowa godzina rozpoczęcia. Data zostaje, jeśli jej nie zmienisz.` |
 | 16 | `Data zakończenia` | Date | no | — | `Dla wydarzeń wielodniowych. Puste = koniec przesuwa się razem z początkiem.` |
@@ -232,12 +232,15 @@ git-ignored. Never put them in `.env.example`.
 
 ![the banner on a phone, labelled](baner-telefon.png)
 
+On a phone the banner has no category tag and no banner text: the picture and the title do the work. A title
+of up to 20 characters always fits in two lines there; longer ones are cut, depending on their words.
+
 | Banner part | Where it comes from | Space it gets | Guidance |
 |---|---|---|---|
 | Picture, computer | The event's pictures, or `Zdjęcia` from section 3, which replace them everywhere. | Right 44 % of the banner, about 330 px tall. Shown whole, never cropped. Its blurred colours fill the banner's background. | Upright poster, 4:5 or 2:3. At least 1400 px on the longer side: copies are made at 1400 px, and under 800 px is rejected. Strong, saturated colours tint the background best; a mostly white poster gives a grey banner. |
 | Picture, phone | As above. | A 112 px wide thumbnail. | The subject must read at thumbnail size: a face, a logo or a big title, not small print. |
 | More pictures | As above. | Each picture shows for 4.5 s, crossfading. | 1–3. A second picture can be a photo of the performers or of the previous edition, not another version of the same poster. |
-| Title | `Krótki tytuł na baner`, else the event's title (or `Tytuł` from section 3). | 56 px condensed capitals. About 20 characters per line on computers; at most 2 lines (about 13 characters each) on phones. | 26 characters or fewer is ideal, 40 at most. Shorten a long source title for the banner ("Koncert zespołu X w ramach cyklu Y" → "X"). Correct it with `Tytuł` only when it is wrong everywhere. |
+| Title | `Krótki tytuł na baner`, else the event's title (or `Tytuł` from section 3). | 56 px condensed capitals. About 20 characters per line on computers; at most 2 lines (about 13 characters each) on phones. | 20 characters or fewer is ideal, 40 at most. Shorten a long source title for the banner ("Koncert zespołu X w ramach cyklu Y" → "X"). Correct it with `Tytuł` only when it is wrong everywhere. |
 | Category tag and colour | The event's first category, or `Kategoria` from section 3. | One tag on computers. | Check that the colour fits the poster; the main category decides it. |
 | Banner text | `Tekst na baner`, else the first sentences of the event's description (or of `Opis`). | 3 lines (about 170 characters) on computers; hidden on phones. | One or two full sentences ending with a full stop: what it is and why go. No date or place, no emoji, hashtags or capitals. |
 | Date, time, place | The event, or section 3. | One line under the title. | Check them on the event's page before promoting. If they are wrong, fix them in section 3. |
@@ -255,7 +258,7 @@ Checklist before sending:
 1. Open the event's page: date, time, place, poster, description and category. Anything wrong goes
    into section 3.
 2. The poster is sharp and upright. If not, put a better one into `Zdjęcia` (section 3).
-3. The title fits in 26 characters, or `Krótki tytuł na baner` is set.
+3. The title fits in 20 characters, or `Krótki tytuł na baner` is set.
 4. `Tekst na baner` is 1–2 full sentences, or the description's start reads well on its own.
 5. The ticket link opens this event's sale.
 
@@ -303,7 +306,7 @@ Wiersz 2 · Być jak Krawczyk · /wydarzenie/2027-01-21/byc-jak-krawczyk/
 Wiersz 3 · Akademicka Liga Wspinaczkowa – druga edycja · /wydarzenie/2026-12-12/akademicka-liga-wspinaczkowa-druga-edycja/
   promocja: 10.12.2026 – 20.12.2026 · baner od jutra
   baner: tytuł „Akademicka Liga Wspinaczkowa – druga edycja” (43 znaków) · tekst: 147 znaków
-  uwaga: tytuł na banerze ma 43 znaków (na telefonie mieści się 26)
+  uwaga: tytuł na banerze ma 43 znaków (na telefonie mieści się 20)
 ```
 
 Fix the response (edit it in the form) and run the check again.

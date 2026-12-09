@@ -6,6 +6,7 @@ import logging
 import time
 
 from .config import Settings, load_sources
+from .mirror import is_private, shown
 from .pipeline import run
 from .sources import REGISTRY
 
@@ -124,7 +125,9 @@ def main() -> None:
             print(json.dumps({
                 "title": ev.title, "start": ev.start.isoformat(), "all_day": ev.all_day,
                 "end": ev.end.isoformat() if ev.end else None, "where": ev.location_line(),
-                "url": ev.source.url, "cat": ev.categories, "image": ev.image or ev.listing_image,
+                # A Drive address from the owner's forms is private: shown by its short hash only (mirror.shown).
+                "url": ev.source.url, "cat": ev.categories, "image": shown(ev.image) if is_private(ev.image)
+                else ev.image or ev.listing_image,
             }, ensure_ascii=False))
     elif args.cmd == "promo-check":
         promo_check(settings, args.site.rstrip("/"))

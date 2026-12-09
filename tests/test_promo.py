@@ -150,7 +150,7 @@ def test_all_day(tmp_path, rows):
 
 def test_end_before_start_is_ignored_with_a_warning(tmp_path, rows):
     e, p = fixed(tmp_path, rows, **{"Data zakończenia": "18.12.2026"})
-    assert e.end is None and any("przed początkiem" in w for w in p.warnings)
+    assert e.end is None and any("nie jest po początku" in w for w in p.warnings)
 
 
 def test_new_place_clears_the_old_address_and_is_located(tmp_path, rows):
@@ -226,15 +226,42 @@ def test_banner_from_own_text_else_the_description(tmp_path, rows):
     assert p.banner == "Poprawiony opis."
 
 
-def test_title_warning_at_27_characters(tmp_path, rows):
+def test_title_warning_at_21_characters(tmp_path, rows):
     rows.append(row())
-    [p], _ = read(tmp_path, [event(title="x" * 26)])
+    [p], _ = read(tmp_path, [event(title="x" * 20)])
     assert not any("tytuł" in w for w in p.warnings)
-    [p], _ = read(tmp_path, [event(title="x" * 27)])
-    assert any("27 znaków" in w for w in p.warnings)
+    [p], _ = read(tmp_path, [event(title="x" * 21)])
+    assert any("21 znaków" in w for w in p.warnings)
 
 
-def test_last_row_for_an_event_wins(tmp_path, rows):
+def test_last_row_for_an_event_wins_and_the_replaced_one_is_reported(tmp_path, rows):
     rows.extend([row(Kolejność="1"), row(Kolejność="5")])
-    [p], _ = read(tmp_path, [event()])
+    [p], problems = read(tmp_path, [event()])
     assert p.order == 5 and p.row == 3
+    assert problems == ["wiersz 2: zastąpiony przez wiersz 3 (to samo wydarzenie); liczy się tylko ostatni wiersz wydarzenia"]
+
+
+# end-only corrections keep the other half of the event's own end (review, 2026-12-09)
+
+def test_only_end_time_keeps_a_multi_day_events_end_date(tmp_path, rows):
+    e = event(start=datetime(2026, 12, 5, 10, tzinfo=TZ), end=datetime(2026, 12, 7, 18, tzinfo=TZ))
+    e, _ = fixed(tmp_path, rows, e=e, **{"Godzina zakończenia": "20:00"})
+    assert e.end == datetime(2026, 12, 7, 20, tzinfo=TZ)
+
+
+def test_only_end_date_keeps_the_end_time(tmp_path, rows):
+    e = event(end=datetime(2026, 12, 20, 21, tzinfo=TZ))
+    e, _ = fixed(tmp_path, rows, e=e, **{"Data zakończenia": "21.12.2026"})
+    assert e.end == datetime(2026, 12, 21, 21, tzinfo=TZ)
+
+
+def test_only_end_time_on_an_all_day_event_changes_nothing(tmp_path, rows):
+    e = event(start=datetime(2026, 12, 5, tzinfo=TZ), end=datetime(2026, 12, 7, tzinfo=TZ), all_day=True)
+    e, _ = fixed(tmp_path, rows, e=e, **{"Godzina zakończenia": "20:00"})
+    assert e.all_day and e.end == datetime(2026, 12, 7, tzinfo=TZ)
+
+
+def test_end_equal_to_start_is_rejected(tmp_path, rows):
+    e = event(end=datetime(2026, 12, 20, 21, tzinfo=TZ))
+    e, p = fixed(tmp_path, rows, e=e, **{"Godzina zakończenia": "19:00", "Data zakończenia": "20.12.2026"})
+    assert e.end == datetime(2026, 12, 20, 21, tzinfo=TZ) and any("nie jest po początku" in w for w in p.warnings)

@@ -188,7 +188,7 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
 
     `extra`: further original addresses to copy after those (the owner's form pictures). On return each
     value is our published address, or None: not copied, or smaller than `extra_min_side` on its longer
-    side (remembered, so it is not downloaded again)."""
+    side. The copy itself is kept either way (an event may use it), and its size is remembered."""
     extra = {} if extra is None else extra
     store = cache_dir / FOLDER
     store.mkdir(parents=True, exist_ok=True)
@@ -229,14 +229,14 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
                 restore.append(url)
             continue
         entry = urls.get(url)
-        if entry and (have(entry.get("f")) or (url in extra and _too_small(entry, extra_min_side))):
+        if entry and have(entry.get("f")):
             continue
         if (entry is None or entry.get("f") or now - entry.get("t", 0) > RETRY_AFTER) and len(todo) < max_downloads:
             todo.append(url)
 
     lost = not urls  # no index: a lost cache (or the first build), so the site may already have our copies
 
-    sizes: dict[str, list[int]] = {}  # the owner's pictures: their size before shrinking
+    sizes: dict[str, list[int]] = {}  # every downloaded picture's size before shrinking (the promotion minimum)
 
     def copy(url: str) -> tuple[str, str | None]:
         name = file_name(url)
@@ -244,11 +244,10 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
             return url, name
         try:
             data = _fetch(url)
-            if url in extra:
+            try:
                 sizes[url] = list(source_size(data))
-                if max(sizes[url]) < extra_min_side:
-                    log.info("pictures: obraz promocji za mały (%d×%d): %s", *sizes[url], shown(url))
-                    return url, None
+            except Exception:  # noqa: BLE001 - encode() below says what is wrong with it
+                pass
             (store / name).write_bytes(encode(data))
             return url, name
         except Exception as e:  # a broken or missing picture must never break the build
@@ -338,14 +337,30 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         e.image, e.images = localize(e.image, e.images)
     for r in records:
         r["image"], r["images"] = localize(r.get("image"), r.get("images") or [])
+    # The owner's promotion pictures must be large enough for the banner. Decided here, on use, not when
+    # copying: the same picture may already be an event's poster (copied in an earlier build), and an event
+    # keeps a picture that is only too small for the banner. A copy measured before sizes were recorded is
+    # measured from our file: it is the source's size, up to MAX_SIDE.
     too_small = 0
     for url in extra:
-        entry = urls.get(url) or {}
-        pic = local(url) if url.startswith("http") and not _too_small(entry, extra_min_side) else None
+        pic = local(url) if url.startswith("http") else None
         extra[url] = pic if pic and pic.startswith(prefix) else None
-        if extra[url]:
-            published.add(extra[url][len(prefix):])
-        too_small += _too_small(entry, extra_min_side)
+        if not extra[url]:
+            continue
+        entry = urls.get(url)
+        if entry is not None and not entry.get("size"):
+            try:
+                with Image.open(store / entry["f"]) as im:
+                    entry["size"] = list(im.size)
+            except Exception:  # noqa: BLE001 - unreadable: treated as unmeasured
+                pass
+        size = (entry or {}).get("size")
+        if size and max(size) < extra_min_side:
+            log.info("pictures: obraz promocji za mały (%d×%d): %s", *size, shown(url))
+            extra[url] = None
+            too_small += 1
+            continue
+        published.add(extra[url][len(prefix):])
 
     # Publish today's copies; forget the ones nothing has used for a month.
     dst = out / FOLDER
@@ -374,7 +389,3 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
             "pictures_published": len(published), "pictures_remote": len(remote), "pictures_same": same,
             "pictures_too_small": too_small}
 
-
-def _too_small(entry: dict, min_side: int) -> bool:
-    """A picture measured (an owner's one) and found smaller than min_side on its longer side."""
-    return bool(entry.get("size")) and max(entry["size"]) < min_side

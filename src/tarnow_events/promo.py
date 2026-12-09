@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 WHAT = "promocje"
 BANNER_CHARS = 170  # three lines of the billboard on a computer
-TITLE_FITS = 26  # two lines of the kompakt banner on a phone
+TITLE_FITS = 20  # two lines of the kompakt banner on a 390 px phone: measured, longer titles are cut depending on their words
 # A dot after these does not end a sentence ("o godz. 7", "ul. Wałowa", "m.in. koncert").
 ABBREV = set("godz ok ul al pl os im św ks m.in np tel wg tzw tj itd itp r zł gr min max dr prof mgr inż "
              "red ur proj reż muz".split())
@@ -124,7 +124,10 @@ def read(settings: Settings, archive: dict[str, dict], events: list[Event]) -> t
             p.warnings.append("brak tekstu na baner i opisu wydarzenia")
         if not (fix.tickets or e.tickets) and (fix.price or e.price) and "wstęp wolny" not in (fix.price or e.price).lower():
             p.warnings.append("wydarzenie ma cenę, ale nie ma linku do biletów")
-        found[uid] = p  # several rows for one event: the last one wins
+        if uid in found:  # several rows for one event: the last one wins, and the owner is told
+            problems.append(f"wiersz {found[uid].row}: zastąpiony przez wiersz {n} (to samo wydarzenie); "
+                            "liczy się tylko ostatni wiersz wydarzenia")
+        found[uid] = p
     return sorted(found.values(), key=lambda p: (p.order, p.start)), problems
 
 
@@ -177,9 +180,10 @@ def apply_fixes(promos: list[Promo], events: list[Event], relocate: Callable[[Ev
         if f.tickets and f.tickets != e.tickets:
             changed("bilety", "link" if e.tickets else None, "link zmieniony")
             e.tickets = f.tickets
-        if f.organiser_url and f.organiser_url not in {r.url for r in e.all_sources()}:
-            p.changes.append("strona organizatora: dodana jako pierwsze źródło")
-            e.sources = [SourceRef(e.source.source_id, "Strona organizatora", f.organiser_url), *e.all_sources()]
+        if f.organiser_url and e.all_sources()[0].url != f.organiser_url:
+            p.changes.append("strona organizatora: pierwsze źródło")
+            rest = [r for r in e.all_sources() if r.url != f.organiser_url]
+            e.sources = [SourceRef(e.source.source_id, "Strona organizatora", f.organiser_url), *rest]
         _fix_times(p, e, f)
         if f.place or f.address or f.town:
             before = e.location_line()
@@ -214,19 +218,23 @@ def _fix_times(p: Promo, e: Event, f: sheet.EventFields) -> None:
     day = f.start_date or local.date()
     clock = datetime.min.time() if all_day else (f.start_time or local.time())
     start = datetime.combine(day, clock, TZ)
+    moved = e.end + (start - e.start) if e.end else None  # the old end, moved with the start: the event keeps its length
+    end = moved
     if f.end_date or f.end_time:
-        end_day = f.end_date or start.date()
+        # A new end date keeps the end's time and a new end time keeps the end's date, as for the start. Without an
+        # end of its own, the event's start gives the missing half.
+        base = moved.astimezone(TZ) if moved else None
+        end_day = f.end_date or (base.date() if base else start.date())
         if all_day:
-            end = datetime.combine(end_day, datetime.min.time(), TZ) if end_day > start.date() else None
+            if f.end_date:
+                end = datetime.combine(end_day, datetime.min.time(), TZ) if end_day > start.date() else None
         else:
-            end = datetime.combine(end_day, f.end_time or start.time(), TZ)
+            end = datetime.combine(end_day, f.end_time or (base.time() if base else start.time()), TZ)
             if end <= start and f.end_time and not f.end_date:
                 end += timedelta(days=1)  # 22:00–02:00
-        if end is not None and end < start:
-            p.warnings.append("poprawiony koniec wydarzenia jest przed początkiem: pominięty")
-            end = e.end + (start - e.start) if e.end else None
-    else:
-        end = e.end + (start - e.start) if e.end else None  # the event keeps its length
+        if end is not None and end <= start:
+            p.warnings.append("poprawiony koniec wydarzenia nie jest po początku: pominięty")
+            end = moved
     e.start, e.end, e.all_day = start, end, all_day
     if _when(e) != before:
         p.changes.append(f"termin: {before} → {_when(e)}")

@@ -328,3 +328,29 @@ def test_heic_is_encoded_to_webp():
     assert mirror.source_size(out.getvalue()) == (1200, 900)
     with Image.open(io.BytesIO(mirror.encode(out.getvalue()))) as im:
         assert im.format == "WEBP" and im.size == (1200, 900)
+
+
+def test_an_events_cached_picture_is_measured_before_a_promotion_uses_it(tmp_path, site):
+    """The poster an event already uses (copied by an earlier build, before sizes were recorded) pasted into a
+    promotion: measured from our copy, rejected for the banner, kept for the event (review, 2026-12-09)."""
+    pics, _, calls = site
+    url = "https://ok.pl/maly.jpg"
+    pics[url] = jpeg(600, 400)
+    mirror.mirror_pictures([event(url)], {}, tmp_path / "out", tmp_path / "cache", BASE)
+    index = tmp_path / "cache" / "img" / "index.json"
+    data = json.loads(index.read_text())
+    data["urls"][url].pop("size", None)  # as an older build wrote it
+    index.write_text(json.dumps(data))
+    calls.clear()
+    e, extra = event(url), {url: None}
+    stats = mirror.mirror_pictures([e], {}, tmp_path / "out2", tmp_path / "cache", BASE, extra=extra)
+    assert calls == [] and extra == {url: None} and stats["pictures_too_small"] == 1
+    assert e.image == f"{BASE}/img/{mirror.file_name(url)}"
+
+
+def test_a_picture_too_small_for_the_banner_still_serves_its_event(tmp_path, site):
+    pics, _, _ = site
+    pics[DRIVE] = jpeg(600, 400)
+    e, extra = event(DRIVE), {DRIVE: None}
+    mirror.mirror_pictures([e], {}, tmp_path / "out", tmp_path / "cache", BASE, extra=extra)
+    assert extra == {DRIVE: None} and e.image == f"{BASE}/img/{mirror.file_name(DRIVE)}"

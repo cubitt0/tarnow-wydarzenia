@@ -2503,6 +2503,9 @@ const PROMOS = (CAL.promo || []).filter(p => {
 });
 const PROMO_IDS = new Set(PROMOS.map(p => p.id));
 const httpUrl = u => /^https?:\/\//i.test(u || "") ? u : "";
+// For CSS url('…'): esc() is undone by the HTML parser before CSS reads the value, so quotes, brackets, backslashes
+// and spaces are percent-encoded instead (still the same address).
+const cssUrl = u => u.replace(/['"()\\\s]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0"));
 function promoWhen(e) {
   if (e.multi) return rangeLabel(e.sk, e.ek);
   return `${DOW[dow(e.sk)]} ${dayNum(e.sk)} ${MONTHS_GEN[mon(e.sk)]}` + (e.ad ? "" : ` · ${hm(e.smin)}`);
@@ -2512,7 +2515,7 @@ function promoSlide(p, k, n) {
   const pics = [e.img, ...(e.im || [])].filter(httpUrl).slice(0, 5);
   const tk = httpUrl(e.tk), url = eventUrl(e);
   return `<div class="ps${k ? "" : " on"}${pics.length ? "" : " nopic"}" style="${catVars(cat)}" role="group" aria-roledescription="slajd" aria-label="${k + 1} z ${n}"${k ? ' aria-hidden="true" inert' : ""}>
-    ${pics.map((s, i) => `<div class="slide${i ? "" : " on"}"><div class="bg" style="background-image:url('${esc(s)}')"></div>
+    ${pics.map((s, i) => `<div class="slide${i ? "" : " on"}"><div class="bg" style="background-image:url('${esc(cssUrl(s))}')"></div>
       <div class="pic"><img src="${esc(s)}" alt="" referrerpolicy="no-referrer"></div></div>`).join("")}
     ${pics.length ? `<a class="nav-a" href="${esc(url)}" data-id="${esc(e.id)}" aria-hidden="true" tabindex="-1"></a>` : ""}
     <div class="txt">
@@ -2565,7 +2568,8 @@ function mountPromo() {
   }
   const step = d => go((multi ? cur : pic) + d, d);
   // waits while the pointer is over the banner, the tab is hidden or the banner is scrolled away
-  const held = () => sec.matches(":hover") || document.hidden || !visible;
+  const hoverable = matchMedia("(hover: hover)").matches;  // after a tap, a touch screen keeps :hover on what was tapped
+  const held = () => (hoverable && sec.matches(":hover")) || document.hidden || !visible;
   function schedule() {
     clearTimeout(timer);
     if (!auto || units < 2) return;
@@ -2588,14 +2592,19 @@ function mountPromo() {
   sec.addEventListener("click", ev => {
     const b = ev.target.closest("button, a");
     if (!b) return;
-    if (b.matches("a[data-id]") && !(ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || ev.button)) ev.preventDefault();  // the sheet, like a card
+    if (b.matches("a[data-id]")) {
+      // A plain click: the sheet, like a card (the page's own handler opens it). With a modifier key: the browser's
+      // new tab or window only, so the page's handler must not see it.
+      if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || ev.button) ev.stopPropagation(); else ev.preventDefault();
+      return;
+    }
     if (b.matches(".pn[data-d]")) manual(+b.dataset.d);
     else if (b.matches(".p-dots button")) { setAuto(false); const i = +b.dataset.i, u = multi ? cur : pic; if (i !== u) go(i, i > u ? 1 : -1); }
     else if (b === pp) setAuto(!auto);
     else if (b.matches(".p-x")) { document.cookie = `${PROMO_CLOSED}=1; path=/; SameSite=Lax`; clearTimeout(timer); sec.remove(); }
   });
   sec.addEventListener("keydown", ev => {
-    if (units < 2 || !["ArrowLeft", "ArrowRight"].includes(ev.key)) return;
+    if (units < 2 || !["ArrowLeft", "ArrowRight"].includes(ev.key) || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
     ev.preventDefault(); ev.stopPropagation();  // not the calendar's own ← → (previous / next day)
     manual(ev.key === "ArrowRight" ? 1 : -1);
   });

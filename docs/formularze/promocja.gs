@@ -56,7 +56,7 @@ function createPromoForm() {
   form.addPageBreakItem().setTitle('Baner (opcjonalnie)')
     .setHelpText('Te pola zmieniają tylko baner, nie wydarzenie.');
   form.addTextItem().setTitle('Krótki tytuł na baner').setValidation(maxText(40, 'Za długie: baner tego nie zmieści'))
-    .setHelpText('Gdy tytuł wydarzenia jest za długi na baner. Do 26 znaków mieści się w całości na telefonie. ' +
+    .setHelpText('Gdy tytuł wydarzenia jest za długi na baner. Do 20 znaków mieści się w całości na telefonie. ' +
       'Bez cudzysłowów, dat i „ZAPRASZAMY”. Puste = tytuł wydarzenia.');
   form.addParagraphTextItem().setTitle('Tekst na baner').setValidation(maxPara(170, 'Za długie: baner tego nie zmieści'))
     .setHelpText('1–2 pełne zdania: co to jest i dlaczego warto przyjść. Bez daty i miejsca (baner pokazuje je sam), ' +
@@ -80,7 +80,7 @@ function createPromoForm() {
   form.addCheckboxItem().setTitle('Dodatkowe kategorie').setChoiceValues(CATS)
     .setHelpText('Wydarzenie pojawi się też w tych kategoriach.');
   form.addTextItem().setTitle('Tytuł').setValidation(maxText(120, 'Za długi tytuł'))
-    .setHelpText('Nowy tytuł wydarzenia (wszędzie). Zmienia też adres strony wydarzenia.');
+    .setHelpText('Nowy tytuł wydarzenia (wszędzie). Adres strony wydarzenia zostaje.');
   form.addDateItem().setTitle('Data').setIncludesYear(true)
     .setHelpText('Nowa data rozpoczęcia. Godzina zostaje, jeśli jej nie zmienisz.');
   form.addTimeItem().setTitle('Godzina').setHelpText('Nowa godzina rozpoczęcia. Data zostaje, jeśli jej nie zmienisz.');
