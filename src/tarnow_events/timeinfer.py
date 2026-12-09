@@ -13,7 +13,7 @@ from datetime import timedelta
 from .models import Event
 
 H, M = r"([01]?\d|2[0-3])", r"([0-5]\d)"
-GODZ = r"(?:godz\.?|godzin[aieęy])"
+GODZ = r"(?:godz\.?|godzin(?:ie|ach|ami|a|ę|y|i)\b)"  # "o godzinie 17:00" (Evenea, 11.12.2026)
 RANGE = re.compile(rf"\b{H}[:.]{M}\s*[-–—]\s*{H}[:.]{M}\b")
 # "od godz. 9 do 14", "w godz. 10.00-15.00", "godz. 17-19"
 SPAN = re.compile(rf"(?:\bod\s+|\bw\s+){GODZ}\s*:?\s*{H}(?:[:.]{M})?\s*(?:do|[-–—])\s*(?:{GODZ}\s*)?{H}(?:[:.]{M})?(?![\d:])", re.I)

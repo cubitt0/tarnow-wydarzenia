@@ -44,3 +44,9 @@ def test_two_library_branches_are_two_events():
     knit = ev("Spotkanie Klubu", 15, "Filia nr 12 „Klikowska”", "biblioteka-tarnow")
     hillar = ev("Spotkanie Klubu „13” - o Małgorzacie Hillar", 16, "Filia nr 13 MBP, ul. Starodąbrowska", "wrotatarnowa")
     assert not same_event(knit, hillar)
+
+
+def test_o_godzinie():
+    from tarnow_events.timeinfer import time_candidates
+    text = "Szkolenie rozpocznie się o godzinie 17:00 i potrwa do 20:00. Miejsce: Słoneczna 32/9"
+    assert len(time_candidates(text, bare=False)) == 1

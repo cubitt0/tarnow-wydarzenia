@@ -373,8 +373,10 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
 
     def readable(page: str) -> bool:
         host = urlparse(page).hostname or ""
+        # Evenea is a ticket shop, but its /wydarzenie/ page is the event's own: the hour its listing lacks.
+        own_page = host.removeprefix("www.") == "evenea.pl" and urlparse(page).path.startswith("/wydarzenie/")
         return page.startswith("http") and host not in SKIP_HOSTS and page not in listing_urls \
-            and not is_machine_url(page) and not is_ticket_url(page) \
+            and not is_machine_url(page) and (own_page or not is_ticket_url(page)) \
             and not http.is_short_link(page)  # kept unresolved because the shortener blocks scripts
 
     free = 0
