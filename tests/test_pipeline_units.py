@@ -1535,3 +1535,64 @@ def test_one_sources_day_pages_of_one_event_are_one_link():
     assert len(out) == 1
     assert [r.url for r in out[0].all_sources() if r.source_id == "it"] == [days[0].source.url]
     assert any(r.source_id == "kultura" for r in out[0].all_sources())
+
+
+# --- our own events (sources/private_sheet.py, the owner's private form) ---
+
+OWN_BASE = "https://tarnow-wydarzenia.pl"
+
+
+def own_event(title="Koncert w Bazie"):
+    e = ev(title, T, src="redakcja", prio=100, url=f"{OWN_BASE}/")
+    e.description = "Tekst właściciela."
+    return e
+
+
+def test_merge_keeps_the_owners_description_against_a_much_longer_one():
+    own = own_event()
+    other = ev("Koncert w Bazie", T, src="venue", prio=70)
+    other.description = "Dłuższy tekst innego źródła. " * 6
+    merged = deduplicate([own, other], {})
+    assert len(merged) == 1 and merged[0].description == "Tekst właściciela."
+    assert merged[0].source.source_id == "redakcja"
+
+
+def test_own_source_is_left_out_of_the_ics_sources():
+    e = own_event()
+    e.uid = "own@t"
+    e.sources = [e.source, SourceRef("b", "B", "https://b.pl/x")]
+    cal = icalendar.Calendar.from_ical(build_calendar("Test", "d", [e], {"own@t": "wydarzenie/own/"}, OWN_BASE))
+    desc = str(cal.walk("VEVENT")[0]["DESCRIPTION"])
+    assert f"Więcej: {OWN_BASE}/wydarzenie/own/" in desc
+    assert f"Wydarzenia Tarnów: {OWN_BASE}/\n" not in desc + "\n" and f"REDAKCJA: {OWN_BASE}/" not in desc
+    assert "• B: https://b.pl/x" in desc
+    e.sources = [e.source]
+    desc = str(icalendar.Calendar.from_ical(build_calendar("Test", "d", [e], {"own@t": "wydarzenie/own/"}, OWN_BASE))
+               .walk("VEVENT")[0]["DESCRIPTION"])
+    assert "Źródła" not in desc
+
+
+def test_own_source_row_on_the_event_page_links_the_page_itself():
+    from tarnow_events.seo import event_page
+    e = own_event()
+    e.uid = "own@t"
+    e.description = "Długi tekst właściciela. " * 80  # longer than the page's preview
+    html = event_page(OWN_BASE, e, "wydarzenie/own/", [])
+    assert f'<a href="{OWN_BASE}/wydarzenie/own/"><span class="fi"' in html
+    assert f'href="{OWN_BASE}/" target="_blank"' not in html
+    assert "Czytaj dalej" not in html and e.description.strip()[-30:] in html  # the whole text
+
+
+def test_hidden_sources_are_not_listed_on_the_sources_page(tmp_path):
+    from tarnow_events.config import Settings, SourceConfig
+    from tarnow_events.site import render_index
+    settings = Settings(root=tmp_path, out_dir=tmp_path / "out", cache_dir=tmp_path / "cache",
+                        sources_file=tmp_path / "s.yaml", gemini_api_key=None, gemini_models=[], ai_max_calls=0,
+                        ai_daily_limit=0, radius_km=50, days_back=7, days_ahead=365, public_base_url=OWN_BASE)
+    configs = [SourceConfig("redakcja", "Wydarzenia Tarnów", "private_sheet", f"{OWN_BASE}/", group="miasto",
+                            options={"hidden": True}),
+               SourceConfig("it-tarnow", "Tarnowskie Centrum Informacji", "tribe", "https://www.it.tarnow.pl",
+                            group="miasto")]
+    html = render_index(settings, [], [], configs, {})
+    assert "Tarnowskie Centrum Informacji" in html
+    assert "redakcja" not in html and "1 źródeł" in html  # counted and listed without the hidden one

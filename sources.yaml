@@ -4,6 +4,19 @@
 # URL placeholders: {today} {today+60} {year} {month} {next_month} {next_year}
 
 sources:
+  # ─────────────────────────── OUR OWN · the owner's private Google Form ───────────────────────────
+  # Events the owner adds (docs/formularze/README.md). Reads TE_PRIVATE_EVENTS_CSV; only rows sent from
+  # TE_OWNER_EMAIL count. Hidden from zrodla.html and without its own source feed.
+  - id: redakcja
+    name: Wydarzenia Tarnów
+    type: private_sheet
+    url: https://tarnow-wydarzenia.pl/
+    group: miasto
+    category: inne
+    priority: 100
+    ai_description: false
+    hidden: true
+
   # ─────────────────────────── TARNÓW · city aggregators (structured) ───────────────────────────
   - id: it-tarnow
     name: Tarnowskie Centrum Informacji (it.tarnow.pl)

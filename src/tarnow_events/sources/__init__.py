@@ -5,6 +5,7 @@ from .sport import MaratonyPolskieSource, NinetyMinutSource, ZprpSource
 from .ebilet import EbiletSource
 from .multikino import MultikinoSource
 from .pdf_ai import PdfAiSource
+from .private_sheet import PrivateSheetSource
 from .embedded_json import EmbeddedJsonSource
 from .mec import MecSource
 from .facebook import FacebookPagesSource, FacebookSource
@@ -19,7 +20,7 @@ REGISTRY: dict[str, type[Source]] = {
     cls.type: cls
     for cls in (
         IcsSource, RssSource, TribeSource, JsonLdSource, HtmlAiSource, FacebookSource, FacebookPagesSource, MecSource, EmbeddedJsonSource,
-        EbiletSource, Bilety24Source, MultikinoSource, PdfAiSource, HaloEventsSource,
+        EbiletSource, Bilety24Source, MultikinoSource, PdfAiSource, HaloEventsSource, PrivateSheetSource,
         FilmwebSource, HeliosSource, KinoMarzenieSource, KinoTarnowSource, MaratonyPolskieSource, NinetyMinutSource, ZprpSource,
     )
 }

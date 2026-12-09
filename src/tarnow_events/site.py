@@ -60,6 +60,8 @@ def render_index(settings, feeds, events, configs, stats, groups: dict[str, str]
     catalogue: research records; "planowane", "odrzucone" and "tylko FB/IG" ones are listed as not used.
     fb_form: the Google Form for Facebook events (sources.yaml, facebook → form_url); with it, the
     "Dodaj wydarzenie" section and the pages whose events it accepts (submissions.py)."""
+    # `hidden: true` sources (the owner's private form, sources.yaml `redakcja`) are not listed anywhere here.
+    configs = [c for c in configs if not c.options.get("hidden")]
     base = settings.public_base_url
     now = datetime.now(TZ)
     groups = groups or {}

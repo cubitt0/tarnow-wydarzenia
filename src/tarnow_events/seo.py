@@ -778,7 +778,10 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
              + ticket_box(price_parts(e.price, e.tickets, can_buy=not (status or e.cancelled)), e.tickets))
 
     desc_html = ""
-    if e.description:
+    if e.description and src[0].url == f"{base}/":
+        # Our own event's text (sources/private_sheet.py) is whole here: there is no other page to read on.
+        desc_html = f'<p class="desc">{_linkify(e.description)}</p>'
+    elif e.description:
         more = (f'<a class="more" href="{escape(src[0].url)}" target="_blank" rel="noopener nofollow">Czytaj dalej'
                 f'<span class="ms">open_in_new</span></a>') if read_more(e) else ""
         desc_html = f'<p class="desc">{_linkify(short_desc(e.description))}{more}</p>'
@@ -811,11 +814,18 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     def host(u: str) -> str:
         return (urlsplit(u).hostname or "").removeprefix("www.")
 
-    sources = "".join(
-        f'<a href="{escape(r.url)}" target="_blank" rel="noopener nofollow"><span class="fi" data-site="{escape(r.url)}" data-name="{escape(r.source_name)}"></span>'
-        f'<div><b>{escape(r.source_name)}</b><small>{escape(host(r.url))}</small></div>'
-        + ('<span class="pri">główne</span>' if i == 0 else "") + '<span class="ms">open_in_new</span></a>'
-        for i, r in enumerate(src))
+    def source_row(i: int, r) -> str:
+        # Our own events (sources/private_sheet.py) name our front page as their source: that row links
+        # this page itself, in the same tab.
+        own = r.url == f"{base}/"
+        url = f"{base}/{path}" if own else r.url
+        attrs = "" if own else ' target="_blank" rel="noopener nofollow"'
+        return (f'<a href="{escape(url)}"{attrs}><span class="fi" data-site="{escape(url)}" data-name="{escape(r.source_name)}"></span>'
+                f'<div><b>{escape(r.source_name)}</b><small>{escape(host(url))}</small></div>'
+                + ('<span class="pri">główne</span>' if i == 0 else "")
+                + ("" if own else '<span class="ms">open_in_new</span>') + '</a>')
+
+    sources = "".join(source_row(i, r) for i, r in enumerate(src))
 
     more = ""
     if siblings:

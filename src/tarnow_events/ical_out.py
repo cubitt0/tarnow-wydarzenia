@@ -32,13 +32,13 @@ def build_calendar(name: str, description: str, events: list[Event], pages: dict
 
     stamp = datetime.now(timezone.utc)
     for e in events:
-        cal.add_component(_vevent(e, f"{base}/{pages[e.uid]}" if e.uid in pages else None, stamp))
+        cal.add_component(_vevent(e, f"{base}/{pages[e.uid]}" if e.uid in pages else None, stamp, base))
 
     _add_timezones(cal)
     return cal.to_ical()
 
 
-def _vevent(e: Event, page: str | None, stamp: datetime) -> VEvent:
+def _vevent(e: Event, page: str | None, stamp: datetime, base: str = "") -> VEvent:
     """One event as in the feeds. page: its address on our site, else the organiser's is used."""
     ve = VEvent()
     ve.add("uid", e.uid)
@@ -60,7 +60,7 @@ def _vevent(e: Event, page: str | None, stamp: datetime) -> VEvent:
     if e.lat is not None and e.lon is not None:
         ve.add("geo", vGeo((e.lat, e.lon)))
     ve.add("url", page or e.all_sources()[0].url)
-    ve.add("description", _description(e, page))
+    ve.add("description", _description(e, page, base))
     ve.add("categories", [CATEGORIES.get(c, c) for c in e.categories])
     if e.image:
         # Our copies are WebP (mirror.py); one not copied yet is most likely a JPEG.
@@ -91,7 +91,7 @@ def _add_timezones(cal: Calendar) -> None:
         pass
 
 
-def _description(e: Event, page: str | None = None) -> str:
+def _description(e: Event, page: str | None = None, base: str = "") -> str:
     parts: list[str] = []
     if e.description:
         parts.append(e.description[:3000])
@@ -101,6 +101,9 @@ def _description(e: Event, page: str | None = None) -> str:
         parts.append(f"Kup bilet: {e.tickets}")
     if page:  # Google Calendar & co. do not show URL: the link to our page goes in the text too
         parts.append(f"Więcej: {page}")
-    refs = e.all_sources()
-    parts.append("Źródła:\n" + "\n".join(f"• {r.source_name}: {r.url}" for r in refs))
+    # Our own events (sources/private_sheet.py) name our front page as their source: the "Więcej:" line
+    # already links the event's page, so that source is left out.
+    refs = [r for r in e.all_sources() if not (base and r.url == f"{base}/")]
+    if refs:
+        parts.append("Źródła:\n" + "\n".join(f"• {r.source_name}: {r.url}" for r in refs))
     return "\n\n".join(parts)

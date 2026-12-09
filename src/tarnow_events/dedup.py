@@ -343,6 +343,11 @@ def _richness(e: Event) -> int:
     )
 
 
+# Events the owner adds through the private form (sources/private_sheet.py): their text is the owner's
+# own and is never swapped for another source's longer one. Filling fields they lack still happens.
+OWN_PRIORITY = 100
+
+
 def merge(cluster: list[Event]) -> Event:
     cluster = sorted(cluster, key=lambda e: (e.priority, _richness(e)), reverse=True)
     primary = cluster[0]
@@ -362,7 +367,8 @@ def merge(cluster: list[Event]) -> Event:
         if primary.all_day and not other.all_day:
             # Keep the primary's identity but adopt a real start time from a richer source.
             primary.start, primary.all_day = other.start, False
-        if other.description and primary.description and len(other.description) > 2 * len(primary.description):
+        if (other.description and primary.description and len(other.description) > 2 * len(primary.description)
+                and primary.priority < OWN_PRIORITY):
             primary.description = other.description
         for c in other.categories:
             if c not in primary.categories and c != "inne":
