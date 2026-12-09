@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from html import escape
 
-from . import archive, http
+from . import archive, http, promo
 from .ai import gemini
 from .describe import improve_descriptions
 from .categorize import TRIPS, categorize, is_junk, recategorize_unknown
@@ -194,8 +194,9 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     venue_events = assign_venues(merged)
     # Pictures and ticket links from the events' own pages (cinema has posters already; skip it).
     # Also the full description where a source sends only its start (sources.yaml: full_text).
+    # Our own events name our front page as their source (sources/private_sheet.py): never read for a picture.
     img_stats = enrich_images([e for e in merged if e.in_main], settings.cache_dir,
-                              listing_urls={c.url for c in configs},
+                              listing_urls={c.url for c in configs} | {f"{settings.public_base_url}/"},
                               full_text={c.id: c.options["full_text"] for c in configs if c.options.get("full_text")},
                               homes={c.id: c.options.get("homepage") or c.url for c in configs
                                      if c.options.get("homepage") or not is_machine_url(c.url)})
@@ -226,8 +227,26 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     desc_stats = improve_descriptions(merged, ai, now, no_ai, new)
     for e in merged:  # a category from the text that came after categorize(): the event's page, the AI's
         recategorize_unknown(e)
+    # The owner's promotion form (promo.py): its corrections go onto the events everywhere, after the AI and the
+    # categories had their say, so neither overrides them. Links resolve through the page archive (read-only here).
+    arch_now = archive.load(settings.out_dir / archive.FILE, settings.cache_dir / archive.FILE)
+    promos = promo.load(settings, arch_now, merged, now.date())
 
-    pic_stats = write_outputs(settings, merged, configs, stats)
+    def relocate(e: Event) -> float | None:
+        cfg = cfg_by_id.get(e.source.source_id) or SourceConfig(e.source.source_id, e.source.source_name, "", "")
+        dist = locate(e, cfg, geo, settings.radius_km)
+        assign_venues([e])
+        return dist
+
+    promo.apply_fixes(promos, merged, relocate, settings.radius_km)
+    for p in promos:
+        for line in p.changes:
+            log.info("promocje: wiersz %d (%s): %s", p.row, p.path, line)
+
+    pic_stats = write_outputs(settings, merged, configs, stats, promos)
+    for p in promos:  # after the pictures were copied (write_outputs)
+        for line in p.warnings:
+            log.info("promocje: wiersz %d (%s): %s", p.row, p.path, line)
     summary = {
         "generated_at": now.isoformat(),
         "raw_events": len(events),
@@ -327,8 +346,10 @@ def is_tarnow(e: Event) -> bool:
     return e.lat is not None and distance_from_tarnow(e.lat, e.lon) <= TARNOW_CITY_KM
 
 
-def write_outputs(settings: Settings, events: list[Event], configs: list[SourceConfig], stats: dict) -> dict:
-    """Write the site and feeds; returns the picture copying's stats (mirror.py)."""
+def write_outputs(settings: Settings, events: list[Event], configs: list[SourceConfig], stats: dict,
+                  promos: list[promo.Promo] = ()) -> dict:
+    """Write the site and feeds; returns the picture copying's stats (mirror.py). promos: the owner's
+    promotions (promo.py), their corrections already on the events; here their pictures and the banner data."""
     out: Path = settings.out_dir
     assign_sizes(events, configs)  # X-WIELKOSC in every feed, "size" in events.json
     (out / "kategoria").mkdir(parents=True, exist_ok=True)
@@ -337,7 +358,10 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     arch_files = (out / archive.FILE, settings.cache_dir / archive.FILE)
     arch = archive.load(*arch_files)
     # Every picture from our own copy (mirror.py), not from the organisers' servers: before anything is written.
-    pic_stats = mirror_pictures(events, arch, out, settings.cache_dir, settings.public_base_url)
+    # The promotion form's pictures too: our copies (at least 800 px) replace the events' own.
+    extra = {u: None for p in promos for u in p.fix.pictures}
+    pic_stats = mirror_pictures(events, arch, out, settings.cache_dir, settings.public_base_url, extra=extra)
+    promo.apply_pictures(list(promos), events, extra)
 
     # Crawlable page per upcoming event, and for a year per past one (archive.py), sitemap.xml, robots.txt, 404.html.
     # A source that failed or listed nothing today proves nothing about its events having been removed.
@@ -384,6 +408,8 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
             feed(f"region/{region}/{slug}.ics", f"{rname}: {label}", label,
                  [e for e in events if slug in e.categories and in_region(e, region)], "region", region=region, cat=slug)
     for cfg in configs:
+        if cfg.options.get("hidden"):  # the owner's private form: no feed of its own (sources.yaml `redakcja`)
+            continue
         evs = [e for e in events if any(r.source_id == cfg.id for r in e.all_sources())]
         feed(f"zrodlo/{cfg.id}.ics", f"Tarnów: {cfg.name}", f"Źródło: {cfg.url}", evs, "source",
              src=cfg.id, label=cfg.name, site=cfg.url, sgroup=cfg.group)
@@ -400,7 +426,8 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
 
     (out / "events.json").write_text(json.dumps([ev_json(e) for e in events], ensure_ascii=False, indent=1))
     (out / "feeds.json").write_text(json.dumps(feeds, ensure_ascii=False, indent=1))
-    cal = json.dumps(calendar_json(events, feeds, pages), ensure_ascii=False, separators=(",", ":"))
+    cal = json.dumps(calendar_json(events, feeds, pages, promos, settings.public_base_url), ensure_ascii=False,
+                     separators=(",", ":"))
     (out / "calendar.json").write_text(cal)
     # The page loads data as a script (works from file:// too, no fetch/CORS concerns).
     data_js = "window.CAL = " + cal.replace("</", "<\\/") + ";\n"
@@ -479,9 +506,16 @@ SOURCE_GROUPS = {"miasto": "Miasto Tarnów", "kultura": "Kultura w Tarnowie", "k
                  "media": "Media", "region": "Gminy i miasta w okolicy", "facebook": "Facebook"}
 
 
-def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] | None = None) -> dict:
-    """Compact payload for the web calendar (index.html). pages: uid -> the event's own page (seo.py)."""
+def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] | None = None,
+                  promos: list[promo.Promo] = (), base: str = "") -> dict:
+    """Compact payload for the web calendar (index.html). pages: uid -> the event's own page (seo.py).
+    promos: the owner's promotions (promo.py); the live ones become "promo", the banner's data."""
     pages = pages or {}
+
+    def src_url(e: Event, url: str) -> str:
+        # Our own events name our front page as their source (sources/private_sheet.py): link their own page.
+        return f"{base}/{pages[e.uid]}" if base and url == f"{base}/" and e.uid in pages else url
+
     rows = []
     for e in events:
         pn, pa, pk = place(e, BY_KEY.get(e.venue or ""))  # the "Miejsce" box (places.py)
@@ -504,7 +538,7 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
             "im": e.images or None,
             "tk": e.tickets,
             "u": pages.get(e.uid),
-            "src": [[r.source_name, r.url] for r in e.all_sources()],
+            "src": [[r.source_name, src_url(e, r.url)] for r in e.all_sources()],
             "main": e.in_main,
             "long": is_long(e),
             "x": e.cancelled,
@@ -526,4 +560,6 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
         "apps": [{**a, "icon": app_icon(a["icon"])} for a in APPS],
         "venues": {v.key: {"n": v.name, "s": v.short, "a": v.address, "w": watermark(v.key)} for v in DRAWN_VENUES},
         "events": rows,
+        "promo": [{"id": p.uid, "from": p.start.isoformat(), "to": p.end.isoformat(), "o": p.order,
+                   "t": p.title, "d": p.banner} for p in promo.live(list(promos), datetime.now(TZ).date())],
     }

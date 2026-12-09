@@ -9,6 +9,85 @@ from .config import Settings, load_sources
 from .pipeline import run
 from .sources import REGISTRY
 
+LIVE_SITE = "https://tarnow-wydarzenia.pl"
+
+
+def promo_check(settings: Settings, site: str) -> None:
+    """What the next build will do with each of the owner's promotion rows (docs/formularze/README.md):
+    the event found, the banner's days, the corrections, the pictures, anything that would look wrong. Reads
+    the site's published page archive (no scraping); copies pictures into a temporary folder only. Never
+    prints a Sheet or Drive address."""
+    import tempfile
+    from datetime import datetime, timedelta
+    from pathlib import Path
+
+    from . import archive, http, promo
+    from .geo import Geocoder
+    from .mirror import mirror_pictures
+    from .models import TZ
+    from .pipeline import locate
+    from .venues import assign_venues
+
+    logging.getLogger("tarnow_events.mirror").setLevel(logging.WARNING)  # the report below says it per picture
+    if not settings.promo_csv:
+        print("Brak TE_PROMO_CSV (w .env lub w sekretach): nie ma czego sprawdzać.")
+        return
+    now = datetime.now(TZ)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        try:
+            (tmp / archive.FILE).write_bytes(http.get(f"{site}/{archive.FILE}", bare=True).content)
+        except Exception as e:  # noqa: BLE001
+            print(f"Nie udało się pobrać archiwum stron z {site} ({type(e).__name__}).")
+            return
+        arch = archive.load(tmp / archive.FILE)
+        events = []
+        for rec in arch.values():
+            e = archive.restore(rec["event"])
+            if not rec.get("gone") and (e.end or e.start) >= now - timedelta(days=1):
+                events.append(e)
+        promos, problems = promo.read(settings, arch, events)
+        cfgs = {c.id: c for c in load_sources(settings.sources_file)}
+        geo = Geocoder(settings.cache_dir, online=False)  # the geocoder's cache only: a check makes no lookups
+
+        def relocate(e):
+            cfg = cfgs.get(e.source.source_id)
+            dist = locate(e, cfg, geo, settings.radius_km) if cfg else None
+            assign_venues([e])
+            return dist
+
+        promo.apply_fixes(promos, events, relocate, settings.radius_km)
+        extra = {u: None for p in promos for u in p.fix.pictures}
+        index: dict = {}  # original address -> {"size": [w, h], …}, as mirror.py measured it
+        if extra:
+            mirror_pictures([], {}, tmp / "out", tmp / "cache", settings.public_base_url, extra=extra)
+            index = json.loads((tmp / "cache" / "img" / "index.json").read_text())["urls"]
+        promo.apply_pictures(promos, events, extra)
+
+    by_uid = {e.uid: e for e in events}
+    today = now.date()
+    live = {p.uid for p in promo.live(promos, today)}
+    print(f"Promocje: {len(promos)} wierszy właściciela z wydarzeniem w kalendarzu ({site}).")
+    for line in problems:
+        print(f"  ! {line}")
+    for p in promos:
+        e = by_uid[p.uid]
+        state = ("wyłączona" if p.off else "baner widoczny dziś" if p.uid in live and p.start <= today
+                 else "baner od jutra" if p.uid in live else "zakończona" if p.end < today
+                 else f"baner od {p.start:%d.%m.%Y}")
+        title = p.title or e.title
+        print(f"\nWiersz {p.row} · {e.title} · /{p.path}")
+        print(f"  promocja: {p.start:%d.%m.%Y} – {p.end:%d.%m.%Y} · {state}")
+        print(f"  baner: tytuł „{title}” ({len(title)} znaków) · tekst: {len(p.banner or '')} znaków")
+        for line in p.changes:
+            print(f"  zmiana: {line}")
+        for i, url in enumerate(p.fix.pictures, 1):
+            size = (index.get(url) or {}).get("size")
+            verdict = "użyte" if extra.get(url) else "za małe" if size else "nie do pobrania"
+            print(f"  zdjęcie {i}: {'×'.join(map(str, size)) if size else '?'} – {verdict}")
+        for line in p.warnings:
+            print(f"  uwaga: {line}")
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="tarnow-events")
@@ -23,6 +102,9 @@ def main() -> None:
     c.add_argument("source_id")
 
     sub.add_parser("list", help="list configured sources")
+    pc = sub.add_parser("promo-check", help="check the owner's promotion rows against the published site "
+                                           "(nothing is written to public/)")
+    pc.add_argument("--site", default=LIVE_SITE, help=f"the site whose archive the links are checked against ({LIVE_SITE})")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
 
@@ -44,6 +126,8 @@ def main() -> None:
                 "end": ev.end.isoformat() if ev.end else None, "where": ev.location_line(),
                 "url": ev.source.url, "cat": ev.categories, "image": ev.image or ev.listing_image,
             }, ensure_ascii=False))
+    elif args.cmd == "promo-check":
+        promo_check(settings, args.site.rstrip("/"))
     elif args.cmd == "run":
         only = set(args.only.split(",")) if args.only else None
         while True:

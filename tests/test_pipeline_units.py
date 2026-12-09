@@ -1596,3 +1596,47 @@ def test_hidden_sources_are_not_listed_on_the_sources_page(tmp_path):
     html = render_index(settings, [], [], configs, {})
     assert "Tarnowskie Centrum Informacji" in html
     assert "redakcja" not in html and "1 źródeł" in html  # counted and listed without the hidden one
+
+
+# --- promotions in the outputs (promo.py) ---
+
+def test_calendar_json_promo_entries_and_own_source_link():
+    from datetime import date
+    from tarnow_events import promo
+    from tarnow_events.pipeline import calendar_json
+    e = own_event()
+    e.uid = "own@t"
+    today = datetime.now(TZ).date()
+    p = promo.Promo("own@t", today, today + timedelta(days=3), order=1, title="Krótki", banner="Baner.")
+    later = promo.Promo("own@t", today + timedelta(days=5), today + timedelta(days=9))
+    cal = calendar_json([e], [], {"own@t": "wydarzenie/own/"}, [p, later], OWN_BASE)
+    assert cal["promo"] == [{"id": "own@t", "from": today.isoformat(), "to": (today + timedelta(days=3)).isoformat(),
+                             "o": 1, "t": "Krótki", "d": "Baner."}]
+    assert sorted(cal["promo"][0]) == ["d", "from", "id", "o", "t", "to"]
+    assert cal["events"][0]["src"] == [["REDAKCJA", f"{OWN_BASE}/wydarzenie/own/"]]
+    assert calendar_json([e], [])["promo"] == []
+
+
+def test_a_corrected_event_shows_its_corrections_everywhere(tmp_path, monkeypatch):
+    from tarnow_events import promo, sheet
+    from tarnow_events.config import Settings
+    from tarnow_events.pipeline import calendar_json
+    from tarnow_events.seo import event_page
+    e = ev("Koncert", T, src="teatr")
+    e.uid, e.description, e.categories = "u@t", "Stary opis.", ["koncerty"]
+    rows = [{"Adres e-mail": "o@t.pl", "Wydarzenie": f"{OWN_BASE}/wydarzenie/k/", "Początek promocji": "1.12.2026",
+             "Koniec promocji": "5.12.2026", "Tytuł": "Wielki koncert", "Godzina": "20:30",
+             "Kategoria": "Sport i rekreacja", "Opis": "Nowy opis właściciela."}]
+    monkeypatch.setattr(sheet, "fetch_rows", lambda url, what: rows)
+    settings = Settings(root=tmp_path, out_dir=tmp_path, cache_dir=tmp_path, sources_file=tmp_path / "s",
+                        gemini_api_key=None, gemini_models=[], ai_max_calls=0, ai_daily_limit=0, radius_km=50,
+                        days_back=7, days_ahead=365, public_base_url=OWN_BASE, promo_csv="x", owner_email="o@t.pl")
+    promos = promo.load(settings, {"u@t": {"path": "wydarzenie/k/"}}, [e], T.date())
+    promo.apply_fixes(promos, [e], lambda x: 0.0)
+    row = calendar_json([e], [], {"u@t": "wydarzenie/k/"})["events"][0]
+    assert (row["t"], row["s"][11:16], row["c"], row["d"]) == ("Wielki koncert", "20:30", ["sport"], "Nowy opis właściciela.")
+    html = event_page(OWN_BASE, e, "wydarzenie/k/", [])
+    assert "Wielki koncert" in html and "Nowy opis właściciela." in html and "20:30" in html
+    ve = icalendar.Calendar.from_ical(build_calendar("T", "d", [e], {"u@t": "wydarzenie/k/"}, OWN_BASE)).walk("VEVENT")[0]
+    assert str(ve["SUMMARY"]) == "Wielki koncert" and "Nowy opis właściciela." in str(ve["DESCRIPTION"])
+    assert ve["DTSTART"].dt.hour == 20 and ve["DTSTART"].dt.minute == 30
