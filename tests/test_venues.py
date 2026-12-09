@@ -173,7 +173,7 @@ def test_event_page_shows_the_place_box_and_venue_page_lists_it(tmp_path):
     page_b = (tmp_path / pages[b.uid] / "index.html").read_text()
     # No drawing of its own: the drawing of its kind (a club), the map buttons, no venue page.
     assert 'src="/miejsca/rodzaj/gastro.svg"' in page_b and 'class="mpills"' in page_b and 'href="/miejsce/' not in page_b
-    assert 'class="card vn"' in page_b  # the same-day card of the theatre event has its building
+    assert 'class="vwm"' not in page_b  # list cards carry no grey building; the place box shows it in colour
     venue = (tmp_path / "miejsce" / "teatr" / "index.html").read_text()
     assert "Kopciuszek" in venue and f'href="/{pages[a.uid]}"' in venue and "Jazz" not in venue
 

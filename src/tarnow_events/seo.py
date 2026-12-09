@@ -27,7 +27,7 @@ from .places import place
 from .prices import Price, price_parts
 from .pictures import is_svg
 from .series import is_long
-from .venues import BY_KEY, VENUES, Venue, match_venue, watermark
+from .venues import BY_KEY, VENUES, Venue, match_venue
 
 SITE = "Wydarzenia Tarnów"
 DAYS = ["poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela"]
@@ -417,15 +417,11 @@ footer a{color:var(--on-surface-var)}
 @media (max-width:420px){.bar .btn{width:40px;padding:0}.bar .bt{display:none}}
 @media (max-width:380px){.grid{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:1ms!important}}
-/* Drawn venues (venues.py): grey building behind a card's text; map buttons; venue pages. */
-.card.vn .body{position:relative;overflow:hidden;flex:1 1 auto}
-.card.vn .body>:not(.vwm){position:relative}
-.card.vn .place{padding-right:64px}
-.card .vwm{position:absolute;right:-12px;bottom:-8px;width:128px;height:128px;opacity:.24;filter:grayscale(1) contrast(1.1);pointer-events:none}
-/* Phones: two cards a row leave ~150px, so the place wraps to two lines over the drawing instead of stopping at ten letters. */
+/* Drawn venues (venues.py): map buttons; venue pages (cards carry no grey building any more). */
+.card .body{flex:1 1 auto}
+/* Phones: two cards a row leave ~150px, so the place wraps to two lines instead of stopping at ten letters. */
 @media (max-width:860px){.card .place{align-items:flex-start}.card .place .ms{margin-top:-1px}
-  .card .place span:last-child{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
-  .card.vn .place{padding-right:0}}
+  .card .place span:last-child{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}}
 .mpills{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .mpill{display:inline-flex;align-items:center;gap:8px;padding:7px 15px 7px 10px;border-radius:999px;background:var(--sec-c);color:var(--on-sec-c);
   font-weight:650;font-size:13.5px;text-decoration:none;white-space:nowrap}
@@ -459,10 +455,8 @@ footer a{color:var(--on-surface-var)}
 .otile .art img{width:86%;margin-bottom:-3%}
 .otile b{font-size:15px;line-height:1.2;padding:0 4px}
 .otile small{color:var(--on-surface-var);font-size:12.5px;padding:0 4px}
-:root[data-theme="dark"] .card .vwm{filter:grayscale(1) brightness(1.3) contrast(1.1);opacity:.2}
 :root[data-theme="dark"] .vhero,:root[data-theme="dark"] .otile .art{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .card .vwm{filter:grayscale(1) brightness(1.3) contrast(1.1);opacity:.2}
-  :root:not([data-theme="light"]) .vhero,:root:not([data-theme="light"]) .otile .art{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .vhero,:root:not([data-theme="light"]) .otile .art{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}}
 @media (max-width:760px){.vhero{grid-template-columns:1fr;padding:20px 18px 0}.vhero>img{width:200px;height:200px;margin:0 auto -6px;order:2}
   .vlist{padding:8px 16px 16px}.vli{grid-template-columns:64px 1fr auto}.vli .th{display:none}}
 """
@@ -711,13 +705,11 @@ def _card(o: Event, p: str, dated: bool) -> str:
     img = (f'<img src="{escape(o.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" '
            f'onerror="this.parentNode.classList.remove(\'img\');this.remove()">') if o.image else ""
     place = o.location_line()
-    v = venue_of(o)
-    return (f'<a class="card{" vn" if v else ""}" href="/{p}" style="{cat_vars(c)}"><div class="media{" img" if o.image else ""}">{img}'
+    return (f'<a class="card" href="/{p}" style="{cat_vars(c)}"><div class="media{" img" if o.image else ""}">{img}'
             f'<span class="ms glyph" aria-hidden="true">{ICONS.get(c, "event")}</span>'
             f'<span class="lbl"><span class="ms f">{ICONS.get(c, "event")}</span>{escape(SHORT.get(c, "Inne"))}</span>'
             f'<span class="tbig">{day}{time}</span></div>'
             f'<div class="body">'
-            + (f'<img class="vwm" src="/{watermark(v.key)}" alt="" loading="lazy">' if v else "")
             + f'<h3>{escape(o.title)}</h3>'
             + (f'<div class="place"><span class="ms">location_on</span><span>{escape(place)}</span></div>' if place else "")
             + '</div></a>')
