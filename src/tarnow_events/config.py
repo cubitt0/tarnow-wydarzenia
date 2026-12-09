@@ -42,6 +42,11 @@ class Settings:
     adsense_client: str | None = None  # ca-pub-…; with adsense_slot turns on the banner (ads.py)
     adsense_slot: str | None = None
     ai_desc_daily_limit: int = 15  # Gemini requests/day for merged events' descriptions (describe.py)
+    # The owner's two Google Forms (docs/formularze): their response Sheets' published CSV addresses and
+    # the only email whose rows count. Secrets: never logged, never in an exception message.
+    private_events_csv: str | None = None
+    promo_csv: str | None = None
+    owner_email: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -68,6 +73,9 @@ class Settings:
             public_base_url=os.environ.get("TE_PUBLIC_BASE_URL", "http://localhost:8080").rstrip("/"),
             adsense_client=os.environ.get("TE_ADSENSE_CLIENT") or None,
             adsense_slot=os.environ.get("TE_ADSENSE_SLOT") or None,
+            private_events_csv=os.environ.get("TE_PRIVATE_EVENTS_CSV") or None,
+            promo_csv=os.environ.get("TE_PROMO_CSV") or None,
+            owner_email=os.environ.get("TE_OWNER_EMAIL") or None,
         )
 
 

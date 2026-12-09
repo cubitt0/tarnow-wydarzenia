@@ -11,6 +11,10 @@ Events, feeds, pages and the page archive then carry our address. A picture an e
 published that is missing from the cache (a lost Actions cache) is fetched back from our own site,
 never from the organiser. A picture that cannot be downloaded (a site refusing GitHub's IPs, a
 timeout) keeps its original address for now and is tried again in the next build.
+
+Pictures from the owner's forms (sheet.py) come from Google Drive. Their addresses are private: one
+without a copy is left out, never published or logged in full. Their copies must be large enough to look
+sharp in the promotion banner (`extra_min_side`).
 """
 
 from __future__ import annotations
@@ -37,6 +41,13 @@ from .pictures import embedded_hash, is_embedded
 
 log = logging.getLogger(__name__)
 
+try:  # iPhone photos uploaded through the owner's forms are HEIC, which Pillow cannot open on its own
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+except ImportError:  # without it a HEIC file is just an unreadable picture
+    pass
+
 FOLDER = "img"  # in the cache and on the site
 MAX_SIDE = 1400  # px, longer side: posters stay readable in the lightbox
 QUALITY = 80
@@ -56,14 +67,39 @@ def file_name(url: str) -> str:
     return hashlib.sha256(url.encode()).hexdigest()[:20] + ".webp"
 
 
-def encode(data: bytes) -> bytes:
-    """The picture as WebP, at most MAX_SIDE px on its longer side, upright. An SVG gives its largest
-    embedded picture; anything else that is not a picture raises."""
+_PRIVATE_HOSTS = ("drive.google.com", "docs.google.com", "drive.usercontent.google.com")
+
+
+def is_private(url: str | None) -> bool:
+    """An address from the owner's forms (Google Drive): published only as our copy, never as itself."""
+    return bool(url) and (urlsplit(url).hostname or "") in _PRIVATE_HOSTS
+
+
+def shown(url: str) -> str:
+    """How an address may appear in the log: a private one only by a short hash of it."""
+    return f"prywatny obraz {hashlib.sha256(url.encode()).hexdigest()[:8]}" if is_private(url) else url
+
+
+def _unwrap(data: bytes) -> bytes:
+    """An SVG gives its largest embedded picture; anything else is returned as it is."""
     if data.lstrip()[:1] == b"<":
         pics = [base64.b64decode(re.sub(rb"\s|&#\w+;", b"", m)) for m in _EMBEDDED.findall(data)]
         if not pics:
             raise ValueError("SVG without an embedded picture")
         data = max(pics, key=len)
+    return data
+
+
+def source_size(data: bytes) -> tuple[int, int]:
+    """The picture's size before shrinking (width, height), read from its header only."""
+    with Image.open(io.BytesIO(_unwrap(data))) as im:
+        return im.size
+
+
+def encode(data: bytes) -> bytes:
+    """The picture as WebP, at most MAX_SIDE px on its longer side, upright. An SVG gives its largest
+    embedded picture; anything else that is not a picture raises."""
+    data = _unwrap(data)
     with Image.open(io.BytesIO(data)) as im:
         im.draft(None, (MAX_SIDE, MAX_SIDE))  # a large JPEG is decoded at a reduced scale right away
         pic = ImageOps.exif_transpose(im)  # phone photos carry their rotation in EXIF
@@ -145,9 +181,15 @@ def _is_webp(data: bytes) -> bool:
 
 
 def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, cache_dir: Path, base: str,
-                    max_downloads: int = MAX_DOWNLOADS) -> dict:
+                    max_downloads: int = MAX_DOWNLOADS, extra: dict[str, str | None] | None = None,
+                    extra_min_side: int = 800) -> dict:
     """Point the pictures of today's events and of the archived pages (archive.py records, changed in
-    place) at our copies, and publish those copies in out/img/."""
+    place) at our copies, and publish those copies in out/img/.
+
+    `extra`: further original addresses to copy after those (the owner's form pictures). On return each
+    value is our published address, or None: not copied, or smaller than `extra_min_side` on its longer
+    side (remembered, so it is not downloaded again)."""
+    extra = {} if extra is None else extra
     store = cache_dir / FOLDER
     store.mkdir(parents=True, exist_ok=True)
     index_path = store / "index.json"
@@ -175,7 +217,7 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
     records = [rec["event"] for rec in archived.values()]
     wanted: dict[str, None] = {}  # today's events first: they get the per-build download budget first
     for url in [u for e in events for u in (e.image, *e.images)] + \
-               [u for r in records for u in (r.get("image"), *(r.get("images") or []))]:
+               [u for r in records for u in (r.get("image"), *(r.get("images") or []))] + list(extra):
         if url and url.startswith("http"):
             wanted[url] = None
 
@@ -187,22 +229,31 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
                 restore.append(url)
             continue
         entry = urls.get(url)
-        if entry and have(entry.get("f")):
+        if entry and (have(entry.get("f")) or (url in extra and _too_small(entry, extra_min_side))):
             continue
         if (entry is None or entry.get("f") or now - entry.get("t", 0) > RETRY_AFTER) and len(todo) < max_downloads:
             todo.append(url)
 
     lost = not urls  # no index: a lost cache (or the first build), so the site may already have our copies
 
+    sizes: dict[str, list[int]] = {}  # the owner's pictures: their size before shrinking
+
     def copy(url: str) -> tuple[str, str | None]:
         name = file_name(url)
         if lost and fetch_back(prefix + name, quiet=True):
             return url, name
         try:
-            (store / name).write_bytes(encode(_fetch(url)))
+            data = _fetch(url)
+            if url in extra:
+                sizes[url] = list(source_size(data))
+                if max(sizes[url]) < extra_min_side:
+                    log.info("pictures: obraz promocji za mały (%d×%d): %s", *sizes[url], shown(url))
+                    return url, None
+            (store / name).write_bytes(encode(data))
             return url, name
         except Exception as e:  # a broken or missing picture must never break the build
-            log.info("pictures: cannot copy %s: %s", url, e)
+            # A private address is not logged, and neither is an error text that may contain it.
+            log.info("pictures: cannot copy %s: %s", shown(url), type(e).__name__ if is_private(url) else e)
             return url, None
 
     def fetch_back(url: str, quiet: bool = False) -> bool:
@@ -223,6 +274,8 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         restored = sum(pool.map(fetch_back, restore))
     for url, name in copied:
         urls[url] = {"f": name, "t": now}
+        if url in sizes:
+            urls[url]["size"] = sizes[url]
 
     published: set[str] = set()
 
@@ -237,7 +290,7 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         elif have(name := (urls.get(url) or {}).get("f")):
             pass
         else:
-            return None if is_embedded(url) else url
+            return None if is_embedded(url) or is_private(url) else url
         return prefix + name
 
     looks: dict[str, _Look | None] = {}
@@ -285,6 +338,14 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         e.image, e.images = localize(e.image, e.images)
     for r in records:
         r["image"], r["images"] = localize(r.get("image"), r.get("images") or [])
+    too_small = 0
+    for url in extra:
+        entry = urls.get(url) or {}
+        pic = local(url) if url.startswith("http") and not _too_small(entry, extra_min_side) else None
+        extra[url] = pic if pic and pic.startswith(prefix) else None
+        if extra[url]:
+            published.add(extra[url][len(prefix):])
+        too_small += _too_small(entry, extra_min_side)
 
     # Publish today's copies; forget the ones nothing has used for a month.
     dst = out / FOLDER
@@ -310,4 +371,10 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
              "%d left out as another copy of an event's picture",
              ok, len(copied) - ok, restored, len(published), len(remote), same)
     return {"pictures_copied": ok, "pictures_failed": len(copied) - ok, "pictures_fetched_back": restored,
-            "pictures_published": len(published), "pictures_remote": len(remote), "pictures_same": same}
+            "pictures_published": len(published), "pictures_remote": len(remote), "pictures_same": same,
+            "pictures_too_small": too_small}
+
+
+def _too_small(entry: dict, min_side: int) -> bool:
+    """A picture measured (an owner's one) and found smaller than min_side on its longer side."""
+    return bool(entry.get("size")) and max(entry["size"]) < min_side

@@ -118,6 +118,11 @@ jobs:
           # meta tag + ads.txt; with SLOT also the banner. Both unset: no ad code at all.
           TE_ADSENSE_CLIENT: ${{ vars.TE_ADSENSE_CLIENT }}
           TE_ADSENSE_SLOT: ${{ vars.TE_ADSENSE_SLOT }}
+          # The owner's Google Forms (docs/formularze/README.md): published CSV addresses of their response
+          # Sheets, and the one email whose rows count. Secrets: GitHub masks them in the log.
+          TE_PRIVATE_EVENTS_CSV: ${{ secrets.TE_PRIVATE_EVENTS_CSV }}
+          TE_PROMO_CSV: ${{ secrets.TE_PROMO_CSV }}
+          TE_OWNER_EMAIL: ${{ secrets.TE_OWNER_EMAIL }}
         run: tarnow-events run
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3

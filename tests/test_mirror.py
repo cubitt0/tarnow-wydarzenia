@@ -261,3 +261,70 @@ def test_posters_of_one_series_with_another_date_both_stay(tmp_path, site):
     e = event(a, [b, c])
     stats = mirror.mirror_pictures([e], {}, tmp_path / "out", tmp_path / "cache", BASE)
     assert len(e.images) == 2 and stats["pictures_same"] == 0
+
+
+# --- the owner's form pictures (sheet.py): extra addresses, private Drive links, a size floor ---
+
+DRIVE = "https://drive.google.com/uc?export=download&id=SECRETFILEID"
+
+
+def test_an_extra_picture_is_copied_and_published(tmp_path, site):
+    pics, _, _ = site
+    pics["https://ok.pl/plakat.jpg"] = jpeg(1000, 1500)
+    extra = {"https://ok.pl/plakat.jpg": None}
+    stats = mirror.mirror_pictures([], {}, tmp_path / "out", tmp_path / "cache", BASE, extra=extra)
+    name = mirror.file_name("https://ok.pl/plakat.jpg")
+    assert extra == {"https://ok.pl/plakat.jpg": f"{BASE}/img/{name}"}
+    assert (tmp_path / "out" / "img" / name).exists() and stats["pictures_published"] == 1
+
+
+def test_a_small_extra_picture_is_rejected_and_not_downloaded_again(tmp_path, site, caplog):
+    pics, _, calls = site
+    pics[DRIVE] = jpeg(600, 400)
+    extra = {DRIVE: None}
+    caplog.set_level("INFO")
+    stats = mirror.mirror_pictures([], {}, tmp_path / "out", tmp_path / "cache", BASE, extra=extra)
+    assert extra == {DRIVE: None} and stats["pictures_too_small"] == 1
+    assert "za mały (600×400)" in caplog.text and "SECRETFILEID" not in caplog.text
+    assert not list((tmp_path / "out" / "img").iterdir())
+
+    calls.clear()
+    extra = {DRIVE: None}
+    mirror.mirror_pictures([], {}, tmp_path / "out2", tmp_path / "cache", BASE, extra=extra)
+    assert calls == [] and extra == {DRIVE: None}
+
+
+def test_a_drive_picture_that_fails_is_left_out_and_not_logged(tmp_path, monkeypatch, caplog):
+    def download(url):
+        raise httpx.ConnectError(f"cannot reach {url}")
+    monkeypatch.setattr(mirror, "_download", download)
+    monkeypatch.setattr(mirror.http, "get", lambda url, **kw: (_ for _ in ()).throw(httpx.HTTPError("404")))
+    caplog.set_level("INFO")
+    e = event(DRIVE, ["https://ok.pl/b.jpg"])
+    extra = {DRIVE: None}
+    mirror.mirror_pictures([e], {}, tmp_path / "out", tmp_path / "cache", BASE, extra=extra)
+    # The private address is gone from the event; the public one stays (now the main picture) until copied.
+    assert e.image == "https://ok.pl/b.jpg" and e.images == [] and extra == {DRIVE: None}
+    assert "SECRETFILEID" not in caplog.text and "drive.google.com" not in caplog.text
+    assert "prywatny obraz" in caplog.text
+
+
+def test_a_large_drive_picture_is_copied(tmp_path, site):
+    pics, _, _ = site
+    pics[DRIVE] = jpeg(1000, 1500)
+    e = event(DRIVE)
+    extra = {DRIVE: None}
+    mirror.mirror_pictures([e], {}, tmp_path / "out", tmp_path / "cache", BASE, extra=extra)
+    assert e.image == extra[DRIVE] == f"{BASE}/img/{mirror.file_name(DRIVE)}"
+
+
+def test_heic_is_encoded_to_webp():
+    pillow_heif = pytest.importorskip("pillow_heif", reason="pillow-heif not installed: HEIC is skipped as unreadable")
+    out = io.BytesIO()
+    try:
+        pillow_heif.from_pillow(Image.new("RGB", (1200, 900), (10, 160, 90))).save(out, quality=80)
+    except Exception as e:  # a libheif build without an encoder can still read
+        pytest.skip(f"cannot write a HEIC test file: {e}")
+    assert mirror.source_size(out.getvalue()) == (1200, 900)
+    with Image.open(io.BytesIO(mirror.encode(out.getvalue()))) as im:
+        assert im.format == "WEBP" and im.size == (1200, 900)
