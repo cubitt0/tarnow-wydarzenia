@@ -62,6 +62,10 @@ def ev(loc, town="Tarnów", lat=None, lon=None, address=None):
     ("Galeria Tarnowskiego Centrum Kultury, Tarnów", "galeria-tck"),
     ("Tarnowskie Centrum Kultury – Kino Marzenie, ul. Staszica 4, Tarnów", "kino-marzenie"),
     ("Dom Kultury Westerplatte (Tarnowskie Centrum Kultury), ul. Westerplatte 8a, Tarnów", "odk-westerplatte"),
+    ('Piwnica "Przepraszam”, ul. Krakowska 2, Tarnów', "piwnica-przepraszam"),
+    ('Klub - Piwnica "Przepraszam", Tarnów', "piwnica-przepraszam"),
+    ("Piwnica „Przepraszam”, Tarnów", "piwnica-przepraszam"),
+    ("Krakowska 2, Tarnów", "piwnica-przepraszam"),
     ("Park Sanguszków, Tarnów", "park-sanguszkow"),
     ("Pałac Sanguszków, ul. Sanguszków 28, Tarnów", "park-sanguszkow"),
     ("BWA w Pałacyku Strzeleckim, ul. Słowackiego 1, Tarnów", "bwa"),    # at the edge of the park: the gallery
@@ -86,6 +90,16 @@ def test_venue_by_name_or_exact_address(loc, key):
     assert v is not None and v.key == key, loc
 
 
+@pytest.mark.parametrize("loc,address", [
+    ("Rynek, Tarnów", "Tarnów"),           # the town repeated in the address
+    ("tarnowski Rynek, Tarnów", None),
+    ("na tarnowskim Rynku", "Tarnów"),
+])
+def test_rynek_named_with_the_town(loc, address):
+    v = match_venue(ev(loc, address=address))
+    assert v is not None and v.key == "rynek", loc
+
+
 @pytest.mark.parametrize("loc,town", [
     ("Hala Widowiskowo-Sportowa Mielec, Solskiego 1", "Mielec"),     # another town, a street named after Solski
     ("hala Miejskiego Domu Sportu, ul. Traugutta 5A, Tarnów", "Tarnów"),  # same street as CSM and the Arena
@@ -99,6 +113,8 @@ def test_venue_by_name_or_exact_address(loc, key):
     ("Pasaż Odkryć, Rynek 4, Tarnów", "Tarnów"),                         # another house on the square
     ("Tarnowskie Centrum Kultury, ul. Szeroka 3, Tarnów", "Tarnów"),     # a TCK event at another address
     ("Stary Sącz - miasteczko z klimatem, Rynek 5, Stary Sącz", "Stary Sącz"),
+    ("Pub Przepraszam, Rynek 17, Tarnów", "Tarnów"),                    # another pub of the same name
+    ("Krakowska 20, Tarnów", "Tarnów"),
     ("Najmniejsza Scena Świata, Rynek 9/5, Tarnów", "Tarnów"),
     ("Muzeum Diecezjalne, Pl. Katedralny 6, Tarnów", "Tarnów"),          # beside the cathedral, not in it
     ("Galeria Sztuki Miejskiego Ośrodka w Dębicy, Akademicka 8, Dębica", "Dębica"),

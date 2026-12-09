@@ -39,7 +39,7 @@ class Venue:
 
 VENUES: tuple[Venue, ...] = (
     Venue("rynek", "Rynek – Ratusz", "Rynek", "Rynek 1, Tarnów", 50.01246, 20.98836,
-          names=r"^(tarnow )?rynek( tarnow)?$|\bratusz\b", streets=(("rynek", "1"),), credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0"),
+          names=r"^(na )?(tarnow )?(tarnowski\w* )?ryn(ek|ku)( tarnow)*$|\bratusz\b", streets=(("rynek", "1"),), credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0"),
     Venue("teatr", "Teatr im. Ludwika Solskiego", "Teatr", "ul. Mickiewicza 4, Tarnów", 50.01581, 20.98735,
           names=r"\bteatr\b.*\bsolskiego\b", streets=(("mickiewicza", "4"),), near_m=30, credit="Wikimedia Commons, CC BY-SA 4.0"),
     Venue("csm", "Centrum Sztuki Mościce", "CSM", "ul. Traugutta 1, Tarnów", 50.00941, 20.92585,
@@ -134,6 +134,11 @@ VENUES: tuple[Venue, ...] = (
     Venue("galeria-tck", "Galeria TCK – Tarnowskie Centrum Kultury", "Galeria TCK", "Rynek 5, Tarnów", 50.01215, 20.98768,
           names=r"\b(galeri\w*|piwnic\w*) (tck|tarnowskiego centrum kultury)\b|^(tarnow )?(tck|tarnowskie centrum kultury)( tarnow)?$",
           streets=(("rynek", "5"),), credit="Aktron, Wikimedia Commons, CC BY-SA 3.0"),
+    # Klub w ceglanej piwnicy (rysunek: tunel do sceny, wg zdjęć wnętrza bez wolnej licencji). „Pub Przepraszam” przy
+    # Rynku 17 to inny lokal; pod Krakowską 2 jest też bank.
+    Venue("piwnica-przepraszam", "Piwnica „Przepraszam”", "Piwnica „Przepraszam”", "ul. Krakowska 2, Tarnów", 50.01151, 20.98464,
+          names=r"\bpiwnic\w* (studenck\w* )?przepraszam|\bklub\w* przepraszam", not_names=r"\bbank|millennium",
+          streets=(("krakowska", "2"),)),
 )
 BY_KEY = {v.key: v for v in VENUES}
 
