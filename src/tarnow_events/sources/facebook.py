@@ -436,9 +436,10 @@ class FacebookPagesSource(FacebookSource):
         if rec and (signed_in and rec["data"]
                     or now - rec["t"] < 86400 * (self.DETAILS_DAYS if rec["data"] else self.MISS_DAYS)):
             return rec["data"]
-        if FacebookPagesSource._reads_total >= self.DETAILS_PER_BUILD or self._streak >= 5:
+        # The search counts its own reads: it must not use up the Pages' budget, nor they its.
+        if self._reads_count() >= self.DETAILS_PER_BUILD or self._streak >= 5:
             return rec["data"] if rec else None
-        FacebookPagesSource._reads_total += 1
+        self._count_read()
         if signed_in:
             data = self._read_signed_in(event_id)
             if data is _ASKED:  # on tomorrow's list for the tablet; nothing to remember yet
@@ -452,6 +453,12 @@ class FacebookPagesSource(FacebookSource):
         except OSError as e:
             log.warning("%s: cannot store %s: %s", self.cfg.id, path, e)
         return data
+
+    def _reads_count(self) -> int:
+        return FacebookPagesSource._reads_total
+
+    def _count_read(self) -> None:
+        FacebookPagesSource._reads_total += 1
 
     def _read_signed_in(self, event_id: str):
         """The event's page from the tablet's copy (opened signed in); _ASKED when it has none yet."""
@@ -570,7 +577,16 @@ class FacebookSearchSource(FacebookPagesSource):
     regular expression for titles left out ("szkolenie", "kurs …")."""
 
     type = "facebook_search"
-    DETAILS_PER_BUILD = 90  # with the Pages' reads: the search brings many new events, read over a few builds
+    # Every listed event is read (user, 9.12.2026): a few hundred once, then each page is kept 7 days, so a build
+    # reads only the new ones. Five unreadable in a row still stop it (Facebook showing the login wall).
+    DETAILS_PER_BUILD = 1000
+    _search_reads = 0
+
+    def _reads_count(self) -> int:
+        return FacebookSearchSource._search_reads
+
+    def _count_read(self) -> None:
+        FacebookSearchSource._search_reads += 1
 
     def fetch(self):
         from ..geo import distance_from_tarnow
