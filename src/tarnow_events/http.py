@@ -197,8 +197,12 @@ def _bundle_entries(zf: zipfile.ZipFile) -> tuple[dict, list[tuple[dict, bytes]]
     for e in entries:
         url = str(e["url"])
         host = (urlparse(url).hostname or "").lower().removeprefix("www.")
+        # A Facebook event page is routed to the tablet only while the sources run (the clubs' events, opened
+        # signed in), after this is read: kept whatever this build has routed so far. Before 10.12.2026 they
+        # were dropped here, and the clubs' posters stayed thumbnails although the tablet had their pages.
+        fb_event = host == "facebook.com" and urlparse(url).path.startswith("/events/")
         if not url.startswith(("https://", "http://")) or not (
-                url in _proxy_urls or host in _proxy_hosts or host in SHORTENERS):
+                url in _proxy_urls or host in _proxy_hosts or host in SHORTENERS or fb_event):
             continue  # nothing this build routes to the tablet
         body = _read_capped(zf, str(e["file"]), BUNDLE_MAX_PAGE)
         total += len(body)
