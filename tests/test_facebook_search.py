@@ -61,3 +61,20 @@ def test_only_plain_dashes_on_the_site():
     plain_dashes([ev], [cfg])
     assert (ev.title, ev.location_name, ref.source_name, cfg.name) == (
         "Koncert - TSA", "Hala 1-2", "Facebook - Maranto VIBE", "UM Tarnów - Aktualności")
+
+
+def test_poster_from_the_tablet_signed_in_when_signed_out_has_none(tmp_path, monkeypatch):
+    from tarnow_events.sources import facebook
+    cfg = SourceConfig(id="fb-search", name="Facebook - wyszukiwarka", type="facebook_search",
+                       url="https://www.facebook.com/search/events?q=Tarn%C3%B3w", town="Tarnów")
+    src = FacebookSearchSource(cfg, SimpleNamespace(cache_dir=tmp_path, radius_km=50.0))
+    monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(200, text=PAGE))
+    monkeypatch.setattr(src, "_read", lambda eid: data("Koncert w Maranto", 50.0125, 20.9860) if eid == "1111111111" else None)
+    copy = {**data("Koncert w Maranto", 50.0125, 20.9860), "image": "https://scontent.xx.fbcdn.net/v/plakat.jpg"}
+    asked = []
+    monkeypatch.setattr(src, "_read_signed_in", lambda eid: asked.append(eid) or facebook._ASKED)
+    assert [e.image for e in src.fetch()] == [None] and asked == ["1111111111"]  # asked; the event shows meanwhile
+    monkeypatch.setattr(src, "_read_signed_in", lambda eid: copy)
+    assert [e.image for e in src.fetch()] == [copy["image"]]
+    monkeypatch.setattr(src, "_read_signed_in", lambda eid: asked.append(eid))
+    assert [e.image for e in src.fetch()] == [copy["image"]] and asked == ["1111111111"]  # kept: not asked again

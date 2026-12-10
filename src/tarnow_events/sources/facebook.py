@@ -636,6 +636,8 @@ class FacebookSearchSource(FacebookPagesSource):
             hosts = {(h.get("name") or "").lower() for h in data.get("hosts") or []}
             if hosts & skip_hosts or (skip_titles and skip_titles.search(data.get("title") or "")):
                 continue
+            if not data.get("image"):
+                data = self._poster_signed_in(card["id"], data)
             ev = self._event(card["id"], data)
             if ev:
                 ev.title = unicodedata.normalize("NFKC", ev.title)
@@ -643,6 +645,27 @@ class FacebookSearchSource(FacebookPagesSource):
                 yield ev
         log.info("%s: %d cards, %d events kept, %d outside the radius or without a place",
                  self.cfg.id, len(cards), kept, far)
+
+    def _poster_signed_in(self, event_id: str, data: dict) -> dict:
+        """Signed out, Facebook gives some events' pages without their poster (Atletyczni's open day, 10.12.2026):
+        the tablet opens those few signed in (user, 10.12.2026), the event's own data kept until its copy comes.
+        A copy with the poster is kept for good (DETAILS_DAYS), so the page leaves the tablet's list."""
+        got = self._read_signed_in(event_id)
+        if got is _ASKED:
+            log.info("%s: event %s has no poster signed out: asked the tablet for its page", self.cfg.id, event_id)
+            return data
+        if not got or not got.get("image"):
+            log.info("%s: event %s: the tablet's copy has no poster either", self.cfg.id, event_id)
+            return data
+        log.info("%s: event %s: poster from the tablet's copy", self.cfg.id, event_id)
+        self._store[event_id] = {"t": time.time(), "data": got}
+        try:
+            path = self.settings.cache_dir / "facebook_pages.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(self._store, ensure_ascii=False))
+        except OSError as e:
+            log.warning("%s: cannot store event %s: %s", self.cfg.id, event_id, e)
+        return got
 
     def venue_kind(self, ev):
         return None, False
