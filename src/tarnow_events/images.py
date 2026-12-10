@@ -43,6 +43,7 @@ TTL = 30 * 86400
 CHECK_EVERY = 20 * 3600  # a little under a day, so the daily build always re-checks
 SKIP_HOSTS = {"www.facebook.com", "facebook.com", "api.lu.ma", "calendar.google.com"}
 LOGO_REPEATS = 3
+TINY = 500  # px, the longer side: a thumbnail, not a poster
 _OCCURRENCE = re.compile(r"(?:-\d+)?(?:/\d{4}-\d{2}-\d{2})?/?$")
 
 
@@ -385,9 +386,21 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             ev.tickets = free_ticket(ev)
             free += bool(ev.tickets)
 
+    # Sizes of the pictures copied before (mirror.py's index): a source's picture under TINY px on its longer side
+    # (Radłów's 135 px thumbnail; its article has the 707×1000 poster) is replaced by its page's, when it has one.
+    try:
+        copied = json.loads((cache_dir / "img" / "index.json").read_text()).get("urls", {})
+    except (OSError, ValueError):
+        copied = {}
+
+    def tiny(img: str | None) -> bool:
+        size = (copied.get(img or "") or {}).get("size")
+        return bool(size) and max(size) < TINY
+
     def wants(ev: Event) -> tuple[bool, bool]:
         # A source's own picture can be the organiser's logo too (Bilety24: sokol-kino-mck-logotyp.png).
-        need_img = not ev.image or logo_like(ev.image, declared=True) or is_logo(ev.source.url, ev.image)
+        need_img = not ev.image or logo_like(ev.image, declared=True) or is_logo(ev.source.url, ev.image) \
+            or tiny(ev.image)
         return need_img, not ev.tickets and not ev.cancelled
 
     def wants_text(ev: Event) -> bool:
@@ -506,6 +519,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
     for ev in events:
         need_img, need_tk = wants(ev)
         need_place = wants_place(ev)
+        small = ev.image if need_img and tiny(ev.image) else None  # kept when the page has nothing else
         if need_img:
             ev.image = None
         for ref in ev.all_sources():
@@ -539,6 +553,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                     ev.lat = ev.lon = None
                     need_place = False
                     placed += 1
+        if small and not ev.image:  # the page had no picture of its own: the thumbnail stays
+            ev.image = small
     # Cut descriptions completed from the event's own page, when that page is about this event and says more.
     completed = 0
     for ev in events:

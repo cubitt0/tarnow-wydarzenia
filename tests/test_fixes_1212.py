@@ -67,3 +67,25 @@ def test_resized_upload_gives_the_original():
     assert unsized("https://gckib-skrzyszow.pl/wp-content/uploads/2026/11/plakat-skolim-a3-272x175.png") \
         == "https://gckib-skrzyszow.pl/wp-content/uploads/2026/11/plakat-skolim-a3.png"
     assert unsized("https://x.pl/a/zdjecie.jpg") is None
+
+
+def test_tiny_picture_replaced_by_the_pages_kept_without_one(tmp_path, monkeypatch):
+    import json as _json
+    from tarnow_events import images
+    from tarnow_events.models import Event, SourceRef
+    (tmp_path / "img").mkdir()
+    (tmp_path / "img" / "index.json").write_text(_json.dumps({"urls": {
+        "https://radlow.pl/t135.jpg": {"f": "a.webp", "size": [135, 135]},
+        "https://other.pl/t200.jpg": {"f": "b.webp", "size": [200, 150]}}}))
+    page, other = "https://radlow.pl/wigilia,art-4627", "https://other.pl/x"
+    now = __import__("time").time()
+    (tmp_path / "images.json").write_text(_json.dumps({
+        page: {"i": "https://radlow.pl/wigilia.jpg", "t": now, "k": [], "pv": 6, "h": [], "n": "Wigilia"},
+        other: {"i": None, "t": now, "k": [], "pv": 6, "h": [], "n": "X"}}))
+    def ev(url, img):
+        return Event(title="Wigilia na Rynku", start=datetime(2026, 12, 20, 15, tzinfo=TZ), image=img, tickets="x",
+                     source=SourceRef("s", "s", url))
+    a, b = ev(page, "https://radlow.pl/t135.jpg"), ev(other, "https://other.pl/t200.jpg")
+    monkeypatch.setattr(images.http, "get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no network")))
+    images.enrich_images([a, b], tmp_path, set())
+    assert a.image == "https://radlow.pl/wigilia.jpg" and b.image == "https://other.pl/t200.jpg"

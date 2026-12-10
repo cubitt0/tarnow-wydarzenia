@@ -135,7 +135,7 @@ class KinoMarzenieSource(Source):
             except (ValueError, TypeError, IndexError):
                 continue
         days_ahead = sorted(x for x in set(dates) if 0 <= (x - today).days < days)
-        self._posters = self._site_posters(days_ahead[:7])
+        self._posters = self._site_posters(days_ahead)  # every day shown: a film starting later has its poster too
         for d in days_ahead:
             try:
                 page = HTMLParser(http.get(f"{self.SHOP}/mvc/pl", params={"sort": "Date", "date": d.isoformat(),
