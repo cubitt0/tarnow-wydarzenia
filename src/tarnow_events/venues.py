@@ -186,6 +186,13 @@ def addresses(text: str) -> set[tuple[str, str]]:
     return {(street, num + (letter or "")) for street, num, letter in _ADDR.findall(t)}
 
 
+def _place_text(ev: Event) -> str:
+    """Normalised name + address; an address that only repeats the name ("Rynek", "Rynek") counts once, so
+    anchored names like the Rynek's still match."""
+    name, addr = norm(ev.location_name), norm(ev.address)
+    return " ".join(p for p in (name, addr if addr != name else "") if p)
+
+
 def _in_tarnow(ev: Event, text: str) -> bool:
     town = norm(ev.town)
     return town == "tarnow" or (not town and "tarnow" in text)
@@ -198,7 +205,7 @@ def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def match_venue(ev: Event) -> Venue | None:
-    text = norm(", ".join(p for p in (ev.location_name, ev.address) if p))
+    text = _place_text(ev)
     if not _in_tarnow(ev, text):
         return None
     found = addresses(text)
@@ -224,7 +231,7 @@ def match_venue(ev: Event) -> Venue | None:
 def is_big_venue(ev: Event) -> bool:
     """A large hall, arena or stage: a drawn venue marked big (CSM except its cinema and small rooms, Arena
     Jaskółka, the Amfiteatr), or one of BIG_PLACES. Needs ev.venue set (assign_venues)."""
-    text = norm(", ".join(p for p in (ev.location_name, ev.address) if p))
+    text = _place_text(ev)
     v = BY_KEY.get(ev.venue or "")
     if v:
         return v.big and not (v.small_rooms and re.search(v.small_rooms, text))

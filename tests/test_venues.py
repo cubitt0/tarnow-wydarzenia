@@ -92,6 +92,7 @@ def test_venue_by_name_or_exact_address(loc, key):
 
 @pytest.mark.parametrize("loc,address", [
     ("Rynek, Tarnów", "Tarnów"),           # the town repeated in the address
+    ("Rynek", "Rynek"),                    # the address only repeats the name (Kiermasz Świąteczny, kultura.tarnow.pl)
     ("tarnowski Rynek, Tarnów", None),
     ("na tarnowskim Rynku", "Tarnów"),
 ])
