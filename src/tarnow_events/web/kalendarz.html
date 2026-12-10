@@ -2353,6 +2353,7 @@ const SPRING = {
   waterway_line_label: {"text-color": "#1d5c99"},
 };
 function tuneMap() {
+  addRegions();
   if (map.getLayer("poi_transit")) map.setLayoutProperty("poi_transit", "visibility", "none");  // bus stops compete with the pins
   if (mapDark) return;
   for (const [id, paint] of Object.entries(SPRING))
@@ -2371,9 +2372,105 @@ function loadMapLib() {
 function syncMapStyle() {
   if (!map) return;
   const d = isDark();
-  if (d !== mapDark) { mapDark = d; map.setStyle(mapStyle(d)); }
+  // A full reload: the in-place update (diff) fires no "style.load", so tuneMap would not run again (the palette
+  // and the regions would be lost after a theme switch).
+  if (d !== mapDark) { mapDark = d; map.setStyle(mapStyle(d), {diff: false}); }
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", syncMapStyle);
+
+// ---- regions: dashed borders of gminy, towns, villages and Tarnów's osiedla, a faint tint on the one hovered ----
+// Built by scripts/regiony.py from the national boundary register (PRG) and OpenStreetMap: each border is one
+// line, so neighbours never disagree, and each area is made of the same lines. Detail follows the zoom: simplified
+// gminy from afar (mapy/regiony/gminy.json, fetched with the map); from zoom 10 the full gmina borders, towns and
+// villages, from 11 the osiedla (one file per grid cell, fetched once the map is zoomed in to it).
+const REGIONS_V = "2caed48e61";  // written by scripts/regiony.py
+const REGION_CELL = [0.3, 0.2];  // [lon, lat] degrees, as CELL_LON/CELL_LAT in scripts/regiony.py
+const REGION_DETAIL_ZOOM = 9.5;  // a little before the detail shows, so it is there in time
+const REGION_AREAS = ["reg-area-gmi", "reg-area-loc", "reg-area-tarnow", "reg-area-os"];  // coarse to fine
+let regions = null, regionsReq = null, regionHover = null;
+const regionLines = new Map(), regionAreas = new Map(), regionCells = new Set();
+const regionUrl = name => new URL(`mapy/regiony/${name}?v=${REGIONS_V}`, BASE).href;
+function regionMerge(d) {
+  for (const f of d.lines.features) regionLines.set(f.id, f);
+  for (const f of d.areas.features) regionAreas.set(f.id, f);
+}
+function regionData() {
+  map.getSource("regions")?.setData({type: "FeatureCollection", features: [...regionLines.values()]});
+  map.getSource("regions-area")?.setData({type: "FeatureCollection", features: [...regionAreas.values()]});
+}
+function loadRegions() {
+  return regionsReq ||= fetch(regionUrl("gminy.json")).then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
+    .then(d => { regions = d; regionMerge(d); if (map) { try { addRegions(); } catch {} loadRegionCells(); } })  // else on style.load
+    .catch(() => { regionsReq = null; });  // no borders this time; the next opening tries again
+}
+// The detail cells in view (and a margin), each fetched once. Only once the map has settled: openMap's resize
+// reports the starting view (zoom 10) just before the pins set the real one, and a pan passes many cells.
+let regionCellTimer = 0;
+function loadRegionCells() { clearTimeout(regionCellTimer); regionCellTimer = setTimeout(loadRegionCellsNow, 200); }
+function loadRegionCellsNow() {
+  if (!regions || !map || map.getZoom() < REGION_DETAIL_ZOOM) return;
+  const b = map.getBounds(), [cx, cy] = REGION_CELL, have = new Set(regions.cells);
+  for (let x = Math.floor((b.getWest() - 0.05) / cx); x <= Math.floor((b.getEast() + 0.05) / cx); x++)
+    for (let y = Math.floor((b.getSouth() - 0.05) / cy); y <= Math.floor((b.getNorth() + 0.05) / cy); y++) {
+      const c = `${x}_${y}`;
+      if (!have.has(c) || regionCells.has(c)) continue;
+      regionCells.add(c);
+      fetch(regionUrl(c + ".json")).then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
+        .then(d => { regionMerge(d); regionData(); })
+        .catch(() => regionCells.delete(c));
+    }
+}
+function addRegions() {
+  if (!regions || map.getSource("regions")) return;
+  const dark = mapDark;
+  map.addSource("regions", {type: "geojson", data: {type: "FeatureCollection", features: [...regionLines.values()]}});
+  map.addSource("regions-area", {type: "geojson", data: {type: "FeatureCollection", features: [...regionAreas.values()]}});
+  map.addSource("regions-lbl", {type: "geojson", data: regions.labels});
+  const below = map.getStyle().layers.find(l => l.type === "symbol")?.id;  // under street and place names
+  const z = (...s) => ["interpolate", ["linear"], ["zoom"], ...s];
+  // Hover: only the area under the pointer is tinted, barely; the others are see-through but still found by
+  // queryRenderedFeatures. Which area follows the borders on show: the gmina, then the village or town, then the osiedle.
+  for (const [u, mn, mx] of [["gmi", 0, 10], ["loc", 10, 24], ["tarnow", 10, 11], ["os", 11, 24]])
+    map.addLayer({id: `reg-area-${u}`, type: "fill", source: "regions-area", minzoom: mn, maxzoom: mx, filter: ["==", ["get", "u"], u],
+      paint: {"fill-color": dark ? "#ffffff" : "#24305e",
+              "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], dark ? 0.05 : 0.055, 0]}}, below);
+  // One look for every border: a dashed line on a soft halo; finer borders appear closer in, and fainter.
+  for (const v of [{k: "obr", min: 10, w: z(10, 0.7, 14, 1.2), op: 0.5, halo: 2.4},
+                   {k: "mia", min: 10, w: z(10, 1.2, 14, 1.8), op: 0.85, halo: 4},
+                   {k: "os", min: 11, w: z(11, 1.2, 15, 2), op: 0.85, halo: 4},
+                   {k: "gmi0", min: 0, max: 10, w: z(8, 1.1, 13, 2.2), op: 0.85, halo: z(8, 3, 13, 5)},  // simplified, from afar
+                   {k: "gmi", min: 10, w: z(8, 1.1, 13, 2.2), op: 0.85, halo: z(8, 3, 13, 5)}]) {
+    map.addLayer({id: `reg-${v.k}-halo`, type: "line", source: "regions", minzoom: v.min, maxzoom: v.max || 24, filter: ["==", ["get", "k"], v.k],
+      layout: {"line-join": "round", "line-cap": "round"},
+      paint: {"line-color": dark ? "#1c2733" : "#ffffff", "line-opacity": 0.7, "line-width": v.halo}}, below);
+    map.addLayer({id: `reg-${v.k}`, type: "line", source: "regions", minzoom: v.min, maxzoom: v.max || 24, filter: ["==", ["get", "k"], v.k],
+      layout: {"line-join": "round"},
+      paint: {"line-color": dark ? "#e6edf5" : "#3a3a48", "line-dasharray": [3, 2], "line-width": v.w, "line-opacity": v.op}}, below);
+  }
+  // Names only for the osiedla: the base map names every town and village, and a gmina is named after its seat.
+  map.addLayer({id: "reg-lbl-os", type: "symbol", source: "regions-lbl", minzoom: 11.5,
+    layout: {"text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-transform": "uppercase",
+             "text-letter-spacing": 0.08, "text-max-width": 8, "text-size": z(11.5, 11, 15, 14)},
+    paint: {"text-color": dark ? "#c8d3df" : "#5a5a6a", "text-halo-color": dark ? "#1c2733" : "#ffffff", "text-halo-width": 1.8}});
+  // The base map names some of the osiedla itself, smaller ("Strusina", "Osiedle Koszyce"): hidden inside Tarnów.
+  // Liberty has them in label_other, fiord (dark) in place_suburb and place_other.
+  const dup = ["all", ["in", ["get", "name"], ["literal", regions.names]], ["within", regions.tarnow]];
+  for (const id of ["label_other", "place_suburb", "place_other"])
+    if (map.getLayer(id)) { const f = map.getFilter(id); map.setFilter(id, f ? ["all", f, ["!", dup]] : ["!", dup]); }
+  regionHover = null;
+}
+function hoverRegion(id) {
+  if (id === regionHover) return;
+  if (regionHover !== null && map.getSource("regions-area")) map.setFeatureState({source: "regions-area", id: regionHover}, {hover: false});
+  regionHover = id;
+  if (id !== null) map.setFeatureState({source: "regions-area", id}, {hover: true});
+}
+function regionAt(e) {
+  const layers = REGION_AREAS.filter(id => map.getLayer(id));
+  const f = layers.length ? map.queryRenderedFeatures(e.point, {layers})
+    .sort((a, b) => REGION_AREAS.indexOf(b.layer.id) - REGION_AREAS.indexOf(a.layer.id))[0] : null;  // the finest wins
+  hoverRegion(f ? f.id : null);
+}
 // What the list shows (period, place filter, categories, search), grouped by map point.
 function mapData() {
   const [a, b] = state.q ? [todayKey(), todayKey()] : periodRange();
@@ -2450,6 +2547,7 @@ async function openMap() {
   mapDlg.classList.remove("closing");
   if (!mapDlg.open) mapDlg.showModal();
   mapMsg.hidden = !!map; mapMsg.textContent = "Wczytywanie mapy…";
+  loadRegions();  // alongside the library; the map does not wait for it
   try { await loadMapLib(); }
   catch { mapMsg.hidden = false; mapMsg.textContent = "Nie udało się wczytać mapy – sprawdź połączenie z internetem."; return; }
   const ml = window.maplibregl;
@@ -2463,6 +2561,10 @@ async function openMap() {
     map.on("click", closePlace);
     map.on("zoom", zoomClass);
     map.on("style.load", tuneMap);
+    map.on("moveend", loadRegionCells);
+    map.on("mousemove", regionAt);
+    map.on("zoomend", () => hoverRegion(null));
+    map.getCanvas().addEventListener("mouseleave", () => hoverRegion(null));
     map.once("load", () => { mapMsg.hidden = true; });
   } else syncMapStyle();
   map.resize();
