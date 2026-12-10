@@ -650,6 +650,9 @@ sources:
     name: Kino Marzenie
     type: kinomarzenie
     url: https://www.kinomarzenie.pl/repertuar
+    # The cinema's site (its repertoire's full posters; the shop has 260×380) answers GitHub's runners with an
+    # empty page: through the home tablet.
+    proxy: true
     group: kino
     category: kino
     town: Tarnów

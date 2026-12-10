@@ -13,6 +13,7 @@ import time
 from datetime import date, timedelta
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
+from unidecode import unidecode
 
 from .. import http
 from .base import Source
@@ -24,9 +25,20 @@ HM = re.compile(r"(\d{1,2}:\d{2})\s*$")
 FW_POSTER = re.compile(r"^(https://fwcdn\.pl/fpo/.+\.)\d+\.(webp|jpg)$")
 
 
+# Kino Millenium and Kino Marzenie resize their uploads on the fly (LiipImagine): …/media/cache/resolve/widen_300/
+# uploads/… or …/cache/images/widen_200/uploads/…; without that part it is the uploaded file (540×810).
+RESIZED = re.compile(r"/(?:media/cache/resolve|cache/images)/[^/]+/(?=uploads/)")
+
+
 def big_poster(url: str | None) -> str | None:
     m = FW_POSTER.match(url or "")
-    return f"{m.group(1)}{'8' if m.group(2) == 'webp' else '3'}.{m.group(2)}" if m else url
+    if m:
+        return f"{m.group(1)}{'8' if m.group(2) == 'webp' else '3'}.{m.group(2)}"
+    return RESIZED.sub("/", url) if url else url
+
+
+def _film_key(title: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", unidecode(htmllib.unescape(title or "")).lower())
 
 
 def _screening(src: Source, *, film: str, cinema: str, day: str, hm: str, url: str, kinds: list[str],
@@ -122,7 +134,9 @@ class KinoMarzenieSource(Source):
                 dates.append(date(y, m, d))
             except (ValueError, TypeError, IndexError):
                 continue
-        for d in sorted(x for x in set(dates) if 0 <= (x - today).days < days):
+        days_ahead = sorted(x for x in set(dates) if 0 <= (x - today).days < days)
+        self._posters = self._site_posters(days_ahead[:7])
+        for d in days_ahead:
             try:
                 page = HTMLParser(http.get(f"{self.SHOP}/mvc/pl", params={"sort": "Date", "date": d.isoformat(),
                                                                           "datestart": 0}).text)
@@ -132,6 +146,25 @@ class KinoMarzenieSource(Source):
             time.sleep(0.3)
             yield from self.parse_day(page, d.isoformat())
 
+    def _site_posters(self, days: list) -> dict[str, str]:
+        """{film key: its full poster} from the cinema's repertoire pages (through the home tablet: TCK's server
+        answers GitHub's runners with an empty page). A day not fetched yet: the shop's thumbnail for now."""
+        out: dict[str, str] = {}
+        for d in days:
+            try:
+                page = HTMLParser(http.get(f"{self.SITE}/repertuar",
+                                           params={"start_date": d.isoformat(), "end_date": d.isoformat()}).text)
+            except Exception as e:
+                log.info("kino marzenie: posters of %s not read: %s", d, e)
+                continue
+            for row in page.css("#events-container .item"):
+                img, name = row.css_first("img[src]"), row.css_first("h4 a")
+                if img and name:
+                    title = name.text(strip=True).removeprefix("Zobacz więcej na temat:").strip()
+                    out.setdefault(_film_key(title), big_poster(img.attributes["src"]))
+        log.info("kino marzenie: %d full posters from the cinema's site", len(out))
+        return out
+
     def parse_day(self, page: HTMLParser, d: str):
         day_url = f"{self.SITE}/repertuar?start_date={d}&end_date={d}"
         for item in page.css(".js-event-details-filter"):
@@ -140,7 +173,9 @@ class KinoMarzenieSource(Source):
                 continue
             title = " ".join(h3.text(strip=True).split())
             img = item.css_first(".movies-movie__single__poster img[src]")
-            image = self.SHOP + img.attributes["src"].removeprefix("/MSI") if img else None
+            # The shop's poster is 260×380; the cinema's site has the uploaded file (by the film's title).
+            image = getattr(self, "_posters", {}).get(_film_key(title)) \
+                or (self.SHOP + img.attributes["src"].removeprefix("/MSI") if img else None)
             info = [li.text(strip=True) for li in item.css(".movies-movie__single__moreinfo li")]
             seen: set[str] = set()  # the desktop and the mobile layout list the same screenings
             for a in item.css("a.js-link-popup[data-event]"):
@@ -201,7 +236,8 @@ class KinoTarnowSource(Source):
                 kinds = [" ".join(version.text(strip=True).split()) if version else "", hall.text(strip=True).lower() if hall else ""]
                 buy = a.attributes["href"].replace("returnlink=http://localhost/", f"returnlink={self.BASE}/")
                 ev = _screening(self, film=title, cinema=self.cfg.name, day=d, hm=m.group(1), url=day_url, kinds=kinds,
-                                image=img.attributes["src"] if img else None, extra=genre.text(strip=True) if genre else None,
+                                image=big_poster(img.attributes["src"]) if img else None,
+                                extra=genre.text(strip=True) if genre else None,
                                 tickets=buy)
                 if ev:
                     yield ev

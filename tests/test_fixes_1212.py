@@ -50,3 +50,13 @@ def test_o_godzinie():
     from tarnow_events.timeinfer import time_candidates
     text = "Szkolenie rozpocznie się o godzinie 17:00 i potrwa do 20:00. Miejsce: Słoneczna 32/9"
     assert len(time_candidates(text, bare=False)) == 1
+
+
+def test_cinema_posters_full_size():
+    from tarnow_events.sources.cinemas import _film_key, big_poster
+    assert big_poster("https://kino.tarnow.pl/media/cache/resolve/widen_300/uploads/site/event/hokus-6aec.jpg") \
+        == "https://kino.tarnow.pl/uploads/site/event/hokus-6aec.jpg"
+    assert big_poster("https://www.kinomarzenie.pl/cache/images/widen_200/uploads/kinomarzenie/event/2b2b.jpeg") \
+        == "https://www.kinomarzenie.pl/uploads/kinomarzenie/event/2b2b.jpeg"
+    assert big_poster("https://fwcdn.pl/fpo/12/34/1234/7.7.webp") == "https://fwcdn.pl/fpo/12/34/1234/7.8.webp"
+    assert _film_key("HOKUS: KR&#211;LESTWO MAGII") == _film_key("Hokus: Królestwo magii")
