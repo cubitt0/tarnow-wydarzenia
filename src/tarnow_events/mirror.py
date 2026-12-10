@@ -164,10 +164,26 @@ def _download(url: str) -> bytes:
         return bytes(data)
 
 
+# A WordPress (or similar) resized copy: plakat-272x175.png. Without the size it is the uploaded file: tried first,
+# the given one when there is none (a name that only looks like a size). 10.12.2026: thumbnails were the posters.
+SIZED = re.compile(r"-\d{2,4}x\d{2,4}(?=\.(?:jpe?g|png|webp|gif)(?:$|\?))", re.I)
+
+
+def unsized(url: str) -> str | None:
+    parts = urlsplit(url)
+    path = SIZED.sub("", parts.path)
+    return parts._replace(path=path).geturl() if path != parts.path else None
+
+
 def _fetch(url: str) -> bytes:
     """The picture behind an event's address: the file, or for a page's "#obraz-<hash>" (pictures.embedded_ref)
     the inline picture with that hash, taken out of the page."""
     if not is_embedded(url):
+        if original := unsized(url):
+            try:
+                return _download(original)
+            except Exception:  # noqa: BLE001 - no such upload: the resized one
+                pass
         return _download(url)
     page, _, fragment = url.partition("#")
     for payload in _EMBEDDED.findall(_download(page)):
@@ -229,7 +245,8 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
                 restore.append(url)
             continue
         entry = urls.get(url)
-        if entry and have(entry.get("f")):
+        # A resized copy (-272x175) taken before the original was tried first: copied once more.
+        if entry and have(entry.get("f")) and not (unsized(url) and not entry.get("o")):
             continue
         if (entry is None or entry.get("f") or now - entry.get("t", 0) > RETRY_AFTER) and len(todo) < max_downloads:
             todo.append(url)
@@ -272,7 +289,7 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         copied = list(pool.map(copy, todo))
         restored = sum(pool.map(fetch_back, restore))
     for url, name in copied:
-        urls[url] = {"f": name, "t": now}
+        urls[url] = {"f": name, "t": now, **({"o": 1} if unsized(url) else {})}
         if url in sizes:
             urls[url]["size"] = sizes[url]
 

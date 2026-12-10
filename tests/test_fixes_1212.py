@@ -60,3 +60,10 @@ def test_cinema_posters_full_size():
         == "https://www.kinomarzenie.pl/uploads/kinomarzenie/event/2b2b.jpeg"
     assert big_poster("https://fwcdn.pl/fpo/12/34/1234/7.7.webp") == "https://fwcdn.pl/fpo/12/34/1234/7.8.webp"
     assert _film_key("HOKUS: KR&#211;LESTWO MAGII") == _film_key("Hokus: Królestwo magii")
+
+
+def test_resized_upload_gives_the_original():
+    from tarnow_events.mirror import unsized
+    assert unsized("https://gckib-skrzyszow.pl/wp-content/uploads/2026/11/plakat-skolim-a3-272x175.png") \
+        == "https://gckib-skrzyszow.pl/wp-content/uploads/2026/11/plakat-skolim-a3.png"
+    assert unsized("https://x.pl/a/zdjecie.jpg") is None
