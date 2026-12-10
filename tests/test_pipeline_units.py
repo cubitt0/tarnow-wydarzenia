@@ -1155,7 +1155,7 @@ def test_html_links_feed_takes_article_links():
       <a href="/Dla-mieszkancow/Aktualnosci/Sport/Trzy-mecze">Trzy mecze tarnowskich futsalistów</a>
       <a href="/Dla-mieszkancow/Aktualnosci/Kultura/Recital">Recital organowy</a>
       <a href="/Dla-mieszkancow/Aktualnosci?page=2">2</a>"""
-    feed = _html_links_feed(page, "https://www.tarnow.pl/Dla-mieszkancow/Aktualnosci",
+    feed = _html_links_feed([("https://www.tarnow.pl/Dla-mieszkancow/Aktualnosci", page)],
                             r"tarnow\.pl/Dla-mieszkancow/Aktualnosci/[^/?#]+/[^/?#]+/?$")
     assert [(e["title"], e["link"]) for e in feed.entries] == [
         ("Trzy mecze tarnowskich futsalistów", "https://www.tarnow.pl/Dla-mieszkancow/Aktualnosci/Sport/Trzy-mecze"),

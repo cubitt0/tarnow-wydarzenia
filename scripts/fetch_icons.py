@@ -119,6 +119,8 @@ OVERRIDES: dict[str, str | tuple] = {
     "kwestionariusz.diecezjatarnow.pl": "https://kwestionariusz.diecezjatarnow.pl/assets/img/logo-new.png",
     # The site's square icon is a crop that cuts the logo in half.
     "gckib-skrzyszow.pl": "https://gckib-skrzyszow.pl/wp-content/uploads/2021/01/logo-gckib-nowe-750x749.png",
+    # The favicon is Joomla's; the branch has no logo of its own, so PTTK's emblem.
+    "azoty.pttk.pl": "https://pttk.pl/wp-content/uploads/2022/11/cropped-@Logo_600-192x192.png",
 }
 
 

@@ -72,6 +72,12 @@ class RssSource(Source):
         6000 characters sent along
       only_titles: regex (case and Polish letters ignored); only items whose headline matches it are read, so a
         busy feed costs AI calls only for what we want from it (RDN's religion news: its pilgrimages)
+      only_text: regex (case and Polish letters ignored) the item's text must match, else it is not read: trips
+        must start in Tarnów (user, 10.12.2026), so ITER's pilgrimage only when its programme gathers there
+        ("Zbiórka uczestników w Tarnowie"), not at Kraków's airport
+      pages: (html_links) more list pages whose links are items too (page 2, 3… of the list)
+      ai_note: a sentence sent to the AI with this source's text only: a week's pilgrimage to Lourdes is not
+        something one "comes to" in Tarnów, so without it the AI leaves ITER's pilgrimages out
 
     Items with a junk title (accidents, promotions, council sessions) or without any date or time
     in their text are dropped before the AI sees them.
@@ -85,8 +91,8 @@ class RssSource(Source):
         if opts.get("format") == "wp_json":
             feed = _wp_json_feed(http.get(self.cfg.url, bare=True).json())
         elif opts.get("format") == "html_links":
-            feed = _html_links_feed(http.get(self.cfg.url, insecure=bool(opts.get("insecure_tls"))).text,
-                                    self.cfg.url, opts["follow"])
+            feed = _html_links_feed([(page, http.get(page, insecure=bool(opts.get("insecure_tls"))).text)
+                                     for page in [self.cfg.url, *opts.get("pages", [])]], opts["follow"])
         else:
             feed = feedparser.parse(http.get(self.cfg.url, insecure=bool(opts.get("insecure_tls"))).content)
         cutoff = datetime.now(TZ) - timedelta(days=int(opts.get("max_age_days", 30)))
@@ -110,6 +116,9 @@ class RssSource(Source):
             if entry.get("link") and when:
                 self._published[entry["link"]] = calendar.timegm(when)
         only = re.compile(opts["only_titles"]) if opts.get("only_titles") else None
+        needs = re.compile(opts["only_text"]) if opts.get("only_text") else None
+        note = f"Uwaga do tego źródła: {opts['ai_note']}\n\n" if opts.get("ai_note") else ""
+        unmatched = 0
         for entry in feed.entries[: int(opts.get("max_items", 40))]:
             if is_junk(entry.get("title") or ""):
                 skipped += 1
@@ -136,7 +145,10 @@ class RssSource(Source):
             if not DATE_HINT.search(block):
                 skipped += 1
                 continue
-            item_key = hashlib.sha256(block.encode()).hexdigest()[:32]
+            if needs and not text_matches(needs, block):
+                unmatched += 1
+                continue
+            item_key = hashlib.sha256((note + block).encode()).hexdigest()[:32]
             if item_key in index and ai.load(index[item_key]) is not None:
                 if index[item_key] not in batch_keys:
                     batch_keys.append(index[item_key])
@@ -155,6 +167,8 @@ class RssSource(Source):
 
         if skipped:
             log.info("%s: %d items skipped before AI (junk title or no date)", self.cfg.id, skipped)
+        if unmatched:
+            log.info("%s: %d items skipped before AI (text does not match only_text)", self.cfg.id, unmatched)
         items: list[dict] = []
         for key in batch_keys:
             items += ai.load(key) or []
@@ -165,7 +179,7 @@ class RssSource(Source):
             if not ai.budget_left():
                 waiting += len(batch)  # unseen items wait for tomorrow's budget
                 continue
-            text = "\n\n".join(b for _, b in batch)
+            text = note + "\n\n".join(b for _, b in batch)
             key = hashlib.sha256(("rss" + PROMPT_VERSION + self.cfg.id + text).encode()).hexdigest()
             result = ai.extract_events(
                 text=text, source=self.cfg.name, url=self.cfg.url,
@@ -298,20 +312,26 @@ def article_links(html: str, page: str) -> list[list[str]]:
     return out[:80]
 
 
-def _html_links_feed(html: str, base: str, follow: str):
-    """A news page with no feed (format: html_links) → feed entries: each link matching `follow`, with its
-    headline. The text is read from the article itself (fetch_full)."""
+def text_matches(pattern: re.Pattern, text: str) -> bool:
+    """only_text: the pattern is written without Polish letters, in lower case ("zbiorka … tarnow")."""
+    return bool(pattern.search(unidecode(text).lower()))
+
+
+def _html_links_feed(pages: list[tuple[str, str]], follow: str):
+    """News pages with no feed (format: html_links; `url` and its `pages`, as (address, html)) → feed entries:
+    each link matching `follow`, with its headline. The text is read from the article itself (fetch_full)."""
     from types import SimpleNamespace
 
     pattern = re.compile(follow)
     entries: dict[str, dict] = {}
-    for a in HTMLParser(html).css("a[href]"):
-        href = absolutize(a.attributes.get("href"), base)
-        if not href or not pattern.search(href):
-            continue
-        title = " ".join(a.text().split())
-        if href not in entries or (title and not entries[href]["title"]):  # a picture link has no headline
-            entries[href] = {"title": title, "link": href, "summary": ""}
+    for base, html in pages:
+        for a in HTMLParser(html).css("a[href]"):
+            href = absolutize(a.attributes.get("href"), base)
+            if not href or not pattern.search(href):
+                continue
+            title = " ".join(a.text().split())
+            if href not in entries or (title and not entries[href]["title"]):  # a picture link has no headline
+                entries[href] = {"title": title, "link": href, "summary": ""}
     return SimpleNamespace(entries=list(entries.values()))
 
 

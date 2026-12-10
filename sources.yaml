@@ -293,6 +293,104 @@ sources:
     town: Tarnów
     location: {name: "Stara Kapłanówka (zbiórka PTTK)", address: "al. Matki Bożej Fatimskiej", town: Tarnów}
     priority: 80
+  # More trips (user, 10.12.2026): only ones that leave from Tarnów, and only under "Wycieczki" (category: wycieczki,
+  # which exclusive() keeps their one category; off on the calendar until switched on). trips: true places each at its
+  # meeting point, not its destination; longer than 3 days is a holiday (max_days), pilgrimages exempt (user).
+  # only_text: the item's text must name a meeting point in Tarnów ("Zbiórka uczestników w Tarnowie", "Wyjazd o godz.
+  # 6.30 z parkingu przy KMP", "Odjazd z ul. Goldhammera"), so a flight from Kraków's airport or a kayak trip
+  # reached "we własnym zakresie" stays out.
+  - id: iter-pielgrzymki
+    name: ITER - pielgrzymki diecezjalne
+    # The diocese's pilgrimage office (ul. Urszulańska 9): ~35 pilgrimages a year, most a week or two abroad. Its list
+    # (4 pages) links each one's programme, read for the text. The gift voucher and flights gather elsewhere: out.
+    # Tarnowskie Biuro Pielgrzymkowe (pielgrzymkitarnow.pl) is the same office's shop (same trip numbers): not added.
+    type: rss
+    format: html_links
+    url: https://ddpt-iter.pl/pielgrzymki
+    pages: [https://ddpt-iter.pl/pielgrzymki/2, https://ddpt-iter.pl/pielgrzymki/3, https://ddpt-iter.pl/pielgrzymki/4,
+            https://ddpt-iter.pl/pielgrzymki/5]
+    follow: 'ddpt-iter\.pl/pielgrzymki/pielgrzymka/\d+$'
+    article_selector: .col-content
+    only_text: &from_tarnow '(zbiork|spotkanie uczestnik|wyjazd|odjazd|wyjezdzamy|wyruszamy)[^\n]{0,100}(\b[wz] tarnow|tarnowie\b|\bkmp\b|traugutt|goldhammer|\bpsp\b)'
+    ai_note: "każdy tekst to program pielgrzymki z wyjazdem z Tarnowa, otwartej dla chętnych (zapisy w biurze).
+      Wypisz ją jako jedno wydarzenie: start i end = pierwszy i ostatni dzień z zakresu „DD/MM/RRRR - DD/MM/RRRR”
+      (jak „Dzień 1” i ostatni dzień programu; „Dzień 0” to wieczorna zbiórka w Tarnowie i jest startem),
+      public_event = true, town = Tarnów, location_name = miejsce zbiórki; tytuł zaczynaj od „Pielgrzymka: ”
+      i podaj w nim cel (np. „Pielgrzymka: Włochy – Asyż, Rzym”)."
+    max_items: 80
+    trips: true
+    max_days: 21
+    group: religia
+    category: wycieczki
+    town: Tarnów
+    location: {name: "Biuro ITER (zbiórka pielgrzymek)", address: "ul. Urszulańska 9", town: Tarnów, lat: 50.010105, lon: 20.983104}
+    priority: 70
+  - id: pttk-azoty
+    name: PTTK Oddział Grupa Azoty (Mościce) - wycieczki
+    # The branch's clubs' (koła) day trips and weekends, one article each (12.12: Christmas market at Nikiszowiec),
+    # coaches from the parking by BP on ul. Pułaskiego, then the Mościce bus depot. The yearly "Plan wycieczek" is
+    # pinned with a 2015 date, hence the long max_age_days.
+    type: rss
+    url: "https://azoty.pttk.pl/index.php?format=feed&type=rss"
+    homepage: https://azoty.pttk.pl/
+    only_titles: 'wyciecz|wedrowk|rajd|kulig|wyjazd|zlaz'
+    max_age_days: 4000
+    trips: true
+    group: edukacja
+    category: wycieczki
+    town: Tarnów
+    location: {name: "Parking przy ul. Pułaskiego (zbiórka PTTK Azoty)", address: "ul. Pułaskiego", town: Tarnów, lat: 50.0074, lon: 20.973023}
+    priority: 75
+  - id: pzerii-tarnow
+    name: Związek Emerytów i Rencistów w Tarnowie - wycieczki
+    # The union's coach trips (spa days in Chochołów, Vrbov, Orava; Ćmielów) among balls, meetings and food aid. Trips
+    # are often announced under "Informacja!", so the text decides (only_text), not the headline. Same-day write-ups
+    # ("dziś wyjechali") are reports; the half-year programme is a screenshot and is not read.
+    type: rss
+    url: https://www.zwiazekemerytow-tarnow.pl/feed/
+    homepage: https://www.zwiazekemerytow-tarnow.pl/
+    only_text: '\b(wyjazd|wyciecz|kapiel|termal|pielgrzym|kulig|zwiedzan)'
+    max_age_days: 90
+    trips: true
+    group: miasto
+    category: wycieczki
+    town: Tarnów
+    location: {name: "Związek Emerytów i Rencistów (ul. Piłsudskiego 24)", address: "ul. Piłsudskiego 24", town: Tarnów, lat: 50.017231, lon: 20.986248}
+    priority: 60
+  - id: utw-akademia
+    name: Uniwersytet Trzeciego Wieku przy Akademii Tarnowskiej - wyjazdy
+    # Coach trips (opera broadcasts at Kino Sokół in Dąbrowa, museums), the "Łaziki" walks, tours abroad (over 3 days:
+    # out). Most posts are write-ups or lectures: only trip headlines, and only with a Tarnów meeting point.
+    type: rss
+    url: https://utw.pwsztar.edu.pl/feed/
+    homepage: https://utw.pwsztar.edu.pl/wyjazdy-4/
+    only_titles: 'wyjazd|wyciecz|lazik|pielgrzym|rajd|kulig|zwiedz'
+    only_text: *from_tarnow
+    max_age_days: 60
+    trips: true
+    group: edukacja
+    category: wycieczki
+    town: Tarnów
+    location: {name: "Przystanek ul. Goldhammera (Akademia Tarnowska)", address: "ul. Goldhammera", town: Tarnów, lat: 50.014846, lon: 20.989361}
+    priority: 60
+  - id: ipa-tarnow
+    name: IPA Region Tarnów - wycieczki
+    # The police association's trips for members and friends: mountain walks (Palenica 21.06, coach from KMP at 6.30),
+    # bike rallies. Its kayak weekend is reached on one's own: no Tarnów meeting point, out. The feed has teasers only.
+    type: rss
+    url: https://ipa.tarnow.pl/rss.xml
+    homepage: https://ipa.tarnow.pl/
+    fetch_full: true
+    article_selector: .node
+    only_titles: 'wyciecz|splyw|rajd|wyjazd|kulig|pielgrzym|wedrowk'
+    only_text: *from_tarnow
+    max_age_days: 120
+    trips: true
+    group: miasto
+    category: wycieczki
+    town: Tarnów
+    location: {name: "Parking KMP w Tarnowie", address: "ul. Traugutta 4", town: Tarnów, lat: 50.010614, lon: 20.927025}
+    priority: 60
 
   # ─────────────────────────── TARNÓW · venues, bars, restaurants ───────────────────────────
   - id: aurora
