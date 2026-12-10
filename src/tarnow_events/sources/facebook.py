@@ -445,7 +445,8 @@ class FacebookPagesSource(FacebookSource):
         miss_days = 0 if signed_in else self.MISS_DAYS
         # Read without a picture (before a parser fix, or the poster added later): again after 6 hours, not a week.
         data_ok = bool(rec and rec["data"])
-        keep = (self.DETAILS_DAYS if rec["data"].get("image") else 0.25) if data_ok else miss_days
+        # Signed in, a copy without a picture is read again at every build: it is the tablet's copy, no request.
+        keep = (self.DETAILS_DAYS if rec["data"].get("image") else 0 if signed_in else 0.25) if data_ok else miss_days
         if rec and (signed_in and data_ok and rec["data"].get("image") or now - rec["t"] < 86400 * keep):
             return rec["data"]
         # The search counts its own reads: it must not use up the Pages' budget, nor they its. A signed-in page is
@@ -458,7 +459,10 @@ class FacebookPagesSource(FacebookSource):
         if signed_in:
             data = self._read_signed_in(event_id)
             if data is _ASKED:  # on tomorrow's list for the tablet; nothing to remember yet
+                log.info("%s: event %s: asked the tablet for its page", self.cfg.id, event_id)
                 return rec["data"] if rec else None
+            log.info("%s: event %s from the tablet's copy: %s", self.cfg.id, event_id,
+                     "no event data" if not data else "poster" if data.get("image") else "no poster")
         else:
             data = self._read(event_id) or None
         self._store[event_id] = {"t": now, "data": data}
