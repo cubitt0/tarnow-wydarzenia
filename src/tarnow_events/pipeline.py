@@ -18,10 +18,10 @@ from .categorize import TRIPS, categorize, is_junk, recategorize_unknown
 from .config import Settings, SourceConfig, load_sources
 from .dedup import OWN_PRIORITY, deduplicate
 from .howto import APPS, app_icon, howto_html
-from .images import enrich_images, tidy_gallery
+from .images import enrich_images, parse_place, tidy_gallery
 from .mirror import mirror_pictures
-from .geo import (Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, nearest_town, norm_town, town_named,
-                  venue_point)
+from .geo import (Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, known_place, nearest_town, norm_town,
+                  town_named)
 from .ical_out import build_calendar
 from .models import CATEGORIES, TZ, Event
 from .series import collapse_series, is_long
@@ -70,6 +70,52 @@ def depart_from(ev: Event, loc: dict) -> None:
     ev.lat, ev.lon = loc.get("lat"), loc.get("lon")
 
 
+# A line of an event's text that says where: "📍 Sala Koncertowa Zespołu Szkół Muzycznych w Tarnowie, Tarnów".
+_TEXT_PLACE = re.compile(r"^[ \t]*(?:📍|📌)\s*(?:(?:miejsce|gdzie|adres)\s*:\s*)?(.+)$"
+                         r"|^[ \t]*(?:gdzie|miejsce|adres|lokalizacja)\s*:\s*(.+)$", re.I | re.M)
+
+
+def described_place(ev: Event) -> bool:
+    """Facebook's place is often only the city ("Tarnów", pinned at its centre) while the text says where: that
+    place, located again. "Gdzie: Tarnów" (a car game all over town) says nothing more and changes nothing."""
+    bare = not ev.location_name or norm_town(ev.location_name.split(",")[0]) == norm_town(ev.town)
+    if ev.address or not bare:
+        return False
+    for m in _TEXT_PLACE.finditer(ev.description or ""):
+        place = parse_place(m.group(1) or m.group(2))
+        if place:
+            name, address, town = place
+            ev.location_name, ev.address, ev.town = name, address, town or ev.town
+            ev.lat = ev.lon = None
+            return True
+    return False
+
+
+_VERSUS = re.compile(r"\s+[-–]\s+")
+
+
+def _home_team(ev: Event) -> str | None:
+    teams = _VERSUS.split(ev.title or "")
+    return " ".join(teams[0].lower().split()) if len(teams) == 2 and "sport" in (ev.categories or []) else None
+
+
+def borrow_home_halls(events: list[Event]) -> int:
+    """tarnow.pl's sports calendar names the hall at some of a team's home games only ("AZS PWSZ Tarnów - Pogorzanka
+    Pogorzyce (hala Akademii Tarnowskiej, ul. Mickiewicza 8)", its game four days before without): the team's
+    other home games in the same source take it."""
+    halls: dict[tuple[str, str], tuple] = {}
+    for e in events:
+        if (home := _home_team(e)) and (e.location_name or e.address):
+            halls.setdefault((e.source.source_id, home), (e.location_name, e.address, e.town, e.lat, e.lon))
+    n = 0
+    for e in events:
+        if (home := _home_team(e)) and not (e.location_name or e.address) \
+                and (hall := halls.get((e.source.source_id, home))):
+            e.location_name, e.address, e.town, e.lat, e.lon = hall
+            n += 1
+    return n
+
+
 def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> float | None:
     """Fill lat/lon and return distance from Tarnów, or None when the place is unknowable."""
     town_pt = geo.town(ev.town) if ev.town else None
@@ -81,7 +127,11 @@ def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> flo
             town_pt = geo.town(ev.town) if ev.town else None
     if ev.lat is None or ev.lon is None:
         town = ev.town or cfg.town
-        pt = venue_point(ev.location_name) if norm_town(town) in (None, "tarnow") else None
+        known = (known_place(ev.location_name) or known_place(ev.address)) if norm_town(town) in (None, "tarnow") \
+            else None
+        pt = known[0] if known else None
+        if known and known[1] and not ev.address:
+            ev.address = known[1]  # "Filia nr 12" → ul. Klikowska 6
         if pt is None and (ev.location_name or ev.address):
             q = ", ".join(p for p in (ev.address or ev.location_name, town) if p)
             pt = geo.query(q)
@@ -143,6 +193,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     geo = Geocoder(settings.cache_dir)
     kept: list[Event] = []
     dropped = {"window": 0, "junk": 0, "no_location": 0, "too_far": 0}
+    borrow_home_halls(events)
     for ev in events:
         cfg = cfg_by_id[ev.source.source_id]
         # The owner's own events (sources/private_sheet.py) are taken as written: no junk filter, no time or price
@@ -153,6 +204,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
             continue
         if cfg.options.get("excerpt"):
             ev.description = mark_excerpt(ev.description)
+        if not own:
+            described_place(ev)
         ev.town = correct_tarnow(canonical_town(ev.town), " ".join(p for p in (ev.location_name, ev.address) if p))
         if not own:
             infer_time(ev)
@@ -208,8 +261,10 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
                               full_text={c.id: c.options["full_text"] for c in configs if c.options.get("full_text")},
                               homes={c.id: c.options.get("homepage") or c.url for c in configs
                                      if c.options.get("homepage") or not is_machine_url(c.url)})
-    # Events the source gave no place for and whose own page names one (enrich_images cleared their pin).
-    relocated, gone = [e for e in merged if e.lat is None], set()
+    # Events the source gave no place for and whose own page names one (enrich_images cleared their pin, or set the
+    # page's own coordinates: those of a Tarnow in Germany put the event out of the radius).
+    relocated = [e for e in merged if e.lat is None or distance_from_tarnow(e.lat, e.lon) > settings.radius_km]
+    gone: set[int] = set()
     for e in relocated:
         dist = locate(e, cfg_by_id[e.source.source_id], geo, settings.radius_km)
         if (dist is None or dist > settings.radius_km) and e.priority < OWN_PRIORITY:  # own events stay (warned above)

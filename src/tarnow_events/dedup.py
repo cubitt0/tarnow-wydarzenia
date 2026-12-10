@@ -361,9 +361,30 @@ def _richness(e: Event) -> int:
 OWN_PRIORITY = 100
 
 
+# Words of a title that say only what kind of event it is: "Spotkanie Klubu „13”" (the library's own title for its
+# literary club's Hillar evening) gives way to another source's "Spotkanie o Małgorzacie Hillar" (10.12.2026).
+LOOSE_WORDS = {"spotka", "klub", "klubu", "zajeci", "warszt", "wyklad", "koncer", "spekta", "wystaw", "kurs",
+               "turnie", "seans", "prelek", "imprez", "wydarz"}
+
+
+def _words(title: str) -> list[str]:
+    return [w[:6] for w in norm_title(title).split() if len(w) >= 4]
+
+
+def fuller_title(primary: Event, cluster: list[Event]) -> str:
+    """The primary's title, or, when it names only the kind of event, the shortest title of the others that says
+    what it is about."""
+    if not set(_words(primary.title)) <= LOOSE_WORDS:
+        return primary.title
+    better = [e.title for e in cluster if e is not primary and set(_words(e.title)) - LOOSE_WORDS
+              and len(e.title) <= 90]
+    return min(better, key=len) if better else primary.title
+
+
 def merge(cluster: list[Event]) -> Event:
     cluster = sorted(cluster, key=lambda e: (e.priority, _richness(e)), reverse=True)
     primary = cluster[0]
+    primary.title = fuller_title(primary, cluster)
     # Every source's own text, read before the loop below swaps the primary's description for a longer one.
     texts: list[tuple[str, str, str]] = []
     for e in cluster:

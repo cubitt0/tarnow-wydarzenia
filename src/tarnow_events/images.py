@@ -29,7 +29,7 @@ import httpx
 
 from . import http
 from .dedup import link_key
-from .geo import canonical_town, norm_town, town_in_text
+from .geo import FAR_CITIES, canonical_town, known_place, norm_town, place_named, town_in_text, town_named
 from .models import Event, SourceRef
 from .pictures import embedded_ref, is_svg, logo_like, same_picture
 from .sources.base import is_machine_url
@@ -55,6 +55,12 @@ def event_key(page: str) -> str:
 
 ARTICLE_TYPES = {"Article", "BlogPosting", "NewsArticle", "WebPage", "ImageObject"}
 PAGE_VERSION = 6  # bump when page_image() learns something: pages read before are read again for a picture
+# Bump when stated_place() learns something: the pages of events without a place are read again (2: "Gdzie:",
+# a line of its own, coordinates, the "Kiedy i gdzie" paragraph - 10.12.2026).
+PLACE_VERSION = 2
+# A page read without a picture, its event to come, is read again after this (tarnow.pl adds an article's graphic
+# hours after the text: a daily wait left the civil defence training without one, 10.12.2026).
+NO_PICTURE_EVERY = 3 * 3600
 # 5: a page that answers 404/410 is marked gone ("g") and the event links its source's listing instead.
 # 6: a lightbox's thumbnail gives the full-size file it links to (UPGRADED_IN: their pictures are read again too).
 UPGRADED_IN = 6
@@ -252,7 +258,7 @@ def page_hints(html: str) -> dict:
 # gives only the course's title, its page says "Miejsce rozpoczęcia wydarzenia: Oratorium św. Kingi,
 # pl. św. Kingi 9, 32-700 Bochnia". Only a paragraph or list item that starts with the label counts.
 _PLACE_LABEL = re.compile(r"^(?:miejsce(?:\s+(?:rozpocz\w*|spotka\w*|zbiórki|wydarzenia|imprezy|kursu|zajęć))*"
-                          r"|lokalizacja)\s*:\s*(.+)$", re.I)
+                          r"|lokalizacja|gdzie)\s*:\s*(.+)$", re.I)
 _STREET = re.compile(r"^(?:ul|al|pl|os|plac|aleja|aleje|osiedle|rynek)\b\.?|\d", re.I)
 _POSTAL = re.compile(r"\b\d{2}-\d{3}\s+(.+)$")
 
@@ -275,11 +281,50 @@ def parse_place(value: str) -> list[str | None] | None:
     return [names[0] if names else None, address, canonical_town(town)]
 
 
-def stated_place(html: str) -> list[str | None] | None:
-    for node in HTMLParser(html).css("p, li, dd, td"):
-        m = _PLACE_LABEL.match(" ".join(node.text(separator=" ").split()))
-        if m and (place := parse_place(m.group(1))):
-            return place
+_BR = re.compile(r"<br\s*/?>", re.I)
+# "Miejsce: FFw Tarnow (współrzędne: 53.778, 12.016)": Tarnow in Mecklenburg, 650 km away (wrotatarnowa, 12.2026).
+_COORDS = re.compile(r"\(?\s*(?:współrzędne|wspolrzedne|gps)\s*:?\s*(-?\d{1,2}\.\d+)\s*[,;]\s*(-?\d{1,3}\.\d+)\s*\)?", re.I)
+
+
+def _labelled_place(line: str) -> list | None:
+    m = _PLACE_LABEL.match(line)
+    if not m:
+        return None
+    value = m.group(1)
+    c = _COORDS.search(value)
+    if c:
+        value = (value[:c.start()] + value[c.end():]).strip()
+    place = parse_place(value) if value else None
+    if c:
+        return [*(place or [None, None, None]), float(c.group(1)), float(c.group(2))]
+    return place
+
+
+def stated_place(html: str) -> list | None:
+    """[name, address, town] (+ [lat, lon] when the page gives coordinates) the page states: under a label
+    ("Miejsce:", "Gdzie:"), on its own line or paragraph; else in the paragraph after a "Kiedy i gdzie…?"
+    heading, when that names a known Tarnów place ("w Sali Lustrzanej w Tarnowie") or a far city ("w hali AGH
+    w Krakowie": the event is not ours, and goes)."""
+    tree = HTMLParser(html)
+    for node in tree.css("p, li, dd, td"):
+        for part in _BR.split(node.html or ""):
+            line = " ".join(HTMLParser(part).text(separator=" ").split())
+            if line and (place := _labelled_place(line)):
+                return place
+    for head in tree.css("h2, h3, h4"):
+        if "gdzie" not in head.text().lower():
+            continue
+        para = head.next
+        while para is not None and para.tag not in ("p", "h2", "h3", "h4"):
+            para = para.next
+        if para is None or para.tag != "p":
+            continue
+        text = " ".join(para.text(separator=" ").split())
+        if name := place_named(text):
+            hit = known_place(name)
+            return [name, hit[1] if hit else None, "Tarnów"]
+        if (town := town_named(text)) in FAR_CITIES:
+            return [None, None, town]
     return None
 
 
@@ -458,10 +503,10 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             # later, 12.12.2026); not on the tablet's list, which stays short.
             if entry is None or now - entry["t"] > TTL or (need_tk and "k" not in entry) \
                     or (need_text and "h" not in entry and linked[page] == 1) \
-                    or (need_place and "p" not in entry and linked[page] == 1) \
+                    or (need_place and entry.get("pl", 1) < PLACE_VERSION and linked[page] == 1) \
                     or (need_img and entry.get("pv", 1) < PAGE_VERSION  # read before page_image() improved,
                         and (not entry.get("i") or logo_like(entry["i"], declared=True) or is_logo(page, entry["i"]))) \
-                    or (need_img and not entry.get("i") and not entry.get("g") and now - entry["t"] > CHECK_EVERY
+                    or (need_img and not entry.get("i") and not entry.get("g") and now - entry["t"] > NO_PICTURE_EVERY
                         and ev.start.timestamp() > now and not http._on_proxied_host(page)):
                 if len(todo) < max_fetches:
                     todo.append(page)
@@ -494,7 +539,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             several = page_pictures(html, page)  # kept only where there is a choice to make
             desc = {"d": full_text_of(html, desc_spec[page])} if page in desc_spec else {}
             return page, {"i": page_image(html, page), "t": now, "k": page_ticket_candidates(html, page),
-                          "pv": PAGE_VERSION, **page_hints(html), **desc, **({"c": several} if len(several) > 1 else {})}
+                          "pv": PAGE_VERSION, "pl": PLACE_VERSION, **page_hints(html), **desc, **({"c": several} if len(several) > 1 else {})}
         except Exception as e:
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (404, 410) \
                     and not http._on_proxied_host(page):
@@ -504,7 +549,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             log.info("images: cannot read %s: %s", page, e)
             old = cache.get(page, {})
             return page, {"i": old.get("i"), "t": now, "k": old.get("k", []), "pv": PAGE_VERSION,
-                          **{k: old[k] for k in ("h", "f", "n", "c", "d", "p") if k in old}}
+                          **{k: old[k] for k in ("h", "f", "n", "c", "d", "p", "pl") if k in old}}
 
     with ThreadPoolExecutor(8) as pool:
         for page, entry in pool.map(read, todo):
@@ -547,10 +592,11 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                     ev.price = "Wstęp wolny"
                     free_entry += 1
                 if need_place and entry.get("p"):
-                    # Located again by the pipeline (lat/lon cleared), in the page's town if it names one.
-                    name, address, town = entry["p"]
-                    ev.location_name, ev.address, ev.town = name, address, town or ev.town
-                    ev.lat = ev.lon = None
+                    # Located again by the pipeline (lat/lon cleared, or the page's own coordinates), in the page's
+                    # town if it names one; too far, it goes.
+                    name, address, town, *point = entry["p"]
+                    ev.location_name, ev.address, ev.town = name or ev.location_name, address, town or ev.town
+                    ev.lat, ev.lon = point if len(point) == 2 else (None, None)
                     need_place = False
                     placed += 1
         if small and not ev.image:  # the page had no picture of its own: the thumbnail stays

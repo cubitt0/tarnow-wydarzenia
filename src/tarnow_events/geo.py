@@ -167,19 +167,62 @@ def distance_from_tarnow(lat: float, lon: float) -> float:
 # Venues Nominatim misses or misplaces, matched by name: "Dąbrowskiego 7" is also an estate named after
 # Henryk Dąbrowski 1.8 km away, while the cellar is on Jarosława Dąbrowskiego by the old town. One pin per
 # venue also lets same_slot merge its event as reported by several sources.
-VENUES: list[tuple[re.Pattern, tuple[float, float]]] = [
-    (re.compile(p), pt) for p, pt in (
-        (r"piwnica pod gwiazdami", (50.0120, 20.9928)),
-        (r"pasaz odkryc", (50.0123, 20.9877)),
-        (r"najmniejsz\w* scen\w* swiata", (50.0121, 20.9887)),
-        (r"dom\w*\s+ku(ltury)?\b.*westerplatte|dk westerplatte", (50.0273, 21.0087)),
+#
+# The city library's branches too: its events name only "Filia nr 12", which Nominatim places at another
+# branch (nr 12 at Starodąbrowska, where nr 13 is), so the knitting club at Klikowska merged with nr 13's
+# Hillar evening (10.12.2026). Addresses from biblioteka.tarnow.pl/dzialy-i-filie.
+VENUES: list[tuple[re.Pattern, tuple[float, float], str | None]] = [
+    (re.compile(p), pt, address) for p, pt, address in (
+        (r"piwnica pod gwiazdami", (50.0120, 20.9928), None),
+        (r"pasaz odkryc", (50.0123, 20.9877), None),
+        (r"najmniejsz\w* scen\w* swiata", (50.0121, 20.9887), None),
+        (r"dom\w*\s+ku(ltury)?\b.*westerplatte|dk westerplatte", (50.0273, 21.0087), None),
+        (r"\bfili[ai] nr 1\b", (50.00876, 21.00050), "ul. Gumniska 28"),
+        (r"\bfili[ai] nr 2\b", (50.02222, 21.01328), "os. Zielone 3a"),
+        (r"\bfili[ai] nr 5\b|\bbajdy 27\b", (50.03342, 20.96193), "ul. Ks. Wojciecha Bajdy 27"),
+        (r"\bfili[ai] nr 8\b", (50.00941, 20.92585), "ul. Traugutta 1"),
+        (r"\bfili[ai] nr 9\b", (50.05535, 20.99018), "ul. Krzyska 116"),
+        (r"\bfili[ai] nr 12\b", (50.01651, 20.97773), "ul. Klikowska 6"),
+        (r"\bfili[ai] nr 13\b", (50.01426, 20.99544), "ul. Starodąbrowska 4"),
+        (r"\bfili[ai] nr 14\b", (50.01715, 21.00354), "os. Niepodległości 1"),
+        (r"\bfili[ai] nr 17\b", (50.02734, 21.00869), "ul. Westerplatte 8A"),
+        (r"\bfili[ai] nr 18\b", (50.02240, 20.97670), "ul. Romanowicza 38B"),
+        (r"\bczytelni\w* (czasopism|naukow|glown)|centrum wiedzy o tarnowie|\bkrakowska 4\b",
+         (50.01144, 20.98432), "ul. Krakowska 4"),
+        (r"wypozyczalni\w* dla doroslych|\bstaszica 6\b", (50.01205, 20.98323), "ul. Staszica 6"),
+        # PTTK's trips leave from here: Nominatim knows neither name.
+        (r"\bstar\w* kaplanowk", (50.02691, 20.99693), "al. Matki Bożej Fatimskiej"),
+        (r"\bsal\w* lustrzan", (50.01322, 20.98600), "ul. Wałowa 10"),
     )
 ]
 
+# Names the known places go by in a sentence ("w Sali Lustrzanej w Tarnowie"), for pages that name the place
+# only in their prose: the regex of VENUES above, the name shown.
+PLACE_NAMES: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\bsal\w* lustrzan"), "Sala Lustrzana"),
+    (re.compile(r"\bstar\w* kaplanowk"), "Stara Kapłanówka"),
+]
+
+
+def _place_key(name: str | None) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", unidecode(name or "").lower()).split())
+
+
+def known_place(name: str | None) -> tuple[tuple[float, float], str | None] | None:
+    """(point, address) of a Tarnów place Nominatim misses or misplaces, by its name."""
+    key = _place_key(name)
+    return next(((pt, address) for rx, pt, address in VENUES if rx.search(key)), None) if key else None
+
 
 def venue_point(name: str | None) -> tuple[float, float] | None:
-    key = " ".join(re.sub(r"[^\w\s]", " ", unidecode(name or "").lower()).split())
-    return next((pt for rx, pt in VENUES if rx.search(key)), None) if key else None
+    hit = known_place(name)
+    return hit[0] if hit else None
+
+
+def place_named(text: str | None) -> str | None:
+    """A known Tarnów place a sentence names ("…zaplanowano na 10 grudnia w Sali Lustrzanej w Tarnowie")."""
+    key = _place_key(text)
+    return next((name for rx, name in PLACE_NAMES if rx.search(key)), None) if key else None
 
 
 _STREET_PREFIX = re.compile(r"\bul(?:ica\b|\.)\s*", re.I)

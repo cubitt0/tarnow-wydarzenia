@@ -39,7 +39,7 @@ class Venue:
 
 VENUES: tuple[Venue, ...] = (
     Venue("rynek", "Rynek – Ratusz", "Rynek", "Rynek 1, Tarnów", 50.01246, 20.98836,
-          names=r"^(na )?(tarnow )?(tarnowski\w* )?ryn(ek|ku)( tarnow)*$|\bratusz\b", streets=(("rynek", "1"),), credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0"),
+          names=r"^(na )?(tarnow )?(tarnowski\w* )?ryn(ek|ku)( tarnow| w tarnowie)*$|\bratusz\b", streets=(("rynek", "1"),), credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0"),
     Venue("teatr", "Teatr im. Ludwika Solskiego", "Teatr", "ul. Mickiewicza 4, Tarnów", 50.01581, 20.98735,
           names=r"\bteatr\b.*\bsolskiego\b", streets=(("mickiewicza", "4"),), near_m=30, credit="Wikimedia Commons, CC BY-SA 4.0"),
     Venue("csm", "Centrum Sztuki Mościce", "CSM", "ul. Traugutta 1, Tarnów", 50.00941, 20.92585,

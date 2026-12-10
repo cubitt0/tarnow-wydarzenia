@@ -365,7 +365,7 @@ def test_dead_cached_image_makes_page_be_read_again(tmp_path, monkeypatch):
     (tmp_path / "images.json").write_text(json.dumps({
         "https://x.pl/e/1": {"i": "https://x.pl/old-hash1.jpg", "t": now - 86400, "k": [], "h": [], "p": None},
         "https://x.pl/e/2": {"i": "https://x.pl/ok.jpg", "t": now - 86400, "k": [], "h": [], "p": None,
-                             "pv": images.PAGE_VERSION},
+                             "pv": images.PAGE_VERSION, "pl": images.PLACE_VERSION},
     }))
     monkeypatch.setattr(http, "gone", lambda url: "old-hash" in url)
     page = '<meta property="og:image" content="/new-hash2.jpg">'
