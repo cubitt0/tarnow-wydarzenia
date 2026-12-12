@@ -14,6 +14,7 @@ from html import escape
 from . import archive, http, promo
 from .ai import gemini
 from .describe import improve_descriptions
+from .mdtext import unstyle
 from .categorize import TRIPS, categorize, is_junk, recategorize_unknown
 from .config import Settings, SourceConfig, load_sources
 from .dedup import OWN_PRIORITY, deduplicate
@@ -199,6 +200,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
         # The owner's own events (sources/private_sheet.py) are taken as written: no junk filter, no time or price
         # guessed from the text, and never dropped for their place (a warning names them instead).
         own = ev.priority >= OWN_PRIORITY
+        # Facebook's "bold" letters (𝐊𝐚𝐬𝐚) as plain text: in the description as **bold**, in the title plain
+        ev.title, ev.description = unstyle(ev.title, mark=False), unstyle(ev.description)
         if not own and is_junk(ev.title):
             dropped["junk"] += 1
             continue

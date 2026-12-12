@@ -199,6 +199,10 @@ i stronę z kalendarzem.
   i strony wydarzeń (`mdtext.desc_html`) pokazują to samo, jako „Afisz”: kartka na taśmie, jasna w obu motywach
   (CSS między `DESC-CSS-START` i `DESC-CSS-END`). Pliki iCal, linki do Google/Outlook, meta tagi i baner promocji
   dostają sam tekst (`mdtext.plain`).
+- Telefony i e-maile w opisach (`mdtext.CONTACT`, w kalendarzu `CONTACT`): polskie numery z 9 cyfr w różnych zapisach
+  („794698074”, „602 794 991”, „(14) 630 03 50”, „+48 …”, też „pogrubione” cyfry z Facebooka), bez dat, kodów
+  pocztowych i numerów domów. W tekście kropkowane podkreślenie, kliknięcie kopiuje (ciągłe podkreślenie to link
+  do strony); pod tekstem przyciski „Zadzwoń” (`tel:`) i „Napisz” (`mailto:`), każdy kontakt raz.
 - „Czytaj dalej” (link do głównego źródła) jest przy opisie, gdy tekst został ucięty (przez nas albo przez
   źródło: „...”, „…”, „[…]”) lub skrócony przez AI. Opcje źródła w `sources.yaml`: `excerpt: true` (źródło
   podaje tylko początek tekstu, ucięty bez znaku: allevents.in, Bilety24), `read_more: always` (link zawsze)

@@ -143,7 +143,7 @@ SHORT = {"koncerty": "Koncerty", "teatr": "Teatr i stand-up", "kino": "Kino", "s
          "uroczystosci": "Uroczystości", "wycieczki": "Wycieczki", "inne": "Inne"}
 DAYS_SHORT = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"]
 # Google Fonts wants the icon names sorted.
-_ICON_NAMES = ",".join(sorted({*ICONS.values(), "calendar_month", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "download", "event_available", "event_busy",
+_ICON_NAMES = ",".join(sorted({*ICONS.values(), "calendar_month", "call", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "download", "event_available", "event_busy",
                                "arrow_forward", "history", "local_activity", "location_city", "location_on", "mail", "museum",
                                "zoom_in", "zoom_out", "open_in_new", "redeem", "schedule",
                                "share"}))
@@ -322,6 +322,10 @@ h1{margin:0;font:800 clamp(30px,4.2vw,46px)/1.05 var(--font);font-stretch:82%;le
 .note{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:16px;border:1px dashed var(--outline);color:var(--on-surface);margin:0 0 14px}
 .note .ms{color:var(--on-surface-var);margin-top:1px}
 .desc{margin-bottom:32px}  /* the rest is the calendar's (DESC-CSS) */
+#ctoast{position:fixed;left:50%;bottom:24px;z-index:50;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:12px;background:var(--inverse);
+  color:var(--on-inverse);font:600 14px/1.3 var(--font);box-shadow:var(--shadow-2);transform:translate(-50%,16px);opacity:0;pointer-events:none;
+  transition:opacity .2s,transform .2s}
+#ctoast.on{opacity:1;transform:translate(-50%,0)}
 .sec{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:750 12.5px/1.2 var(--font);letter-spacing:1.2px;text-transform:uppercase;color:var(--on-surface-var)}
 .sec .cnt{font-weight:600;letter-spacing:0;text-transform:none;background:var(--surface-c-high);border-radius:10px;padding:2px 8px;font-size:12px}
 .sec .line{flex:1;height:1px;background:var(--outline-var)}
@@ -512,6 +516,22 @@ if (addcal) {{
     if (ev.target === addcal || ev.target.closest("[data-close]") || ev.target.closest("[data-k]")) addcal.close();
   }});
 }}
+// A phone number or an e-mail in the description: a click copies it (the buttons under the text call or write).
+document.querySelectorAll(".desc .ct").forEach(b => b.addEventListener("click", () => {{
+  const text = b.dataset.copy, msg = `Skopiowano ${{b.dataset.ct === "call" ? "numer" : "adres"}} ${{text}}`;
+  const shown = () => {{
+    let n = document.getElementById("ctoast");
+    if (!n) {{ n = document.createElement("div"); n.id = "ctoast"; n.setAttribute("role", "status"); document.body.append(n); }}
+    n.textContent = msg; n.classList.add("on"); clearTimeout(n.t); n.t = setTimeout(() => n.classList.remove("on"), 2600);
+  }};
+  const fallback = () => {{
+    const ta = Object.assign(document.createElement("textarea"), {{value: text}});
+    ta.style.cssText = "position:fixed;opacity:0"; document.body.append(ta); ta.select();
+    try {{ document.execCommand("copy"); }} catch {{}}
+    ta.remove(); shown();
+  }};
+  navigator.clipboard?.writeText ? navigator.clipboard.writeText(text).then(shown, fallback) : fallback();
+}}));
 share?.addEventListener("click", ev => {{
   if (ev.target === share || ev.target.closest("[data-close]")) return share.close();
   const c = ev.target.closest("[data-copy]"); if (!c) return;

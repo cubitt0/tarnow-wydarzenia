@@ -34,7 +34,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=add,all_inclusive,arrow_forward,bedtime,brightness_auto,calendar_add_on,calendar_month,campaign,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,download,east,event,event_available,event_busy,event_upcoming,expand_more,festival,forest,forum,hiking,history,hourglass_bottom,light_mode,link,local_activity,location_city,location_on,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,pause,play_arrow,radar,redeem,schedule,search,sports_soccer,theater_comedy,today,visibility,weekend,west,zoom_in,zoom_out&amp;display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=add,all_inclusive,arrow_forward,bedtime,brightness_auto,calendar_add_on,calendar_month,call,campaign,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,download,east,event,event_available,event_busy,event_upcoming,expand_more,festival,forest,forum,hiking,history,hourglass_bottom,light_mode,link,local_activity,location_city,location_on,mail,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,pause,play_arrow,radar,redeem,schedule,search,sports_soccer,theater_comedy,today,visibility,weekend,west,zoom_in,zoom_out&amp;display=block">
 <style>
 /* ============================================================
    Variant C - "Plakat". Ink-on-paper neutrals + 11 category hues.
@@ -576,6 +576,21 @@ dialog:focus,dialog:focus-visible,.sheet:focus{outline:none}
 .desc a{color:var(--ink);text-decoration-color:color-mix(in srgb,var(--ink) 45%,transparent);text-underline-offset:3px;font-weight:600;overflow-wrap:anywhere}
 .desc .more{display:flex;align-items:center;gap:4px;width:max-content;margin-top:12px;text-decoration:none;font-weight:700}
 .desc .more .ms{font-size:16px}
+/* Phone numbers and e-mails: in the text a dotted underline (a click copies them; a solid one is a link to a page),
+   under the text as buttons that call or write */
+.desc .ct{display:inline;margin:0;padding:0;border:0;background:none;font:inherit;font-weight:650;color:var(--ink);cursor:copy;
+  text-decoration:underline dotted;text-decoration-thickness:1.5px;text-decoration-color:color-mix(in srgb,var(--ink) 55%,transparent);
+  text-underline-offset:3px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.desc .ct[data-ct="mail"]{white-space:normal;overflow-wrap:anywhere}
+.desc .ct:hover{text-decoration-color:var(--ink)}
+.desc .cbtns{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0}
+.desc .cbtn{display:inline-flex;align-items:center;gap:10px;max-width:100%;padding:8px 16px 8px 12px;border-radius:16px;background:var(--ink);
+  color:var(--paper);text-decoration:none;font:700 14.5px/1.15 var(--font);font-variant-numeric:tabular-nums}
+.desc .cbtn>span:last-child{min-width:0;overflow-wrap:anywhere}
+.desc .cbtn small{display:block;margin-bottom:2px;font:600 11px/1.2 var(--font);letter-spacing:.8px;text-transform:uppercase;opacity:.72}
+.desc .cbtn .ms{font-size:20px;font-variation-settings:"FILL" 1,"opsz" 20}
+.desc .cbtn:hover{background:color-mix(in srgb,var(--ink) 85%,var(--pa))}
+.desc .cbtns + .more{margin-top:14px}
 .desc[data-c="imprezy"]{--pa:#af2934}.desc[data-c="kino"]{--pa:#9a4901}.desc[data-c="wystawy"]{--pa:#f0b400;--poa:#2e2300}
 .desc[data-c="festiwale"]{--pa:#5e6b01}.desc[data-c="sport"]{--pa:#057836}.desc[data-c="dzieci"]{--pa:#04736c}
 .desc[data-c="uroczystosci"]{--pa:#026e89}.desc[data-c="wycieczki"]{--pa:#845830}.desc[data-c="spotkania"]{--pa:#285cc2}
@@ -1680,27 +1695,52 @@ function mdBlocks(text) {
 const MD_BOLD = /\*\*(?=\S)([^*\n]+?)\*\*/g;
 const MD_ITALIC = /(^|[\s(„]|&quot;|")\*(?=[^\s*])([^*\n]+?)\*(?=$|[\s.,;:!?)”]|&quot;|")/g;
 const mdInline = html => html.replace(MD_BOLD, "<strong>$1</strong>").replace(MD_ITALIC, "$1<em>$2</em>").replaceAll("**", "");
+// Phone numbers and e-mails (mdtext.py: the same rules): in the text a dotted underline, where a click copies them;
+// under the text as buttons, "Zadzwoń" (tel:) and "Napisz" (mailto:). "𝟓𝟏𝟓 𝟐𝟔𝟐 𝟔𝟕𝟒": Facebook's "bold" maths digits.
+const mathDigits = s => s.replace(/[\u{1D7CE}-\u{1D7FF}]/gu, c => String((c.codePointAt(0) - 0x1D7CE) % 10));
+const CONTACT = /([\w.+-]+@[\w-]+(?:\.[\w-]+)+)|(?<![\w+]|\d[.,\/-])((?:\+|00)48[ \u00a0]?)?(\(?\d{2}\)?[ .-]?\d{3}[ .-]?\d{2}[ .-]?\d{2}|\d{3}[ .-]?\d{3}[ .-]?\d{3})(?![\w-]?\d)/gu;
+function phoneLabel(prefix, d) {
+  const g = /^(45|50|51|53|57|60|66|69|72|73|78|79|88)/.test(d) ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`
+    : `${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5, 7)} ${d.slice(7)}`;
+  return (prefix ? "+48 " : "") + g;
+}
+function mdContacts(html, found) {  // in escaped text, outside its links
+  return html.split(/(<a\b[^>]*>[\s\S]*?<\/a>)/).map((part, i) => i % 2 ? part : part.replace(CONTACT, (m, mail, pre, num) => {
+    let kind = "mail", link = "mailto:" + mail, label = mail;
+    if (!mail) { const d = num.replace(/\D/g, ""); kind = "call"; link = "tel:+48" + d; label = phoneLabel(pre, d); }
+    if (!found.some(f => f.link === link)) found.push({kind, link, label});
+    return `<button type="button" class="ct" data-ct="${kind}" data-copy="${label}" title="Kliknij, aby skopiować" `
+      + `aria-label="Kopiuj ${kind === "call" ? "numer" : "adres"} ${label}">${label.replaceAll(" ", "\u00a0")}</button>`;
+  })).join("");
+}
+const contactButtons = found => found.length ? `<div class="cbtns">${found.map(c => `<a class="cbtn" href="${esc(c.link)}">`
+  + `<span class="ms">${c.kind}</span><span><small>${c.kind === "call" ? "Zadzwoń" : "Napisz"}</small>${esc(c.label)}</span></a>`).join("")}</div>` : "";
+document.addEventListener("click", ev => {
+  const b = ev.target.closest(".desc .ct"); if (!b) return;
+  copyText(b.dataset.copy, `Skopiowano ${b.dataset.ct === "call" ? "numer" : "adres"} ${b.dataset.copy}`);
+});
 // Calendar files, links and search get the words only.
-const mdPlain = t => t && t.replace(/^[ \t]*#{1,6}[ \t]+(.+?)[ \t]*#*$/gm, "$1").replace(/^[ \t]*[-*•][ \t]+/gm, "• ")
+const mdPlain = t => t && mathDigits(t).replace(/^[ \t]*#{1,6}[ \t]+(.+?)[ \t]*#*$/gm, "$1").replace(/^[ \t]*[-*•][ \t]+/gm, "• ")
   .replace(MD_BOLD, "$1").replace(MD_ITALIC, "$1$2").replaceAll("**", "");
 // "Afisz" (DESC-CSS): a short first paragraph in bold, a drop cap on a long enough one, but not on "XXIV", "MOSiR",
 // "2026" (the big first letter would read as a word of its own). The usual hours of a collapsed exhibition
 // ("Trwa …, zwykle …") are in "Kiedy" already.
 function descHTML(e) {
   const more = e.dm ? `<a class="more" href="${esc(e.src[0][1])}" target="_blank" rel="noopener">Czytaj dalej<span class="ms">open_in_new</span></a>` : "";
-  const bs = mdBlocks(e.d.replace(USUAL, "").trimStart());
+  const bs = mdBlocks(mathDigits(e.d.replace(USUAL, "").trimStart()));
   if (!bs.length) return "";
+  const found = [], md = s => mdInline(mdContacts(linkify(s), found));
   const first = bs[0].p ? bs[0].p.replaceAll("*", "") : "", word = first.replace(/^[„"«(]+/, "").split(" ")[0];
   const drop = first.length >= 120 && !/^(\d|[\p{L}\d]*\p{Lu}[\p{L}\d]*\p{Lu})/u.test(word);
   const html = bs.map((b, i) => {
-    if (b.h) return `<h3 class="dh">${mdInline(linkify(b.h))}</h3>`;
-    if (b.ul) return `<ul>${b.ul.map(it => `<li>${mdInline(linkify(it))}</li>`).join("")}</ul>`;
-    let s = mdInline(linkify(b.p)).replace(/\n/g, "<br>");
+    if (b.h) return `<h3 class="dh">${md(b.h)}</h3>`;
+    if (b.ul) return `<ul>${b.ul.map(it => `<li>${md(it)}</li>`).join("")}</ul>`;
+    let s = md(b.p).replace(/\n/g, "<br>");
     if (!i && drop) s = s.replace(/^((?:<(?:strong|em)>)*)((?:„|&quot;|«|\()*)([\p{L}\d])/u,
       (m, tags, q, l) => `${tags}<span class="ini">${q ? `<span class="q">${q}</span>` : ""}${l}</span>`);
     return !i && first.length <= 280 ? `<p class="lead">${s}</p>` : `<p>${s}</p>`;
   }).join("");
-  return `<div class="desc" data-c="${esc(e.cat)}">${html}${more}</div>`;
+  return `<div class="desc" data-c="${esc(e.cat)}">${html}${contactButtons(found)}${more}</div>`;
 }
 // Links in descriptions are often the best page about the event (Luma, Facebook, tickets).
 function linkify(text) {
