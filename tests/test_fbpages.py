@@ -176,3 +176,19 @@ def test_the_tablet_is_given_up_on_after_a_few_days(tmp_path, monkeypatch):
     clock[0] += 86400
     fbpages.resolve({"61566244504738"}, settings)
     assert len(asks) == 2
+
+
+def test_a_merged_event_keeps_the_page_its_pages_list_knows():
+    from datetime import datetime
+
+    from tarnow_events.dedup import merge
+    from tarnow_events.models import TZ, Event
+
+    url = "https://www.facebook.com/events/1639311217940819/"
+    start = datetime(2026, 12, 12, 17, 0, tzinfo=TZ)
+    # the event search (read before the Page was known) comes first, the Page's list second
+    search = Event(title="Pokémon TCG", start=start, source=SourceRef("fb-search", "Facebook - Gry i Karty Tarnów", url))
+    listed = Event(title="Pokémon TCG", start=start,
+                   source=SourceRef("fb-gry-i-karty", "Facebook - Gry i Karty Tarnów", url, page="gryikartytarnow"))
+    merged = merge([search, listed])
+    assert [r.page for r in merged.all_sources()] == ["gryikartytarnow"]

@@ -429,10 +429,15 @@ def merge(cluster: list[Event]) -> Event:
             if k not in seen:
                 seen.add(k)
                 refs.append(r)
-            elif len(r.url) < len(next(x.url for x in refs if link_key(x.url) == k)):
+                continue
+            i = next(i for i, x in enumerate(refs) if link_key(x.url) == k)
+            if len(r.url) < len(refs[i].url):
                 # The same Facebook event linked twice: the short /events/<id>/ stays.
-                i = next(i for i, x in enumerate(refs) if link_key(x.url) == k)
-                refs[i] = replace(refs[i], url=r.url, page=refs[i].page or r.page)
+                refs[i] = replace(refs[i], url=r.url)
+            if r.page and not refs[i].page:
+                # The same Facebook event from the event search and from its Page's list: the one that knows the
+                # Page gives it (its picture, fbpages.py), whichever came first.
+                refs[i] = replace(refs[i], page=r.page)
     primary.sources = refs
     primary.in_main = any(e.in_main for e in cluster)
     primary.cancelled = primary.cancelled or any(e.cancelled and e.priority >= primary.priority for e in cluster)
