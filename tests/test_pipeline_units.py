@@ -1675,3 +1675,13 @@ def test_a_corrected_event_shows_its_corrections_everywhere(tmp_path, monkeypatc
     ve = icalendar.Calendar.from_ical(build_calendar("T", "d", [e], {"u@t": "wydarzenie/k/"}, OWN_BASE)).walk("VEVENT")[0]
     assert str(ve["SUMMARY"]) == "Wielki koncert" and "Nowy opis właściciela." in str(ve["DESCRIPTION"])
     assert ve["DTSTART"].dt.hour == 20 and ve["DTSTART"].dt.minute == 30
+
+
+def test_saturated_accents_for_every_category():
+    """--kas/--koas (the light theme's accents, kept in the dark): the date tiles and the sheet's main button."""
+    from tarnow_events.seo import ICONS, _tokens, cat_vars
+
+    tokens = _tokens()
+    assert tokens.count("/*") == tokens.count("*/")  # a "*/" inside a comment's text ends it early and drops the tokens after it
+    for c in ICONS:
+        assert f"--kas-{c}:#" in tokens and f"--koas-{c}:#" in tokens and f"--kas:var(--kas-{c})" in cat_vars(c)

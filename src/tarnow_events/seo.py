@@ -213,7 +213,7 @@ def addcal_panel(e: Event, url: str, ics: str) -> str:
 
 def cat_vars(c: str) -> str:
     c = c if c in ICONS else "inne"
-    return f"--k:var(--k-{c});--ko:var(--ko-{c});--ka:var(--ka-{c});--koa:var(--koa-{c})"
+    return f"--k:var(--k-{c});--ko:var(--ko-{c});--ka:var(--ka-{c});--koa:var(--koa-{c});--kas:var(--kas-{c});--koas:var(--koas-{c})"
 
 
 def _calendar_block(start: str, end: str) -> str:
@@ -306,18 +306,25 @@ h1{margin:0;font:800 clamp(30px,4.2vw,46px)/1.05 var(--font);font-stretch:82%;le
 .row>div{min-width:0;overflow-wrap:anywhere;font-size:15.5px;font-weight:550}
 .row .sub{display:block;color:var(--on-surface-var);font-size:13px;font-weight:400;margin-top:2px}
 .row a{text-decoration-color:var(--outline);text-underline-offset:3px;font-weight:600}
-.actions{display:grid;gap:8px;margin:0 0 28px}
-.cta{display:flex;align-items:center;gap:12px;height:56px;padding:0 18px 0 20px;border-radius:28px;background:var(--primary);color:var(--on-primary);
-  text-decoration:none;font:650 16px/1.25 var(--font);transition:background-color .2s,box-shadow .2s}
-.cta:hover{background:color-mix(in srgb,var(--on-primary) 12%,var(--primary));box-shadow:var(--shadow-1)}
+/* The buttons as the calendar sheet's keys (kalendarz.html .key): a thick outline and a hard shadow to the side; pressed,
+   they go in. The main one ("Dodaj do kalendarza"; on an archived page "Zobacz nadchodzące wydarzenia") in the category's
+   saturated colour (--kas), in both themes. */
+.actions{display:grid;gap:14px;margin:0 4px 32px 0}
+.cta{display:flex;align-items:center;gap:12px;height:56px;padding:0 18px 0 20px;border:2px solid var(--on-surface);border-radius:14px;
+  background:var(--kas);color:var(--koas);text-decoration:none;font:750 16px/1.25 var(--font);box-shadow:4px 4px 0 var(--on-surface);
+  transition:transform .08s var(--ease),box-shadow .08s var(--ease),background-color .15s}
+.cta:hover{background:color-mix(in srgb,var(--kas) 86%,var(--on-surface))}
 .cta .ms{font-size:22px}
-.cta .ext{margin-left:auto;font-size:20px;opacity:.7}
-.acts{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px}
-.act{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:80px;padding:12px 8px;border:0;border-radius:20px;
-  background:var(--surface-c-high);color:var(--on-surface);font:600 13.5px/1.25 var(--font);text-align:center;text-decoration:none;cursor:pointer;
-  transition:background-color .2s}
-.act:hover{background:var(--surface-c-highest)}
-.act .ms{font-size:24px;color:var(--on-surface-var)}
+.cta .ext{margin-left:auto;font-size:20px;opacity:.8}
+.acts{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:12px}
+.act{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:80px;padding:12px 8px;border:2px solid var(--on-surface);
+  border-radius:14px;background:var(--surface-c-lowest);color:var(--on-surface);font:700 13.5px/1.25 var(--font);text-align:center;text-decoration:none;
+  cursor:pointer;box-shadow:4px 4px 0 var(--on-surface);transition:transform .08s var(--ease),box-shadow .08s var(--ease),background-color .15s}
+.act:hover{background:var(--surface-c-high)}
+.act .ms{font-size:24px}
+.act.pri{background:var(--kas);color:var(--koas)}
+.act.pri:hover{background:color-mix(in srgb,var(--kas) 86%,var(--on-surface))}
+.act:active,.cta:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--on-surface)}
 .acts.one .act{flex-direction:row;min-height:52px;gap:10px}
 .note{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:16px;border:1px dashed var(--outline);color:var(--on-surface);margin:0 0 14px}
 .note .ms{color:var(--on-surface-var);margin-top:1px}
@@ -819,11 +826,11 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
         acts.append(f'<a class="act" href="/#e={escape(e.uid)}"><span class="ms">calendar_month</span>'
                     '<span>Pokaż w kalendarzu</span></a>')
         if not e.cancelled:  # opens addcal_panel; without the script, the event's .ics (write_seo)
-            acts.append(f'<a class="act" href="/{escape(path)}{ICS_NAME}" data-addcal>'
+            acts.append(f'<a class="act pri" href="/{escape(path)}{ICS_NAME}" data-addcal>'
                         '<span class="ms">event_available</span><span>Dodaj do kalendarza</span></a>')
     acts.append(f'<button class="act" type="button" data-share data-url="{escape(url)}" data-title="{escape(e.title)}">'
                 '<span class="ms">share</span><span>Udostępnij</span></button>')
-    actions = (f'<div class="actions">{cta}<div class="acts{" one" if len(acts) == 1 else ""}" '
+    actions = (f'<div class="actions" style="{cat_vars(main_cat)}">{cta}<div class="acts{" one" if len(acts) == 1 else ""}" '
                f'style="--n:{len(acts)}">{"".join(acts)}</div></div>')
 
     note = ""

@@ -69,6 +69,11 @@
   --k-teatr:#e9e1ff;--ko-teatr:#351f58;--ka-teatr:#7145b5;--koa-teatr:#ffffff;
   --k-koncerty:#ffdaf1;--ko-koncerty:#4c133d;--ka-koncerty:#9e3081;--koa-koncerty:#ffffff;
   --k-inne:#dee7f1;--ko-inne:#242f3a;--ka-inne:#51657b;--koa-inne:#ffffff;
+  /* --kas-… and --koas-…: the light theme's accents, which the dark theme does not override: the date tiles and the
+     sheet's main button stay saturated in the dark (its own accents are pastel, a red there reads as pink) */
+  --kas-imprezy:#af2934;--koas-imprezy:#ffffff;--kas-kino:#9a4901;--koas-kino:#ffffff;--kas-wystawy:#f0b400;--koas-wystawy:#2e2300;--kas-festiwale:#5e6b01;--koas-festiwale:#ffffff;
+  --kas-sport:#057836;--koas-sport:#ffffff;--kas-dzieci:#04736c;--koas-dzieci:#ffffff;--kas-uroczystosci:#026e89;--koas-uroczystosci:#ffffff;--kas-wycieczki:#845830;--koas-wycieczki:#ffffff;
+  --kas-spotkania:#285cc2;--koas-spotkania:#ffffff;--kas-teatr:#7145b5;--koas-teatr:#ffffff;--kas-koncerty:#9e3081;--koas-koncerty:#ffffff;--kas-inne:#51657b;--koas-inne:#ffffff;
   --font:"Roboto Flex",Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;
   --ease:cubic-bezier(.2,0,0,1); --ease-dec:cubic-bezier(.05,.7,.1,1); --ease-acc:cubic-bezier(.3,0,.8,.15);
   --gutter:24px; --bar-h:64px;
@@ -485,7 +490,7 @@ dialog:focus,dialog:focus-visible,.sheet:focus{outline:none}
 /* BOXES-CSS-START: the event's "Kiedy" and "Miejsce" boxes, in the event sheet and on the event pages (seo.py). */
 .wbox{display:flex;align-items:center;gap:14px;margin:16px 0 14px;padding:12px 16px 12px 12px;border-radius:22px;background:var(--surface-c);color:var(--on-surface)}
 .wtiles{display:flex;align-items:center;gap:4px;flex:none}
-.wtile{display:flex;flex-direction:column;align-items:center;justify-content:center;width:58px;height:66px;border-radius:15px;background:var(--ka);color:var(--koa)}
+.wtile{display:flex;flex-direction:column;align-items:center;justify-content:center;width:58px;height:66px;border-radius:15px;background:var(--kas);color:var(--koas)}
 .wtile span{font:750 10.5px/1 var(--font);letter-spacing:1.2px;text-transform:uppercase;opacity:.9}
 .wtile b{font:850 27px/1 var(--font);font-stretch:85%;margin:4px 0 3px}
 .warr{color:var(--on-surface-var);font-size:18px}
@@ -610,7 +615,20 @@ dialog:focus,dialog:focus-visible,.sheet:focus{outline:none}
 .srcs a .pri{font-size:10.5px;font-weight:750;padding:2px 7px;border-radius:8px;background:var(--sec-c);color:var(--on-sec-c);flex:none}
 .h4{font:750 12px/1.2 var(--font);letter-spacing:1.2px;text-transform:uppercase;color:var(--on-surface-var);margin:18px 0 8px}
 .actions{position:sticky;bottom:0;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding:14px 28px 20px;
-  background:linear-gradient(transparent,var(--surface-c-low) 18px);z-index:4}
+  background:var(--surface-c-low);box-shadow:0 -1px 0 var(--outline-var);z-index:4}
+/* The event's buttons as keys: a thick outline and a hard shadow to the side; pressed, they go in. The main one in the
+   category's saturated colour (--kas), in both themes. Phones: three in a row, shorter labels. */
+.actions.keys{gap:12px;padding:14px 28px 20px}
+.key{display:inline-flex;align-items:center;gap:8px;height:48px;padding:0 18px 0 14px;border:2px solid var(--on-surface);border-radius:12px;
+  background:var(--surface-c-lowest);color:var(--on-surface);font:750 14px/1 var(--font);text-decoration:none;white-space:nowrap;cursor:pointer;
+  box-shadow:4px 4px 0 var(--on-surface);transition:transform .08s var(--ease),box-shadow .08s var(--ease),background-color .15s}
+.key .ms{font-size:20px}
+.key .sh{display:none}
+.key:hover{background:var(--surface-c-high)}
+.key.pri{background:var(--kas);color:var(--koas)}
+.key.pri:hover{background:color-mix(in srgb,var(--kas) 86%,var(--on-surface))}
+.key:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--on-surface)}
+.key:focus-visible{outline:2px solid var(--primary);outline-offset:4px;border-radius:12px}
 .actions .btn{height:42px}
 .feedlist{display:flex;flex-direction:column;gap:4px}
 .feedlist button{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;border:0;background:transparent;text-align:left;color:var(--on-surface)}
@@ -797,7 +815,14 @@ dialog.lb.multi .lb-arrow{display:grid}
   .sbody h2{font-size:25px}
   .actions{padding:12px 16px max(16px,env(safe-area-inset-bottom,0px));justify-content:stretch}
   .actions .btn{flex:1 1 auto;justify-content:center;padding:0 12px}
+  .actions.keys{flex-wrap:nowrap;gap:8px;padding:12px 16px max(18px,env(safe-area-inset-bottom,0px)) 12px}
+  .key{flex:1 1 auto;min-width:0;justify-content:center;gap:5px;height:46px;padding:0 6px;font-size:12.5px}
+  .key .ms{font-size:18px}
+  .key .lg{display:none}.key .sh{display:inline}
   .foot-page .kb{display:none}
+}
+@media (max-width:380px){
+  .key:not(.pri) .ms{display:none}  /* three labels and the shadow do not fit a 360 px phone with icons */
 }
 @keyframes sheetIn{from{transform:translateY(100%)}}
 @keyframes sheetOut{to{transform:translateY(100%)}}
@@ -1110,7 +1135,7 @@ function rangeLabel(a, b) {
 }
 function* daysOf(a, b) { for (let k = a; k <= b; k = addDays(k, 1)) yield k; }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const catVars = c => `--k:var(--k-${c});--ko:var(--ko-${c});--ka:var(--ka-${c});--koa:var(--koa-${c})`;
+const catVars = c => `--k:var(--k-${c});--ko:var(--ko-${c});--ka:var(--ka-${c});--koa:var(--koa-${c});--kas:var(--kas-${c});--koas:var(--koas-${c})`;
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const store = {
   get(k, d) { try { const v = localStorage.getItem("twc:" + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -1777,12 +1802,12 @@ function openEvent(id, fromHash) {
       <div class="srcs">${e.src.map(([n, u], i) => { let hn = ""; try { hn = new URL(u).hostname.replace(/^www\./, ""); } catch {}
         return `<a href="${esc(u)}" target="_blank" rel="noopener" class="sl">${favHTML(u, n)}<div><b>${esc(n)}</b><small>${esc(hn)}</small></div>${i === 0 ? `<span class="pri">główne</span>` : ""}<span class="ms" style="color:var(--on-surface-var)">open_in_new</span></a>`; }).join("")}</div>
     </div>
-    <div class="actions">
-      <button class="btn sl" data-act="ics"><span class="ms">event_available</span>Dodaj do kalendarza</button>
-      <button class="btn sl" data-act="copy"><span class="ms">link</span>Kopiuj link</button>
+    <div class="actions keys" style="${catVars(e.cat)}">
+      <button class="key" data-act="ics"><span class="ms">event_available</span><span class="lg">Dodaj do kalendarza</span><span class="sh">Do kalendarza</span></button>
+      <button class="key" data-act="copy"><span class="ms">link</span>Kopiuj link</button>
       ${e.d && !e.dm && e.u && pretty()
-        ? `<a class="btn filled sl" href="/${esc(e.u)}" data-act="page"><span class="ms">arrow_forward</span>Zobacz szczegóły</a>`
-        : `<a class="btn filled sl" href="${esc(e.src[0][1])}" target="_blank" rel="noopener"><span class="ms">open_in_new</span>Otwórz źródło</a>`}
+        ? `<a class="key pri" href="/${esc(e.u)}" data-act="page"><span class="ms">arrow_forward</span><span class="lg">Zobacz szczegóły</span><span class="sh">Szczegóły</span></a>`
+        : `<a class="key pri" href="${esc(e.src[0][1])}" target="_blank" rel="noopener"><span class="ms">open_in_new</span><span class="lg">Otwórz źródło</span><span class="sh">Źródło</span></a>`}
     </div>`;
   sheet.dataset.id = e.id;
   dlg.classList.remove("closing");
