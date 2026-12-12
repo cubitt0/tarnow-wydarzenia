@@ -19,6 +19,7 @@ import re
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlparse
 
@@ -30,7 +31,7 @@ import httpx
 from . import http
 from .dedup import link_key
 from .geo import FAR_CITIES, canonical_town, known_place, norm_town, place_named, town_in_text, town_named
-from .models import Event, SourceRef
+from .models import Event
 from .pictures import embedded_ref, is_svg, logo_like, same_picture
 from .sources.base import is_machine_url
 from .sources.jsonld import extract_jsonld_events
@@ -384,7 +385,7 @@ def drop_dead_links(ev: Event, dead: set[str], homes: dict[str, str]) -> bool:
     if not new:
         for r in refs:
             home = homes.get(r.source_id)
-            ref = SourceRef(r.source_id, r.source_name, home) if home else r
+            ref = replace(r, url=home) if home else r
             if all(link_key(ref.url) != link_key(x.url) for x in new):
                 new.append(ref)
     ev.sources, ev.source = new, new[0]

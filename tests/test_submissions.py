@@ -41,8 +41,8 @@ def _event_html(event_id, host_url, host_id="100063745472179", start=1796500000)
 
 def test_parser_reads_hosts():
     d = parse_event_page(_event_html("123456789", "https://www.facebook.com/tarnowbema20"), "123456789")
-    assert {"id": "100063745472179", "name": "Host", "url": "https://www.facebook.com/tarnowbema20"} in d["hosts"]
-    assert {"id": "2000496216889547", "name": None, "url": None} in d["hosts"]
+    assert {"id": "100063745472179", "name": "Host", "url": "https://www.facebook.com/tarnowbema20", "pic": None} in d["hosts"]
+    assert {"id": "2000496216889547", "name": None, "url": None, "pic": None} in d["hosts"]
     assert len(d["hosts"]) == 2  # the creator is the same profile as the host
 
 

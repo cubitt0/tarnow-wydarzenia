@@ -16,6 +16,7 @@ import hashlib
 import logging
 import re
 from collections import defaultdict
+from dataclasses import replace
 from datetime import timedelta
 
 from rapidfuzz import fuzz
@@ -431,7 +432,7 @@ def merge(cluster: list[Event]) -> Event:
             elif len(r.url) < len(next(x.url for x in refs if link_key(x.url) == k)):
                 # The same Facebook event linked twice: the short /events/<id>/ stays.
                 i = next(i for i, x in enumerate(refs) if link_key(x.url) == k)
-                refs[i] = SourceRef(refs[i].source_id, refs[i].source_name, r.url)
+                refs[i] = replace(refs[i], url=r.url, page=refs[i].page or r.page)
     primary.sources = refs
     primary.in_main = any(e.in_main for e in cluster)
     primary.cancelled = primary.cancelled or any(e.cancelled and e.priority >= primary.priority for e in cluster)

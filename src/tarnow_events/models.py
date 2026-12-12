@@ -33,6 +33,9 @@ class SourceRef:
     source_id: str
     source_name: str
     url: str
+    # A Facebook Page that holds the event (its address name, "goldangelsnightclub", or number): the site shows
+    # the Page's picture and its bare name for this source (fbpages.py). None for everything else.
+    page: str | None = None
 
 
 @dataclass

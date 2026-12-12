@@ -284,6 +284,20 @@ def _from_bundle(target: str) -> httpx.Response | None:
     return None
 
 
+def from_tablet(url: str, render: bool = True) -> httpx.Response | None:
+    """This exact page from the home tablet's latest copy; without one it goes on the tablet's next list (opened
+    signed out, in its WebView when render). Never asked of the Warsaw proxy, nor fetched from here: None until
+    the tablet has it, and outside bundle mode."""
+    if not _bundle_mode():
+        return None
+    if resp := _from_bundle(url):
+        return resp
+    if render:
+        _render_urls.add(url)
+    want(url)
+    return None
+
+
 def _proxied_get(url: str, params: dict | None, headers: dict | None, insecure: bool) -> httpx.Response:
     target = str(httpx.URL(url, params=params)) if params else url
     if _bundle_mode():

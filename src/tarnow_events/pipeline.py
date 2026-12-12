@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from html import escape
 
-from . import archive, http, promo
+from . import archive, fbpages, http, promo
 from .ai import gemini
 from .describe import improve_descriptions
 from .mdtext import unstyle
@@ -454,6 +454,14 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     except Exception:  # noqa: BLE001
         log.exception("promocje: zdjęcia pominięte w tej aktualizacji")
 
+    # Facebook Pages' pictures for their events' sources (fbpages.py); the archive's pages keep theirs.
+    try:
+        fbpages.resolve({r.page for e in events for r in e.all_sources() if r.page}, settings,
+                        {r.get("page") for rec in arch.values() for r in [rec.get("event", {}).get("source") or {},
+                         *(rec.get("event", {}).get("sources") or [])] if r.get("page")})
+    except Exception:  # noqa: BLE001 - a missing picture must never break the build
+        log.exception("fb pages: pictures skipped in this build")
+
     # Crawlable page per upcoming event, and for a year per past one (archive.py), sitemap.xml, robots.txt, 404.html.
     # A source that failed or listed nothing today proves nothing about its events having been removed.
     fetched = {sid for sid, s in stats.items() if s.get("ok") and s.get("events")}
@@ -542,6 +550,7 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     for name in ("favicon.svg", "favicon.ico", "apple-touch-icon.png", "og-image.png"):
         (out / name).write_bytes((web / name).read_bytes())
     copy_source_icons(web / "ikony", out / "ikony", configs, events)
+    fbpages.publish(settings, out)
     # Drawings of the venues (venues.py, design/ikony-miejsc) and the map apps' icons on the event pages.
     import shutil
     for name in ("miejsca", "mapy"):
@@ -629,7 +638,9 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
             "im": e.images or None,
             "tk": e.tickets,
             "u": pages.get(e.uid),
-            "src": [[r.source_name, src_url(e, r.url)] for r in e.all_sources()],
+            # [name, link] or, for a Facebook Page with a picture, [its bare name, link, key of ikony/fb/<key>.jpg]
+            "src": [[fbpages.label(r.source_name), src_url(e, r.url), *([k] if (k := fbpages.shown(r)) else [])]
+                    for r in e.all_sources()],
             "main": e.in_main,
             "long": is_long(e),
             "x": e.cancelled,

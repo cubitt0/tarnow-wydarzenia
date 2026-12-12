@@ -23,6 +23,7 @@ from .addcal import google_url, outlook_url
 from .howto import app_icon
 from .ical_out import event_ics
 from .mdtext import desc_html as md_desc, plain as md_plain
+from . import fbpages
 from .models import CATEGORIES, TZ, Event
 from .places import place
 from .prices import Price, price_parts
@@ -342,6 +343,7 @@ h1{margin:0;font:800 clamp(30px,4.2vw,46px)/1.05 var(--font);font-stretch:82%;le
 .srcs .fi{width:36px;height:36px;border-radius:10px;background:var(--surface-c-lowest);box-shadow:inset 0 0 0 1px var(--outline-var);display:grid;place-items:center;flex:none}
 .fav{width:22px;height:22px;border-radius:5px;object-fit:contain}
 .fav.av{display:inline-grid;place-items:center;background:var(--inverse);color:var(--on-inverse);font-size:12px;font-weight:800;text-transform:uppercase}
+.fav.pg{border-radius:50%;box-shadow:0 0 0 1px color-mix(in srgb,var(--on-surface) 14%,transparent)}  /* a Facebook Page (fbpages.py) */
 .srcs div{min-width:0;flex:1}
 .srcs b{display:block;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .srcs small{display:block;color:var(--on-surface-var);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -500,7 +502,7 @@ document.querySelectorAll(".wbox[data-s]").forEach(b => {{
   const r = b.querySelector(".wrel");
   if (t && r) {{ r.textContent = t; r.className = "wrel " + c; r.hidden = false; }}
 }});
-document.querySelectorAll(".fi[data-site]").forEach(t => t.insertAdjacentHTML("afterbegin", favHTML(t.dataset.site, t.dataset.name)));
+document.querySelectorAll(".fi[data-site]").forEach(t => t.insertAdjacentHTML("afterbegin", favHTML(t.dataset.site, t.dataset.name, "fav", t.dataset.pic)));
 // Udostępnij: the system share sheet (phones, Windows, macOS, ChromeOS); where the browser has none, our panel.
 const share = document.getElementById("share");
 document.querySelectorAll("[data-share]").forEach(b => b.addEventListener("click", async () => {{
@@ -849,8 +851,10 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
         own = r.url == f"{base}/"
         url = f"{base}/{path}" if own else r.url
         attrs = "" if own else ' target="_blank" rel="noopener nofollow"'
-        return (f'<a href="{escape(url)}"{attrs}><span class="fi" data-site="{escape(url)}" data-name="{escape(r.source_name)}"></span>'
-                f'<div><b>{escape(r.source_name)}</b><small>{escape(host(url))}</small></div>'
+        name, pic = fbpages.label(r.source_name), fbpages.shown(r)  # a Facebook Page: its bare name and picture
+        return (f'<a href="{escape(url)}"{attrs}><span class="fi" data-site="{escape(url)}" data-name="{escape(name)}"'
+                + (f' data-pic="{escape(pic)}"' if pic else "") + '></span>'
+                f'<div><b>{escape(name)}</b><small>{escape(host(url))}</small></div>'
                 + ('<span class="pri">główne</span>' if i == 0 else "")
                 + ("" if own else '<span class="ms">open_in_new</span>') + '</a>')
 

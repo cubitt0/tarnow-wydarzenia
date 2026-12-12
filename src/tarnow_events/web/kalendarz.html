@@ -377,6 +377,8 @@ html{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--on-surface) 28
 .fav{width:16px;height:16px;border-radius:4px;flex:none;object-fit:contain;background:#fff}
 /* logos that are a whole badge already (Facebook's blue disc): no white plate, whose corners showed in dark mode */
 .fav.bare{background:none;border-radius:50%}
+/* a Facebook Page's picture (fbpages.py): a circle, as Facebook shows it; a faint ring keeps a dark one off a dark page */
+.fav.pg{background:none;border-radius:50% !important;box-shadow:0 0 0 1px color-mix(in srgb,var(--on-surface) 14%,transparent)}
 .fav.av{display:inline-grid;place-items:center;background:var(--inverse);color:var(--on-inverse);font-size:10px;font-weight:800;text-transform:uppercase}
 .nsrc{font-size:10.5px;font-weight:750;padding:1px 6px;border-radius:8px;background:var(--sec-c);color:var(--on-sec-c);flex:none}
 .price{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:650;padding:2px 7px;border-radius:8px;background:var(--surface-c-high);
@@ -1170,9 +1172,10 @@ function prepare(list) {
     } else { e.ek = e.sk; e.emin = null; e.eMs = e.sMs + 2 * 3600e3; e.multi = false; }
     e.span = e.ad || e.multi;
     // Filmweb cinema pages take a day offset from today (?day=N), written at build time: recount it.
-    e.src = e.src.map(([n, u]) => [n, /filmweb\.pl\/showtimes\//.test(u) ? filmwebDay(u, e.sk) : u]);
+    e.src = e.src.map(([n, u, ...rest]) => [n, /filmweb\.pl\/showtimes\//.test(u) ? filmwebDay(u, e.sk) : u, ...rest]);
     try { e.host = new URL(e.src[0][1]).hostname; } catch { e.host = ""; }
-    e.hay = [e.t, e.loc, e.d, ...e.src.map(s => s[0])].join(" ").toLowerCase();
+    // a Facebook source is named by its Page alone ("Gold Angels"): "facebook" still finds it
+    e.hay = [e.t, e.loc, e.d, ...e.src.map(s => s[0] + (/facebook\.com/.test(s[1]) ? " facebook" : ""))].join(" ").toLowerCase();
   }
   list.sort((a, b) => a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : a.smin - b.smin || a.t.localeCompare(b.t, "pl"));
   return list;
@@ -1231,11 +1234,13 @@ function dayItems(k) { return EVENTS.filter(e => !inBox(e) && e.sk === k && visi
 // service does not know many of these sites. A site added since has none yet: then Google for the host and each
 // parent domain (bilety.csm.tarnow.pl has no icon, csm.tarnow.pl does); the letter when none loads.
 const ICON_BASE = "ikony/";
+// …from the address the page was opened at: an opened event moves it to /wydarzenie/…/, where "ikony/" is not.
+const ICON_ROOT = new URL(ICON_BASE, location.href).href;
 // Second-level domains that are not anyone's site: never fall back to their icon.
 const SHARED_SUFFIX = new Set(["com.pl", "org.pl", "net.pl", "edu.pl", "gov.pl", "info.pl", "biz.pl", "waw.pl"]);
 const GOOGLE_FAV = "https://www.google.com/s2/favicons?sz=32&domain=";
 function favChain(host) {
-  const out = [ICON_BASE + encodeURIComponent(host.toLowerCase().replace(/^www\./, "")) + ".png"];
+  const out = [ICON_ROOT + encodeURIComponent(host.toLowerCase().replace(/^www\./, "")) + ".png"];
   const parts = host.split(".");
   for (let i = 0; i < parts.length - 1; i++) {
     const h = parts.slice(i).join(".");
@@ -1245,8 +1250,11 @@ function favChain(host) {
   return out;
 }
 const BARE_ICON = new Set(["facebook.com", "fb.me", "fb.com", "instagram.com"]);
-function favHTML(url, name, cls = "fav") {
+// page: a Facebook Page's key (data "src" [name, link, key]): its picture (ikony/fb/<key>.jpg, fbpages.py) in a circle,
+// not Facebook's logo; Facebook's logo again if it does not load.
+function favHTML(url, name, cls = "fav", page) {
   let host = ""; try { host = new URL(url).hostname; } catch {}
+  if (page) return `<img class="${cls} pg" src="${esc(ICON_ROOT + "fb/" + encodeURIComponent(page) + ".jpg")}" alt="" loading="lazy" data-l="${esc((name || "?").charAt(0))}" data-f="${esc(favChain(host || "facebook.com")[0])}" onerror="favFail(this)">`;
   if (BARE_ICON.has(host.toLowerCase().replace(/^(www|m|web)\./, ""))) cls += " bare";
   const letter = esc((name || host || "?").replace(/^www\./, "").charAt(0));
   if (!host) return `<span class="${cls} av" aria-hidden="true">${letter}</span>`;
@@ -1297,7 +1305,7 @@ function relHTML(e) {
 function isPast(e) { return Date.now() >= e.eMs; }
 function srcFoot(e) {
   const n = e.src.length;
-  return `${favHTML(e.src[0][1], e.src[0][0])}<span class="sname">${esc(e.src[0][0])}</span>${n > 1 ? `<span class="nsrc" title="${n} źródła">+${n - 1}</span>` : ""}`;
+  return `${favHTML(e.src[0][1], e.src[0][0], "fav", e.src[0][2])}<span class="sname">${esc(e.src[0][0])}</span>${n > 1 ? `<span class="nsrc" title="${n} źródła">+${n - 1}</span>` : ""}`;
 }
 
 function cardHTML(e, k, i) {
@@ -1336,7 +1344,7 @@ function miniHTML(e, k, i) {
   return `<button class="mini sl stag${e.x ? " x" : ""}${k === T && isPast(e) ? " past" : ""}" data-id="${esc(e.id)}" style="${catVars(e.cat)};--i:${Math.min(i, 12)}">
     ${e.img ? `<span class="thumb"><img src="${esc(e.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="imgFail(this)"></span>` : ""}
     <span class="mb"><span class="tm"><span class="ms f">${ICONS[e.cat]}</span>${e.ad ? "cały dzień" : hm(e.smin)}</span>
-    <b>${esc(e.t)}</b><small>${favHTML(e.src[0][1], e.src[0][0])}${esc(e.loc || e.src[0][0])}</small></span></button>`;
+    <b>${esc(e.t)}</b><small>${favHTML(e.src[0][1], e.src[0][0], "fav", e.src[0][2])}${esc(e.loc || e.src[0][0])}</small></span></button>`;
 }
 
 // ================= views =================
@@ -1799,8 +1807,8 @@ function openEvent(id, fromHash) {
       ${ticketHTML(e)}
       ${e.d ? descHTML(e) : ""}
       <div class="h4">Źródła · ${e.src.length}</div>
-      <div class="srcs">${e.src.map(([n, u], i) => { let hn = ""; try { hn = new URL(u).hostname.replace(/^www\./, ""); } catch {}
-        return `<a href="${esc(u)}" target="_blank" rel="noopener" class="sl">${favHTML(u, n)}<div><b>${esc(n)}</b><small>${esc(hn)}</small></div>${i === 0 ? `<span class="pri">główne</span>` : ""}<span class="ms" style="color:var(--on-surface-var)">open_in_new</span></a>`; }).join("")}</div>
+      <div class="srcs">${e.src.map(([n, u, pg], i) => { let hn = ""; try { hn = new URL(u).hostname.replace(/^www\./, ""); } catch {}
+        return `<a href="${esc(u)}" target="_blank" rel="noopener" class="sl">${favHTML(u, n, "fav", pg)}<div><b>${esc(n)}</b><small>${esc(hn)}</small></div>${i === 0 ? `<span class="pri">główne</span>` : ""}<span class="ms" style="color:var(--on-surface-var)">open_in_new</span></a>`; }).join("")}</div>
     </div>
     <div class="actions keys" style="${catVars(e.cat)}">
       <button class="key" data-act="ics"><span class="ms">event_available</span><span class="lg">Dodaj do kalendarza</span><span class="sh">Do kalendarza</span></button>

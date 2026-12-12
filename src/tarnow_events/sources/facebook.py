@@ -23,7 +23,7 @@ import unicodedata
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from .. import http
+from .. import fbpages, http
 from ..submissions import FILE as LEDGER_FILE
 from ..submissions import Ledger, event_ids_in, host_match, read_csv, whitelist
 from ..models import SourceRef
@@ -126,7 +126,8 @@ def parse_event_page(html: str, event_id: str) -> dict | None:
             ((first("event_accepted_cohosts") or {}).get("nodes") or []) + \
             [first("event_creator") or {}, first("page_as_owner") or {}]:
         if isinstance(h, dict) and h.get("id") and all(x["id"] != h["id"] for x in hosts):
-            hosts.append({"id": str(h["id"]), "name": h.get("name"), "url": h.get("url")})
+            pic = (h.get("profile_picture") or {}).get("uri") if isinstance(h.get("profile_picture"), dict) else None
+            hosts.append({"id": str(h["id"]), "name": h.get("name"), "url": h.get("url"), "pic": pic})
 
     return {
         "title": first("name"),
@@ -142,6 +143,8 @@ def parse_event_page(html: str, event_id: str) -> dict | None:
         "online": bool(first("is_online")),
         "cancelled": bool(first("is_canceled")),
         "hosts": hosts,
+        # Held by a Page (its id), not made by a person: only then is the host's picture shown (fbpages.py).
+        "page_owned": bool((first("page_as_owner") or {}).get("id")),
         "tickets": _ticket_url(first("event_buy_ticket_url")),
     }
 
@@ -288,7 +291,8 @@ class FacebookSource(Source):
         if ev:
             ev.tickets = data.get("tickets")  # absent from submissions accepted before it was read
             hosts = data.get("hosts") or []
-            ev.source = SourceRef(self.cfg.id, fb_label(hosts[0].get("name") if hosts else None), ev.source.url)
+            ev.source = SourceRef(self.cfg.id, fb_label(hosts[0].get("name") if hosts else None), ev.source.url,
+                                  page=host_page(data))
         return ev
 
 
@@ -398,12 +402,39 @@ def _is_address(place: str) -> bool:
     return bool(re.search(r"\d{2}-\d{3}|^(ul\.|al\.|os\.)|^\D+ \d+[a-z]?,", place, re.I))
 
 
+def host_page(data: dict) -> str | None:
+    """The Page holding an event (its key, see page_key), offered with its picture to fbpages; None for an event
+    a person made (no `page_as_owner`) or one read before 12.12.2026 (re-read within a week)."""
+    hosts = data.get("hosts") or []
+    if not data.get("page_owned") or not hosts or not hosts[0].get("url"):
+        return None
+    key = page_key(hosts[0]["url"])
+    fbpages.offer(key, hosts[0].get("pic"))
+    return key or None
+
+
 def page_key(url: str) -> str:
-    """A Page's name in its address ("goldangelsnightclub") or its number (profile.php?id=…), lowercased."""
+    """A Page's name in its address ("goldangelsnightclub") or its number (profile.php?id=…, people/<name>/<id>),
+    lowercased."""
     parts = urlsplit(url)
     if parts.path.rstrip("/").endswith("profile.php"):
         return (parse_qs(parts.query).get("id") or [""])[0]
-    return parts.path.strip("/").split("/")[0].lower()
+    path = parts.path.strip("/").split("/")
+    if path[0] == "people" and len(path) >= 3:  # a Page with no address name: /people/Piek%C5%82oniebo/61566244504738/
+        return path[2]
+    return path[0].lower()
+
+
+def _page_name(html: str) -> str | None:
+    """The Page's name in its events list ("Gold Angels | Tarnów" → "Gold Angels")."""
+    m = re.search(r'<meta property="og:title" content="([^"]+)"', html)
+    return htmllib.unescape(m.group(1)).split(" | ")[0].strip() if m else None
+
+
+def _same_name(a: str | None, b: str | None) -> bool:
+    def norm(s):
+        return " ".join(re.sub(r"[^\w]+", " ", unicodedata.normalize("NFKC", s or "").lower()).split())
+    return bool(a and b) and norm(a) == norm(b)
 
 
 _ASKED = object()
@@ -508,6 +539,10 @@ class FacebookPagesSource(FacebookSource):
                 log.info("%s: %s not read: %s", self.cfg.id, page, e)
                 continue
             cards = parse_page_listing(html.text)
+            # The Page's own picture (720 px): shown next to its events instead of Facebook's logo.
+            if pic := fbpages.page_picture(html.text):
+                fbpages.offer(page_key(page), *pic)
+            own_name = _page_name(html.text)
             # Near dates are relative ("piątek w tym tygodniu"): to the day the proxy fetched the page.
             try:
                 fetched = date.fromisoformat(html.headers.get("X-Proxy-Day", ""))
@@ -547,8 +582,10 @@ class FacebookPagesSource(FacebookSource):
                                          address=place if is_address else None,
                                          town=card["town"], image=card["image"])  # a 173 px thumbnail
                 if ev:
-                    # Credited to the venue's Page ("Facebook – Blue Velvet Club"), not to this source's name.
-                    ev.source = SourceRef(self.cfg.id, fb_label(card["host"]), ev.source.url)
+                    # Credited to the venue's Page ("Facebook – Blue Velvet Club"), not to this source's name. Its
+                    # picture: the host's from the event's page, else this list's Page when it made the event.
+                    key = ev.source.page or (page_key(page) if not own_name or _same_name(own_name, card["host"]) else None)
+                    ev.source = SourceRef(self.cfg.id, fb_label(card["host"]), ev.source.url, page=key)
                     self._page_of[ev.source.url] = page_key(page)
                     yield ev
 
