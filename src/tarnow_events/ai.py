@@ -133,10 +133,26 @@ Zasady:
   dla kogo, zapisy, co zabrać. Bez powtórzeń.
 - Jedno długie źródło: skróć je do tego, co najważniejsze, z zachowaniem sensu i faktów. Czytelnik może
   przeczytać całość na stronie źródła, więc nie trzeba streszczać wszystkiego.
+- Zachowaj nazwiska i nazwy (autor, reżyser, wykonawcy, prowadzący, bohaterowie) i konkretne szczegóły (wiek,
+  roczniki, kategorie, terminy, warunki, co zabrać). Skracaj ogólniki i powtórzenia, nie fakty.
 - Pomiń datę, godzinę, adres i cenę, chyba że teksty podają coś więcej (kilka terminów, harmonogram, ulgi).
 - Jeśli źródła sobie przeczą, pomiń tę informację.
-- Długość zależna od tego, ile mówią źródła: od 2 zdań do 2 lub 3 akapitów, najwyżej 1200 znaków.
-  Akapity oddziel pustą linią. Zwykły tekst: bez Markdown, nagłówków, list i linków.
+- Długość zależna od tego, ile mówią źródła: od 2 zdań do 3 lub 4 krótkich akapitów, najwyżej 1200 znaków.
+  Akapity oddziel pustą linią. Pierwszy akapit to 1 lub 2 zdania: czym jest wydarzenie (dla kogo: tylko
+  jeśli tekst to mówi).
+  Akapit ma najwyżej 3 lub 4 zdania; dłuższą treść podziel.
+- Formatowanie Markdown, oszczędnie i tylko tam, gdzie pomaga czytać:
+  - **pogrubienie**: najważniejsze nazwy (wykonawca, zespół, prowadzący, artysta), najwyżej 3 w opisie,
+    nigdy całe zdania;
+  - *kursywa*: tytuły dzieł (spektakl, film, książka, utwór, wystawa), zamiast cudzysłowu;
+  - lista punktowana (każda pozycja w osobnym wierszu, od "- "): tylko gdy tekst wylicza 3 lub więcej rzeczy
+    (program, kategorie, terminy, co zabrać, warunki). Pozycje krótkie, bez kropki na końcu;
+  - nagłówek "### " z 1 lub 2 słów (np. "Program", "Zapisy", "Co zabrać"): tylko w dłuższych opisach
+    z wyraźnymi częściami, najwyżej 2, nigdy na początku opisu.
+  Formatowanie nie dodaje treści: nagłówek i lista porządkują tylko to, co tekst mówi wprost ("Co zabrać"
+  tylko z rzeczami, które tekst każe zabrać).
+  Nic poza tym: bez linków, tabel, cytatów, obrazów, kodu, poziomych linii i nagłówków # lub ##.
+  Krótki opis (2 lub 3 zdania) może nie mieć żadnego formatowania.
 - Bez emoji i innych symboli graficznych.
 - Bez zwrotów reklamowych typu "nie przegap", "serdecznie zapraszamy", "wyjątkowe wydarzenie".
 - Język rzeczowy i naturalny, w trzeciej osobie.
@@ -146,6 +162,10 @@ Wydarzenia:
 """
 
 DESC_VERSION = hashlib.sha256((DESC_PROMPT + json.dumps(DESC_SCHEMA, sort_keys=True)).encode()).hexdigest()[:10]
+# Earlier prompts' versions, newest first: while an event waits to be described again with the current prompt, its
+# description from one of these stays (describe.py), instead of the source's own text. "d9617ab602": plain text,
+# before the Markdown (2026-12).
+DESC_VERSIONS_BEFORE = ("d9617ab602",)
 
 
 class Gemini:

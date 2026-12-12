@@ -550,10 +550,41 @@ dialog:focus,dialog:focus-visible,.sheet:focus{outline:none}
 @media (max-width:600px){.cico{width:48px;height:48px}.cico .ms{font-size:24px}.camt{font-size:20px}.cstub{padding:10px 12px}
   .cbuy{padding:10px 13px;font-size:13.5px}}
 /* BOXES-CSS-END */
-.desc{white-space:pre-line;color:var(--on-surface);line-height:1.55;margin:0 0 18px;padding:14px 16px;border-radius:16px;background:var(--surface-c)}
-.desc .more{display:flex;align-items:center;gap:4px;width:max-content;margin-top:10px;text-decoration:none;font-weight:700;color:var(--primary)}
+/* DESC-CSS-START: the description ("Afisz"), in the event sheet and on the event pages (seo.py). A sheet of paper
+   taped on, slightly tilted (only the paper: the text stays straight). The paper is light in both themes (in the dark
+   dimmed, like a lit poster on a dark wall), so its ink is dark and its accents are the light theme's category colours
+   (--pa, --poa below), whatever the theme. The text is a little Markdown (mdtext.py, descHTML()): paragraphs, ###
+   headings as printed labels, lists, bold, italic. A short first paragraph is in bold; a long enough one starts
+   with a drop cap printed slightly off its colour. */
+.desc{--paper:#fffaf0;--tape:rgb(236 222 170 / .78);--ink:#1c1b1a;--psh:0 1px 1px rgb(0 0 0 / .08),0 10px 22px -8px rgb(0 0 0 / .3);
+  --pa:#51657b;--poa:#ffffff;position:relative;isolation:isolate;margin:14px 6px 24px;padding:30px 26px 24px;color:var(--ink);
+  font-size:15px;line-height:1.6;overflow-wrap:break-word}
+.desc::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--paper);border-radius:3px;transform:rotate(-.7deg);box-shadow:var(--psh)}
+.desc::after{content:"";position:absolute;top:-12px;left:calc(50% - 50px);width:100px;height:26px;background:var(--tape);transform:rotate(-2.5deg);
+  box-shadow:0 1px 2px rgb(0 0 0 / .08)}
+.desc p{margin:0 0 .8em}
+.desc>:last-child{margin-bottom:0}
+.desc strong{font-weight:750}
+.desc .lead{font-weight:600}
+.desc .ini{position:relative;float:left;font:950 4.2em/.8 var(--font);font-stretch:70%;margin:.05em .1em -.06em -.02em;text-shadow:.06em .05em 0 var(--pa)}
+.desc .ini .q{position:absolute;right:100%;bottom:-.02em;font-size:.4em;line-height:1;margin-right:.04em}
+.desc .dh{display:inline-block;margin:1.2em 0 .6em;padding:4px 9px 3px;font:850 14px/1.2 var(--font);font-stretch:85%;letter-spacing:1px;
+  text-transform:uppercase;color:var(--poa);background:var(--pa);transform:rotate(-1deg)}
+.desc ul{list-style:none;margin:0 0 .8em;padding:0}
+.desc li{position:relative;padding-left:22px;margin:.3em 0}
+.desc li::before{content:"";position:absolute;left:5px;top:.6em;width:6px;height:6px;background:var(--ink);transform:rotate(45deg)}
+.desc a{color:var(--ink);text-decoration-color:color-mix(in srgb,var(--ink) 45%,transparent);text-underline-offset:3px;font-weight:600;overflow-wrap:anywhere}
+.desc .more{display:flex;align-items:center;gap:4px;width:max-content;margin-top:12px;text-decoration:none;font-weight:700}
 .desc .more .ms{font-size:16px}
-.desc a{color:var(--on-surface);text-decoration-color:var(--outline);text-underline-offset:3px;font-weight:600;overflow-wrap:anywhere}
+.desc[data-c="imprezy"]{--pa:#af2934}.desc[data-c="kino"]{--pa:#9a4901}.desc[data-c="wystawy"]{--pa:#f0b400;--poa:#2e2300}
+.desc[data-c="festiwale"]{--pa:#5e6b01}.desc[data-c="sport"]{--pa:#057836}.desc[data-c="dzieci"]{--pa:#04736c}
+.desc[data-c="uroczystosci"]{--pa:#026e89}.desc[data-c="wycieczki"]{--pa:#845830}.desc[data-c="spotkania"]{--pa:#285cc2}
+.desc[data-c="teatr"]{--pa:#7145b5}.desc[data-c="koncerty"]{--pa:#9e3081}
+:root[data-theme="dark"] .desc{--paper:#e3dbca;--ink:#22201c;--tape:rgb(214 196 140 / .72);--psh:0 16px 32px -8px rgb(0 0 0 / .9)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .desc{--paper:#e3dbca;--ink:#22201c;--tape:rgb(214 196 140 / .72);
+  --psh:0 16px 32px -8px rgb(0 0 0 / .9)}}
+@media (max-width:600px){.desc{margin:14px 4px 24px;padding:28px 20px 22px}}
+/* DESC-CSS-END */
 .srcs{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
 .srcs a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:var(--surface-c-lowest);text-decoration:none;color:var(--on-surface)}
 .srcs a .fav{width:24px;height:24px;border-radius:6px}
@@ -1625,6 +1656,52 @@ function goToday() { const T = todayKey(); goRange(T, T, state.view); }
 // ================= event detail =================
 const dlg = document.getElementById("dlg"), sheet = document.getElementById("sheet");
 let lastFocus = null;
+// The description in a little Markdown, as mdtext.py renders it on the event pages (keep the two in step):
+// paragraphs, "### " headings, "- " / "* " / "•" lists, **bold**, *italic*. The sources' "- " lines are lists too.
+const MD_LI = /^\s*[-*•]\s+/;
+function mdBlocks(text) {
+  const out = [];
+  for (const b of text.split(/\n\s*\n/)) {
+    let lines = b.trim().split("\n").filter(l => l.trim());
+    if (!lines.length) continue;
+    const h = /^#{1,6}\s+(.+?)\s*#*$/.exec(lines[0].trim());
+    if (h) { out.push({h: h[1]}); lines = lines.slice(1); if (!lines.length) continue; }
+    const k = lines.findIndex(l => MD_LI.test(l));
+    if (k >= 0 && lines.slice(k).every(l => MD_LI.test(l))) {
+      if (k) out.push({p: lines.slice(0, k).join("\n")});
+      const items = lines.slice(k).map(l => l.replace(MD_LI, "").trim()), last = out[out.length - 1];
+      if (!k && last && last.ul) last.ul.push(...items); else out.push({ul: items});  // "- a\n\n- b" is one list
+      continue;
+    }
+    out.push({p: lines.map(l => l.trim()).join("\n")});
+  }
+  return out;
+}
+const MD_BOLD = /\*\*(?=\S)([^*\n]+?)\*\*/g;
+const MD_ITALIC = /(^|[\s(„]|&quot;|")\*(?=[^\s*])([^*\n]+?)\*(?=$|[\s.,;:!?)”]|&quot;|")/g;
+const mdInline = html => html.replace(MD_BOLD, "<strong>$1</strong>").replace(MD_ITALIC, "$1<em>$2</em>").replaceAll("**", "");
+// Calendar files, links and search get the words only.
+const mdPlain = t => t && t.replace(/^[ \t]*#{1,6}[ \t]+(.+?)[ \t]*#*$/gm, "$1").replace(/^[ \t]*[-*•][ \t]+/gm, "• ")
+  .replace(MD_BOLD, "$1").replace(MD_ITALIC, "$1$2").replaceAll("**", "");
+// "Afisz" (DESC-CSS): a short first paragraph in bold, a drop cap on a long enough one, but not on "XXIV", "MOSiR",
+// "2026" (the big first letter would read as a word of its own). The usual hours of a collapsed exhibition
+// ("Trwa …, zwykle …") are in "Kiedy" already.
+function descHTML(e) {
+  const more = e.dm ? `<a class="more" href="${esc(e.src[0][1])}" target="_blank" rel="noopener">Czytaj dalej<span class="ms">open_in_new</span></a>` : "";
+  const bs = mdBlocks(e.d.replace(USUAL, "").trimStart());
+  if (!bs.length) return "";
+  const first = bs[0].p ? bs[0].p.replaceAll("*", "") : "", word = first.replace(/^[„"«(]+/, "").split(" ")[0];
+  const drop = first.length >= 120 && !/^(\d|[\p{L}\d]*\p{Lu}[\p{L}\d]*\p{Lu})/u.test(word);
+  const html = bs.map((b, i) => {
+    if (b.h) return `<h3 class="dh">${mdInline(linkify(b.h))}</h3>`;
+    if (b.ul) return `<ul>${b.ul.map(it => `<li>${mdInline(linkify(it))}</li>`).join("")}</ul>`;
+    let s = mdInline(linkify(b.p)).replace(/\n/g, "<br>");
+    if (!i && drop) s = s.replace(/^((?:<(?:strong|em)>)*)((?:„|&quot;|«|\()*)([\p{L}\d])/u,
+      (m, tags, q, l) => `${tags}<span class="ini">${q ? `<span class="q">${q}</span>` : ""}${l}</span>`);
+    return !i && first.length <= 280 ? `<p class="lead">${s}</p>` : `<p>${s}</p>`;
+  }).join("");
+  return `<div class="desc" data-c="${esc(e.cat)}">${html}${more}</div>`;
+}
 // Links in descriptions are often the best page about the event (Luma, Facebook, tickets).
 function linkify(text) {
   return esc(text).replace(/https?:\/\/[^\s<>"]+/g, raw => {
@@ -1655,7 +1732,7 @@ function openEvent(id, fromHash) {
       ${whenHTML(e)}
       ${placeHTML(e)}
       ${ticketHTML(e)}
-      ${e.d ? `<p class="desc">${linkify(e.d)}${e.dm ? `<a class="more" href="${esc(e.src[0][1])}" target="_blank" rel="noopener">Czytaj dalej<span class="ms">open_in_new</span></a>` : ""}</p>` : ""}
+      ${e.d ? descHTML(e) : ""}
       <div class="h4">Źródła · ${e.src.length}</div>
       <div class="srcs">${e.src.map(([n, u], i) => { let hn = ""; try { hn = new URL(u).hostname.replace(/^www\./, ""); } catch {}
         return `<a href="${esc(u)}" target="_blank" rel="noopener" class="sl">${favHTML(u, n)}<div><b>${esc(n)}</b><small>${esc(hn)}</small></div>${i === 0 ? `<span class="pri">główne</span>` : ""}<span class="ms" style="color:var(--on-surface-var)">open_in_new</span></a>`; }).join("")}</div>
@@ -1791,7 +1868,7 @@ function downloadIcs(e) {
     e.ad ? "DTSTART;VALUE=DATE:" + e.sk.replace(/-/g, "") : "DTSTART:" + z(e.s),
     e.ad ? "DTEND;VALUE=DATE:" + addDays(e.ek, 1).replace(/-/g, "") : (e.e ? "DTEND:" + z(e.e) : ""),
     "SUMMARY:" + icsEsc(e.t), e.loc ? "LOCATION:" + icsEsc(e.loc) : "",
-    "DESCRIPTION:" + icsEsc((e.d ? e.d + "\n\n" : "") + "Więcej: " + eventUrl(e)),
+    "DESCRIPTION:" + icsEsc((e.d ? mdPlain(e.d) + "\n\n" : "") + "Więcej: " + eventUrl(e)),
     "URL:" + eventUrl(e), "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([ics], {type: "text/calendar"}));
@@ -1808,7 +1885,7 @@ function addCalLinks(e) {
   const utc = ms => new Date(ms).toISOString().replace(/\.\d+/, "");
   const s = Date.parse(e.s), en = e.e ? Date.parse(e.e) : s + 2 * 3600e3;
   const ymd = k => k.replace(/-/g, "");
-  let det = e.d || "";
+  let det = mdPlain(e.d) || "";
   if (det.length > 700) det = det.slice(0, 700).replace(/\s+\S*$/, "") + "…";
   det = (det ? det + "\n\n" : "") + "Więcej: " + eventUrl(e);
   const loc = e.loc ? {location: e.loc} : {};

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from icalendar import Calendar, Event as VEvent, vGeo
 
+from .mdtext import plain
 from .models import CATEGORIES, Event
 from .size import event_size
 
@@ -94,7 +95,7 @@ def _add_timezones(cal: Calendar) -> None:
 def _description(e: Event, page: str | None = None, base: str = "") -> str:
     parts: list[str] = []
     if e.description:
-        parts.append(e.description[:3000])
+        parts.append(plain(e.description)[:3000])  # calendar apps show no Markdown
     if e.price:
         parts.append(f"Bilety: {e.price}")
     if e.tickets:

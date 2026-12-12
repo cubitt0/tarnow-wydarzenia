@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
+from .mdtext import plain
 from .models import TZ, Event
 
 DEFAULT_LENGTH = timedelta(hours=2)  # an event with no end, as on the "Kiedy" box (seo.when_box)
@@ -21,7 +22,7 @@ def _span(e: Event) -> tuple[datetime, datetime]:
 
 
 def _details(e: Event, page: str) -> str:
-    text = (e.description or "").strip()
+    text = (plain(e.description) or "").strip()
     if len(text) > DETAILS_MAX:
         text = text[:DETAILS_MAX].rsplit(" ", 1)[0] + "…"
     return (text + "\n\n" if text else "") + f"Więcej: {page}"

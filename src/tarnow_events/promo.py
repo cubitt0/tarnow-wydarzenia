@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 from . import sheet
 from .config import Settings
+from .mdtext import plain
 from .models import CATEGORIES, TZ, Event, SourceRef
 
 log = logging.getLogger(__name__)
@@ -116,7 +117,7 @@ def read(settings: Settings, archive: dict[str, dict], events: list[Event]) -> t
         p = Promo(uid=uid, start=start, end=end, order=order, off=_yes(sheet.cell(row, "Wyłącz")),
                   title=sheet.cell(row, "Krótki tytuł na baner") or None, fix=fix, row=n, path=path)
         own = sheet.cell(row, "Tekst na baner")
-        p.banner = banner_text(own or fix.description or e.description) or None
+        p.banner = banner_text(own or plain(fix.description or e.description)) or None
         shown_title = p.title or fix.title or e.title
         if len(shown_title) > TITLE_FITS:
             p.warnings.append(f"tytuł na banerze ma {len(shown_title)} znaków (na telefonie mieści się {TITLE_FITS})")

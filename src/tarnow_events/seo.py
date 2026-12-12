@@ -22,6 +22,7 @@ from urllib.parse import quote, urlsplit
 from .addcal import google_url, outlook_url
 from .howto import app_icon
 from .ical_out import event_ics
+from .mdtext import desc_html as md_desc, plain as md_plain
 from .models import CATEGORIES, TZ, Event
 from .places import place
 from .prices import Price, price_parts
@@ -235,6 +236,13 @@ def _lightbox() -> tuple[str, str]:
 
 
 @cache
+def _desc_css() -> str:
+    """The description's look ("Afisz", mdtext.py's markup): the same on both pages."""
+    css = _calendar_block("/* DESC-CSS-START", "/* DESC-CSS-END */")
+    return css[css.index("*/") + 2:].strip()  # after the rest of the marker's comment
+
+
+@cache
 def _boxes() -> tuple[str, str]:
     """The event sheet's "Kiedy" and "Miejsce" boxes (CSS) and the label of "Kiedy" (JS): the same on both pages."""
     return (_calendar_block("/* BOXES-CSS-START", "/* BOXES-CSS-END */"),
@@ -313,10 +321,7 @@ h1{margin:0;font:800 clamp(30px,4.2vw,46px)/1.05 var(--font);font-stretch:82%;le
 .acts.one .act{flex-direction:row;min-height:52px;gap:10px}
 .note{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:16px;border:1px dashed var(--outline);color:var(--on-surface);margin:0 0 14px}
 .note .ms{color:var(--on-surface-var);margin-top:1px}
-.desc{white-space:pre-line;line-height:1.6;margin:0 0 28px;padding:18px 20px;border-radius:20px;background:var(--surface-c-low);overflow-wrap:anywhere}
-.desc a{text-decoration-color:var(--outline);text-underline-offset:3px;font-weight:600}
-.desc .more{display:flex;align-items:center;gap:4px;width:max-content;margin-top:12px;text-decoration:none;font-weight:700}
-.desc .more .ms{font-size:16px}
+.desc{margin-bottom:32px}  /* the rest is the calendar's (DESC-CSS) */
 .sec{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:750 12.5px/1.2 var(--font);letter-spacing:1.2px;text-transform:uppercase;color:var(--on-surface-var)}
 .sec .cnt{font-weight:600;letter-spacing:0;text-transform:none;background:var(--surface-c-high);border-radius:10px;padding:2px 8px;font-size:12px}
 .sec .line{flex:1;height:1px;background:var(--outline-var)}
@@ -407,7 +412,6 @@ footer a{color:var(--on-surface-var)}
   .poster .pdate b{font-size:72px;margin:0}
   .info{margin:18px 0}
   .act{min-height:76px;padding:10px 6px;font-size:12.5px}
-  .desc{padding:16px}
   .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .card,.card .media{border-radius:16px}.card .media{border-bottom-left-radius:0;border-bottom-right-radius:0}
   .card .body{padding:10px}.card h3{font-size:14.5px}.card .tbig{font-size:23px}
@@ -566,7 +570,8 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
 <style>{_tokens()}
 {STYLE}
 {_lightbox()[0]}
-{_boxes()[0]}</style>
+{_boxes()[0]}
+{_desc_css()}</style>
 </head>
 <body>
 <header class="bar"><div class="wrap">
@@ -617,6 +622,7 @@ def venue_of(e: Event) -> Venue | None:
 MON_SHORT = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]
 # A collapsed exhibition (series.py) says its usual hours at the start of its description.
 USUAL = re.compile(r"^Trwa [^\n]*?, zwykle (\d{2}:\d{2}(?:–\d{2}:\d{2})?)\.")
+USUAL_LINE = re.compile(USUAL.pattern + r"\s*")
 
 
 def when_box(e: Event, cat: str) -> str:
@@ -726,7 +732,8 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     cats = [CATEGORIES.get(c, c) for c in e.categories]
     title = f"{'[ODWOŁANE] ' if e.cancelled else ''}{e.title} – {s.day} {MONTHS[s.month - 1]} {s.year}" \
             f"{', ' + e.town if e.town else ''} | {SITE}"
-    desc = _desc(f"{when_text(e)}{'. ' + place if place else ''}. {e.description or ', '.join(cats)}", 160)
+    text = md_plain(e.description)  # meta tags and schema.org get the words, without the Markdown
+    desc = _desc(f"{when_text(e)}{'. ' + place if place else ''}. {text or ', '.join(cats)}", 160)
     src = e.all_sources()
     url = f"{base}/{path}"
 
@@ -745,7 +752,7 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     if e.end:
         ld["endDate"] = e.end.astimezone(TZ).date().isoformat() if e.all_day else e.end.astimezone(TZ).isoformat()
     if e.description:
-        ld["description"] = _desc(e.description, 500)
+        ld["description"] = _desc(text, 500)
     if e.image:
         ld["image"] = [e.image, *e.images]
     if e.tickets and not status:
@@ -770,13 +777,16 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
              + ticket_box(price_parts(e.price, e.tickets, can_buy=not (status or e.cancelled)), e.tickets))
 
     desc_html = ""
-    if e.description and src[0].url == f"{base}/":
-        # Our own event's text (sources/private_sheet.py) is whole here: there is no other page to read on.
-        desc_html = f'<p class="desc">{_linkify(e.description)}</p>'
-    elif e.description:
-        more = (f'<a class="more" href="{escape(src[0].url)}" target="_blank" rel="noopener nofollow">Czytaj dalej'
-                f'<span class="ms">open_in_new</span></a>') if read_more(e) else ""
-        desc_html = f'<p class="desc">{_linkify(short_desc(e.description))}{more}</p>'
+    if e.description:
+        # The usual hours of a collapsed exhibition are in "Kiedy" already.
+        body = USUAL_LINE.sub("", e.description, count=1)
+        if src[0].url == f"{base}/":
+            # Our own event's text (sources/private_sheet.py) is whole here: there is no other page to read on.
+            desc_html = md_desc(body, _linkify, cat=main_cat)
+        else:
+            more = (f'<a class="more" href="{escape(src[0].url)}" target="_blank" rel="noopener nofollow">Czytaj dalej'
+                    f'<span class="ms">open_in_new</span></a>') if read_more(e) else ""
+            desc_html = md_desc(short_desc(body) or "", _linkify, more, main_cat)
 
     # An archived page: one main action, full width, to the calendar's upcoming events (buying a ticket is in
     # "Bilety"). Below it the secondary actions as equal tiles in one row.

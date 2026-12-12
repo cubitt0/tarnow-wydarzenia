@@ -4,13 +4,14 @@ After dedup an event keeps every source's own text (Event.source_texts). Two kin
 - several sources say something different: one description from all of them;
 - one source's text is longer than the page shows (pipeline.DESC_CHARS): shortened to what matters,
   instead of being cut mid-text. The page still links "Czytaj dalej" to the main source (Event.desc_more).
-Plain Polish prose, no emoji (the prompt asks; clean() makes sure) and no dashes as punctuation (clean()
-replaces them). Sources with `ai_description: false` (sources.yaml) are left out: their texts are never
+Polish prose in a little Markdown (paragraphs, ### headings, - lists, **bold**, *italic*: mdtext.py renders it),
+no emoji (the prompt asks; clean() makes sure) and no dashes as punctuation (clean() replaces them). Sources with `ai_description: false` (sources.yaml) are left out: their texts are never
 sent, and an event whose main source is one of them keeps its text as it is.
 
 Events go ~10 to a request, soonest first, within their own daily allowance (TE_AI_DESC_DAILY_LIMIT), so
 the sources' calls are never spent on this. Answers are cached by the texts they were written from
-(cache/ai/descriptions.json): an event is described once and again only when a source changes its text.
+(cache/ai/descriptions.json): an event is described once and again only when a source changes its text or the
+prompt changes. Until then an answer to an earlier prompt (ai.DESC_VERSIONS_BEFORE) stays.
 When there is no answer (no key, allowance used up, quota or network error) the event keeps the
 description it already has, which is the main source's, cut as before.
 """
@@ -24,7 +25,7 @@ import re
 import time
 from datetime import datetime
 
-from .ai import DESC_VERSION, Gemini
+from .ai import DESC_VERSION, DESC_VERSIONS_BEFORE, Gemini
 from .models import Event
 
 log = logging.getLogger(__name__)
@@ -57,23 +58,43 @@ def distinct_texts(e: Event, skip: set[str] | frozenset[str] = frozenset()) -> l
     return [texts[i] for i in sorted(keep)]
 
 
+_STRUCT = re.compile(r"^(### |- )")
+
+
+def _lines(block: str) -> str:
+    """A block's lines: each heading and list item on its own line; a wrapped line joins the one before it
+    (a list item's too), but never a heading."""
+    out: list[str] = []
+    for line in block.split("\n"):
+        line = " ".join(line.split())
+        if not line:
+            continue
+        if out and not _STRUCT.match(line) and not out[-1].startswith("### "):
+            out[-1] += " " + line
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
 def clean(text: str) -> str | None:
-    """The model's answer as published: no emoji, no dashes as punctuation, no links or Markdown.
-    None when nothing usable is left."""
+    """The model's answer as published: no emoji, no dashes as punctuation, no links; of Markdown only what
+    mdtext.py shows (one heading level "### ", "- " lists, **bold**, *italic*). None when nothing usable is left."""
     t = _EMOJI.sub("", text or "")
     t = re.sub(r"\s*[—―]\s*", ", ", t)  # em dash
-    t = re.sub(r"\s+–\s+", ", ", t)  # en dash used as a dash; "18:00–20:00" stays
+    t = re.sub(r"[ \t]+–[ \t]+", ", ", t)  # en dash used as a dash; "18:00–20:00" stays
     t = _URL.sub("", t)
-    t = re.sub(r"\*\*|__|^#+\s*|^\s*[-*•]\s+", "", t, flags=re.M)
-    t = "\n\n".join(" ".join(p.split()) for p in re.split(r"\n\s*\n", t))
-    t = re.sub(r"\s+([,.;:!?])", r"\1", t)
-    t = re.sub(r",(\s*[,.;:])+", lambda m: m.group(0)[-1], t)  # ", ," and ", ." left by removed dashes
-    t = t.strip(" ,;:\n")
+    t = t.replace("__", "")
+    t = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]*(?=\S)", "### ", t)  # one heading level
+    t = re.sub(r"(?m)^[ \t]*[-*•][ \t]+", "- ", t)  # one kind of list item
+    t = "\n\n".join(b for b in (_lines(b) for b in re.split(r"\n\s*\n", t)) if b)
+    t = re.sub(r"[ \t]+([,.;:!?])", r"\1", t)
+    t = re.sub(r",([ \t]*[,.;:])+", lambda m: m.group(0)[-1], t)  # ", ," and ", ." left by removed dashes
+    t = re.sub(r"(?m)^[ ,;]+|[ ,;]+$", "", t).strip(" ,;:\n")  # a line may end with ":" before its list
     return t if len(t) >= MIN_LEN else None
 
 
-def _key(e: Event, texts: list[tuple[str, str]]) -> str:
-    raw = json.dumps([DESC_VERSION, e.title, texts], ensure_ascii=False)
+def _key(e: Event, texts: list[tuple[str, str]], version: str = DESC_VERSION) -> str:
+    raw = json.dumps([version, e.title, texts], ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
@@ -94,6 +115,7 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
 
     todo: list[tuple[str, Event, list[tuple[str, str]]]] = []
     applied = kept_long = 0
+    earlier: set[str] = set()  # keys of events shown with an earlier prompt's text meanwhile
     for e in sorted(events, key=lambda e: e.start):
         if not e.in_main or (e.end or e.start) < now or e.all_sources()[0].source_id in no_ai:
             continue
@@ -102,10 +124,16 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         if not (len(texts) >= 2 or shorten):
             continue
         key = _key(e, texts)
+        old = next((k for k in (_key(e, texts, v) for v in DESC_VERSIONS_BEFORE) if k in cache), None)
         if key in cache:
             e.description = cache[key]["d"]
             cache[key]["t"] = stamp
             applied += 1
+        elif old:  # described with an earlier prompt: that text until the current prompt's answer comes
+            e.description = cache[old]["d"]
+            cache[old]["t"] = stamp
+            earlier.add(key)
+            todo.append((key, e, texts))
         elif shorten and new is not None and e.uid not in new and e.uid not in pending:
             kept_long += 1  # published before: its text stays as it was
         else:
@@ -132,6 +160,7 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
     path.write_text(json.dumps(cache, ensure_ascii=False))
     pending_path.write_text(json.dumps(pending))
     return {"descriptions_ai": applied + len(written), "descriptions_new": len(written),
+            "descriptions_earlier": len(earlier - written),
             "descriptions_waiting": len(todo) - len(written), "descriptions_long_kept": kept_long}
 
 

@@ -502,7 +502,9 @@ def test_seo_pages_sitemap_and_jsonld(tmp_path):
                      "uid1abcdef@x": "wydarzenie/2026-12-05/koncert-kult-uid1ab/"}
     html = (tmp_path / pages[a.uid] / "index.html").read_text()
     assert '<link rel="canonical" href="https://example.pl/wydarzenie/2026-12-05/koncert-kult/">' in html
-    assert "<p class=\"desc\">Opis &lt;b&gt;koncertu" in html and "<b>koncertu</b>" not in html
+    assert '<div class="desc" data-c="inne"><p class="lead">Opis &lt;b&gt;koncertu' in html and "<b>koncertu</b>" not in html
+    css = html[html.index("<style>"):html.index("</style>")]
+    assert "\n.desc{--paper:" in css and "the paper is light in both themes" not in css.lower()  # whole rules, no loose comment
     ld = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html).group(1))
     assert ld["@type"] == "Event" and ld["eventStatus"].endswith("EventCancelled")
     assert ld["startDate"] == "2026-12-05T19:00:00+01:00"
@@ -1016,8 +1018,41 @@ def test_description_texts_and_cleanup():
                       ("m", "Miasto", "Zapisy pod numerem telefonu biblioteki.")]
     assert [n for n, _ in distinct_texts(e)] == ["Biblioteka", "Miasto"]  # the lead repeats the article
     out = clean("🎉 **Koncert** zespołu — wielkie przeboje – i nowe utwory 🎸. Więcej: https://x.pl/a\n\nGodziny 18:00–20:00.")
-    assert out == "Koncert zespołu, wielkie przeboje, i nowe utwory. Więcej:\n\nGodziny 18:00–20:00."
+    assert out == "**Koncert** zespołu, wielkie przeboje, i nowe utwory. Więcej:\n\nGodziny 18:00–20:00."
     assert clean("🎉🎉 —") is None
+    # Markdown: the one heading level, "- " items each on its line, the line before a list keeps its colon
+    md = clean("Zawody kartingowe dla dzieci i młodzieży.\n\n## Kategorie\n* mini  dla roczników\n2015 i młodszych\n• junior\n\n"
+               "Zgłoszenia przez stronę __organizatora__, żeby:\n- wybrać kategorię")
+    assert md == ("Zawody kartingowe dla dzieci i młodzieży.\n\n### Kategorie\n- mini dla roczników 2015 i młodszych\n- junior\n\n"
+                  "Zgłoszenia przez stronę organizatora, żeby:\n- wybrać kategorię")
+
+
+def test_ai_description_from_an_earlier_prompt_stays_until_redone(tmp_path):
+    import json
+    from tarnow_events import describe
+
+    e = ev("Kult", T)
+    e.description = "Koncert zespołu Kult."
+    e.source_texts = [("a", "A", "Koncert zespołu Kult."), ("b", "B", "Kult zagra w Tarnowie przeboje z płyty Ostateczny krach.")]
+    texts = describe.distinct_texts(e)
+    old = describe._key(e, texts, describe.DESC_VERSIONS_BEFORE[0])
+    (tmp_path / "descriptions.json").write_text(json.dumps({old: {"d": "Stary opis bez Markdown.", "t": 0}}))
+
+    class Blocked:
+        enabled, cache_dir = True, tmp_path
+
+        def describe(self, items):
+            return None
+
+    stats = describe.improve_descriptions([e], Blocked(), T - timedelta(days=1))
+    assert e.description == "Stary opis bez Markdown." and stats["descriptions_earlier"] == 1
+
+    class Answers(Blocked):
+        def describe(self, items):
+            return {it["id"]: "Zespół **Kult** zagra w Tarnowie przeboje z płyty *Ostateczny krach*." for it in items}
+
+    stats = describe.improve_descriptions([e], Answers(), T - timedelta(days=1))
+    assert e.description.startswith("Zespół **Kult**") and stats["descriptions_earlier"] == 0
 
 
 def test_ai_descriptions_cached_and_fallback(tmp_path):

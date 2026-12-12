@@ -190,7 +190,15 @@ i stronę z kalendarzem.
   (limit), czeka w `cache/ai/shorten_pending.json`. Bez `state.json` nic nie liczy się jako nowe. Tylko fakty z tekstów, bez emoji i myślników. Osobny limit
   **15 zapytań dziennie** (`TE_AI_DESC_DAILY_LIMIT`), ok. 10 wydarzeń w jednym zapytaniu, najbliższe najpierw.
   Odpowiedź jest zapisywana w cache (`cache/ai/descriptions.json`), więc nowe zapytanie idzie dopiero, gdy któreś
-  źródło zmieni tekst. Bez odpowiedzi (brak klucza, limit, błąd) zostaje opis z głównego źródła, ucięty jak dotąd.
+  źródło zmieni tekst albo zmieni się prompt. Bez odpowiedzi (brak klucza, limit, błąd) zostaje opis z głównego źródła,
+  ucięty jak dotąd, a po zmianie promptu opis AI z poprzedniego promptu (`DESC_VERSIONS_BEFORE` w `ai.py`: przy
+  każdej zmianie `DESC_PROMPT` dopisz tam poprzednią wartość `DESC_VERSION`).
+- Opisy w odrobinie Markdown (`mdtext.py`): akapity, nagłówki `### `, listy `- `, **pogrubienie**, *kursywa*. Pisze
+  je AI (oszczędnie: nazwiska, tytuły, listy tylko tam, gdzie tekst coś wylicza); teksty źródeł przechodzą przez
+  te same reguły, więc ich wiersze `- ` / `* ` też stają się listami. Kalendarz (`descHTML()` w `kalendarz.html`)
+  i strony wydarzeń (`mdtext.desc_html`) pokazują to samo, jako „Afisz”: kartka na taśmie, jasna w obu motywach
+  (CSS między `DESC-CSS-START` i `DESC-CSS-END`). Pliki iCal, linki do Google/Outlook, meta tagi i baner promocji
+  dostają sam tekst (`mdtext.plain`).
 - „Czytaj dalej” (link do głównego źródła) jest przy opisie, gdy tekst został ucięty (przez nas albo przez
   źródło: „...”, „…”, „[…]”) lub skrócony przez AI. Opcje źródła w `sources.yaml`: `excerpt: true` (źródło
   podaje tylko początek tekstu, ucięty bez znaku: allevents.in, Bilety24), `read_more: always` (link zawsze)
