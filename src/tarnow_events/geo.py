@@ -197,6 +197,9 @@ VENUES: list[tuple[re.Pattern, tuple[float, float], str | None]] = [
         (r"\bczytelni\w* (czasopism|naukow|glown)|centrum wiedzy o tarnowie|\bkrakowska 4\b",
          (50.01144, 20.98432), "ul. Krakowska 4"),
         (r"wypozyczalni\w* dla doroslych|\bstaszica 6\b", (50.01205, 20.98323), "ul. Staszica 6"),
+        # The library's gallery in its main seat: its own site names only "Galeria Niebieska", which Nominatim
+        # does not know, so the opening stayed at the town's centre and apart from the portals' copy (14.12.2026).
+        (r"\bgaleri\w* niebiesk", (50.01144, 20.98432), "ul. Krakowska 4"),
         # PTTK's trips leave from here: Nominatim knows neither name.
         (r"\bstar\w* kaplanowk", (50.02691, 20.99693), "al. Matki Bożej Fatimskiej"),
         (r"\bsal\w* lustrzan", (50.01322, 20.98600), "ul. Wałowa 10"),

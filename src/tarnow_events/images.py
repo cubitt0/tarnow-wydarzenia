@@ -256,8 +256,31 @@ def page_hints(html: str) -> dict:
     p = the place it states under a label ([name, address, town], stated_place()), pr = the price it states
     under a label (stated_price())."""
     heading, text = page_text(html)
-    return {"h": time_candidates(text, bare=False), "f": says_free(text), "n": heading[:200],
-            "p": stated_place(html), "pr": stated_price(html)}
+    return {"h": stated_time(html) or time_candidates(text, bare=False), "f": says_free(text), "n": heading[:200],
+            "p": stated_place(html), "pr": stated_price(html), "hv": HINTS_VERSION}
+
+
+# 2: the time of the page's one structured event (14.12.2026).
+HINTS_VERSION = 2
+_ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}[T ](\d{2}):(\d{2})")
+
+
+def stated_time(html: str) -> list[str]:
+    """The start (and end, on the same day) of the page's one event in its structured data: Evenea's
+    "startDate": "2026-12-17T17:00:00+01:00", while its text says "Od 17 gru 17:00" with no cue word. Midnight is
+    a date without a time. Several events on the page (a programme, a venue's list): nothing."""
+    events = extract_jsonld_events(html)
+    if len(events) != 1:
+        return []
+    start = _ISO_TIME.match(str(events[0].get("startDate") or "").strip())
+    if not start or start.group(1, 2) == ("00", "00"):
+        return []
+    value = f"{start.group(1)}:{start.group(2)}"
+    end_raw = str(events[0].get("endDate") or "").strip()
+    end = _ISO_TIME.match(end_raw)
+    if end and end_raw[:10] == str(events[0]["startDate"]).strip()[:10] and end.group(1, 2) > start.group(1, 2):
+        value += f"-{end.group(1)}:{end.group(2)}"
+    return [value]
 
 
 # The place an event's page names under a label, for events whose source names none: the diocese's listing
@@ -662,6 +685,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             if entry is None or now - entry["t"] > TTL or (need_tk and "k" not in entry) \
                     or (need_text and "h" not in entry and linked[page] == 1) \
                     or (need_place and entry.get("pl", 1) < PLACE_VERSION and linked[page] == 1) \
+                    or (eligible(ev) and entry.get("hv", 1) < HINTS_VERSION and linked[page] == 1
+                        and (not http._on_proxied_host(page) or http.proxy_has(page))) \
                     or (need_img and entry.get("pv", 1) < PAGE_VERSION  # read before page_image() improved,
                         and (not entry.get("i") or logo_like(entry["i"], declared=True) or is_logo(page, entry["i"]))) \
                     or (need_img and not entry.get("i") and not entry.get("g") and now - entry["t"] > NO_PICTURE_EVERY

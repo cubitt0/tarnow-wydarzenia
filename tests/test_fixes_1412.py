@@ -1,0 +1,139 @@
+"""Cases reported on the live site on 14.12.2026: Sylwester parties merged into the town's, a timeless copy of a
+concert, an opening in a gallery Nominatim does not know, a gallery photo as an article's picture, a ticket page's
+hour in its structured data, a student party tagged for children."""
+
+from datetime import datetime
+
+from tarnow_events.categorize import categorize
+from tarnow_events.dedup import deduplicate
+from tarnow_events.geo import known_place
+from tarnow_events.images import page_hints, stated_time
+from tarnow_events.models import TZ, Event, SourceRef
+from tarnow_events.pictures import feed_picture
+
+RYNEK = (50.01246, 20.98836)
+
+
+def ev(title, start, src, lat=None, lon=None, all_day=False, venue=None, place=None, desc=None, prio=50, address=None):
+    return Event(title=title, start=start, all_day=all_day, town="Tarnów", lat=lat, lon=lon, venue=venue,
+                 location_name=place, address=address, description=desc, priority=prio,
+                 source=SourceRef(src, src.upper(), f"https://{src}.pl/{abs(hash(title))}"))
+
+
+def test_club_sylwesters_are_not_the_towns():
+    at = datetime(2026, 12, 31, 22, 0, tzinfo=TZ)
+    town = ev("Sylwester na tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!", at, "tck", *RYNEK, venue="rynek",
+              prio=80)
+    clubs = [
+        ev("SYLWESTER 40+", at.replace(hour=21), "fb-alfa-club", 50.01189, 20.98362, place="Alfa Club"),
+        ev("Sylwester klubowy - Blue Velvet", at.replace(hour=21), "fb-blue-velvet", 50.0130, 20.9890,
+           address="Krakowska 8, 33-100 Tarnów"),
+        ev("Sylwester Klubowy - Gold Angels", at.replace(hour=21, minute=30), "fb-gold-angels", 50.0122, 20.9876,
+           address="Krakowska 5, 33-100 Tarnów, Poland"),
+        ev("SYLWESTER W HOTELU TARNOVIA", at.replace(hour=20, minute=30), "fb-hotel-tarnovia", 50.0141, 20.9839),
+        ev("Sylwester 2027 - PRL PARTY!", at.replace(hour=21, minute=50), "fb-piwnica", 50.01252, 20.98790,
+           venue="piwnica-przepraszam"),
+    ]
+    out = deduplicate([town, *clubs], {})
+    assert len(out) == 6
+
+
+def test_the_same_title_with_the_holiday_only_still_merges():
+    at = datetime(2026, 12, 31, 21, 0, tzinfo=TZ)
+    a = ev("SYLWESTER 40+", at, "fb-alfa-club", 50.01189, 20.98362)
+    b = ev("Sylwester 40+", at, "allevents", 50.01189, 20.98362)
+    assert len(deduplicate([a, b], {})) == 1
+
+
+def test_timeless_copy_joins_the_concert_at_the_same_venue():
+    day = datetime(2026, 12, 31, 0, 0, tzinfo=TZ)
+    copy = ev("Koncert Sylwestrowy 2026 - De Mono", day, "wrotatarnowa", *RYNEK, all_day=True, venue="rynek", prio=40)
+    show = ev("Sylwester na tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!", day.replace(hour=22), "tck", *RYNEK,
+              venue="rynek", prio=80)
+    out = deduplicate([copy, show], {})
+    assert len(out) == 1
+    assert out[0].start.hour == 22 and not out[0].all_day
+    assert {r.source_id for r in out[0].all_sources()} == {"tck", "wrotatarnowa"}
+
+
+def test_timeless_entry_with_nothing_in_common_stays_apart():
+    day = datetime(2026, 12, 20, 0, 0, tzinfo=TZ)
+    fair = ev("Jarmark Bożonarodzeniowy", day, "it", *RYNEK, all_day=True, venue="rynek")
+    show = ev("Koncert kolęd zespołu Arka", day.replace(hour=17), "tck", *RYNEK, venue="rynek")
+    assert len(deduplicate([fair, show], {})) == 2
+
+
+def test_galeria_niebieska_is_the_librarys_main_seat():
+    (lat, lon), address = known_place("Galeria Niebieska")
+    assert address == "ul. Krakowska 4"
+    at = datetime(2026, 12, 17, 17, 0, tzinfo=TZ)
+    library = ev("Monika Bielat-Sobiczewska", at, "biblioteka-tarnow", lat, lon, place="Galeria Niebieska",
+                 desc="„Tam, gdzie śnieg opowiada historie” – wystawa prac. Galeria Niebieska, wernisaż 17 grudnia.")
+    portal = ev("Tam, gdzie śnieg opowiada historie", at, "twoje-miasto", 50.01144, 20.98432,
+                place="Galeria Niebieska Miejskiej Biblioteki Publicznej",
+                desc="Wernisaż wystawy „Tam, gdzie śnieg opowiada historie” Moniki Bielat-Sobiczewskiej.")
+    assert len(deduplicate([library, portal], {})) == 1
+
+
+GALLERY_ITEM = (
+    '<p>Ciao, Tarnów! <img height="16" width="16" src="https://static.xx.fbcdn.net/images/emoji.php/1f44c.png"></p>'
+    '<figure class="wp-block-gallery has-nested-images columns-default">'
+    '<figure class="wp-block-image size-large"><img width="819" height="1024" '
+    'src="https://tarnow.geminipark.pl/wp-content/uploads/2026/12/wloskie26_02-819x1024.jpg"></figure></figure>'
+)
+
+
+def test_a_galleries_first_photo_is_not_the_articles_picture():
+    page = "https://tarnow.geminipark.pl/aktualnosci/swiateczne-targi-wloskie/"
+    assert feed_picture({"content": [{"value": GALLERY_ITEM}]}, page) is None
+    poster = '<p><img width="800" height="800" src="https://x.pl/plakat.jpg"></p>' + GALLERY_ITEM
+    assert feed_picture({"content": [{"value": poster}]}, page) == "https://x.pl/plakat.jpg"
+
+
+def _page(*events):
+    import json
+    blocks = "".join(f'<script type="application/ld+json">{json.dumps(e)}</script>' for e in events)
+    return f"<html><head>{blocks}</head><body><h1>DKC Między słowami</h1><p>Od 17 gru 17:00 do 17 gru 20:00</p></body></html>"
+
+
+def test_the_hour_of_the_pages_one_structured_event():
+    one = {"@type": "Event", "name": "DKC", "startDate": "2026-12-17T17:00:00+01:00", "endDate": "2026-12-17T20:00:00+01:00"}
+    assert stated_time(_page(one)) == ["17:00-20:00"]
+    assert page_hints(_page(one))["h"] == ["17:00-20:00"]
+    assert stated_time(_page({**one, "endDate": "2026-12-18T02:00:00+01:00"})) == ["17:00"]
+    assert stated_time(_page({**one, "startDate": "2026-12-17T00:00:00+01:00"})) == []
+    assert stated_time(_page(one, {**one, "startDate": "2026-12-18T18:00:00+01:00"})) == []
+
+
+def _cats(title, desc=None, club=False):
+    e = Event(title=title, start=datetime(2026, 12, 18, 21, 0, tzinfo=TZ), description=desc,
+              source=SourceRef("fb", "FB", "https://facebook.com/events/1/"))
+    categorize(e, "inne", from_source=False, club=club)
+    return e.categories
+
+
+def test_a_student_party_is_not_for_children():
+    desc = "Świąteczna studencka balanga. Obowiązuje wstęp od 18. roku życia oraz selekcja."
+    assert "dzieci" not in _cats("STUDENCKIE MIKOŁAJKI", desc, club=True)
+    assert "dzieci" in _cats("Mikołajki dla dzieci", "Zabawy od 18 grudnia")
+    assert "dzieci" in _cats("Mikołajki w bibliotece")
+
+
+PILATES = ("Kurs dla dorosłych\n\nCzas trwania kursu\nKurs trwa od 06.01.2027 do 29.01.2027.\n\nHarmonogram zajęć\n"
+           "Środa 20:00 - 21:00\n\nPiątek 19:00 - 20:00\n\nCena\n200 zł")
+
+
+def test_a_courses_dates_are_no_hour_and_its_timetable_gives_the_days():
+    from tarnow_events.timeinfer import infer_time, time_candidates
+    assert "06:01" not in time_candidates("Kurs trwa od 06.01.2027 do 29.01.2027.")
+    assert time_candidates("Zajęcia 06.01 - 29.01, start o 18.30") == ["18:30"]
+    wednesday = Event(title="PILATES", start=datetime(2027, 1, 6, tzinfo=TZ), all_day=True, description=PILATES,
+                      source=SourceRef("aida", "AIDA", "https://taniec-aida.pl/kursy/pilates/"))
+    assert infer_time(wednesday)
+    assert (wednesday.start.hour, wednesday.end.hour) == (20, 21)
+    friday = Event(title="PILATES", start=datetime(2027, 1, 8, tzinfo=TZ), all_day=True, description=PILATES,
+                   source=SourceRef("aida", "AIDA", "https://taniec-aida.pl/kursy/pilates/"))
+    assert infer_time(friday) and friday.start.hour == 19
+    monday = Event(title="PILATES", start=datetime(2027, 1, 4, tzinfo=TZ), all_day=True, description=PILATES,
+                   source=SourceRef("aida", "AIDA", "https://taniec-aida.pl/kursy/pilates/"))
+    assert not infer_time(monday) and monday.all_day

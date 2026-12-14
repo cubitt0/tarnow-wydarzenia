@@ -249,7 +249,7 @@ def test_time_and_free_entry_from_the_events_own_page(tmp_path, monkeypatch):
     from tarnow_events import http, images
     monkeypatch.setattr(http, "get", lambda url, **kw: SimpleNamespace(text=ARTICLE))
     assert images.page_hints(ARTICLE) == {"h": ["17:00"], "f": True, "n": "Dziś kolejne spotkanie Mamoteki - TARNÓW",
-                                         "p": None, "pr": None}
+                                         "p": None, "pr": None, "hv": images.HINTS_VERSION}
     a = ev("Spotkanie Mamoteka", T.replace(hour=0), src="tarnow", url="https://tarnow.pl/mamoteka", all_day=True)
     # A daily digest page two events link to: whose hour is it? Not used.
     b = ev("Spotkanie Mamoteki", T.replace(hour=0), src="d", url="https://d.pl/dzis", all_day=True)

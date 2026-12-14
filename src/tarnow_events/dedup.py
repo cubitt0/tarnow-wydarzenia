@@ -31,6 +31,7 @@ from .categorize import exclusive
 from .geo import KNOWN_TOWNS, clean_address, haversine_km, norm_town
 from .models import TZ, Event, SourceRef
 from .pictures import same_picture
+from .venues import addresses, norm as norm_place
 
 log = logging.getLogger(__name__)
 
@@ -73,6 +74,11 @@ def titles_match(a: str, b: str, inflected: bool = True) -> bool:
     na, nb = norm_title(a), norm_title(b)
     if not na or not nb:
         return fuzz.ratio(unidecode(a).lower(), unidecode(b).lower()) >= 95
+    shared = set(na.split()) & set(nb.split())
+    if shared and all(w.isdigit() or w[:6] in SEASONAL_STEMS for w in shared):
+        # Only the holiday in common: Alfa Club's "SYLWESTER 40+", Blue Velvet's "Sylwester klubowy" and the town's
+        # "Sylwester na tarnowskim Rynku" are three parties, whatever token_set_ratio says (14.12.2026).
+        return fuzz.ratio(na, nb) >= 90
     if min(len(na.split()), len(nb.split())) == 1:
         # token_set_ratio says a one-word title matches anything containing that word.
         return fuzz.ratio(na, nb) >= 90 or (na in nb.split() and len(na) >= 6) or (nb in na.split() and len(nb) >= 6)
@@ -121,7 +127,7 @@ def same_event(a: Event, b: Event) -> bool:
     # two titles say ("Oczami i sercem - wernisaż…" / "Wernisaż: Oczami i sercem. Dwa spojrzenia…").
     if fb_events(a) & fb_events(b):
         return True
-    if same_slot(a, b):
+    if same_slot(a, b) or same_venue_day(a, b):
         return True
     # One source lists an event twice only as copies (mok-brzesko's event page and its news post): the same
     # title at the same time. Otherwise two of its entries are two events: biblioteka's "Spotkanie Klubu"
@@ -216,6 +222,13 @@ def same_venue_text(a: Event, b: Event) -> bool:
 def same_slot(a: Event, b: Event) -> bool:
     if a.all_day or b.all_day or not (a.in_main and b.in_main):
         return False  # cinemas run several screenings at once, in different halls
+    if a.venue and b.venue and a.venue != b.venue:
+        # Two drawn venues (venues.py) are two buildings, however close: Piwnica „Przepraszam”'s Sylwester at
+        # 21:50 is not the Rynek's at 22:00, 30 m away (14.12.2026).
+        return False
+    aa, ab = addresses(norm_place(a.address)), addresses(norm_place(b.address))
+    if aa and ab and not aa & ab:
+        return False  # Blue Velvet (Krakowska 8) and Gold Angels (Krakowska 5) face each other across the street
     gap = abs((a.start - b.start).total_seconds())
     if gap > TIME_TOLERANCE_MIN * 60:
         return False
@@ -238,6 +251,18 @@ def same_slot(a: Event, b: Event) -> bool:
     # Sources disagree on the start (doors at 19:00, the bands at 19:30): within the hour, two shared
     # distinctive words ("SICK SAINTS + HYPNOSAUR" / "SICK SAINTS Hypnosaur TENETband") make it one event.
     return len(shared) >= 2
+
+
+def same_venue_day(a: Event, b: Event) -> bool:
+    """A drawn venue's (venues.py) event given without a time by one source and with it by another, their titles
+    sharing a name: wrotatarnowa's "Koncert Sylwestrowy 2026 - De Mono" (31.12, no hour) is TCK's "Sylwester na
+    tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!" at 22:00 (14.12.2026)."""
+    if a.all_day == b.all_day or not (a.in_main and b.in_main) or not a.venue or a.venue != b.venue:
+        return False
+    if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
+        return False
+    shared = (_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS - SLOT_GENERIC
+    return bool(shared or _short_words(a.title) & _short_words(b.title))
 
 
 # Words of a show's title that say what kind of show, not which one.

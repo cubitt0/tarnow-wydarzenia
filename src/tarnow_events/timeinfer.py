@@ -14,12 +14,14 @@ from .models import Event
 
 H, M = r"([01]?\d|2[0-3])", r"([0-5]\d)"
 GODZ = r"(?:godz\.?|godzin(?:ie|ach|ami|a|ę|y|i)\b)"  # "o godzinie 17:00" (Evenea, 11.12.2026)
-RANGE = re.compile(rf"\b{H}[:.]{M}\s*[-–—]\s*{H}[:.]{M}\b")
+# Not a date: "06.01 - 29.01", "od 06.01.2027" (a course's run read as 6:01, 14.12.2026).
+NOT_DATE = r"(?![.]\d)"
+RANGE = re.compile(rf"(?<![\d.]){H}[:.]{M}{NOT_DATE}\s*[-–—]\s*{H}[:.]{M}\b{NOT_DATE}")
 # "od godz. 9 do 14", "w godz. 10.00-15.00", "godz. 17-19"
 SPAN = re.compile(rf"(?:\bod\s+|\bw\s+){GODZ}\s*:?\s*{H}(?:[:.]{M})?\s*(?:do|[-–—])\s*(?:{GODZ}\s*)?{H}(?:[:.]{M})?(?![\d:])", re.I)
 # "do godz. 21" is when it ends, not when it starts.
 NOT_END = r"(?<![Dd]o )(?<![Dd]o\xa0)"
-CUED = re.compile(rf"{NOT_END}(?:{GODZ}|o\s+godz\.?|start(?:\s+o)?|pocz[aą]tek(?:\s+o)?|od)\s*:?\s*{H}[:.]{M}\b", re.I)
+CUED = re.compile(rf"{NOT_END}(?:{GODZ}|o\s+godz\.?|start(?:\s+o)?|pocz[aą]tek(?:\s+o)?|od)\s*:?\s*{H}[:.]{M}\b{NOT_DATE}", re.I)
 HOUR = re.compile(rf"{NOT_END}\b{GODZ}\s*:?\s*{H}(?:[:.]{M})?(?![\d:])", re.I)  # "o godz. 17"
 BARE = re.compile(rf"(?<![\d.:/-]){H}:{M}(?![\d:])")
 
@@ -53,6 +55,26 @@ def time_candidates(text: str, bare: bool = True) -> list[str]:
     return []
 
 
+# A weekly timetable: "Środa 20:00 - 21:00", "Piątek 19:00 - 20:00" (a course's two classes a week).
+_WEEKDAYS = (r"poniedzia\w*|pon\.|pn\.", r"wtor\w*|wt\.", r"[sś]rod\w*|[sś]r\.", r"czwart\w*|czw\.", r"pi[aą]t\w*|pt\.",
+             r"sobot\w*|sob\.", r"niedziel\w*|niedz\.|nd\.")
+SCHEDULE = re.compile(rf"(?<!\w)({'|'.join(_WEEKDAYS)})\s*:?\s*(?:w\s+)?(?:{GODZ}\s*:?\s*)?"
+                      rf"{H}[:.]{M}\s*[-–—]\s*{H}[:.]{M}\b", re.I)
+_WEEKDAY_RX = [re.compile(rf"^(?:{d})$", re.I) for d in _WEEKDAYS]
+
+
+def weekday_time(text: str, weekday: int) -> str | None:
+    """The range a weekly timetable gives the event's weekday (0 = Monday), when it names at least two days."""
+    found: dict[int, set[str]] = {}
+    for day, h1, m1, h2, m2 in SCHEDULE.findall(text or ""):
+        i = next((n for n, rx in enumerate(_WEEKDAY_RX) if rx.match(day)), None)
+        if i is not None:
+            found.setdefault(i, set()).add(_hm(h1, m1) + "-" + _hm(h2, m2))
+    if len(found) < 2 or len(found.get(weekday, ())) != 1:
+        return None
+    return next(iter(found[weekday]))
+
+
 def eligible(ev: Event) -> bool:
     return ev.all_day and not (ev.end and ev.end.date() != ev.start.date())
 
@@ -60,7 +82,10 @@ def eligible(ev: Event) -> bool:
 def infer_time(ev: Event, text: str | None = None, bare: bool = True) -> bool:
     if not eligible(ev):
         return False
-    found = time_candidates(text if text is not None else f"{ev.title}\n{ev.description or ''}", bare)
+    text = text if text is not None else f"{ev.title}\n{ev.description or ''}"
+    if scheduled := weekday_time(text, ev.start.weekday()):
+        return apply_time(ev, scheduled)
+    found = time_candidates(text, bare)
     return len(found) == 1 and apply_time(ev, found[0])
 
 

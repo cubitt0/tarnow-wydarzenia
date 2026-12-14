@@ -100,6 +100,21 @@ _ATTR = re.compile(r"""([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
 MAX_IMAGES = 8
 
 
+_GALLERY = re.compile(r"""<(?:figure|div|ul)\b[^>]*\bclass\s*=\s*["'][^"']*\b(?:wp-block-gallery|gallery|tiled-gallery)\b""", re.I)
+
+
+def _in_gallery(body: str) -> bool:
+    """The body's first real picture is inside a gallery block (WordPress's wp-block-gallery & co.)."""
+    gallery = _GALLERY.search(body)
+    if not gallery:
+        return False
+    for tag in IMG_TAG.finditer(body):
+        a = {m[0].lower(): html.unescape(m[1] or m[2] or m[3]) for m in _ATTR.findall(tag.group(0))}
+        if _img_url(a, "https://x/"):
+            return tag.start() > gallery.start()
+    return False
+
+
 def content_images(text: str | None, base: str) -> list[str]:
     """The pictures inside an event's description HTML (a programme, a price list, more posters), largest
     size of each. Icons, emoji, tracking pixels and logos are left out."""
@@ -195,6 +210,10 @@ def feed_picture(entry, base: str) -> str | None:
     bodies = [c.get("value", "") for c in entry.get("content") or []] + [entry.get("summary") or ""]
     for body in bodies:
         if pics := content_images(body, base):
+            if _in_gallery(body):
+                # A gallery's first photo is one of many (Gemini Park's "Świąteczne Targi Włoskie": jars on a
+                # stand); the article's page shows its poster above it, and enrich_images reads it (14.12.2026).
+                return None
             return pics[0]
     for m in entry.get("media_thumbnail") or []:
         if (url := (m.get("url") or "").strip()) and not logo_like(url, declared=True):
