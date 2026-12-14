@@ -17,6 +17,7 @@ class PdfAiSource(Source):
     `url` is either the PDF or a page linking to it. Options:
       link: regex picking the PDF link on the page (default: first link ending in .pdf)
       insecure_tls: true for sites with a broken certificate chain
+      ai_note: extra instructions sent to the AI with this source's PDF only (as in rss.py)
     """
 
     type = "pdf_ai"
@@ -28,14 +29,23 @@ class PdfAiSource(Source):
         pdf_url = self.cfg.url
         if "pdf" not in resp.headers.get("content-type", ""):
             rx = re.compile(self.cfg.options.get("link", r"\.pdf$"), re.I)
-            links = [absolutize(h, self.cfg.url) for h in re.findall(r'href="([^"]+)"', resp.text)]
+            html = resp.text
+            if not resp.charset_encoding:  # no charset in the header: the page's <meta> says it (a Polish file
+                # name in iso-8859-2 read as UTF-8 becomes a link that is not there)
+                m = re.search(rb'<meta[^>]+charset=["\']?([\w-]+)', resp.content[:4096], re.I)
+                try:
+                    html = resp.content.decode(m.group(1).decode(), errors="replace") if m else html
+                except LookupError:  # a charset Python does not know
+                    pass
+            links = [absolutize(h, self.cfg.url) for h in re.findall(r'href="([^"]+)"', html)]
             pdf_url = next((u for u in links if u and rx.search(u)), None)
             if not pdf_url:
                 log.info("%s: no PDF link found on %s", self.cfg.id, self.cfg.url)
                 return
             resp = http.get(pdf_url, insecure=insecure)
         for item in ai.extract_events_pdf(pdf=resp.content, source=self.cfg.name, url=pdf_url,
-                                          default_location=self.default_location_text()):
+                                          default_location=self.default_location_text(),
+                                          note=self.cfg.options.get("ai_note", "")):
             ev = self.make_event(
                 title=item.get("title"),
                 start=item.get("start"),

@@ -376,9 +376,13 @@ class Gemini:
         path = self.cache_dir / f"{key}.json"
         return json.loads(path.read_text()) if path.exists() else None
 
-    def extract_events_pdf(self, *, pdf: bytes, source: str, url: str, default_location: str) -> list[dict]:
-        """Annual event calendars published as PDF: Gemini reads the PDF directly. Cached by file hash."""
+    def extract_events_pdf(self, *, pdf: bytes, source: str, url: str, default_location: str,
+                           note: str = "") -> list[dict]:
+        """Annual event calendars published as PDF: Gemini reads the PDF directly. Cached by file hash (and by the
+        source's note, when it has one: a changed note is a new question)."""
         digest = hashlib.sha256(pdf).hexdigest()
+        if note:
+            digest += "-" + hashlib.sha256(note.encode()).hexdigest()[:12]
         key = "pdf-" + PROMPT_VERSION + "-" + digest
         cached = self.load(key)
         for old in LEGACY_PROMPT_VERSIONS:  # the same file read under an earlier prompt: no new call
@@ -389,7 +393,8 @@ class Gemini:
         if not self.budget_left():
             return []
         prompt = PROMPT.format(today=date.today().isoformat(), source=source, url=url,
-                               default_location=default_location or "brak", text="(treść w załączonym pliku PDF)")
+                               default_location=default_location or "brak",
+                               text=(f"Uwaga do tego źródła: {note}\n\n" if note else "") + "(treść w załączonym pliku PDF)")
         import base64
         result = self._generate(prompt, extra_parts=[{"inline_data": {"mime_type": "application/pdf",
                                                                       "data": base64.b64encode(pdf).decode()}}])
