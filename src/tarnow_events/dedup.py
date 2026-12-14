@@ -245,6 +245,11 @@ def same_slot(a: Event, b: Event) -> bool:
         # niezwykłe oblicze jazzu na wystawie fotografii" share only "jazz".
         if shared or _short_words(a.title) & _short_words(b.title):
             return True
+        # One title is the other's start: "Spektakl „Żar”" and "Spektakl „Żar” - Teatr Polonia" at CSM at 18:00, a
+        # short name no rule above counts (14.12.2026).
+        wa, wb = set(norm_title(a.title).split()), set(norm_title(b.title).split())
+        if wa and wb and (wa <= wb or wb <= wa):
+            return True
         # One names the comedian, the other the programme ("Kucharz Maciej" / "Kuchnia Polska", "Stand-up: Darek
         # Gadowski" / "CICHA WODA"): each description names the other's title.
         return len(_named_in_description(a, b) | _named_in_description(b, a)) >= 2

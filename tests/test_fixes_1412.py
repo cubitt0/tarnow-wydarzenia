@@ -137,3 +137,16 @@ def test_a_courses_dates_are_no_hour_and_its_timetable_gives_the_days():
     monday = Event(title="PILATES", start=datetime(2027, 1, 4, tzinfo=TZ), all_day=True, description=PILATES,
                    source=SourceRef("aida", "AIDA", "https://taniec-aida.pl/kursy/pilates/"))
     assert not infer_time(monday) and monday.all_day
+
+
+def test_a_short_title_inside_the_other_at_the_same_venue_and_minute():
+    at = datetime(2027, 1, 16, 18, 0, tzinfo=TZ)
+    csm = (50.00941, 20.92585)
+    ticket = ev('Spektakl "Żar"', at, "kupbilecik", *csm, venue="csm", place="Centrum Sztuki Mościce")
+    own = ev("Spektakl „Żar” - Teatr Polonia", at, "csm-moscice", *csm, venue="csm", place="Centrum Sztuki Mościce",
+             prio=80)
+    out = deduplicate([ticket, own], {})
+    assert len(out) == 1 and out[0].title == "Spektakl „Żar” - Teatr Polonia"
+    # An hour apart it is two shows.
+    later = ev('Spektakl "Żar"', at.replace(hour=20), "kupbilecik", *csm, venue="csm")
+    assert len(deduplicate([later, ev("Spektakl „Żar” - Teatr Polonia", at, "csm-moscice", *csm, venue="csm")], {})) == 2
