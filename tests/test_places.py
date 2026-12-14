@@ -19,6 +19,8 @@ def test_kinds_of_place_from_name_and_address():
         "Dom Kultury Mors": "dom-kultury", "Hala MOSiR w Mielcu": "sport", "Szkoła Podstawowa nr 9 w Tarnowie": "szkola",
         "Maranto Vibe": "gastro", "Restauracja RZYM": "gastro", "Ogród Jednego Drzewa": "park", "Rynek w Gorlicach": "rynek",
         "Hotel Gold": "inne", "Pałac Młodzieży w Tarnowie": "inne",
+        "Alfa Club Tarnów": "klub", "Gold Angels Night Club": "klub", "Blue Velvet Club": "klub", "Klub Seniora": "gastro",
+        "Fitness Club Tarnów": "sport",
     }
     for name, kind in cases.items():
         assert kind_of(name, None) == kind, name

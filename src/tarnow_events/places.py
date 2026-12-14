@@ -35,6 +35,9 @@ KINDS: tuple[tuple[str, str], ...] = (
     ("szkola", r"szkol|liceum|gimnaz|przedszkol|zespol szkol|akademi|uczelni|uniwersytet|politechn|\baula\b|instytut|centrum ksztalcenia"
                r"|placowek oswiat|centrum edukacji"),
     ("inne", r"urzad|ratusz|starostw|sala sesyjn|magistrat|centrum uslug|stowarzysz|biuro|fundacj|\bpunkt\b"),
+    # Night clubs and discos have their own icon, not the café's (14.12.2026). The bare Polish "klub" stays with
+    # gastro: it names seniors' and discussion clubs too.
+    ("klub", r"\bclub\b|nightclub|dyskotek|\bdisco\b|klub (muzyczn|nocn|studenck)"),
     ("gastro", r"restaur|kawiarn|\bcafe\b|caffe|coffee|\bpub\b|\bbar\b|bistro|pizzer|browar|winiarn|karczm|gospod|cukierni|lodziarn"
                r"|pierogarn|\bklub\b|club|vibe|lounge|kuchni"),
     ("inne", r"hotel|\bspa\b|resort|pensjonat|zajazd|agrotur|szpital|przychodni|mammobus|sanatori|uzdrowisk"),
@@ -45,7 +48,7 @@ KINDS: tuple[tuple[str, str], ...] = (
 _KINDS = tuple((k, re.compile(rx)) for k, rx in KINDS)
 KIND_NAMES = {
     "miasto": "Miasto", "muzeum": "Muzeum, galeria", "dom-kultury": "Dom kultury", "sport": "Obiekt sportowy", "kino": "Kino",
-    "biblioteka": "Biblioteka", "rynek": "Rynek, plac", "gastro": "Restauracja, kawiarnia, klub", "szkola": "Szkoła, uczelnia",
+    "biblioteka": "Biblioteka", "rynek": "Rynek, plac", "gastro": "Restauracja, kawiarnia, klub", "klub": "Klub, dyskoteka", "szkola": "Szkoła, uczelnia",
     "teatr": "Teatr, scena", "park": "Park, plener", "kosciol": "Kościół", "inne": "Miejsce",
 }
 
