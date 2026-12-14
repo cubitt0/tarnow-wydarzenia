@@ -16,6 +16,7 @@ dependencies = [
     "Pillow>=10.1",
     "pillow-heif>=0.18",  # iPhone photos (HEIC) uploaded through the owner's forms
     "tzdata",
+    "cryptography>=42",  # proxy-wanted.json is encrypted (http.encrypt_list)
 ]
 
 [project.optional-dependencies]

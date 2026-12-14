@@ -37,10 +37,11 @@ def bundle(path, entries, made="2026-12-08T11:00:00+01:00", key=KEY, final=None)
 
 
 def wanted(tmp):
-    """The list as the proxy checks it: the signature over the payload, then its URLs."""
+    """The list as the proxy reads it: the signature over the payload, then the decrypted URLs."""
     d = json.loads((tmp / "w.json").read_text())
     assert d["sig"] == sign("list", d["payload"].encode())
-    return json.loads(d["payload"])["urls"]
+    assert d["payload"].startswith("enc1:")
+    return json.loads(http.decrypt_list(d["payload"]))["urls"]
 
 
 def day(delta=0):
@@ -201,3 +202,17 @@ def test_login_pages_are_marked_and_only_they(bundled):
     flags = {u["url"]: u.get("login", False) for u in wanted(tmp)}
     assert flags[club] is True and flags["https://www.facebook.com/somehotel/upcoming_hosted_events"] is False
     assert "facebook.com" not in http._proxy_hosts  # proxy_exact: Facebook's other pages are not proxied
+
+
+def test_published_list_names_no_address(bundled):
+    tmp, _ = bundled
+    with pytest.raises(http.ProxyLimitReached):
+        http.get(SOURCE)
+    http.write_wanted(tmp / "w.json")
+    text = (tmp / "w.json").read_text()
+    assert "kultura.example" not in text and "http" not in text and "urls" not in text
+    assert wanted(tmp)  # the proxy still reads it
+    # A changed byte fails the signature, and a wrong key cannot decrypt.
+    d = json.loads(text)
+    with pytest.raises(Exception):
+        http.decrypt_list(d["payload"][:-4] + ("AAAA" if not d["payload"].endswith("AAAA") else "BBBB"))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -266,10 +267,34 @@ def write_wanted(path: Path) -> int:
             **({"scroll": _scroll_urls[u]} if u in _scroll_urls else {})} for u in sorted(_proxy_urls)]
     extra = [w for u, w in _wanted.items() if u not in _proxy_urls]
     urls = (own + extra)[:WANTED_MAX]
-    payload = json.dumps({"v": 1, "made": datetime.now(WARSAW).isoformat(timespec="seconds"), "urls": urls},
-                         ensure_ascii=False)
+    plain = json.dumps({"v": 1, "made": datetime.now(WARSAW).isoformat(timespec="seconds"), "urls": urls},
+                       ensure_ascii=False)
+    payload = encrypt_list(plain)
     path.write_text(json.dumps({"payload": payload, "sig": _sign("list", payload.encode())}, ensure_ascii=False))
     return len(urls)
+
+
+LIST_PREFIX = "enc1:"
+
+
+def _list_key() -> bytes:
+    return hmac.new(bytes.fromhex(PROXY_KEY), b"list-encryption", hashlib.sha256).digest()
+
+
+def encrypt_list(plain: str) -> str:
+    """The list is public on the site, so only the proxy can read it: "enc1:" + base64(12-byte nonce, AES-256-GCM
+    ciphertext and tag), keyed from TE_PROXY_KEY, "list" as associated data. The signature covers this text."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    nonce = os.urandom(12)
+    box = nonce + AESGCM(_list_key()).encrypt(nonce, plain.encode(), b"list")
+    return LIST_PREFIX + base64.b64encode(box).decode()
+
+
+def decrypt_list(payload: str) -> str:
+    """encrypt_list() undone (tests, and reading a published list by hand)."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    box = base64.b64decode(payload.removeprefix(LIST_PREFIX))
+    return AESGCM(_list_key()).decrypt(box[:12], box[12:], b"list").decode()
 
 
 def _from_bundle(target: str) -> httpx.Response | None:
