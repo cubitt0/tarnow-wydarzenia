@@ -12,6 +12,7 @@ from pathlib import Path
 from html import escape
 
 from . import archive, fbpages, http, promo
+from .address_names import name_address
 from .ai import gemini
 from .describe import improve_descriptions
 from .mdtext import unstyle
@@ -282,6 +283,9 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
                 dropped["window"] += 1
                 continue
             depart_from(ev, cfg.location)
+        # "Krakowska 5, 33-100 Tarnów" (Facebook's place for a club) → "Gold Angels": before the merge, so its
+        # copy from a source that names the place joins it.
+        name_address(ev)
         dist = locate(ev, cfg, geo, settings.radius_km)
         if own and (dist is None or dist > settings.radius_km):
             log.warning("%s: „%s” (%s) – %s", cfg.id, ev.title, ev.start.date(),
