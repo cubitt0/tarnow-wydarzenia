@@ -37,7 +37,9 @@ class Price:
 
 
 def _money(x: float) -> str:
-    return f"{x:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    """40 → "40", 1537.5 → "1537,50": whole złoty without grosze, otherwise always two digits."""
+    s = f"{x:.2f}"
+    return (s[:-3] if s.endswith(".00") else s).replace(".", ",")
 
 
 def price_parts(price: str | None, tickets: str | None, *, can_buy: bool = True) -> Price | None:
