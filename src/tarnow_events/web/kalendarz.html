@@ -258,6 +258,19 @@ html{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--on-surface) 28
 .dchip.on .mbar{box-shadow:0 0 0 1.5px var(--primary);background:var(--on-primary)}
 .dchip.inrange:not(.on){background:var(--sec-c)}
 .dchip.month-start{position:relative}
+/* the strip's end: placeholder tiles that turn into the next week's days (renderStrip) */
+.dghost{flex:0 0 58px;border-radius:18px;background:var(--surface-c-low);display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:6px;position:relative;overflow:hidden}
+.when .dghost{background:var(--surface)}
+.dghost i{display:block;width:60%;height:8px;border-radius:4px;background:var(--surface-c-highest)}
+.dghost i:nth-child(2){height:18px;width:50%}
+.dghost::after{content:"";position:absolute;inset:0;transform:translateX(-100%);animation:dshimmer 1.2s linear infinite;
+  background:linear-gradient(100deg,transparent 20%,color-mix(in srgb,var(--surface) 70%,transparent) 50%,transparent 80%)}
+@keyframes dshimmer{to{transform:translateX(100%)}}
+@keyframes dfresh{from{opacity:0;filter:blur(4px)}to{opacity:1;filter:none}}
+.dchip.fresh{animation:dfresh .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 60ms)}
+@media (prefers-reduced-motion:reduce){.dchip.fresh,.dghost::after{animation:none}}
+@media (min-width:861px){.dghost{display:none}}  /* wide screens: two weeks fit, the arrows and keys go further */
 .dchip .mo{position:absolute;top:-1px;left:50%;transform:translateX(-50%);font-size:9px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--on-surface-var)}
 
 /* ---------- category chips ---------- */
@@ -1570,26 +1583,26 @@ function weekendRange() {
   return [sat, addDays(sat, 1)];
 }
 
-let stripAnchor = null;
-function renderStrip() {
-  const T = todayKey();
-  const box = document.getElementById("days");
-  let anchor = state.from >= T && state.from <= addDays(T, 13) ? T : weekStart(state.from);
-  const sel = state.view === "day" ? [state.from, state.to] : state.view === "week" ? [weekStart(state.from), addDays(weekStart(state.from), 6)] : ["", ""];
-  if (anchor !== stripAnchor) {
-    stripAnchor = anchor;
-    let h = "";
-    for (let i = 0; i < 14; i++) {
-      const k = addDays(anchor, i);
-      const evs = dayItems(k);
-      const by = {}; evs.forEach(e => by[e.cat] = (by[e.cat] || 0) + 1);
-      const segs = CATS.filter(c => by[c]).map(c => `<i style="${catVars(c)};flex:${by[c]}"></i>`).join("");
-      h += `<button class="dchip sl${k === T ? " today" : ""}${dow(k) >= 5 ? " we" : ""}${dayNum(k) === 1 || i === 0 ? " month-start" : ""}" role="option" data-day="${k}" aria-label="${esc(longDate(k))}, ${evs.length} ${plural(evs.length)}">
+// The strip starts with two weeks and grows by a week when it is scrolled to its end (phones never found the
+// arrows below it): two placeholder tiles at the end turn into the next days, up to the week of the last event.
+const STRIP_START = 14, STRIP_STEP = 7;
+const STRIP_LAST = (() => { let m = todayKey(); for (const e of EVENTS) if (e.sk > m) m = e.sk; return addDays(weekStart(m), 6); })();
+let stripAnchor = null, stripLen = STRIP_START, stripGrowing = false;
+function dayTile(k, i, T, fresh) {
+  const evs = dayItems(k);
+  const by = {}; evs.forEach(e => by[e.cat] = (by[e.cat] || 0) + 1);
+  const segs = CATS.filter(c => by[c]).map(c => `<i style="${catVars(c)};flex:${by[c]}"></i>`).join("");
+  return `<button class="dchip sl${k === T ? " today" : ""}${dow(k) >= 5 ? " we" : ""}${dayNum(k) === 1 || i === 0 ? " month-start" : ""}${fresh ? " fresh" : ""}"${fresh ? ` style="--i:${fresh - 1}"` : ""} role="option" data-day="${k}" aria-label="${esc(longDate(k))}, ${evs.length} ${plural(evs.length)}">
         ${dayNum(k) === 1 && i > 0 ? `<span class="mo">${MON_SHORT[mon(k)]}</span>` : ""}
         <span class="dw">${k === T ? "dziś" : DOW[dow(k)]}</span><span class="dn">${dayNum(k)}</span><span class="dc">${evs.length}</span><span class="mbar">${segs}</span></button>`;
-    }
-    box.innerHTML = h;
-  }
+}
+function stripGhosts(anchor) {
+  return addDays(anchor, stripLen) > STRIP_LAST ? "" : '<div class="dghost" aria-hidden="true"><i></i><i></i><i></i></div>'.repeat(2);
+}
+function stripSel() {
+  return state.view === "day" ? [state.from, state.to] : state.view === "week" ? [weekStart(state.from), addDays(weekStart(state.from), 6)] : ["", ""];
+}
+function paintStrip(box, sel) {
   box.querySelectorAll(".dchip").forEach(c => {
     const k = c.dataset.day;
     const on = sel[0] && k >= sel[0] && k <= sel[1];
@@ -1597,6 +1610,40 @@ function renderStrip() {
     c.classList.toggle("inrange", !!on && sel[0] !== sel[1]);
     c.setAttribute("aria-selected", String(!!on));
   });
+}
+function growStrip() {
+  const box = document.getElementById("days");
+  if (stripGrowing || stripAnchor === null || addDays(stripAnchor, stripLen) > STRIP_LAST) return;
+  stripGrowing = true;
+  const T = todayKey(), from = stripLen;
+  const add = Math.min(STRIP_STEP, 1 + diffDays(addDays(stripAnchor, from), STRIP_LAST));
+  let h = "";
+  for (let n = 0; n < add; n++) h += dayTile(addDays(stripAnchor, from + n), from + n, T, n + 1);
+  stripLen += add;
+  box.querySelectorAll(".dghost").forEach(x => x.remove());
+  box.insertAdjacentHTML("beforeend", h + stripGhosts(stripAnchor));
+  paintStrip(box, stripSel());
+  setTimeout(() => { stripGrowing = false; stripNearEnd(); }, 400);
+}
+function stripNearEnd() {
+  const box = document.getElementById("days");
+  if (!box.querySelector(".dghost")?.offsetParent) return;
+  const tile = box.querySelector(".dchip")?.getBoundingClientRect().width || 58;
+  if (box.scrollWidth - box.clientWidth - box.scrollLeft < tile * 1.2) growStrip();
+}
+function renderStrip() {
+  const T = todayKey();
+  const box = document.getElementById("days");
+  let anchor = state.from >= T && state.from <= addDays(T, stripLen - 1) ? T : weekStart(state.from);
+  const sel = stripSel();
+  if (anchor !== stripAnchor) {
+    stripAnchor = anchor;
+    if (anchor !== T) stripLen = STRIP_START;
+    let h = "";
+    for (let i = 0; i < stripLen; i++) h += dayTile(addDays(anchor, i), i, T, 0);
+    box.innerHTML = h + stripGhosts(anchor);
+  }
+  paintStrip(box, sel);
   const target = box.querySelector(".dchip.on,.dchip.inrange");
   if (target) {
     // Centre the selected day, measured inside the strip (offsetLeft would include the quick-pick box).
@@ -1613,6 +1660,7 @@ function renderStrip() {
   });
 }
 function refreshStripCounts() { stripAnchor = null; renderStrip(); }
+document.getElementById("days").addEventListener("scroll", stripNearEnd, {passive: true});
 
 function periodRange() {
   if (state.q) return [todayKey(), "9999-12-31"];
