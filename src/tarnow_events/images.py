@@ -55,9 +55,10 @@ def event_key(page: str) -> str:
 
 
 ARTICLE_TYPES = {"Article", "BlogPosting", "NewsArticle", "WebPage", "ImageObject"}
-PAGE_VERSION = 7  # bump when page_image() learns something: pages read before are read again for a picture
+PAGE_VERSION = 8  # bump when page_image() learns something: pages read before are read again for a picture
 # 7: "i2", the page's own content picture, for a page whose og:image is the site's (honorata.pl's og-honorata.jpg on
 #    every course page, the course's photo beside it)
+# 8: content pictures in .main-content too (the Salient theme has no <article>/<main>: a course page's photo)
 # Bump when stated_place() learns something: the pages of events without a place are read again (2: "Gdzie:",
 # a line of its own, coordinates, the "Kiedy i gdzie" paragraph - 10.12.2026).
 PLACE_VERSION = 2
@@ -145,7 +146,8 @@ def page_image(html: str, url: str) -> str | None:
 def _content_pictures(tree, url: str, limit: int) -> list[tuple[str, str]]:
     """(picture, alt text) of the page's own content, in page order: no thumbnails, logos, linked-out ones."""
     out: list[tuple[str, str]] = []
-    for node in tree.css("article img, main img, .entry-content img, .post img"):
+    # .main-content: the Salient theme's content box, with no <article> or <main> (a driving school's course pages)
+    for node in tree.css("article img, main img, .entry-content img, .post img, .main-content img"):
         a = node.attributes
         src = _lightbox_target(node) or _img_src(a)
         # A thumbnail by its attributes or by the size the page shows it at (a cast list's 100 px headshots

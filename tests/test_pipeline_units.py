@@ -1225,6 +1225,16 @@ def test_page_image_passes_over_logo_for_the_posts_picture():
     assert page_image(photo + ld, base) == "https://teatr.pl/plakat.jpg"  # a real og:image still comes first
 
 
+def test_page_image_reads_a_theme_main_content_box():
+    from tarnow_events.images import page_image
+
+    # No og:image, no <article>/<main>: the theme's .main-content holds the page's photo, beside 64 px icons
+    html = ('<header><img src="/logo.png" width="182" height="110"></header><div class="container main-content">'
+            '<img src="/wp-content/uploads/2026/12/zdjecie.png" width="1672" height="941" alt="">'
+            '<img src="/wp-content/uploads/ikona.png" width="64" height="64"></div>')
+    assert page_image(html, "https://x.pl/kurs/") == "https://x.pl/wp-content/uploads/2026/12/zdjecie.png"
+
+
 def test_page_image_skips_headshots_shown_small():
     from tarnow_events.images import page_image
 
