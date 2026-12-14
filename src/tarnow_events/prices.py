@@ -1,0 +1,66 @@
+"""The price as the "Bilety" box shows it (calendar sheet, event page): one tidy amount, the source's own words
+when they say more, and the button to the ticket shop or the sign-up form.
+
+Sources write prices every which way ("od 53,00 pln", "127.44 PLN", "35 zł – 60 zł", "normalny - 50 zł, ulgowy -
+45 zł"); the box shows "od 53 zł", "127,44 zł", "35–60 zł", "45–50 zł". Built once here: the calendar gets the
+parts in calendar.json ("pb"), the event pages (seo.py) render the same parts.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+from .tickets import is_ticket_url
+
+# Free entry (the calendar's priceHTML() and seo.py use the same words).
+FREE = re.compile(r"^(0([.,]0+)?\s*(zł|pln)?$|free|bezp[łl]at|wst[eę]p (wolny|bezp|darm)|wej[sś]cie (wolne|bezp|darm)|wolny"
+                  r"|udzia[łl] bezp|darmow)", re.I)
+# An amount: a number followed by zł/PLN, or the first number of a range that ends in zł ("35 – 60 zł", "od 12 do 20 zł").
+_AMOUNT = re.compile(r"(\d+(?:[.,]\d{1,2})?)(?=\s*(?:zł|pln|[–-]\s*\d+(?:[.,]\d{1,2})?\s*(?:zł|pln)|do\s+\d))", re.I)
+# Just an amount or a range: nothing worth repeating under the tidy figure.
+_SIMPLE = re.compile(r"(?i)\s*(od\s*)?\d+([.,]\d{1,2})?\s*(zł|pln)?(\s*[–-]\s*\d+([.,]\d{1,2})?\s*(zł|pln))?\s*")
+
+
+@dataclass(frozen=True)
+class Price:
+    amount: str              # the big figure: "od 53 zł", "35–60 zł", "Wstęp wolny", or the source's words
+    detail: str | None       # the source's own words when they say more, and/or the shop's name
+    action: str | None       # the button: "Kup bilet", "Zapisz się" (None: no link, or the event is off)
+    free: bool
+    words: bool = False      # the amount is the source's words, no figure in them ("Bilety dostępne na miejscu")
+
+    def compact(self) -> list:
+        """For calendar.json: [amount, detail, action, free, words]."""
+        return [self.amount, self.detail, self.action, int(self.free), int(self.words)]
+
+
+def _money(x: float) -> str:
+    return f"{x:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def price_parts(price: str | None, tickets: str | None, *, can_buy: bool = True) -> Price | None:
+    """None when there is neither a price nor a ticket link. can_buy=False (cancelled, already over): no button."""
+    if not price and not tickets:
+        return None
+    link = tickets if can_buy else None
+    host = (urlsplit(tickets).hostname or "").removeprefix("www.") if tickets else ""
+    if not price:
+        return Price("Bilety online", host or None, "Kup bilet" if link else None, False)
+    text = price.strip()
+    paid = [float(n.replace(",", ".")) for n in _AMOUNT.findall(text)]
+    paid = [n for n in paid if n > 0]
+    if FREE.match(text) and not paid:
+        # A free event in a ticket shop gives out free tickets; any other link is a sign-up form.
+        shop = is_ticket_url(tickets)
+        return Price("Wstęp wolny", (f"Wejściówki: {host}" if shop else f"Zapisy: {host}") if tickets else None,
+                     ("Zarezerwuj" if shop else "Zapisz się") if link else None, True)
+    if not paid:
+        return Price(text, host or None, "Kup bilet" if link else None, False, words=True)
+    lo, hi = (0.0 if FREE.match(text) else min(paid)), max(paid)  # "Free – 30 zł"
+    amount = f"{_money(lo)} zł" if lo == hi else f"{_money(lo)}–{_money(hi)} zł"
+    if lo == hi and re.match(r"(?i)od\b", text):
+        amount = "od " + amount
+    own = None if _SIMPLE.fullmatch(text) else text
+    return Price(amount, " · ".join(p for p in (own, host) if p) or None, "Kup bilet" if link else None, False)

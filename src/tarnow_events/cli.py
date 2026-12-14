@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import time
+
+from .config import Settings, load_sources
+from .mirror import is_private, shown
+from .pipeline import run
+from .sources import REGISTRY
+
+LIVE_SITE = "https://tarnow-wydarzenia.pl"
+
+
+def promo_check(settings: Settings, site: str) -> None:
+    """What the next build will do with each of the owner's promotion rows:
+    the event found, the banner's days, the corrections, the pictures, anything that would look wrong. Reads
+    the site's published page archive (no scraping); copies pictures into a temporary folder only. Never
+    prints a Sheet or Drive address."""
+    import tempfile
+    from datetime import datetime, timedelta
+    from pathlib import Path
+
+    from . import archive, http, promo
+    from .geo import Geocoder
+    from .mirror import mirror_pictures
+    from .models import TZ
+    from .pipeline import locate
+    from .venues import assign_venues
+
+    logging.getLogger("tarnow_events.mirror").setLevel(logging.WARNING)  # the report below says it per picture
+    if not settings.promo_csv:
+        print("Brak TE_PROMO_CSV (w .env lub w sekretach): nie ma czego sprawdzać.")
+        return
+    now = datetime.now(TZ)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        try:
+            (tmp / archive.FILE).write_bytes(http.get(f"{site}/{archive.FILE}", bare=True).content)
+        except Exception as e:  # noqa: BLE001
+            print(f"Nie udało się pobrać archiwum stron z {site} ({type(e).__name__}).")
+            return
+        arch = archive.load(tmp / archive.FILE)
+        events = []
+        for rec in arch.values():
+            e = archive.restore(rec["event"])
+            if not rec.get("gone") and (e.end or e.start) >= now - timedelta(days=1):
+                events.append(e)
+        promos, problems = promo.read(settings, arch, events)
+        cfgs = {c.id: c for c in load_sources(settings.sources_file)}
+        geo = Geocoder(settings.cache_dir, online=False)  # the geocoder's cache only: a check makes no lookups
+
+        def relocate(e):
+            cfg = cfgs.get(e.source.source_id)
+            dist = locate(e, cfg, geo, settings.radius_km) if cfg else None
+            assign_venues([e])
+            return dist
+
+        promo.apply_fixes(promos, events, relocate, settings.radius_km)
+        extra = {u: None for p in promos for u in p.fix.pictures}
+        index: dict = {}  # original address -> {"size": [w, h], …}, as mirror.py measured it
+        if extra:
+            mirror_pictures([], {}, tmp / "out", tmp / "cache", settings.public_base_url, extra=extra)
+            index = json.loads((tmp / "cache" / "img" / "index.json").read_text())["urls"]
+        promo.apply_pictures(promos, events, extra)
+
+    by_uid = {e.uid: e for e in events}
+    today = now.date()
+    live = {p.uid for p in promo.live(promos, today)}
+    print(f"Promocje: {len(promos)} wierszy właściciela z wydarzeniem w kalendarzu ({site}).")
+    for line in problems:
+        print(f"  ! {line}")
+    for p in promos:
+        e = by_uid[p.uid]
+        state = ("wyłączona" if p.off else "baner widoczny dziś" if p.uid in live and p.start <= today
+                 else "baner od jutra" if p.uid in live else "zakończona" if p.end < today
+                 else f"baner od {p.start:%d.%m.%Y}")
+        title = p.title or e.title
+        print(f"\nWiersz {p.row} · {e.title} · /{p.path}")
+        print(f"  promocja: {p.start:%d.%m.%Y} – {p.end:%d.%m.%Y} · {state}")
+        print(f"  baner: tytuł „{title}” ({len(title)} znaków) · tekst: {len(p.banner or '')} znaków")
+        for line in p.changes:
+            print(f"  zmiana: {line}")
+        for i, url in enumerate(p.fix.pictures, 1):
+            size = (index.get(url) or {}).get("size")
+            verdict = "użyte" if extra.get(url) else "za małe" if size else "nie do pobrania"
+            print(f"  zdjęcie {i}: {'×'.join(map(str, size)) if size else '?'} – {verdict}")
+        for line in p.warnings:
+            print(f"  uwaga: {line}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="tarnow-events")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    r = sub.add_parser("run", help="fetch all sources and write the .ics feeds")
+    r.add_argument("--only", help="comma-separated source ids")
+    r.add_argument("--no-ai", action="store_true", help="skip Gemini-based sources")
+    r.add_argument("--every", type=int, default=0, help="repeat every N seconds (docker mode)")
+
+    c = sub.add_parser("check", help="run one source and print what it returns (no output files)")
+    c.add_argument("source_id")
+
+    sub.add_parser("list", help="list configured sources")
+    pc = sub.add_parser("promo-check", help="check the owner's promotion rows against the published site "
+                                           "(nothing is written to public/)")
+    pc.add_argument("--site", default=LIVE_SITE, help=f"the site whose archive the links are checked against ({LIVE_SITE})")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
+    )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    settings = Settings.from_env()
+
+    if args.cmd == "list":
+        for s in load_sources(settings.sources_file):
+            print(f"{'+' if s.enabled else '-'} {s.id:34} {s.type:8} {s.group:12} {s.url}")
+    elif args.cmd == "check":
+        cfg = next(s for s in load_sources(settings.sources_file) if s.id == args.source_id)
+        for ev in REGISTRY[cfg.type](cfg, settings).fetch():
+            print(json.dumps({
+                "title": ev.title, "start": ev.start.isoformat(), "all_day": ev.all_day,
+                "end": ev.end.isoformat() if ev.end else None, "where": ev.location_line(),
+                # A Drive address from the owner's forms is private: shown by its short hash only (mirror.shown).
+                "url": ev.source.url, "cat": ev.categories, "image": shown(ev.image) if is_private(ev.image)
+                else ev.image or ev.listing_image,
+            }, ensure_ascii=False))
+    elif args.cmd == "promo-check":
+        promo_check(settings, args.site.rstrip("/"))
+    elif args.cmd == "run":
+        only = set(args.only.split(",")) if args.only else None
+        while True:
+            run(settings, only=only, use_ai=not args.no_ai)
+            if not args.every:
+                break
+            time.sleep(args.every)
+
+
+if __name__ == "__main__":
+    main()

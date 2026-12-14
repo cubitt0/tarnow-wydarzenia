@@ -1,0 +1,575 @@
+"""Gemini-based extraction of events from unstructured text (HTML pages, posts, articles).
+
+Every call is cached on disk by a hash of (prompt, input), so a page that did not change since
+yesterday costs nothing. That is what keeps the daily run inside the free tier.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import threading
+import time
+from datetime import date
+
+import httpx
+
+from .config import Settings
+
+log = logging.getLogger(__name__)
+
+BASE = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+EVENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "events": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "start": {"type": "string", "description": "ISO 8601 local time, YYYY-MM-DDTHH:MM or YYYY-MM-DD if no time"},
+                    "end": {"type": "string", "nullable": True},
+                    "location_name": {"type": "string", "nullable": True},
+                    "address": {"type": "string", "nullable": True},
+                    "town": {"type": "string", "nullable": True},
+                    "url": {"type": "string", "nullable": True, "description": "link to the event's own page if present in the text"},
+                    "description": {"type": "string", "nullable": True},
+                    "price": {"type": "string", "nullable": True},
+                    "public_event": {"type": "boolean", "description": "true only for events open to the public that someone can attend"},
+                    "category": {
+                        "type": "string",
+                        "description": "koncerty: koncerty i muzyka na żywo; teatr: spektakle, kabarety, stand-up; "
+                                       "kino: seanse i projekcje filmów; wystawy: wystawy, wernisaże, muzea; "
+                                       "sport: mecze, zawody, biegi, zajęcia ruchowe; dzieci: wydarzenia dla dzieci "
+                                       "i rodzin; spotkania: spotkania autorskie, wykłady, warsztaty, zwiedzanie, "
+                                       "spacery; imprezy: tylko imprezy taneczne, kluby, puby, karaoke, quizy, "
+                                       "potańcówki, sylwester (NIE jarmarki, kiermasze, festyny ani koncerty); "
+                                       "festiwale: festiwale, jarmarki, kiermasze, festyny, pikniki, targi, plenery; "
+                                       "uroczystosci: msze, nabożeństwa, uroczystości religijne i patriotyczne; "
+                                       "inne: wszystko inne (np. akcje krwiodawstwa, badania)",
+                        "enum": ["koncerty", "teatr", "kino", "wystawy", "sport", "dzieci", "spotkania",
+                                 "imprezy", "festiwale", "uroczystosci", "inne"],
+                    },
+                },
+                "required": ["title", "start", "category", "public_event"],
+            },
+        }
+    },
+    "required": ["events"],
+}
+
+PROMPT = """Jesteś parserem wydarzeń dla publicznego kalendarza "co się dzieje w Tarnowie i okolicy".
+Dzisiaj jest {today}. Z poniższego tekstu strony "{source}" ({url}) wypisz wydarzenia, na które
+mieszkaniec może PRZYJŚĆ: koncerty, spektakle, kabarety, seanse, wystawy, mecze i zawody, biegi, warsztaty,
+wykłady, spotkania autorskie, festiwale, jarmarki, pikniki, imprezy, potańcówki, quizy, zwiedzanie z przewodnikiem,
+uroczystości otwarte dla publiczności.
+
+NIE są wydarzeniami (pomiń je albo ustaw public_event=false):
+- wypadki, kolizje, przestępstwa, rozprawy sądowe, interwencje służb, pogoda,
+- wyłączenia prądu/wody, utrudnienia drogowe, remonty, przetargi, nabory, rekrutacje, konkursy z terminem zgłoszeń,
+- sesje rad, komisje, posiedzenia urzędowe, dyżury, konsultacje i spotkania dla wąskich grup (np. tylko dla szkół, pracowników),
+- promocje sklepów, wyprzedaże, black week, godziny otwarcia, oferty stałe,
+- relacje z wydarzeń, które już się odbyły (przed {today}).
+
+Zasady:
+- Data wydarzenia musi wynikać z treści. Data publikacji artykułu NIE jest datą wydarzenia.
+- Jeśli rok nie jest podany, przyjmij najbliższą przyszłą datę.
+- Wydarzenie wielodniowe: start = pierwszy dzień, end = ostatni dzień. Także gdy już trwa: targi "od 10 do 20
+  grudnia" mają start = 10 grudnia, nawet jeśli dziś jest 13 grudnia (nie zamieniaj startu na dzisiejszą datę).
+- Jeden tekst może zapowiadać kilka wydarzeń (np. kilka meczów, koncertów albo spotkań w różnych dniach lub
+  miejscach): wypisz każde osobno, z jego własną datą, godziną i miejscem. Nie łącz ich w jedno wydarzenie
+  na cały weekend albo tydzień.
+- Pomiń krótką zapowiedź, z której nie wynika dzień ani miejsce poszczególnych wydarzeń (np. sam wstęp
+  "w weekend zagrają trzy nasze drużyny").
+- Godziny w czasie lokalnym (Polska), bez strefy. Brak godziny = sama data YYYY-MM-DD.
+- url: link do strony tego wydarzenia, jeśli występuje w tekście (linki są w formacie [tekst](adres)).
+- description: po polsku, tylko fakty z tekstu o tym jednym wydarzeniu: co to jest, kto występuje, program,
+  dla kogo, zapisy. Od 1 do 4 zdań, najwyżej 500 znaków.
+- town: miejscowość, w której wydarzenie się odbywa. Mecz wyjazdowy albo wydarzenie w innym mieście: podaj
+  tamtą miejscowość (np. "zagra w Kobierzycach" to Kobierzyce), nie miasto drużyny ani organizatora.
+  Domyślne miejsce, jeśli tekst nie podaje innego: {default_location}.
+- price: tylko cena biletu, wstępu albo udziału (np. "30 zł", "normalny 40 zł, ulgowy 30 zł", "Wstęp wolny").
+  Cena towaru albo usługi w promocji (lody, napoje, rabat w sklepie, "w specjalnej cenie 3 zł") to NIE jest
+  cena biletu: wtedy price = null.
+Tekst:
+---
+{text}
+---"""
+
+
+# Changes whenever the prompt or schema changes: new questions are asked under the new rules.
+PROMPT_VERSION = hashlib.sha256((PROMPT + json.dumps(EVENT_SCHEMA, sort_keys=True)).encode()).hexdigest()[:10]
+# Earlier versions whose saved answers stay in use until their page, feed item or PDF changes. Without this a
+# prompt edit would drop every saved answer at once, and the daily budget (60) cannot re-read ~90 AI sources
+# in a day: their events would vanish until it did. Add the old PROMPT_VERSION here when editing the prompt.
+LEGACY_PROMPT_VERSIONS = ("2474443497", "acb3ad8823", "5db24a299f", "2b5b5dfb5f")
+
+# One description written from what several sources say about the same event (describe.py).
+DESC_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"id": {"type": "string"}, "description": {"type": "string"}},
+                "required": ["id", "description"],
+            },
+        }
+    },
+    "required": ["items"],
+}
+
+DESC_PROMPT = """Piszesz opisy wydarzeń do publicznego kalendarza "Wydarzenia Tarnów", jak redaktor dobrego afisza:
+z charakterem. Ton i energia opisu idą za organizatorem: impreza klubowa brzmi jak impreza, wieczór poezji jak
+wieczór poezji. Każde wydarzenie poniżej opisuje jedna albo kilka stron. Dla każdego
+napisz JEDEN opis po polsku na podstawie ich tekstów.
+
+Opis ma dwie zalety naraz: oddaje duszę wydarzenia i podaje fakty tak, żeby dało się je szybko znaleźć.
+
+Dusza: zachowaj to, co sprawia, że chce się przyjść, jeśli tekst to mówi: historię i powód wydarzenia (dla kogo
+zbiórka, która to edycja, skąd pomysł, co się zdarzyło wcześniej), klimat i obietnicę organizatora ("zima na
+zewnątrz, ogień na parkiecie"), to, co wyjątkowe, i zachęty dla niepewnych ("nie trzeba być biegaczem"). Przepisz
+je własnymi słowami w tonie źródła. Jedno lub dwa krótkie, najlepsze zdania organizatora możesz przytoczyć
+dosłownie w cudzysłowie „…”.
+
+Energia: oddaj temperaturę tekstu. Gdy organizator się nakręca (klub, koncert, otwarcie, turniej), opis też ma
+pazur: krótkie, dynamiczne zdania, jego mocne słowa i superlatywy o własnej imprezie („najgorętsze brzmienia”,
+„najgrubsza impreza zimy”, „do samego rana”), jego hasło albo obietnica w cudzysłowie, wykrzyknik raz lub dwa.
+Pierwsze zdanie takiego opisu wchodzi od razu z najmocniejszym hakiem (hasło, obietnica, powód do przyjścia),
+nie z urzędowym "Klub X zapowiada imprezę". Gdy tekst mówi do czytelnika („Szykujcie się…”), opis
+też może. Energię niosą słowa i rytm zdań, nie WIELKIE LITERY; emoji tylko jako przyprawa (zasady niżej).
+Nie wygładzaj zabawy na sprawozdanie
+("przygotował imprezę pod hasłem przełamywania chłodu" zamiast "mróz zostaje przed wejściem"). Spokojny,
+rzeczowy albo uroczysty tekst zostaje taki: nie dodawaj entuzjazmu, którego w nim nie ma.
+
+Fakty: to, co praktyczne (program, co w cenie, dla kogo, wiek, zasady, zapisy, co zabrać, dress code, promocje
+z kwotami i hasłem, terminy), podaj wyraźnie, nie zakopane w długich zdaniach. Gdy jest ich 3 lub więcej, daj je jako listę.
+
+To nie jest streszczenie. Opowiedz wydarzenie tak, jak opowiada je organizator, tylko czytelniej: zachowaj
+większość jego treści, jego obrazy i mocne zdania, i rozpisz ją na krótkie akapity. Najpierw 2 do 4 krótkich
+akapitów prozy (kto, o czym, dlaczego, jaka historia, jaki klimat), każdy o jednej rzeczy; dopiero potem, jeśli
+trzeba, jedna lub dwie listy z praktycznymi konkretami (np. "Promocje" i "Rezerwacje"). Opowieść (bohaterowie spektaklu, historia miejsca, sylwetki prelegentów, powód zbiórki) zostaje
+w akapitach, nie w punktach. W liście nie powtarzaj tego, co już jest w prozie.
+
+Przykład (wymyślony, tylko po to, by pokazać ton). Tekst źródła: "🎶 Po 3 latach przerwy WRACAMY! 🎶 Chór
+Cantilena znów zaśpiewa w Mościcach! Przygotowaliśmy kolędy z całego świata, od Polski po Ukrainę i Meksyk 🌍
+Zobaczycie też nasze najmłodsze chórzystki, które śpiewają z nami dopiero od września ❤️ Zabierzcie bliskich
+i śpiewajcie z nami! Zbieramy na nowe stroje."
+Sucho (tak NIE): "Koncert kolęd w wykonaniu Chóru Cantilena. W programie kolędy z różnych krajów. Podczas
+koncertu prowadzona jest zbiórka."
+Z duszą (tak): "**Chór Cantilena** wraca do Mościc po trzech latach przerwy, z kolędami z całego świata: od
+polskich, przez ukraińskie, po meksykańskie. Po raz pierwszy zaśpiewają najmłodsze chórzystki, w zespole
+dopiero od września.\n\nChórzyści zachęcają, by przyjść z bliskimi i śpiewać razem z nimi. Podczas koncertu
+zbierają na nowe stroje."
+Opis "z duszą" nie dodaje niczego spoza tekstu, ale zachowuje to, co w nim żywe: powrót po latach, debiut
+najmłodszych, zaproszenie do wspólnego śpiewu.
+
+Drugi przykład (wymyślony), tekst klubu: "⚡ BASS ATTACK vol. 3 ⚡ WRACAMY z jeszcze mocniejszym nagłośnieniem!!! 🔊
+Za deckami DJ Kortez, na mikrofonie MC Rafi 🎧 Do 23:00 piwo 6 zł na hasło BASS 🍺 Dress code: sportowo, bez
+marynarek 😎 Ściany będą się trzęsły, obiecujemy! 🔥 Zapraszamy, będzie się działo!"
+Grzecznie (tak NIE): "Klub organizuje trzecią edycję imprezy Bass Attack. Muzykę zagra DJ Kortez, a imprezę
+poprowadzi MC Rafi. Obowiązują promocje na wybrane napoje oraz dress code."
+Z energią (tak): "*Bass Attack* wraca po raz trzeci, i to z jeszcze mocniejszym nagłośnieniem! ⚡\n\nZa deckami
+**DJ Kortez**, na mikrofonie **MC Rafi**, a klub obiecuje jedno: „Ściany będą się trzęsły” 🔥\n\nDo 23:00 piwo
+kosztuje 6 zł na hasło „BASS”. Dress code: sportowo, bez marynarek."
+Zostaje obietnica, rytm, konkret (kwota, hasło) i dwa emoji organizatora tam, gdzie niosą klimat; odpada tylko
+formułka "zapraszamy, będzie się działo".
+
+Zasady:
+- Tylko to, co jest w podanych tekstach. Niczego nie dopisuj i nie zgaduj: ani faktów, ani nastroju, ani zachęt,
+  których tekst nie ma. Nie uzupełniaj imion, nazw ani faktów z własnej wiedzy (jeśli tekst podaje samo
+  nazwisko, zostaw samo nazwisko).
+- Kalendarz sam nie ocenia ludzi ani spraw: opinie i przekonania organizatora (także polityczne i religijne)
+  przypisz jemu ("organizatorzy zapowiadają…", "jak piszą organizatorzy…") albo przytocz w cudzysłowie.
+  Obietnica zabawy i klimatu (gorący parkiet, noc do rana, ściany się trzęsą) to nie opinia: oddaj ją w tonie
+  organizatora albo w cudzysłowie, bez dopisywania przy każdym zdaniu, kto tak twierdzi.
+- Kilka źródeł: połącz to, co najciekawsze ze wszystkich, bez powtórzeń. Jeśli źródła sobie przeczą, pomiń tę
+  informację.
+- Długość: większość treści tekstu, mniej więcej dwie trzecie (liczonej bez ozdobników, powtórzeń, emoji,
+  danych z ramki, formułek i stopek sklepów z biletami), najwyżej 1200 znaków. Tekst z historią, opisem,
+  programem albo ofertą daje zwykle 700 do 1200 znaków; krótki tekst daje krótki opis, nie rozdmuchuj go.
+  Odpada to, co puste, nie to, co konkretne albo żywe: zdanie z klimatem, oferta lóż, fotorelacja po imprezie
+  zostają.
+- Uważaj, kto jest kim: bohaterów spektaklu nie myl z aktorami, organizatora z wykonawcą, miejsca wydarzenia
+  z siedzibą organizatora.
+- Zachowaj nazwiska i nazwy (autor, reżyser, wykonawcy, prowadzący, bohaterowie, organizatorzy) i konkretne
+  szczegóły (wiek, roczniki, kategorie, terminy, warunki). Skracaj powtórzenia i puste ogólniki, nie fakty
+  ani to, co nadaje wydarzeniu charakter.
+- Pomiń datę, godzinę, adres, cenę i telefon (kalendarz pokazuje je obok), chyba że teksty podają coś więcej
+  (kilka terminów, harmonogram, ulgi, warunki wstępu, wstęp za zamówienie przy barze).
+- Pierwszy akapit to 1 lub 2 pełne zdania (z orzeczeniem, nie sam równoważnik "Impreza X, podczas której…"):
+  czym jest wydarzenie i co w nim najciekawsze. Nie zaczynaj od "X zaprasza". Nie zaczynaj kolejnych zdań
+  od "Organizatorzy": najwyżej raz lub dwa w opisie. Akapity krótkie, 1 do 3 zdań: nowa myśl to nowy akapit,
+  oddzielony pustą linią. Energiczny tekst może mieć akapit z jednego zdania, jak u organizatora.
+- Poprawna polszczyzna: obce słowa tylko te, które są w tekście (nazwy, tańce, terminy).
+- Formatowanie Markdown, oszczędnie i tylko tam, gdzie pomaga czytać:
+  - **pogrubienie**: najważniejsze nazwy (wykonawca, zespół, prowadzący, artysta), najwyżej 3 w opisie,
+    nigdy całe zdania;
+  - *kursywa*: tytuły dzieł (spektakl, film, książka, utwór, wystawa), zamiast cudzysłowu;
+  - lista punktowana (każda pozycja w osobnym wierszu, od "- "): tylko gdy tekst wylicza 3 lub więcej rzeczy,
+    najwyżej dwie listy w opisie, każda najwyżej 7 pozycji. Pozycje krótkie, bez kropki na końcu;
+  - nagłówek "### " z 1 do 3 słów (np. "Program", "Zapisy", "Promocje", "Warto wiedzieć"): tylko nad listą,
+    najwyżej 2 (po jednym nad każdą listą), nigdy na początku opisu.
+  Formatowanie nie dodaje treści: nagłówek i lista porządkują tylko to, co tekst mówi wprost ("Co zabrać"
+  tylko z rzeczami, które tekst każe zabrać).
+  Nic poza tym: bez linków, tabel, cytatów blokowych, obrazów, kodu, poziomych linii i nagłówków # lub ##.
+- Emoji tylko wtedy, gdy organizator ich używa, i najwyżej 3 w całym opisie: tam, gdzie niosą klimat (❄️ przy
+  mroźnej imprezie, 🔥 przy obietnicy), najlepiej te, których użył organizator. Nigdy na początku opisu, przy
+  telefonie, mailu, adresie ani godzinie, nie zamiast słów i nie na początku pozycji listy. Gdy organizator
+  pisze bez emoji, opis też. Bez innych symboli graficznych i bez pisania WIELKIMI LITERAMI (poza skrótami
+  i nazwami tak zapisywanymi).
+- Bez pustych formułek ("serdecznie zapraszamy", "nie przegap", "wyjątkowe wydarzenie", "niezapomniane
+  wrażenia/wspomnienia", "fantastyczna zabawa", "do zobaczenia"), bez wezwań do klikania, udostępniania
+  i obserwowania profili. Konkretna obietnica i mocne słowa samego organizatora o jego wydarzeniu to nie
+  formułka: zostają, najlepiej w jego słowach.
+- Narracja w trzeciej osobie albo bezosobowo ("nie trzeba umieć tańczyć"); gdy źródło zwraca się do czytelnika,
+  opis też może ("szykuj się na…"). Słowa organizatora w pierwszej osobie ("mamy dla Was") tylko w cudzysłowie.
+- Pole id przepisz dokładnie z nagłówka wydarzenia.
+
+Wydarzenia:
+"""
+
+# One source that says only a line or two (describe.SHORT_CHARS): a short description that says what the event is.
+SHORT_PROMPT = """Piszesz opisy wydarzeń do publicznego kalendarza "Wydarzenia Tarnów".
+Każde wydarzenie poniżej ma tylko krótki tekst źródła: zdanie lub dwa albo same informacje w punktach. Napisz z niego
+po polsku krótki, jasny opis, z którego czytelnik zrozumie, czym jest to wydarzenie i co go czeka.
+
+Zasady:
+- Tylko fakty z tytułu, tekstu i pól Miejsce i Źródło. Niczego nie dopisuj i nie zgaduj: bez programu, prowadzących,
+  wieku uczestników, nagród, cen, liczby miejsc ani atmosfery, których tekst nie podaje. Nie wyjaśniaj pojęć
+  (czym są szachy, planetarium, gra) i nie rozwijaj skrótów. Formatowanie nie dodaje treści.
+- Każdy konkret z tekstu zostaje w opisie: nazwiska, nazwy, wiek, zapisy, wpisowe, nagrody, format i zasady
+  (np. turnieju), czas, terminy zgłoszeń, co zabrać, harmonogram, warunki. Liczby i nazwy przepisz dokładnie,
+  obce terminy (Swiss, Best of 3, Redraft) mogą zostać po angielsku.
+- Nie podawaj daty, godziny, ulicy ani adresu strony (kalendarz pokazuje je obok opisu), chyba że tekst mówi coś
+  więcej: kilka terminów, termin zgłoszeń, godzinę zbiórki, harmonogram. Miejsce możesz nazwać, jeśli to część
+  opisu ("w Centrum Sztuki Mościce"), bez ulicy. Źródło to strona, z której pochodzi tekst: organizator, jego
+  profil albo portal z wydarzeniami; nazwij je tylko, jeśli to organizator.
+- Długość: od 1 do 3 zdań. Gdy tekst podaje 3 lub więcej konkretów (zasady, harmonogram, warunki, oferta), daj
+  je jako listę pod zdaniem wstępnym: każda pozycja w osobnym wierszu od "- ", krótka, bez kropki na końcu.
+  Najwyżej 600 znaków. Gdy tekst mówi niewiele, wystarczy jedno pełne zdanie.
+- Pierwsze zdanie mówi, czym jest wydarzenie: rodzaj, temat, kto je prowadzi lub organizuje (jeśli tekst to mówi).
+  Zdanie zawsze kończy się kropką; zdanie przed listą może kończyć się dwukropkiem.
+- Markdown oszczędnie: **pogrubienie** najwyżej 2 nazw (wykonawca, prowadzący, zespół), *kursywa* dla tytułów
+  dzieł zamiast cudzysłowu. Bez nagłówków, linków, tabel i adresów stron.
+- Bez emoji i innych symboli graficznych. Bez zwrotów reklamowych ("nie przegap", "serdecznie zapraszamy",
+  "wyjątkowe wydarzenie"). Język rzeczowy i naturalny, w trzeciej osobie.
+- Pole id przepisz dokładnie z nagłówka wydarzenia.
+
+Wydarzenia:
+"""
+SHORT_VERSION = "s" + hashlib.sha256((SHORT_PROMPT + json.dumps(DESC_SCHEMA, sort_keys=True)).encode()).hexdigest()[:9]
+
+DESC_VERSION = hashlib.sha256((DESC_PROMPT + json.dumps(DESC_SCHEMA, sort_keys=True)).encode()).hexdigest()[:10]
+# Earlier prompts' versions, newest first: while an event waits to be described again with the current prompt, its
+# description from one of these stays (describe.py), instead of the source's own text. "ef87bc4c5f": Markdown but
+# matter-of-fact, which kept the facts and lost the hook, the backstory and the organiser's voice (2026-12-12).
+# "d9617ab602": plain text, before the Markdown (2026-12).
+DESC_VERSIONS_BEFORE = ("ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
+
+
+class Gemini:
+    def __init__(self, settings: Settings):
+        self.key = settings.gemini_api_key
+        self.models = [m.strip() for m in settings.gemini_models if m.strip()]
+        # Descriptions want a model that writes well: the lite ones shrink every text to 2 or 3 dry sentences
+        # whatever the prompt asks. Each writer has its own free tier (~20/day): they write side by side, one
+        # request each at a time (desc_parallel), and the lite fallback only once every writer is used up.
+        writers = [m.strip() for m in settings.gemini_desc_models if m.strip()]
+        self.desc_models = writers or self.models
+        self.desc_fallback = [m.strip() for m in settings.gemini_desc_fallback if m.strip() and m.strip() not in writers]
+        self.desc_parallel = len(writers) or 1
+        self._model_locks: dict[str, threading.Lock] = {}
+        self._count_lock = threading.Lock()
+        self.max_calls = settings.ai_max_calls
+        self.cache_dir = settings.cache_dir / "ai"
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.calls = 0
+        self.cache_hits = 0
+        self.stale_reuses = 0
+        self.last_ok = True  # did the last extract_events call get a real (or cached) answer?
+        # Daily cap across all runs of the day (pushes, manual runs), persisted next to the cache.
+        self.daily_limit = settings.ai_daily_limit
+        # Descriptions (describe.py) have their own, smaller allowance: they must not take the sources' calls.
+        self.desc_daily_limit = settings.ai_desc_daily_limit
+        self.desc_calls = 0
+        self._usage_path = self.cache_dir / "usage.json"
+        self._pages_path = self.cache_dir / "pages.json"
+        try:
+            self._pages: dict[str, dict] = json.loads(self._pages_path.read_text())
+        except (OSError, ValueError):
+            self._pages = {}
+        self._lock = threading.Lock()
+        self._last_call = 0.0
+        self._exhausted: set[str] = set()
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.key)
+
+    # ---- budget -------------------------------------------------------------------------
+
+    def _usage(self) -> dict:
+        try:
+            u = json.loads(self._usage_path.read_text())
+        except (OSError, ValueError):
+            u = {}
+        return u if u.get("date") == date.today().isoformat() else {"date": date.today().isoformat(), "calls": 0}
+
+    def calls_today(self) -> int:
+        return self._usage()["calls"]
+
+    def budget_left(self) -> bool:
+        return self.enabled and self.calls < self.max_calls and self.calls_today() < self.daily_limit
+
+    def desc_budget_left(self) -> bool:
+        return self.enabled and self._usage().get("desc", 0) < self.desc_daily_limit
+
+    def _count_call(self, kind: str = "calls") -> None:
+        u = self._usage()
+        u[kind] = u.get(kind, 0) + 1
+        self._usage_path.write_text(json.dumps(u))
+
+    # ---- per-page memory: what the AI last said about a page, and when -------------------
+
+    def page_state(self, page_key: str) -> dict | None:
+        return self._pages.get(page_key)
+
+    def remember_page(self, page_key: str, text_hash: str, events: list[dict]) -> None:
+        result_key = f"page-{page_key}-{text_hash}"
+        self.save(result_key, events)
+        self._pages[page_key] = {"ts": time.time(), "text": text_hash, "result": result_key}
+        self._pages_path.write_text(json.dumps(self._pages))
+
+    def save(self, key: str, events: list[dict]) -> None:
+        (self.cache_dir / f"{key}.json").write_text(json.dumps(events, ensure_ascii=False))
+
+    def extract_events(
+        self, *, text: str, source: str, url: str, default_location: str, key: str | None = None
+    ) -> list[dict]:
+        prompt = PROMPT.format(
+            today=date.today().isoformat(), source=source, url=url,
+            default_location=default_location or "brak", text=text,
+        )
+        # The cache key leaves out today's date so an unchanged page is not re-sent daily;
+        # the date filter downstream drops anything that has since passed.
+        key = key or hashlib.sha256((PROMPT + source + url + default_location + text).encode()).hexdigest()
+        cached = self.load(key)
+        if cached is not None:
+            self.cache_hits += 1
+            self.last_ok = True
+            return cached
+
+        result = self._generate(prompt)
+        self.last_ok = result is not None
+        if result is None:
+            return []
+        events = [e for e in result.get("events", []) if e.get("public_event", True)]
+        (self.cache_dir / f"{key}.json").write_text(json.dumps(events, ensure_ascii=False))
+        return events
+
+    def load(self, key: str) -> list[dict] | None:
+        path = self.cache_dir / f"{key}.json"
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def extract_events_pdf(self, *, pdf: bytes, source: str, url: str, default_location: str) -> list[dict]:
+        """Annual event calendars published as PDF: Gemini reads the PDF directly. Cached by file hash."""
+        digest = hashlib.sha256(pdf).hexdigest()
+        key = "pdf-" + PROMPT_VERSION + "-" + digest
+        cached = self.load(key)
+        for old in LEGACY_PROMPT_VERSIONS:  # the same file read under an earlier prompt: no new call
+            cached = cached if cached is not None else self.load("pdf-" + old + "-" + digest)
+        if cached is not None:
+            self.cache_hits += 1
+            return cached
+        if not self.budget_left():
+            return []
+        prompt = PROMPT.format(today=date.today().isoformat(), source=source, url=url,
+                               default_location=default_location or "brak", text="(treść w załączonym pliku PDF)")
+        import base64
+        result = self._generate(prompt, extra_parts=[{"inline_data": {"mime_type": "application/pdf",
+                                                                      "data": base64.b64encode(pdf).decode()}}])
+        if result is None:
+            return []
+        events = [e for e in result.get("events", []) if e.get("public_event", True)]
+        self.save(key, events)
+        return events
+
+    def describe(self, items: list[dict], short: bool = False) -> dict[str, str] | None:
+        """items: {id, title, texts: [(source name, text)], facts: {label: value} (short only)}. short: one short
+        text each, rewritten under SHORT_PROMPT. Returns id -> description, or None when no answer came (no key,
+        budget used up, quota or network error): the caller keeps what it has."""
+        blocks = []
+        for it in items:
+            texts = "\n\n".join(f"[{name}]\n{text}" for name, text in it["texts"])
+            facts = "".join(f"{k}: {v}\n" for k, v in (it.get("facts") or {}).items())
+            blocks.append(f"### id: {it['id']}\nTytuł: {it['title']}\n{facts}{texts}")
+        prompt = SHORT_PROMPT if short else DESC_PROMPT
+        result = self._generate_desc(prompt + "\n\n".join(blocks), schema=DESC_SCHEMA)
+        if result is None:
+            return None
+        return {str(r.get("id", "")).strip(): r.get("description") or "" for r in result.get("items", [])}
+
+    def _post(self, model: str, prompt: str, extra_parts: list[dict] | None, schema: dict,
+              timeout: float = 120) -> httpx.Response:
+        return httpx.post(
+            BASE.format(model=model),
+            # Header, not ?key=: URLs end up in exception messages and proxy logs.
+            headers={"x-goog-api-key": self.key},
+            json={
+                "contents": [{"parts": [{"text": prompt}, *(extra_parts or [])]}],
+                "generationConfig": {
+                    "temperature": 0,
+                    "responseMimeType": "application/json",
+                    "responseSchema": schema,
+                },
+            },
+            timeout=timeout,
+        )
+
+    @staticmethod
+    def _parse(model: str, resp: httpx.Response) -> dict | None:
+        try:
+            parts = resp.json()["candidates"][0]["content"]["parts"]
+            # Thinking models may prepend thought parts; the answer is the non-thought text.
+            text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+            return json.loads(text)
+        except (KeyError, IndexError, ValueError) as e:
+            log.warning("Gemini %s unparseable response: %s", model, e)
+            return None
+
+    def _generate(self, prompt: str, extra_parts: list[dict] | None = None, *,
+                  schema: dict = EVENT_SCHEMA) -> dict | None:
+        """Reading a source: one request at a time down GEMINI_MODELS, within the sources' allowance."""
+        if not self.key:
+            return None
+        with self._lock:  # serialise: the free tier is ~15 requests/minute per project
+            if not self.budget_left():
+                log.warning("AI budget exhausted (run %d/%d, today %d/%d); reusing previous answers",
+                            self.calls, self.max_calls, self.calls_today(), self.daily_limit)
+                return None
+            for attempt, model in ((a, m) for m in self.models for a in range(3)):
+                if model in self._exhausted:
+                    continue
+                if not self.budget_left():  # retries count too
+                    return None
+                wait = 4.5 - (time.monotonic() - self._last_call)
+                if wait > 0:
+                    time.sleep(wait)
+                self._last_call = time.monotonic()
+                self.calls += 1
+                with self._count_lock:
+                    self._count_call("calls")
+                try:
+                    resp = self._post(model, prompt, extra_parts, schema)
+                except httpx.HTTPError as e:
+                    log.warning("Gemini %s transport error: %s", model, e)
+                    continue
+                if resp.status_code == 429 and attempt < 2 and (delay := per_minute(resp)) is not None:
+                    log.info("Gemini %s: per-minute limit, %.0f s", model, delay)
+                    time.sleep(delay)
+                    continue
+                if resp.status_code in (429, 404):
+                    log.info("Gemini %s unavailable (%s), next model", model, resp.status_code)
+                    self._exhausted.add(model)
+                    continue
+                if resp.status_code in (500, 503) and attempt < 2:
+                    # "Model overloaded" spikes pass within seconds; retry the same model.
+                    time.sleep(10 * (attempt + 1))
+                    continue
+                if resp.status_code != 200:
+                    log.warning("Gemini %s HTTP %s: %s", model, resp.status_code, resp.text[:300])
+                    continue
+                if (result := self._parse(model, resp)) is not None:
+                    return result
+            return None
+
+    def _free_model(self, tried: set[str]) -> str | None:
+        """A description model with quota left and no request of ours in flight, held until released: the first
+        writer free (waiting while they are all busy), a fallback model only once every writer is used up. None:
+        nothing left to ask."""
+        while True:
+            with self._count_lock:
+                left = [m for m in self.desc_models if m not in self._exhausted and m not in tried]
+                left = left or [m for m in self.desc_fallback if m not in self._exhausted and m not in tried]
+                if not left:
+                    return None
+                for m in left:
+                    if self._model_locks.setdefault(m, threading.Lock()).acquire(blocking=False):
+                        return m
+            time.sleep(0.5)
+
+    def _generate_desc(self, prompt: str, *, schema: dict) -> dict | None:
+        """A describe() call, counted against the descriptions' own allowance. Safe to call from several
+        threads (describe.py runs desc_parallel at once): each takes a model of its own."""
+        if not self.key:
+            return None
+        tried: set[str] = set()
+        while model := self._free_model(tried):
+            try:
+                for attempt in range(3):
+                    with self._count_lock:  # checked and counted at once: retries count too
+                        if not self.desc_budget_left():
+                            log.info("AI description budget used up (%d/day); sources' own descriptions stay",
+                                     self.desc_daily_limit)
+                            return None
+                        self.desc_calls += 1
+                        self._count_call("desc")
+                    try:
+                        # A batch of ten takes the slower writers a minute or two.
+                        resp = self._post(model, prompt, None, schema, timeout=300)
+                    except httpx.HTTPError as e:
+                        log.warning("Gemini %s transport error: %s", model, e)
+                        continue
+                    if resp.status_code == 429 and attempt < 2 and (delay := per_minute(resp)) is not None:
+                        log.info("Gemini %s: per-minute limit, %.0f s", model, delay)
+                        time.sleep(delay)
+                        continue
+                    if resp.status_code in (429, 404):
+                        log.info("Gemini %s unavailable (%s), next model", model, resp.status_code)
+                        self._exhausted.add(model)
+                        break
+                    if resp.status_code in (500, 503) and attempt < 2:
+                        time.sleep(10 * (attempt + 1))
+                        continue
+                    if resp.status_code != 200:
+                        log.warning("Gemini %s HTTP %s: %s", model, resp.status_code, resp.text[:300])
+                        continue
+                    if (result := self._parse(model, resp)) is not None:
+                        return result
+            finally:
+                self._model_locks[model].release()
+            tried.add(model)
+        return None
+
+
+def per_minute(resp: httpx.Response) -> float | None:
+    """Seconds to wait when a 429 is a per-minute limit (Google's QuotaFailure names the quota, RetryInfo the
+    wait); None when it is the day's (or does not say): the model is done for this run."""
+    try:
+        details = resp.json()["error"].get("details") or []
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+    ids = [v.get("quotaId", "") for d in details for v in d.get("violations") or []]
+    if not ids or any("PerDay" in i for i in ids):
+        return None
+    delay = next((str(d["retryDelay"]) for d in details if d.get("retryDelay")), "30s")
+    try:
+        return min(60.0, float(delay.rstrip("s"))) + 1
+    except ValueError:
+        return 31.0
+
+
+_instance: Gemini | None = None
+
+
+def gemini(settings: Settings) -> Gemini:
+    global _instance
+    if _instance is None:
+        _instance = Gemini(settings)
+    return _instance
+

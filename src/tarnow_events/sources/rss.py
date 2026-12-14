@@ -1,0 +1,356 @@
+from __future__ import annotations
+
+import calendar
+import hashlib
+import json
+import logging
+import re
+import time
+from urllib.parse import urlparse
+from collections import Counter
+from datetime import datetime, timedelta
+
+import feedparser
+
+from .. import http
+from selectolax.lexbor import LexborHTMLParser as HTMLParser
+
+from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, gemini
+from ..htmltext import html_to_text
+from ..models import TZ
+from ..pictures import feed_picture, logo_like
+from ..categorize import is_junk
+from rapidfuzz import fuzz
+from unidecode import unidecode
+
+from ..dedup import norm_title
+from .base import Source, absolutize, clean_text, is_machine_url
+
+log = logging.getLogger(__name__)
+
+BATCH_CHARS = 40000
+
+# An article worth asking the AI about mentions a date or a time somewhere.
+DATE_HINT = re.compile(
+    r"\b\d{1,2}[./-]\d{1,2}\b|\b\d{1,2}\s+(stycz|lut|mar|kwie|maj|czerw|lip|sierp|wrze|pa[zź]dz|listop|grud)\w*"
+    r"|\bgodz\.?\s*\d|\b\d{1,2}:\d{2}\b|\b(poniedzia|wtor|[sś]rod|czwart|pi[aą]t|sobot|niedziel)\w*",
+    re.I,
+)
+
+
+ARTICLE_DAYS = 45
+LOGO_REPEATS = 3
+
+
+def is_report(ev, published: float | None) -> bool:
+    """The article came out after the event: a one-day event, over an hour after its start (after midday for one
+    without an hour); one running several days, after its end (an exhibition still open is news to come)."""
+    if not published:
+        return False
+    start = ev.start.timestamp()
+    if ev.end and ev.end.date() > ev.start.date():
+        return published > ev.end.timestamp()
+    return published > start + (12 * 3600 if ev.all_day else 3600)
+
+
+class RssSource(Source):
+    """RSS/Atom of a news or events section.
+
+    Feed items are usually *announcements*, not structured events: the event date sits in the
+    prose. New items are batched and handed to Gemini. Each item remembers which batch answered
+    for it, so tomorrow only items never seen before cost an AI call.
+
+    Options:
+      max_age_days: ignore items published longer ago than this (default 30)
+      fetch_full: also fetch each item's page for the full text (default false)
+      max_items: newest N items considered per run (default 40)
+      format: "wp_json" when `url` is a WordPress /wp-json/wp/v2/posts endpoint instead of a feed;
+        "html_links" when `url` is a news page with no feed: its links matching `follow` (regex) are the
+        items, and each one's page is read for the text (fetch_full is implied)
+      follow: (html_links) regex for the article links on the page
+      article_selector: CSS selector for the article on its page (fetch_full), so menus do not use up the
+        6000 characters sent along
+      only_titles: regex (case and Polish letters ignored); only items whose headline matches it are read, so a
+        busy feed costs AI calls only for what we want from it
+      only_text: regex (case and Polish letters ignored) the item's text must match, else it is not read
+        (e.g. a trip only when it starts in Tarnów)
+      pages: (html_links) more list pages whose links are items too (page 2, 3… of the list)
+      ai_note: extra instructions sent to the AI with this source's text only
+
+    Items with a junk title (accidents, promotions, council sessions) or without any date or time
+    in their text are dropped before the AI sees them.
+    """
+
+    type = "rss"
+
+    def fetch(self):
+        ai = gemini(self.settings)  # without a key: cached answers only, no new calls
+        opts = self.cfg.options
+        if opts.get("format") == "wp_json":
+            feed = _wp_json_feed(http.get(self.cfg.url, bare=True).json())
+        elif opts.get("format") == "html_links":
+            feed = _html_links_feed([(page, http.get(page, insecure=bool(opts.get("insecure_tls"))).text)
+                                     for page in [self.cfg.url, *opts.get("pages", [])]], opts["follow"])
+        else:
+            feed = feedparser.parse(http.get(self.cfg.url, insecure=bool(opts.get("insecure_tls"))).content)
+        cutoff = datetime.now(TZ) - timedelta(days=int(opts.get("max_age_days", 30)))
+
+        index_path = ai.cache_dir / f"rss-index-{self.cfg.id}-{PROMPT_VERSION}.json"
+        index: dict[str, str] = json.loads(index_path.read_text()) if index_path.exists() else {}
+        # Items read under an earlier prompt keep their answers (articles do not change); new ones get the new prompt.
+        for old in LEGACY_PROMPT_VERSIONS:
+            old_path = ai.cache_dir / f"rss-index-{self.cfg.id}-{old}.json"
+            if old_path.exists():
+                index = {**json.loads(old_path.read_text()), **index}
+
+        batch_keys: list[str] = []  # batches whose cached answers cover already-seen items
+        fresh: list[tuple[str, str]] = []  # (item key, text) not yet sent to the AI
+        skipped = 0
+        articles = self._remember_articles(feed, ai.cache_dir)
+        # When each article came out: the feed's date, else when a build first saw it (articles kept longer).
+        self._published = {a[1]: a[3] for a in articles}
+        for entry in feed.entries:
+            when = entry.get("published_parsed") or entry.get("updated_parsed")
+            if entry.get("link") and when:
+                self._published[entry["link"]] = calendar.timegm(when)
+        only = re.compile(opts["only_titles"]) if opts.get("only_titles") else None
+        needs = re.compile(opts["only_text"]) if opts.get("only_text") else None
+        note = f"Uwaga do tego źródła: {opts['ai_note']}\n\n" if opts.get("ai_note") else ""
+        unmatched = 0
+        for entry in feed.entries[: int(opts.get("max_items", 40))]:
+            if is_junk(entry.get("title") or ""):
+                skipped += 1
+                continue
+            if only and not only.search(unidecode(clean_text(entry.get("title")) or "").lower()):
+                continue
+            published = entry.get("published_parsed") or entry.get("updated_parsed")
+            if published and datetime(*published[:6], tzinfo=TZ) < cutoff:
+                continue
+            body = entry.get("summary", "")
+            if entry.get("content"):
+                body = entry.get("content")[0].get("value", body)
+            if (opts.get("fetch_full") or opts.get("format") == "html_links") and entry.get("link"):
+                try:
+                    body = html_to_text(http.get(entry.get("link"), insecure=bool(opts.get("insecure_tls"))).text,
+                                        entry.get("link"),
+                                        opts.get("article_selector"))[:6000]
+                except Exception as e:
+                    log.info("%s: full text %s failed: %s", self.cfg.id, entry.get("link"), e)
+            block = (
+                f"## [{clean_text(entry.get('title'))}]({entry.get('link')})\n"
+                f"Opublikowano: {entry.get('published', '')}\n{(clean_text(body, keep_newlines=True) or '')[:8000]}"
+            )
+            if not DATE_HINT.search(block):
+                skipped += 1
+                continue
+            if needs and not text_matches(needs, block):
+                unmatched += 1
+                continue
+            item_key = hashlib.sha256((note + block).encode()).hexdigest()[:32]
+            if item_key in index and ai.load(index[item_key]) is not None:
+                if index[item_key] not in batch_keys:
+                    batch_keys.append(index[item_key])
+            else:
+                fresh.append((item_key, block))
+
+        # Batch the new items (~15 articles per call).
+        batches: list[list[tuple[str, str]]] = [[]]
+        size = 0
+        for item in fresh:
+            if size + len(item[1]) > BATCH_CHARS and batches[-1]:
+                batches.append([])
+                size = 0
+            batches[-1].append(item)
+            size += len(item[1])
+
+        if skipped:
+            log.info("%s: %d items skipped before AI (junk title or no date)", self.cfg.id, skipped)
+        if unmatched:
+            log.info("%s: %d items skipped before AI (text does not match only_text)", self.cfg.id, unmatched)
+        items: list[dict] = []
+        for key in batch_keys:
+            items += ai.load(key) or []
+        waiting = 0
+        for batch in batches:
+            if not batch:
+                continue
+            if not ai.budget_left():
+                waiting += len(batch)  # unseen items wait for tomorrow's budget
+                continue
+            text = note + "\n\n".join(b for _, b in batch)
+            key = hashlib.sha256(("rss" + PROMPT_VERSION + self.cfg.id + text).encode()).hexdigest()
+            result = ai.extract_events(
+                text=text, source=self.cfg.name, url=self.cfg.url,
+                default_location=self.default_location_text(), key=key,
+            )
+            if ai.load(key) is not None:  # only index items whose batch really got an answer
+                for item_key, _ in batch:
+                    index[item_key] = key
+            items += result
+        if waiting:  # without this line a source short of budget looks like one with nothing on
+            log.info("%s: no AI budget, %d new items wait for the next run", self.cfg.id, waiting)
+        index_path.write_text(json.dumps(index))
+
+        seen: set[tuple] = set()
+        for item in items:
+            ident = (item.get("title"), item.get("start"))
+            if ident in seen:
+                continue
+            seen.add(ident)
+            url = self._article_url(item, articles)
+            article = url
+            url = self._own_page(item, url) or url
+            ev = self.make_event(
+                title=item.get("title"),
+                start=item.get("start"),
+                end=item.get("end"),
+                url=url,
+                image=self._pictures.get(url or ""),
+                description=item.get("description"),
+                location_name=item.get("location_name"),
+                address=item.get("address"),
+                town=item.get("town"),
+                price=item.get("price"),
+                categories=[item.get("category")] if item.get("category") else None,
+            )
+            if ev and is_report(ev, self._published.get(article or "")):
+                # An article about an event that had already happened ("zapalono świece [zdjęcia]"): only events
+                # to come are taken from news; the event itself comes from its organiser.
+                log.info("%s: %s: the article came out after the event, a report: left out", self.cfg.id, ev.title)
+                continue
+            if ev:
+                yield ev
+
+
+    def _remember_articles(self, feed, cache_dir) -> list[tuple[str, str, str, float]]:
+        """Articles (headline, link, normalised text, first seen) kept for ARTICLE_DAYS: feeds hold
+        only the newest ~30 items, but cached AI answers keep referring to older ones."""
+        path = cache_dir / f"rss-articles-{self.cfg.id}.json"
+        store: dict[str, list] = json.loads(path.read_text()) if path.exists() else {}
+        now = time.time()
+        for e in feed.entries:
+            link = e.get("link")
+            if not link:
+                continue
+            body = e.get("summary", "")
+            if e.get("content"):
+                body = e.get("content")[0].get("value", body)
+            text = norm_title(clean_text(body) or "")[:20000]
+            seen = store.get(link, [None, None, now])[2]
+            store[link] = [clean_text(e.get("title")) or "", text, seen, feed_picture(e, link), article_links(body, link)]
+        store = {k: v for k, v in store.items() if now - v[2] < ARTICLE_DAYS * 86400}
+        path.write_text(json.dumps(store, ensure_ascii=False))
+        # The item's own picture, for the events read from it. One that 3+ articles share is the site's default.
+        # Checked again here: articles gone from the feed keep the picture stored when the rules were older.
+        pics = {link: v[3] for link, v in store.items() if len(v) > 3 and v[3] and not logo_like(v[3], declared=True)}
+        uses = Counter(pics.values())
+        self._pictures = {link: p for link, p in pics.items() if uses[p] < LOGO_REPEATS}
+        self._links = {link: v[4] for link, v in store.items() if len(v) > 4 and v[4]}
+        return [(v[0], link, v[1], v[2]) for link, v in store.items()]
+
+    def _article_url(self, item: dict, articles: list[tuple[str, str, str, float]]) -> str | None:
+        """The AI sometimes answers with the feed URL or the site's front page instead of the article's (also
+        in answers already cached). Find the article: by headline, else the newest one whose text names
+        the event (weekly round-ups like "Co? Gdzie? Halo!" list many events)."""
+        url = absolutize(item.get("url"), self.cfg.url)
+        if url and url != self.cfg.url and not is_machine_url(url) and urlparse(url).path.strip("/"):
+            return url
+        want = norm_title(item.get("title") or "")
+        if not want or not articles:
+            return url
+        scored = sorted(((fuzz.token_set_ratio(want, norm_title(t)), link) for t, link, _, _ in articles), reverse=True)
+        if scored[0][0] >= 70 and not (len(scored) > 1 and scored[1][0] == scored[0][0] and scored[1][1] != scored[0][1]):
+            return scored[0][1]
+        if len(want) >= 6:
+            mentions = [(seen, link) for _, link, text, seen in articles if want in text]
+            if not mentions and len(want) >= 12:
+                mentions = [(seen, link) for _, link, text, seen in articles if fuzz.partial_ratio(want, text) >= 92]
+            stems = _stem_run(want)
+            if not mentions and stems.count(" ") >= 2:  # the title's words in other forms: three of them at least
+                mentions = [(seen, link) for _, link, text, seen in articles if f" {stems} " in f" {_stem_run(text)} "]
+            if mentions:
+                return max(mentions)[1]
+        return url
+
+    def _own_page(self, item: dict, article: str | None) -> str | None:
+        """A round-up article ("Halo tu weekend") links each event it lists to the event's own page: that page
+        (its poster, its hour) is the event's link, not the article."""
+        links = getattr(self, "_links", {}).get(article or "")
+        want = norm_title(item.get("title") or "")
+        if not links or not want:
+            return None
+        scored = sorted(((fuzz.token_set_ratio(want, norm_title(text)), href) for text, href in links), reverse=True)
+        best, href = scored[0]
+        if best < OWN_PAGE_MATCH or (len(scored) > 1 and scored[1][0] == best and scored[1][1] != href):
+            return None
+        return href
+
+
+OWN_PAGE_MATCH = 85
+
+
+def _stem_run(text: str) -> str:
+    """A normalised text's words cut to four letters: an article's "akcji listów Świętego Mikołaja" and the AI's
+    "Akcja 'Listy do Świętego Mikołaja'" are both "akcj list swie miko"."""
+    return " ".join(w[:4] for w in text.split())
+
+
+def article_links(html: str, page: str) -> list[list[str]]:
+    """[headline, url] of the links in an article's text, the portal's " | zapowiedzi wydarzeń - …" suffix
+    dropped: the pages of the events a round-up lists."""
+    if not html or "<a" not in html:
+        return []
+    out: list[list[str]] = []
+    for a in HTMLParser(html).css("a[href]"):
+        href = absolutize(a.attributes.get("href"), page)
+        text = " ".join(a.text().split()).split(" | ")[0].strip()
+        if href and href.startswith("http") and href.split("#")[0] != page and len(text) >= 8 \
+                and not is_machine_url(href) and [text, href] not in out:
+            out.append([text, href])
+    return out[:80]
+
+
+def text_matches(pattern: re.Pattern, text: str) -> bool:
+    """only_text: the pattern is written without Polish letters, in lower case ("zbiorka … tarnow")."""
+    return bool(pattern.search(unidecode(text).lower()))
+
+
+def _html_links_feed(pages: list[tuple[str, str]], follow: str):
+    """News pages with no feed (format: html_links; `url` and its `pages`, as (address, html)) → feed entries:
+    each link matching `follow`, with its headline. The text is read from the article itself (fetch_full)."""
+    from types import SimpleNamespace
+
+    pattern = re.compile(follow)
+    entries: dict[str, dict] = {}
+    for base, html in pages:
+        for a in HTMLParser(html).css("a[href]"):
+            href = absolutize(a.attributes.get("href"), base)
+            if not href or not pattern.search(href):
+                continue
+            title = " ".join(a.text().split())
+            if href not in entries or (title and not entries[href]["title"]):  # a picture link has no headline
+                entries[href] = {"title": title, "link": href, "summary": ""}
+    return SimpleNamespace(entries=list(entries.values()))
+
+
+def _wp_json_feed(posts: list[dict]):
+    """WordPress REST posts → the subset of feedparser's shape this adapter reads."""
+    from types import SimpleNamespace
+    import time as _time
+
+    entries = []
+    for p in posts:
+        try:
+            ts = _time.strptime(p.get("date_gmt") or p.get("date"), "%Y-%m-%dT%H:%M:%S")
+        except (TypeError, ValueError):
+            ts = None
+        entries.append({
+            "title": (p.get("title") or {}).get("rendered"),
+            "link": p.get("link"),
+            "summary": (p.get("excerpt") or {}).get("rendered", ""),
+            "content": [{"value": (p.get("content") or {}).get("rendered", "")[:8000]}],
+            "published": p.get("date"),
+            "published_parsed": ts,
+        })
+    return SimpleNamespace(entries=entries)
+

@@ -1,0 +1,569 @@
+"""Merge the same real-world event reported by several sources into one, keeping every link.
+
+Two events are the same when they are on the same local day, their titles are near-identical
+(fuzzy), their start times are within an hour (if both have one) and they are not in clearly
+different places. Clusters are formed with union-find so A~B and B~C merge all three.
+
+Multi-day and all-day events get a second pass: sources often disagree on the first day
+("Festiwal Czekolady" 27-29.11 on it.tarnow, "CzekoFest" "this weekend" on the city's news),
+so overlapping ranges in the same place from different sources merge when their titles share a
+distinctive word and are reasonably similar.
+
+A secondhand source (option secondhand) retells other people's announcements: next to any
+other source it is never the main one, its title, text and gallery are not used, and its place, price, picture,
+time and date only fill what the others leave out. Its text still goes to the AI (Event.source_texts).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+from collections import defaultdict
+from collections.abc import Set
+from dataclasses import replace
+from datetime import timedelta
+
+from rapidfuzz import fuzz
+from unidecode import unidecode
+
+from .categorize import exclusive
+from .geo import KNOWN_TOWNS, clean_address, haversine_km, norm_town
+from .models import TZ, Event, SourceRef
+from .pictures import same_picture
+
+log = logging.getLogger(__name__)
+
+TITLE_THRESHOLD = 85
+TIME_TOLERANCE_MIN = 60
+SCREENING_TOLERANCE_MIN = 5
+PLACE_TOLERANCE_KM = 2.0
+
+# Words that carry no identity: "Koncert: X" and "X" are the same event.
+NOISE = re.compile(
+    r"\b(koncert|spektakl|wystawa|seans|film|premiera|bilety|wydarzenie|zaproszenie|zapraszamy|"
+    r"na|w|we|i|oraz|z|ze|do|dla|o|the|tarnow|tarnowie|\d{4})\b"
+)
+
+
+def norm_title(title: str) -> str:
+    t = unidecode(title).lower()
+    t = re.sub(r"[^\w\s]", " ", t)
+    t = NOISE.sub(" ", t)
+    return " ".join(t.split())
+
+
+def norm_url(url: str) -> str:
+    u = re.sub(r"^https?://(www\.|m\.)?", "", url.strip().lower())
+    u = re.sub(r"[?#].*$", "", u)
+    return u.rstrip("/")
+
+
+OCCURRENCE_DATE = re.compile(r"/\d{4}-\d{2}-\d{2}(?=/|$)")
+
+
+def link_key(url: str) -> str:
+    """One key per page people open: a Facebook event's /events/<place>/<name>/<id>/ (it.tarnow's links) and
+    /events/<id>/ are the same event."""
+    m = FB_EVENT.search(url)
+    return f"facebook.com/events/{m.group(1)}" if m else norm_url(url)
+
+
+def titles_match(a: str, b: str, inflected: bool = True) -> bool:
+    na, nb = norm_title(a), norm_title(b)
+    if not na or not nb:
+        return fuzz.ratio(unidecode(a).lower(), unidecode(b).lower()) >= 95
+    if min(len(na.split()), len(nb.split())) == 1:
+        # token_set_ratio says a one-word title matches anything containing that word.
+        return fuzz.ratio(na, nb) >= 90 or (na in nb.split() and len(na) >= 6) or (nb in na.split() and len(nb) >= 6)
+    if not inflected:
+        # One source's two entries told apart by a short word each has and the other not: a driving school's
+        # "Kurs kategoria D" and "Kurs kategoria C i C+E" (one hour, one place), "Kurs tańca I stopień" and
+        # "II stopień", "grupa 1" and "grupa 2". Copies of one entry differ by whole words, if at all.
+        ta, tb = set(na.split()), set(nb.split())
+        if any(len(w) <= 3 for w in ta - tb) and any(len(w) <= 3 for w in tb - ta):
+            return False
+    if fuzz.token_set_ratio(na, nb) >= TITLE_THRESHOLD:
+        return True
+    if not inflected:
+        return False
+    # Polish inflection defeats fuzzy matching: "Dyskusyjny Klub Sportowy" and "Spotkanie Dyskusyjnego
+    # Klubu Sportowego" are one event. Same distinctive stems (at least two) on one side → same title.
+    sa, sb = _stems(a), _stems(b)
+    return min(len(sa), len(sb)) >= 2 and (sa <= sb or sb <= sa)
+
+
+FB_EVENT = re.compile(r"facebook\.com/events/(?:[^/\s\"']+/)*?(\d{6,})")
+
+
+def fb_events(e: Event) -> set[str]:
+    """Facebook event ids among the event's links: one id is one real-world event."""
+    return {i for r in e.all_sources() for i in FB_EVENT.findall(r.url)}
+
+
+BRANCH = re.compile(r"(?i)\bfili[ai]\s+(?:nr\.?\s*)?(\d+)")
+
+
+def branches(e: Event) -> set[str]:
+    """Library branch numbers the event's place names ("Filia nr 12 „Klikowska”")."""
+    return set(BRANCH.findall(" ".join(x for x in (e.location_name, e.address) if x)))
+
+
+def same_event(a: Event, b: Event) -> bool:
+    if a.day != b.day:
+        return False
+    # Two library branches are two places: the knitting club at Filia nr 12 (15:00) is not the literary club's
+    # Hillar evening at Filia nr 13 (16:00), whatever the loose titles ("Spotkanie Klubu") say. 10.12.2026.
+    ba, bb = branches(a), branches(b)
+    if ba and bb and not ba & bb:
+        return False
+    # it.tarnow links the organiser's Facebook event and the Facebook source reads it: whatever the
+    # two titles say ("Oczami i sercem - wernisaż…" / "Wernisaż: Oczami i sercem. Dwa spojrzenia…").
+    if fb_events(a) & fb_events(b):
+        return True
+    if same_slot(a, b):
+        return True
+    # One source lists an event twice only as copies (mok-brzesko's event page and its news post): the same
+    # title at the same time. Otherwise two of its entries are two events: biblioteka's "Spotkanie Klubu"
+    # (Filia nr 12, 15:00) and "Spotkanie Klubu „13”" (Filia nr 13, 16:00), or "Szkolenie RODO dla
+    # bibliotekarzy" and "Szkolenie dla bibliotek powiatu", whose stems are a subset of one another.
+    same_source = bool({r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()})
+    # Same URL alone proves nothing: AI-extracted events all point at their listing page.
+    if not titles_match(a.title, b.title, inflected=not same_source):
+        return False
+    if not a.in_main and not b.in_main:
+        # Cinema screenings: one per showtime, so a film's 10:00 and 10:45 shows stay apart. Only the
+        # same screening reported by two sources (Filmweb and Bilety24) merges.
+        if same_source:
+            return False
+        if abs((a.start - b.start).total_seconds()) > SCREENING_TOLERANCE_MIN * 60:
+            return False
+    elif not a.all_day and not b.all_day:
+        limit = SLOT_TOLERANCE_MIN if same_source else TIME_TOLERANCE_MIN
+        if abs((a.start - b.start).total_seconds()) > limit * 60:
+            return False
+    if a.in_main != b.in_main and not proven_same_venue(a, b):
+        # A screening and a show of the same name at the same hour: Multikino's cartoon "Ebenezer Scrooge.
+        # Opowieść wigilijna" and Teatr Solskiego's play, which a ticket shop pinned to the town centre.
+        return False
+    return same_place(a, b)
+
+
+SCREENING_VENUE_KM = 0.5
+
+
+def proven_same_venue(a: Event, b: Event) -> bool:
+    """One building, shown by the written venue or by two real pins (not a town's centre) close together."""
+    if same_venue_text(a, b):
+        return True
+    if None in (a.lat, a.lon, b.lat, b.lon) or _at_town_centre(a.lat, a.lon) or _at_town_centre(b.lat, b.lon):
+        return False
+    return haversine_km(a.lat, a.lon, b.lat, b.lon) <= SCREENING_VENUE_KM
+
+
+def same_place(a: Event, b: Event) -> bool:
+    if None not in (a.lat, a.lon, b.lat, b.lon):
+        if haversine_km(a.lat, a.lon, b.lat, b.lon) > PLACE_TOLERANCE_KM:
+            # Coordinates may be just the town centre; only trust them if the towns differ too, or if
+            # neither is a town centre (two malls in Tarnów, 4 km apart, are two places).
+            ta, tb = norm_town(a.town), norm_town(b.town)
+            if ta and tb and ta != tb:
+                return False
+            if not (ta and tb):
+                return False
+            if not _at_town_centre(a.lat, a.lon) and not _at_town_centre(b.lat, b.lon):
+                return False
+    else:
+        ta, tb = norm_town(a.town), norm_town(b.town)
+        if ta and tb and ta != tb:
+            return False
+    return True
+
+
+# ---- one venue, one start time, differently worded titles
+# "ANDRZEJKI W RYTMIE HITÓW" and "Wielkie Andrzejki w Tarnowie", both at Arena Jaskółka at 19:00, are one
+# event: a venue rarely runs two shows at once, so a shared distinctive word is enough.
+SLOT_TOLERANCE_MIN = 15
+SLOT_PLACE_KM = 0.15
+TOWN_CENTRE_KM = 0.05
+
+
+def _at_town_centre(lat: float, lon: float) -> bool:
+    # Geocoding falls back to the town centre, which says nothing about the venue.
+    return any(haversine_km(lat, lon, *c) <= TOWN_CENTRE_KM for c in KNOWN_TOWNS.values())
+
+
+def _venue_key(text: str | None) -> str:
+    if not text:
+        return ""
+    t = unidecode(clean_address(text)).lower()
+    return " ".join(re.sub(r"[^\w\s]", " ", t).split())
+
+
+def same_venue_text(a: Event, b: Event) -> bool:
+    """The venue proven by its written address or name, when geocoding gave up on it.
+    "ul. Dabrowskiego 7" and "ul. Dąbrowskiego 7" match; a bare town name proves nothing."""
+    ta, tb = norm_town(a.town), norm_town(b.town)
+    if ta and tb and ta != tb:
+        return False
+    for f in ("address", "location_name"):
+        ka, kb = _venue_key(getattr(a, f)), _venue_key(getattr(b, f))
+        if ka and ka == kb and len(ka) >= 5 and norm_town(ka) not in KNOWN_TOWNS:
+            return True
+    return False
+
+
+def same_slot(a: Event, b: Event) -> bool:
+    if a.all_day or b.all_day or not (a.in_main and b.in_main):
+        return False  # cinemas run several screenings at once, in different halls
+    gap = abs((a.start - b.start).total_seconds())
+    if gap > TIME_TOLERANCE_MIN * 60:
+        return False
+    if None in (a.lat, a.lon, b.lat, b.lon) or _at_town_centre(a.lat, a.lon) or _at_town_centre(b.lat, b.lon):
+        if not same_venue_text(a, b):
+            return False
+    elif haversine_km(a.lat, a.lon, b.lat, b.lon) > SLOT_PLACE_KM and not same_venue_text(a, b):
+        return False  # two geocodes of one written address can lie streets apart
+    if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
+        return False  # one source never lists the same event twice
+    shared = _stems(a.title) & _stems(b.title)
+    if gap <= SLOT_TOLERANCE_MIN * 60:
+        # At the same minute a short word counts too: "Piotr Góryjowski „All that jazz”" and "„All that jazz” –
+        # niezwykłe oblicze jazzu na wystawie fotografii" share only "jazz".
+        if shared or _short_words(a.title) & _short_words(b.title):
+            return True
+        # One names the comedian, the other the programme ("Kucharz Maciej" / "Kuchnia Polska", "Stand-up: Darek
+        # Gadowski" / "CICHA WODA"): each description names the other's title.
+        return len(_named_in_description(a, b) | _named_in_description(b, a)) >= 2
+    # Sources disagree on the start (doors at 19:00, the bands at 19:30): within the hour, two shared
+    # distinctive words ("SICK SAINTS + HYPNOSAUR" / "SICK SAINTS Hypnosaur TENETband") make it one event.
+    return len(shared) >= 2
+
+
+# Words of a show's title that say what kind of show, not which one.
+SLOT_GENERIC = {"progra", "stand", "koncer", "spekta", "kabare", "premie", "testy", "wystep", "muzycz", "teatra"}
+
+
+def _named_in_description(a: Event, b: Event) -> set[str]:
+    """a's distinctive title words that b's description mentions."""
+    return (_stems(a.title) - SLOT_GENERIC) & _stems(b.description or "")
+
+
+# Four-letter words that say nothing about which event it is.
+SHORT_NOISE = {
+    "that", "this", "with", "from", "your", "what", "live", "show", "przy", "jest", "jako", "albo",
+    "dnia", "roku", "nowy", "nowa", "nowe", "czas", "nasz", "wasz", "jego", "jaki", "jaka",
+}
+
+
+def _short_words(title: str) -> set[str]:
+    return {w for w in norm_title(title).split() if len(w) == 4 and w not in SHORT_NOISE and not w.isdigit()}
+
+
+# ---- multi-day / all-day events whose sources disagree on the dates
+SPAN_TITLE_MIN = 55
+SPAN_SAME_SOURCE_MIN = 95
+SPAN_GENERIC = {
+    "festiwal", "festiwalu", "swieto", "swieta", "swiateczny", "swiateczne", "jarmark", "jarmarku", "rynku", "rynek",
+    "czyli", "edycja", "edycji", "miasta", "miejski", "miejskie", "gminy", "gminny", "gminne", "dzien", "dni", "dzieci",
+    "rodzinny", "rodzinna", "wielki", "wielka", "zimowy", "zimowa", "letni", "letnia", "wystawy", "wystawie",
+    "konkurs", "konkursu", "warsztaty", "spotkanie", "impreza", "plener", "otwarcie", "wernisaz", "kultury", "centrum",
+    "galeria", "muzeum", "weekend", "stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia",
+    "wrzesnia", "pazdziernika", "listopada", "listopad", "grudnia", "grudzien",
+}
+
+
+def _stems(title: str) -> set[str]:
+    return {w[:6] for w in norm_title(title).split() if len(w) >= 5 and w not in SPAN_GENERIC and not w.startswith("tarnow")}
+
+
+# Days every venue celebrates: on one date "Mikołajki" in two titles is two shops' offers, not one event.
+SEASONAL_STEMS = {"mikola", "andrze", "sylwes", "wigili", "walent", "hallow", "karnaw", "ostatk"}
+
+# The town's name and its adjective ("Gorlice", "Gorlicki", "w Brzesku", "Dębickie"): the place, not the event.
+# A word's first letters, as many as the name and its inflections share. Tarnów has its own rule in _stems;
+# Zabawa is also the word for "fun".
+_TOWN_PREFIXES = {
+    w[:6] if len(w) >= 7 else w[:5]
+    for w in {n.replace("-", " ").split()[0] for n in KNOWN_TOWNS} - {"tarnow", "zabawa"} if len(w) >= 5
+}
+
+
+def _town_stem(stem: str) -> bool:
+    return stem.startswith(tuple(_TOWN_PREFIXES))
+
+
+def _first_last(e: Event) -> tuple:
+    first = e.start.astimezone(TZ).date()
+    return first, max(first, (e.end or e.start).astimezone(TZ).date())
+
+
+def is_span(e: Event) -> bool:
+    first, last = _first_last(e)
+    return e.all_day or last > first
+
+
+def same_span(a: Event, b: Event) -> bool:
+    (af, al), (bf, bl) = _first_last(a), _first_last(b)
+    if fb_events(a) & fb_events(b) and not (af > bl or bf > al):
+        return True
+    if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
+        # A daily "what's on" column (halogorlice's "Co gdzie Halo") repeats an ongoing exhibition in
+        # every issue, each time starting it on the issue's date. One source otherwise lists different
+        # events, so only a near-identical title on overlapping or adjacent days counts as the same.
+        if af > bl + timedelta(days=1) or bf > al + timedelta(days=1) or not same_place(a, b):
+            return False
+        return fuzz.token_set_ratio(norm_title(a.title), norm_title(b.title)) >= SPAN_SAME_SOURCE_MIN
+    if af > bl or bf > al or not same_place(a, b):
+        return False
+    sa, sb = _stems(a.title), _stems(b.title)
+    shared = (sa & sb) - SEASONAL_STEMS
+    if not shared:
+        return False
+    if all(_town_stem(s) for s in shared) and not all(_town_stem(s) for s in (sa | sb) - SEASONAL_STEMS):
+        # Only the town in common: maratonypolskie's "XXXV Gorlicki Bieg Sylwestrowy" (31.12) is not halogorlice's
+        # "XV Gorlicki Wielobój Sportowy" (3.02–31.12). Titles that are nothing but the town ("Dni Gorlic") still count.
+        return False
+    return fuzz.token_set_ratio(norm_title(a.title), norm_title(b.title)) >= SPAN_TITLE_MIN
+
+
+def _rank(e: Event, secondhand: Set[str]) -> tuple:
+    """Merge order, best first: a secondhand source after every other, then priority, then richness."""
+    return (e.source.source_id not in secondhand, e.priority, _richness(e))
+
+
+def merge_spans(events: list[Event], secondhand: Set[str] = frozenset()) -> list[Event]:
+    spans = [e for e in events if is_span(e)]
+    parent = list(range(len(spans)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(len(spans)):
+        for j in range(i + 1, len(spans)):
+            if find(i) != find(j) and same_span(spans[i], spans[j]):
+                parent[find(j)] = find(i)
+    clusters: dict[int, list[Event]] = defaultdict(list)
+    for i, e in enumerate(spans):
+        clusters[find(i)].append(e)
+    gone: set[int] = set()
+    for members in clusters.values():
+        if len(members) < 2:
+            continue
+        first = min(_first_last(m)[0] for m in members)
+        last = max(_first_last(m)[1] for m in members)
+        all_day = all(m.all_day for m in members)
+        log.info("merged multi-day: %s", " + ".join(f"{m.title[:40]!r} ({m.source.source_id})" for m in members))
+        merged = merge(members, secondhand)  # primary keeps its UID, gains the others' links and details
+        if all_day:  # the sources disagree on the dates: the event covers all of them
+            merged.all_day = True
+            merged.start = merged.start.astimezone(TZ).replace(year=first.year, month=first.month, day=first.day,
+                                                               hour=0, minute=0, second=0, microsecond=0)
+            merged.end = merged.start.replace(year=last.year, month=last.month, day=last.day) if last > first else None
+        gone.update(id(m) for m in members if m is not merged)
+    return [e for e in events if id(e) not in gone]
+
+
+def _richness(e: Event) -> int:
+    return sum(
+        bool(x)
+        for x in (e.description, e.location_name, e.address, e.lat, e.image, e.price, e.end, not e.all_day)
+    )
+
+
+# Events the owner adds through the private form (sources/private_sheet.py): their text is the owner's
+# own and is never swapped for another source's longer one. Filling fields they lack still happens.
+OWN_PRIORITY = 100
+
+
+# Words of a title that say only what kind of event it is: "Spotkanie Klubu „13”" (the library's own title for its
+# literary club's Hillar evening) gives way to another source's "Spotkanie o Małgorzacie Hillar" (10.12.2026).
+LOOSE_WORDS = {"spotka", "klub", "klubu", "zajeci", "warszt", "wyklad", "koncer", "spekta", "wystaw", "kurs",
+               "turnie", "seans", "prelek", "imprez", "wydarz"}
+
+
+def _words(title: str) -> list[str]:
+    return [w[:6] for w in norm_title(title).split() if len(w) >= 4]
+
+
+def fuller_title(primary: Event, cluster: list[Event], secondhand: Set[str] = frozenset()) -> str:
+    """The primary's title, or, when it names only the kind of event, the shortest title of the others that says
+    what it is about (not a secondhand source's)."""
+    if not set(_words(primary.title)) <= LOOSE_WORDS:
+        return primary.title
+    better = [e.title for e in cluster if e is not primary and set(_words(e.title)) - LOOSE_WORDS
+              and e.source.source_id not in secondhand
+              and len(e.title) <= 90]
+    return min(better, key=len) if better else primary.title
+
+
+def merge(cluster: list[Event], secondhand: Set[str] = frozenset()) -> Event:
+    cluster = sorted(cluster, key=lambda e: _rank(e, secondhand), reverse=True)
+    primary = cluster[0]
+    primary.title = fuller_title(primary, cluster, secondhand)
+    # Every source's own text, read before the loop below swaps the primary's description for a longer one.
+    texts: list[tuple[str, str, str]] = []
+    for e in cluster:
+        own = [(e.source.source_id, e.source.source_name, e.description)] if e.description else []
+        for sid, name, text in e.source_texts or own:
+            if text.strip() and all(text != t for _, _, t in texts):
+                texts.append((sid, name, text))
+    primary.source_texts = texts
+    for other in cluster[1:]:
+        # A secondhand source's text is never shown as it is: the AI writes from it (describe.py).
+        retold = other.source.source_id in secondhand and primary.source.source_id not in secondhand
+        for f in ("description", "location_name", "address", "town", "lat", "lon", "image", "listing_image",
+                  "price", "tickets", "end"):
+            if f == "description" and retold:
+                continue
+            if getattr(primary, f) in (None, "") and getattr(other, f) not in (None, ""):
+                setattr(primary, f, getattr(other, f))
+        if primary.all_day and not other.all_day:
+            # Keep the primary's identity but adopt a real start time from a richer source.
+            primary.start, primary.all_day = other.start, False
+        if (other.description and primary.description and len(other.description) > 2 * len(primary.description)
+                and primary.priority < OWN_PRIORITY and not retold):
+            primary.description = other.description
+        for c in other.categories:
+            if c not in primary.categories and c != "inne":
+                primary.categories.append(c)
+        for img in [] if retold else other.images:
+            if not any(same_picture(img, i) for i in primary.images):
+                primary.images.append(img)
+    if len(primary.categories) > 1 and "inne" in primary.categories:
+        primary.categories.remove("inne")
+    primary.categories = exclusive(primary.categories)  # a trip reported by a source that called it sport stays a trip
+    refs: list[SourceRef] = []
+    seen: set[str] = set()
+    occurrences: set[tuple[str, str]] = set()
+    for e in cluster:
+        for r in e.all_sources():
+            k = link_key(r.url)
+            # One source's day-by-day pages of one event ("…/kupuj-lokalnie-na-swieta/2026-12-12/" and
+            # "…/2026-12-13/" on it.tarnow) are one link: the first day's stays.
+            occ = (r.source_id, OCCURRENCE_DATE.sub("", k))
+            if k not in seen and occ in occurrences:
+                continue
+            occurrences.add(occ)
+            if k not in seen:
+                seen.add(k)
+                refs.append(r)
+                continue
+            i = next(i for i, x in enumerate(refs) if link_key(x.url) == k)
+            if len(r.url) < len(refs[i].url):
+                # The same Facebook event linked twice: the short /events/<id>/ stays.
+                refs[i] = replace(refs[i], url=r.url)
+            if r.page and not refs[i].page:
+                # The same Facebook event from the event search and from its Page's list: the one that knows the
+                # Page gives it (its picture, fbpages.py), whichever came first.
+                refs[i] = replace(refs[i], page=r.page)
+    primary.sources = refs
+    primary.in_main = any(e.in_main for e in cluster)
+    primary.cancelled = primary.cancelled or any(e.cancelled and e.priority >= primary.priority for e in cluster)
+    return primary
+
+
+def member_key(e: Event) -> str:
+    raw = f"{e.source.source_id}|{norm_url(e.source.url)}|{e.day.isoformat()}|{norm_title(e.title)}"
+    if not e.in_main:
+        raw += f"|{e.start.astimezone(TZ):%H:%M}"  # a film's screenings on one day share title, page and day
+    return hashlib.sha1(raw.encode()).hexdigest()
+
+
+SAME_PAGE_DAYS = 7
+
+
+def merge_same_page(events: list[Event], secondhand: Set[str] = frozenset()) -> list[Event]:
+    """Events from different sources whose own link is one event page are one event, even when their days
+    differ: a weekly round-up ("Halo tu weekend") files the GKPS match under "Sobota (6 grudnia)", the event's
+    own page (which the round-up links and the portal's event feed reads) says 5.12, 18:00. The higher
+    priority keeps its date. A page one source gives to several events is a listing or an article, not an
+    event's page, and is left alone."""
+    per_source: dict[tuple[str, str], int] = defaultdict(int)
+    by_page: dict[str, list[Event]] = defaultdict(list)
+    for e in events:
+        if e.in_main:
+            k = link_key(e.source.url)
+            per_source[(k, e.source.source_id)] += 1
+            by_page[k].append(e)
+    gone: set[int] = set()
+    for k, group in by_page.items():
+        group = [e for e in group if per_source[(k, e.source.source_id)] == 1]
+        if len({e.source.source_id for e in group}) < 2:
+            continue
+        group.sort(key=lambda e: _rank(e, secondhand), reverse=True)
+        head = group[0]
+        members = [head] + [e for e in group[1:] if titles_match(head.title, e.title)
+                            and abs((e.start - head.start).days) <= SAME_PAGE_DAYS]
+        if len(members) < 2:
+            continue
+        log.info("merged by event page: %s", " + ".join(f"{m.title[:40]!r} ({m.source.source_id})" for m in members))
+        merge(members, secondhand)
+        gone.update(id(m) for m in members[1:])
+    return [e for e in events if id(e) not in gone]
+
+
+def _two_showings(xs: list[Event], ys: list[Event]) -> bool:
+    """Would joining these clusters put two of one source's entries at different times in one event? kupbilecik
+    sells "Kłam, kręć i klękaj" on 23.01 at 15:30 and at 18:30: two shows, even though an allevents entry with
+    only the date matches both."""
+    return any(
+        x.source.source_id == y.source.source_id and not x.all_day and not y.all_day
+        and abs((x.start - y.start).total_seconds()) > SLOT_TOLERANCE_MIN * 60
+        for x in xs for y in ys
+    )
+
+
+def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[str] = frozenset()) -> list[Event]:
+    """Returns merged events with stable UIDs. `uid_state` (member key → uid) is updated in place. secondhand: ids
+    of sources that retell others' announcements (sources.yaml: secondhand), last in every merge."""
+    events = merge_same_page(events, secondhand)
+    by_day: dict = defaultdict(list)
+    for e in events:
+        by_day[e.day].append(e)
+
+    out: list[Event] = []
+    for day_events in by_day.values():
+        parent = list(range(len(day_events)))
+        members_of: dict[int, list[Event]] = {i: [e] for i, e in enumerate(day_events)}
+
+        def find(i: int) -> int:
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        # Timed pairs first, so an entry without a time joins a cluster that is already formed and cannot bridge two.
+        pairs = [(i, j) for i in range(len(day_events)) for j in range(i + 1, len(day_events))]
+        pairs.sort(key=lambda p: day_events[p[0]].all_day or day_events[p[1]].all_day)
+        for i, j in pairs:
+            ri, rj = find(i), find(j)
+            if ri != rj and not _two_showings(members_of[ri], members_of[rj]) and same_event(day_events[i], day_events[j]):
+                parent[rj] = ri
+                members_of[ri] += members_of.pop(rj)
+
+        clusters: dict[int, list[Event]] = defaultdict(list)
+        for i, e in enumerate(day_events):
+            clusters[find(i)].append(e)
+
+        for members in clusters.values():
+            keys = sorted(member_key(m) for m in members)
+            merged = merge(members, secondhand)
+            # Reuse a UID any member had before, so calendar apps update instead of duplicating.
+            uid = next((uid_state[k] for k in keys if k in uid_state), None) or f"{keys[0][:24]}@tarnow-wydarzenia"
+            for k in keys:
+                uid_state[k] = uid
+            merged.uid = uid
+            out.append(merged)
+
+    out = merge_spans(out, secondhand)
+    # Two clusters can claim the same old UID after a split; keep UIDs unique.
+    seen: set[str] = set()
+    for e in sorted(out, key=lambda e: (-e.priority, e.start)):
+        if e.uid in seen:
+            e.uid = hashlib.sha1((e.uid + e.title).encode()).hexdigest()[:24] + "@tarnow-wydarzenia"
+        seen.add(e.uid)
+    return sorted(out, key=lambda e: (e.start, e.title))

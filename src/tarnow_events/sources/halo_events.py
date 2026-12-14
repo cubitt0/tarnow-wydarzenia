@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import logging
+import re
+
+import feedparser
+from selectolax.lexbor import LexborHTMLParser as HTMLParser
+
+from .. import http
+from ..categorize import detect
+from .base import Source, clean_text
+
+log = logging.getLogger(__name__)
+
+# "Rozpoczęcie: 05.12.2026 18:00", "Zakończenie: 20.12.2026 22:00"; a date alone is an all-day event.
+_WHEN = re.compile(r"(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2}))?")
+_LABEL = re.compile(r"^(gdzie|kiedy|godz(?:ina)?\.?)\s*(?::\s*(.*)|$)", re.I)
+
+
+class HaloEventsSource(Source):
+    """An event portal's own event feed whose items are event pages with structured fields: halogorlice.info
+    (`url`: /rss/events/pl). The feed carries the title, link and poster; each page gives the start (and end)
+    in its sidebar ("Rozpoczęcie: 05.12.2026 18:00"), the town (.event-city), and in its text the place
+    ("gdzie: hala sportowa OSiR w Gorlicach"). No AI needed.
+
+    The portal's round-ups ("Halo tu weekend") list the same events with links to these pages (rss.py takes
+    those links), so both end up as one event on the page's date (dedup.merge_same_page).
+    Options: max_items (default 40).
+    """
+
+    type = "halo_events"
+
+    def fetch(self):
+        feed = feedparser.parse(http.get(self.cfg.url).content)
+        for entry in feed.entries[: int(self.cfg.options.get("max_items", 40))]:
+            link = entry.get("link")
+            if not link:
+                continue
+            try:
+                html = http.get(link, retries=1).text
+            except Exception as e:
+                log.info("%s: cannot read %s: %s", self.cfg.id, link, e)
+                continue
+            ev = self.parse(html, link, entry)
+            if ev:
+                yield ev
+
+    def parse(self, html: str, link: str, entry: dict | None = None):
+        entry = entry or {}
+        tree = HTMLParser(html)
+
+        def text(sel: str) -> str:
+            node = tree.css_first(sel)
+            return " ".join(node.text(separator=" ").split()) if node else ""
+
+        start, start_all_day = _when(text(".event-date-start"))
+        if start is None:
+            return None
+        end, _ = _when(text(".event-date-end"))
+        title = (entry.get("title") or text(".event-title") or text("h1")).split(" | ")[0]
+        town = (text(".event-city") or "").split(",")[0].strip()
+        address = (text(".event-address") or "").split(",")[0].strip()
+        if address == town:
+            address = ""
+        place, description = _place_and_text(tree.css_first(".event-content"), title)
+        og = tree.css_first('meta[property="og:image"]')
+        category = text(".event-categories")
+        return self.make_event(
+            title=title,
+            start=start,
+            end=end,
+            all_day=start_all_day,
+            url=link,
+            description=description or entry.get("summary"),
+            location_name=place,
+            address=address or None,
+            town=town or None,
+            image=og.attributes.get("content") if og else None,
+            categories=detect(f"{category} {title}")[:2] or None,
+        )
+
+
+def _when(text: str):
+    m = _WHEN.search(text or "")
+    if not m:
+        return None, False
+    d, mo, y, h, mi = m.groups()
+    if h is None:
+        return f"{y}-{int(mo):02d}-{int(d):02d}", True
+    return f"{y}-{int(mo):02d}-{int(d):02d}T{int(h):02d}:{mi}:00", False
+
+
+def _place_and_text(node, title: str) -> tuple[str | None, str | None]:
+    """The page's text: its paragraphs without the closing "gdzie / kiedy / godz" box, and the place it names."""
+    if node is None:
+        return None, None
+    raw = re.sub(r"(?i)<br\s*/?>", "\n", node.html or "")
+    raw = re.sub(r"(?i)</(p|div|li|h[1-6])>", "\n", raw)
+    lines = [ln for ln in (clean_text(x) for x in (clean_text(raw, keep_newlines=True) or "").split("\n")) if ln]
+    place = None
+    keep: list[str] = []
+    i = 0
+    while i < len(lines):
+        m = _LABEL.match(lines[i])
+        if m:
+            value = (m.group(2) or "").strip()
+            if not value and i + 1 < len(lines) and not _LABEL.match(lines[i + 1]):
+                i += 1
+                value = lines[i]
+            if m.group(1).lower() == "gdzie" and value:
+                place = value
+        elif lines[i].strip(" .") != title.strip(" ."):
+            keep.append(lines[i])
+        i += 1
+    return place, "\n\n".join(keep) or None
