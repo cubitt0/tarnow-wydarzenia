@@ -13,6 +13,8 @@ from .jsonld import JsonLdSource, extract_jsonld_events
 
 log = logging.getLogger(__name__)
 
+PRICE_PAGE_CHARS = 6000  # an offer page's text (its price cards: ~2500)
+
 
 class HtmlAiSource(Source):
     """Any HTML page listing events: text is extracted and Gemini turns it into events.
@@ -32,6 +34,9 @@ class HtmlAiSource(Source):
       refresh_hours: minimum time between AI reads of a changed page (default 20; media 72)
       insecure_tls: true for sites with a broken certificate chain (public pages only)
       ai_note: extra instructions sent to the AI with this source's text only (as in rss.py)
+      price_pages: pages with the organiser's price list (a URL, or {url, selector}), when the page of dates
+        gives none (a driving school's next courses on its front page, the fees on its offer page): their text
+        goes to the AI with each page, for the events' price only
     """
 
     type = "html_ai"
@@ -40,6 +45,7 @@ class HtmlAiSource(Source):
         ai = gemini(self.settings)
         opts = self.cfg.options
         refresh = float(opts.get("refresh_hours", 20)) * 3600
+        prices = self._price_text()
         for page in [self.cfg.url, *opts.get("pages", [])]:
             html = http.get(page, insecure=bool(opts.get("insecure_tls"))).text
             if not opts.get("ignore_jsonld") and extract_jsonld_events(html):
@@ -50,6 +56,8 @@ class HtmlAiSource(Source):
             if len(text) < 80:
                 log.info("%s: page %s has almost no text (JS-rendered?)", self.cfg.id, page)
                 continue
+            if prices:
+                text = f"{prices}\n\n{text}"
             if opts.get("ai_note"):
                 text = f"Uwaga do tego źródła: {opts['ai_note']}\n\n{text}"
 
@@ -103,3 +111,21 @@ class HtmlAiSource(Source):
                 if ev:
                     ev.listing_image = listing_picture(item.get("title"), posters)
                     yield ev
+
+    def _price_text(self) -> str:
+        """The price lists of `price_pages`, as one block for the AI; a page not read is left out (the events
+        come without a price rather than not at all)."""
+        parts = []
+        for spec in self.cfg.options.get("price_pages") or []:
+            spec = {"url": spec} if isinstance(spec, str) else spec
+            try:
+                html = http.get(spec["url"], insecure=bool(self.cfg.options.get("insecure_tls"))).text
+            except Exception as e:
+                log.info("%s: price page %s not read: %s", self.cfg.id, spec["url"], e)
+                continue
+            if text := html_to_text(html, spec["url"], spec.get("selector"))[:PRICE_PAGE_CHARS].strip():
+                parts.append(text)
+        if not parts:
+            return ""
+        return ("Cennik organizatora (tylko do pola price wydarzeń z tekstu niżej; to nie są wydarzenia):\n"
+                + "\n\n".join(parts) + "\n\nKoniec cennika. Tekst z wydarzeniami:")
