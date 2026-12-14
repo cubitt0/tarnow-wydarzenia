@@ -150,3 +150,18 @@ def test_a_short_title_inside_the_other_at_the_same_venue_and_minute():
     # An hour apart it is two shows.
     later = ev('Spektakl "Żar"', at.replace(hour=20), "kupbilecik", *csm, venue="csm")
     assert len(deduplicate([later, ev("Spektakl „Żar” - Teatr Polonia", at, "csm-moscice", *csm, venue="csm")], {})) == 2
+
+
+def test_a_timetable_in_the_pages_full_text_gives_the_days_hour():
+    from tarnow_events.timeinfer import apply_time, eligible, weekday_time
+    e = Event(title="PILATES", start=datetime(2027, 1, 6, tzinfo=TZ), all_day=True, description=PILATES,
+              source=SourceRef("aida", "AIDA", "https://taniec-aida.pl/kursy/pilates/"))
+    assert eligible(e) and (w := weekday_time(e.description, e.start.weekday())) == "20:00-21:00"
+    apply_time(e, w)
+    assert not e.all_day and (e.start.hour, e.end.hour) == (20, 21)
+
+
+def test_prices_have_two_decimal_digits_or_none():
+    from tarnow_events.prices import _money, price_parts
+    assert [_money(x) for x in (40, 1537.5, 106.2, 12.99, 0.5)] == ["40", "1537,50", "106,20", "12,99", "0,50"]
+    assert "1537,50 zł" in str(price_parts("1537,50 zł", None).compact())

@@ -32,7 +32,7 @@ from .tickets import drop_promo_price, free_ticket, infer_free
 from .seo import home_list, write_seo
 from .ads import apply_ads
 from .site import render_index
-from .timeinfer import infer_time
+from .timeinfer import apply_time, eligible, infer_time, weekday_time
 from .places import place
 from .prices import price_parts
 from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
@@ -371,6 +371,10 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
                               homes={c.id: c.options.get("homepage") or c.url for c in configs
                                      if c.options.get("homepage") or not is_machine_url(c.url)},
                               ai_only=always)
+    # A course's timetable ("Środa 20:00 - 21:00, Piątek 19:00 - 20:00") often comes with its page's full text only.
+    for e in merged:
+        if eligible(e) and (scheduled := weekday_time(e.description or "", e.start.weekday())):
+            apply_time(e, scheduled)
     # Events the source gave no place for and whose own page names one (enrich_images cleared their pin, or set the
     # page's own coordinates: those of a Tarnow in Germany put the event out of the radius).
     relocated = [e for e in merged if e.lat is None or distance_from_tarnow(e.lat, e.lon) > settings.radius_km]

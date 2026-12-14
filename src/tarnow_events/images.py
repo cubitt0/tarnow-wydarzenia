@@ -701,7 +701,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                     or (need_text and "h" not in entry and linked[page] == 1) \
                     or (need_place and entry.get("pl", 1) < PLACE_VERSION and linked[page] == 1) \
                     or (eligible(ev) and entry.get("hv", 1) < HINTS_VERSION and linked[page] == 1
-                        and (not http._on_proxied_host(page) or http.proxy_has(page))) \
+                        and (not http._on_proxied_host(page) or http.proxy_has(page) or ref.source_id in full_text)) \
                     or (need_img and entry.get("pv", 1) < PAGE_VERSION  # read before page_image() improved,
                         and (not entry.get("i") or logo_like(entry["i"], declared=True) or is_logo(page, entry["i"]))) \
                     or (need_img and not entry.get("i") and not entry.get("g") and now - entry["t"] > NO_PICTURE_EVERY
