@@ -1675,6 +1675,35 @@ def test_sources_page_shows_kept_facebook_page_pictures(tmp_path, monkeypatch):
     assert "t.dataset.page" in html
 
 
+def test_a_facebook_pages_events_and_wall_are_one_row(tmp_path):
+    from tarnow_events.config import Settings, SourceConfig
+    from tarnow_events.site import render_index
+    settings = Settings(root=tmp_path, out_dir=tmp_path / "out", cache_dir=tmp_path / "cache",
+                        sources_file=tmp_path / "s.yaml", gemini_api_key=None, gemini_models=[], ai_max_calls=0,
+                        ai_daily_limit=0, radius_km=50, days_back=7, days_ahead=365, public_base_url=OWN_BASE)
+    configs = [SourceConfig("fb-kosc", "Facebook - Klub gier", "facebook_pages",
+                            "https://www.facebook.com/PilowanaKosc/upcoming_hosted_events", group="facebook"),
+               SourceConfig("fb-kosc-posty", "Facebook - Klub gier (posty)", "facebook_posts",
+                            "https://www.facebook.com/PilowanaKosc", group="facebook"),
+               SourceConfig("fb-inny", "Facebook - Inny", "facebook_pages", "https://www.facebook.com/inny/upcoming_hosted_events",
+                            group="facebook")]
+
+    def event(title, *sids):
+        e = ev(title, T, src=sids[0])
+        e.sources = [SourceRef(s, s, f"https://x.pl/{s}/{title}") for s in sids]
+        return e
+
+    events = [event("Turniej", "fb-kosc-posty"), event("Pokaz", "fb-kosc", "fb-kosc-posty"), event("Gra", "fb-kosc")]
+    stats = {"fb-kosc": {"ok": True}, "fb-kosc-posty": {"ok": False, "error": "proxy: no copy"}, "fb-inny": {"ok": True}}
+    html = render_index(settings, [], events, configs, stats)
+    assert html.count("Facebook - Klub gier") == 2  # the row: its tile and its link, once
+    assert "(posty)" not in html
+    assert '<span class="n">3<small>wydarzenia</small>' in html  # "Pokaz" from both, counted once
+    assert 'href="https://www.facebook.com/PilowanaKosc" target="_blank"' in html
+    assert "proxy: no copy" in html  # one of the two failed: the row says so
+    assert 'Używane <span class="h2n">2</span>' in html
+
+
 # --- promotions in the outputs (promo.py) ---
 
 def test_calendar_json_promo_entries_and_own_source_link():

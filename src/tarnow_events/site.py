@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
 from html import escape
@@ -60,6 +61,50 @@ def _unused(recs: list[dict], groups: dict[str, str]) -> str:
     return f'<ul class="srcs">{items}</ul>'
 
 
+@dataclass
+class _Row:
+    """One line of the list: a source, or a Facebook Page read twice (its events list and its posts)."""
+    name: str
+    url: str
+    group: str
+    n: int
+    ok: bool
+    error: str | None  # None: no failure (or not fetched)
+
+
+FB_PAGE_TYPES = ("facebook_pages", "facebook_posts")
+
+
+def _rows(configs, stats: dict, per_source: dict[str, int], events) -> list[_Row]:
+    """A Facebook Page's events list and its wall are one source to the reader: one row, its events counted once."""
+    from .sources.facebook import page_key  # here: the sources import the pipeline's modules
+    by_page: dict[str, list] = {}
+    rows: list[_Row] = []
+    for c in configs:
+        key = page_key(c.url) if c.type in FB_PAGE_TYPES else ""
+        if key:
+            by_page.setdefault(key, []).append(c)
+            continue
+        s = stats.get(c.id)
+        rows.append(_Row(c.name, c.url, c.group, per_source.get(c.id, 0), bool(s and s.get("ok")),
+                         None if not s or s.get("ok") else s.get("error", "")))
+    for cs in by_page.values():
+        if len(cs) == 1:
+            c, s = cs[0], stats.get(cs[0].id)
+            rows.append(_Row(c.name, c.url, c.group, per_source.get(c.id, 0), bool(s and s.get("ok")),
+                             None if not s or s.get("ok") else s.get("error", "")))
+            continue
+        ids = {c.id for c in cs}
+        main = next((c for c in cs if c.type == "facebook_pages"), cs[0])
+        posts = next((c for c in cs if c.type == "facebook_posts"), cs[0])
+        st = [stats[c.id] for c in cs if c.id in stats]
+        errors = [s.get("error", "") for s in st if not s.get("ok")]
+        n = sum(1 for e in events if ids & {r.source_id for r in e.all_sources()})
+        rows.append(_Row(main.name.removesuffix(" (posty)"), posts.url, main.group, n, bool(st) and not errors,
+                         errors[0] if errors else None))
+    return rows
+
+
 def render_index(settings, feeds, events, configs, stats, groups: dict[str, str] | None = None,
                  totals: dict[str, int] | None = None, catalogue: list[dict] | None = None,
                  fb_form: str | None = None) -> str:
@@ -78,24 +123,23 @@ def render_index(settings, feeds, events, configs, stats, groups: dict[str, str]
     def host(u: str) -> str:
         return (urlsplit(u).hostname or "").removeprefix("www.")
 
-    order = list(groups) + sorted({c.group for c in configs} - set(groups))
+    rows = _rows(configs, stats, per_source, events)
+    order = list(groups) + sorted({r.group for r in rows} - set(groups))
     src_html = ""
     for g in order:
-        members = sorted((c for c in configs if c.group == g), key=lambda c: c.name.lower())
+        members = sorted((r for r in rows if r.group == g), key=lambda r: r.name.lower())
         if not members:
             continue
-        bad = sum(1 for c in members if c.id in stats and not stats[c.id].get("ok"))
+        bad = sum(1 for r in members if r.error is not None)
         items = ""
-        for c in members:
-            s = stats.get(c.id)
-            state = ('<span class="st ok" title="Działa"></span>' if s and s.get("ok") else
-                     f'<span class="st err" title="{escape((s or {}).get("error", ""))}"></span>' if s else
+        for r in members:
+            state = ('<span class="st ok" title="Działa"></span>' if r.ok else
+                     f'<span class="st err" title="{escape(r.error)}"></span>' if r.error is not None else
                      '<span class="st off" title="Wyłączone"></span>')
-            n = per_source.get(c.id, 0)
-            err = f' · <span class="errt">{escape(s.get("error", "")[:120])}</span>' if s and not s.get("ok") else ""
-            items += (f'<li><span class="fi" data-site="{escape(c.url)}" data-name="{escape(c.name)}"{_page(c.url)}>{state}</span>'
-                      f'<div><a href="{escape(c.url)}" target="_blank" rel="noopener">{escape(c.name)}</a>'
-                      f'<small>{escape(host(c.url))}{err}</small></div><span class="n">{n}<small>{_plural(n)}</small></span></li>')
+            err = f' · <span class="errt">{escape(r.error[:120])}</span>' if r.error is not None else ""
+            items += (f'<li><span class="fi" data-site="{escape(r.url)}" data-name="{escape(r.name)}"{_page(r.url)}>{state}</span>'
+                      f'<div><a href="{escape(r.url)}" target="_blank" rel="noopener">{escape(r.name)}</a>'
+                      f'<small>{escape(host(r.url))}{err}</small></div><span class="n">{r.n}<small>{_plural(r.n)}</small></span></li>')
         badge = f'<span class="bad">{bad} z błędem</span>' if bad else ""
         src_html += (f'<details{" open" if g in ("miasto", "kultura") else ""}><summary><b>{escape(groups.get(g, g))}</b>'
                      f'<span class="cnt">{len(members)}</span>{badge}<span class="chev">⌄</span></summary>'
@@ -128,16 +172,16 @@ def render_index(settings, feeds, events, configs, stats, groups: dict[str, str]
         add_html = (f'<details id="dodaj"><summary><b>Strony, których wydarzenia przyjmujemy</b><span class="cnt">{len(pages)}</span>'
                     f'<span class="chev">⌄</span></summary><ul class="srcs">{page_items}</ul></details>')
 
-    ok = sum(1 for s in stats.values() if s.get("ok"))
+    ok = sum(1 for r in rows if r.ok)
     tiles = [(totals.get("all", len(events)), "wszystkich wydarzeń"), (totals.get("tarnow"), "w Tarnowie"),
              (totals.get("okolice"), f"w okolicach (do {int(settings.radius_km)} km)"), (totals.get("kino"), "seansów kinowych"),
-             (f"{ok}/{len(stats)}", "źródeł działa")]
+             (f"{ok}/{sum(1 for r in rows if r.ok or r.error is not None)}", "źródeł działa")]
     tiles_html = "".join(f'<div class="tile"><b>{v}</b><span>{escape(label)}</span></div>' for v, label in tiles if v is not None)
 
     return f"""<!doctype html><html lang="pl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Źródła wydarzeń – Wydarzenia Tarnów</title>
-<meta name="description" content="Skąd pochodzą wydarzenia z Tarnowa i okolic: {len(configs)} źródeł (instytucje kultury, gminy, kina, serwisy biletowe, media), stan każdego z nich i źródła sprawdzone, ale nieużywane.">
+<meta name="description" content="Skąd pochodzą wydarzenia z Tarnowa i okolic: {len(rows)} źródeł (instytucje kultury, gminy, kina, serwisy biletowe, media), stan każdego z nich i źródła sprawdzone, ale nieużywane.">
 <link rel="canonical" href="{escape(base)}/zrodla.html">
 <meta property="og:site_name" content="Wydarzenia Tarnów">
 <meta property="og:locale" content="pl_PL">
@@ -222,11 +266,11 @@ footer a{{color:var(--mut)}}
 <main class="wrap">
 <section class="hero">
 <h1>Źródła wydarzeń</h1>
-<p class="lead">Wydarzenia zbieramy z {len(configs)} stron: instytucji kultury, gmin, kin, serwisów biletowych i mediów.
+<p class="lead">Wydarzenia zbieramy z {len(rows)} stron: instytucji kultury, gmin, kin, serwisów biletowych i mediów.
 Każde wydarzenie w kalendarzu ma link do swojego źródła, a powtórzenia z kilku stron są łączone w jedno.
 Niżej także źródła, które sprawdziliśmy, ale (jeszcze) nie używamy.</p>
 </section>
-<h2>Używane <span class="h2n">{len(configs)}</span></h2>
+<h2>Używane <span class="h2n">{len(rows)}</span></h2>
 {src_html}
 {unused_html}
 {add_html}
