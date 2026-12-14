@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from html import escape
 
-from . import archive, fbpages, http, promo
+from . import archive, fbpages, http, promo, snapshot
 from .address_names import name_address
 from .ai import gemini
 from .describe import improve_descriptions
@@ -20,7 +20,7 @@ from .categorize import COURSES, TRIPS, categorize, is_junk, recategorize_unknow
 from .config import Settings, SourceConfig, load_sources
 from .dedup import OWN_PRIORITY, deduplicate
 from .howto import APPS, app_icon, howto_html
-from .images import enrich_images, parse_place, price_in_text, tidy_gallery
+from .images import enrich_images, forget_pages, parse_place, price_in_text, tidy_gallery
 from .mirror import mirror_pictures
 from .geo import (KNOWN_TOWNS, Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, haversine_km, known_place,
                   nearest_town, norm_town, town_named)
@@ -206,7 +206,15 @@ def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> flo
     return dist
 
 
-def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -> dict:
+FORGET = {"pages", "ai"}
+
+
+def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
+        refetch: set[str] | None = None, forget: set[str] = frozenset()) -> dict:
+    """The build. refetch: fetch only these sources (ids, "type:x", "group:x"); the others' events come from the
+    last build's snapshot (snapshot.py), or are fetched when it has none. forget (FORGET): what is read again,
+    for the refetched sources (all sources without refetch): "pages" the events' own pages (pictures, hours,
+    texts), "ai" the AI's answers about their listings and posts."""
     t0 = time.monotonic()
     configs = [c for c in load_sources(settings.sources_file) if c.enabled and (not only or c.id in only)]
     if not use_ai:
@@ -220,16 +228,38 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
         sources.append(cls(cfg, settings))
 
     stats: dict[str, dict] = {}
-    fb_sources = [s for s in sources if isinstance(s, FacebookSource)]
-    ai_sources = [s for s in sources if s.cfg.type in AI_TYPES]
-    others = [s for s in sources if not isinstance(s, FacebookSource) and s.cfg.type not in AI_TYPES]
+    previous = snapshot.load_sources(settings.cache_dir) if refetch is not None else {}
+    chosen = snapshot.select(configs, refetch) if refetch is not None else {s.cfg.id for s in sources}
+    # Sources the last build read are taken as they were then; the rest are fetched (a new source has no copy).
+    reused = {s.cfg.id: previous[s.cfg.id] for s in sources if s.cfg.id not in chosen and s.cfg.id in previous}
+    if "ai" in forget:
+        for s in sources:
+            if s.cfg.id in chosen and (n := s.forget_ai()):
+                log.info("forget: %s: %d AI answers", s.cfg.id, n)
+    fetching = [s for s in sources if s.cfg.id not in reused]
+    if refetch is not None:
+        log.info("partial build: fetching %d sources (%s), %d from the snapshot of the last build",
+                 len(fetching), ", ".join(sorted(s.cfg.id for s in fetching)[:30]), len(reused))
+    by_source: dict[str, list[Event]] = {}
+
+    def fetch(src) -> list[Event]:
+        got = run_source(src, stats)
+        by_source[src.cfg.id] = got
+        return got
+
+    fb_sources = [s for s in fetching if isinstance(s, FacebookSource)]
+    ai_sources = [s for s in fetching if s.cfg.type in AI_TYPES]
+    others = [s for s in fetching if not isinstance(s, FacebookSource) and s.cfg.type not in AI_TYPES]
     with ThreadPoolExecutor(max_workers=8) as pool:
-        batches = list(pool.map(lambda s: run_source(s, stats), others))
+        batches = list(pool.map(fetch, others))
     events = [e for batch in batches for e in batch]
+    for sid, rec in reused.items():
+        events += [snapshot.restore(d) for d in rec["events"]]
+        stats[sid] = {**rec.get("stats", {}), "reused_from": rec.get("t")}
     # AI sources one by one, most important first: if the daily budget runs out, it is the
     # news portals that wait for tomorrow, not the theatre.
     for src in sorted(ai_sources, key=lambda s: -s.cfg.priority):
-        events += run_source(src, stats)
+        events += fetch(src)
 
     # Facebook permalinks found in any other source's events are followed up.
     fb_ids: set[str] = set()
@@ -239,7 +269,18 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
         fb_ids |= find_event_ids(e.description)
     for fb in fb_sources:
         fb.discovered = fb_ids
-        events += run_source(fb, stats)
+        events += fetch(fb)
+    # Every source's events as it returned them, for the next partial build: before anything below changes them.
+    # A build with --only is a test of a few sources: it keeps the last full snapshot as it is.
+    if not only:
+        snapshot.save_sources(settings.cache_dir, by_source, stats, reused)
+    if reused:  # the pages those sources asked the proxy for when they were fetched
+        for url, entry in snapshot.load_wanted(settings.cache_dir).items():
+            http._wanted.setdefault(url, entry)
+    if "pages" in forget:
+        pages = None if refetch is None else {r.url for e in events if e.source.source_id in chosen
+                                              for r in e.all_sources()}
+        log.info("forget: %d event pages", forget_pages(settings.cache_dir, pages))
 
     cfg_by_id = {c.id: c for c in configs}
     src_by_id = {s.cfg.id: s for s in sources}
@@ -359,6 +400,21 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     desc_stats = improve_descriptions(merged, ai, now, no_ai, new, always, secondhand)
     for e in merged:  # a category from the text that came after categorize(): the event's page, the AI's
         recategorize_unknown(e)
+    partial = {
+        "raw_events": len(events), "kept": len(kept), "published": len(merged), "at_drawn_venues": venue_events,
+        "dropped": dropped, **desc_stats, "geocoder_lookups": geo.lookups, **img_stats,
+    }
+    if not only:  # render (below) writes the site again from these, without fetching
+        snapshot.save_final(settings.cache_dir, merged, stats, partial)
+    return finish(settings, merged, configs, stats, geo, ai, now, t0, partial, uid_state,
+                  mode="full" if refetch is None else "sources")
+
+
+def finish(settings: Settings, merged: list[Event], configs: list[SourceConfig], stats: dict, geo: Geocoder, ai,
+           now: datetime, t0: float, partial: dict, uid_state: dict | None, mode: str = "full") -> dict:
+    """The owner's promotions, the site and its files, status.json: the end of run(), and all of render()."""
+    out = settings.out_dir
+    cfg_by_id = {c.id: c for c in configs}
     # The owner's promotion form (promo.py): its corrections go onto the events everywhere, after the AI and the
     # categories had their say, so neither overrides them. Links resolve through the page archive (read-only here).
     def relocate(e: Event) -> float | None:
@@ -382,33 +438,51 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True) -
     for p in promos:  # after the pictures were copied (write_outputs)
         for line in p.warnings:
             log.info("promocje: wiersz %d (%s): %s", p.row, p.path, line)
+    if mode != "frontend":  # the pages asked for, for the next partial build (render asks for the same)
+        snapshot.save_wanted(settings.cache_dir, http._wanted)
     summary = {
         "generated_at": now.isoformat(),
-        "raw_events": len(events),
-        "kept": len(kept),
-        "published": len(merged),
-        "at_drawn_venues": venue_events,
-        "dropped": dropped,
+        **({"mode": mode} if mode != "full" else {}),
+        **partial,
         "ai_calls": ai.calls,
         "ai_calls_today": ai.calls_today(),
         "ai_daily_limit": ai.daily_limit,
         "ai_cache_hits": ai.cache_hits,
         "ai_stale_reuses": ai.stale_reuses,
         "ai_desc_calls": ai.desc_calls,
-        **desc_stats,
-        "geocoder_lookups": geo.lookups,
-        **img_stats,
         **pic_stats,
         "seconds": round(time.monotonic() - t0, 1),
         **({"proxy_pages": {**http.load_bundle(), "wanted": http.write_wanted(out / "proxy-wanted.json")}}
            if http.PROXY_BUNDLE else {}),
         "sources": stats,
     }
-    # Prune UIDs not seen for a while is unnecessary at this scale; state stays small.
-    state_path.write_text(json.dumps({"uids": uid_state}, ensure_ascii=False))
+    if uid_state is not None:  # render() changes no UIDs: the restored state.json stays as it is
+        # Prune UIDs not seen for a while is unnecessary at this scale; state stays small.
+        (out / "state.json").write_text(json.dumps({"uids": uid_state}, ensure_ascii=False))
     (out / "status.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1))
-    log.info("published %d events (raw %d, dropped %s) in %.0fs", len(merged), len(events), dropped, summary["seconds"])
+    log.info("published %d events (raw %s, dropped %s) in %.0fs", len(merged), partial.get("raw_events"),
+             partial.get("dropped"), summary["seconds"])
     return summary
+
+
+def render(settings: Settings) -> dict:
+    """The site written again from the last build's finished events (snapshot.py): templates, pages, feeds and the
+    owner's promotions as they are now, without fetching a source or asking the AI. For a change in how the site
+    looks. Raises SystemExit when there is no snapshot (the first build, a cleared cache): run a full build."""
+    t0 = time.monotonic()
+    last = snapshot.load_final(settings.cache_dir)
+    if not last:
+        raise SystemExit("render: no snapshot of a finished build in the cache: run a full build")
+    configs = [c for c in load_sources(settings.sources_file) if c.enabled]  # also the proxy's list of the sources
+    for url, entry in snapshot.load_wanted(settings.cache_dir).items():
+        http._wanted.setdefault(url, entry)
+    settings.gemini_api_key = None
+    made = datetime.fromtimestamp(last["t"], TZ)
+    log.info("render: %d events of the build of %s", len(last["events"]), made.isoformat(timespec="minutes"))
+    geo = Geocoder(settings.cache_dir)
+    partial = {**last["summary"], "events_built_at": made.isoformat()}
+    return finish(settings, last["events"], configs, last["stats"], geo, gemini(settings), datetime.now(TZ), t0,
+                  partial, None, mode="frontend")
 
 
 DESC_CHARS = 1200  # room for the AI's multi-source descriptions (describe.py), up to 1200

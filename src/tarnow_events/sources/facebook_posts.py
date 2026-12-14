@@ -527,6 +527,14 @@ class FacebookPostsSource(FacebookPagesSource):
 
     type = "facebook_posts"
 
+    def forget_ai(self) -> int:
+        store, key = PostStore(self.settings.cache_dir), page_key(wall_url(self.cfg.url))
+        gone = [pid for pid, rec in store.data.items() if rec.get("page") == key]
+        for pid in gone:
+            del store.data[pid]
+        store.save()
+        return len(gone)
+
     def fetch(self):
         self._streak = 0
         self._page_of = {}

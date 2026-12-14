@@ -410,6 +410,13 @@ class Gemini:
         self._pages[page_key] = {"ts": time.time(), "text": text_hash, "result": result_key}
         self._pages_path.write_text(json.dumps(self._pages))
 
+    def forget_pages(self, keys) -> int:
+        """Forget what the AI said about these pages (run --forget ai): they are read again at the next fetch."""
+        gone = [k for k in keys if self._pages.pop(k, None) is not None]
+        if gone:
+            self._pages_path.write_text(json.dumps(self._pages))
+        return len(gone)
+
     def save(self, key: str, events: list[dict]) -> None:
         (self.cache_dir / f"{key}.json").write_text(json.dumps(events, ensure_ascii=False))
 

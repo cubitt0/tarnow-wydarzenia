@@ -7,7 +7,7 @@ import time
 
 from .config import Settings, load_sources
 from .mirror import is_private, shown
-from .pipeline import run
+from .pipeline import FORGET, render, run
 from .sources import REGISTRY
 
 LIVE_SITE = "https://tarnow-wydarzenia.pl"
@@ -98,6 +98,12 @@ def main() -> None:
     r.add_argument("--only", help="comma-separated source ids")
     r.add_argument("--no-ai", action="store_true", help="skip Gemini-based sources")
     r.add_argument("--every", type=int, default=0, help="repeat every N seconds (docker mode)")
+    r.add_argument("--sources", help="fetch only these (comma-separated ids, type:<type>, group:<group>); the other "
+                                     "sources' events come from the last build's snapshot in the cache")
+    r.add_argument("--forget", help="read again, for the --sources ones (all sources without --sources): "
+                                    "pages (the events' own pages: pictures, hours, texts), ai (the AI's answers)")
+
+    sub.add_parser("render", help="write the site again from the last build's events (no fetching, no AI)")
 
     c = sub.add_parser("check", help="run one source and print what it returns (no output files)")
     c.add_argument("source_id")
@@ -129,12 +135,20 @@ def main() -> None:
                 "url": ev.source.url, "cat": ev.categories, "image": shown(ev.image) if is_private(ev.image)
                 else ev.image or ev.listing_image,
             }, ensure_ascii=False))
+    elif args.cmd == "render":
+        render(settings)
     elif args.cmd == "promo-check":
         promo_check(settings, args.site.rstrip("/"))
     elif args.cmd == "run":
         only = set(args.only.split(",")) if args.only else None
+        refetch = {x.strip() for x in args.sources.split(",") if x.strip()} if args.sources else None
+        forget = {x.strip() for x in (args.forget or "").split(",") if x.strip()}
+        if forget - FORGET:
+            ap.error(f"--forget: one of {', '.join(sorted(FORGET))}")
+        if "ai" in forget and refetch is None:
+            ap.error("--forget ai needs --sources: forgetting every source's answers would spend days of AI budget")
         while True:
-            run(settings, only=only, use_ai=not args.no_ai)
+            run(settings, only=only, use_ai=not args.no_ai, refetch=refetch, forget=forget)
             if not args.every:
                 break
             time.sleep(args.every)

@@ -32,6 +32,11 @@ class Source:
     def fetch(self) -> Iterable[Event]:  # pragma: no cover - interface
         raise NotImplementedError
 
+    def forget_ai(self) -> int:
+        """Drop the AI's stored answers for this source, so its next fetch asks again (run --forget ai). Returns
+        how many were dropped; sources without the AI have none."""
+        return 0
+
     def venue_kind(self, ev: Event) -> tuple[str | None, bool]:
         """(the category of the place this event was listed by, whether every event there has it) – see
         categorize(): Facebook Pages of clubs and venues."""

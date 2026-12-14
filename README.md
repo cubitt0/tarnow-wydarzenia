@@ -136,6 +136,17 @@ w kalendarzu). Wydarzenie trafia do kalendarza przy najbliższej aktualizacji, j
 
 **Infrastruktura:** GitHub Actions buduje kalendarz codziennie o 12:00, GitHub Pages serwuje pliki `.ics` i stronę.
 
+**Budowanie częściowe** (ręczne uruchomienie workflow `build-feeds` albo `gh workflow run build.yml -f mode=…`):
+
+| `mode` | co robi |
+|---|---|
+| `full` | pobiera wszystkie źródła (jak codzienna budowa) |
+| `sources` | pobiera tylko źródła z pola `sources` (id, `type:<typ>`, `group:<grupa>`, po przecinku); resztę bierze z ostatniej budowy |
+| `frontend` | tylko strona: zapisuje ją od nowa z wydarzeń ostatniej budowy, bez pobierania i bez AI |
+
+Pole `forget` (`pages`, `ai`) każe przeczytać od nowa strony wydarzeń (zdjęcia, godziny, opisy) albo odpowiedzi AI
+dla wybranych źródeł. Lokalnie to samo: `tarnow-events run --sources … --forget …` i `tarnow-events render`.
+
 ## Uruchomienie lokalne (Docker)
 
 Konfiguracja źródeł nie jest częścią repozytorium, więc pełne pobieranie wymaga własnego pliku `sources.yaml`.

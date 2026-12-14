@@ -41,6 +41,14 @@ class HtmlAiSource(Source):
 
     type = "html_ai"
 
+    def _page_key(self, page: str, version: str) -> str:
+        return hashlib.sha256(f"{version}|{self.cfg.id}|{page}".encode()).hexdigest()[:24]
+
+    def forget_ai(self) -> int:
+        pages = [self.cfg.url, *self.cfg.options.get("pages", [])]
+        return gemini(self.settings).forget_pages(
+            {self._page_key(p, v) for p in pages for v in (PROMPT_VERSION, *LEGACY_PROMPT_VERSIONS)})
+
     def fetch(self):
         ai = gemini(self.settings)
         opts = self.cfg.options
@@ -62,7 +70,7 @@ class HtmlAiSource(Source):
                 text = f"Uwaga do tego źródła: {opts['ai_note']}\n\n{text}"
 
             def key(version: str) -> str:
-                return hashlib.sha256(f"{version}|{self.cfg.id}|{page}".encode()).hexdigest()[:24]
+                return self._page_key(page, version)
 
             page_key = key(PROMPT_VERSION)
             text_hash = hashlib.sha256(text.encode()).hexdigest()[:24]

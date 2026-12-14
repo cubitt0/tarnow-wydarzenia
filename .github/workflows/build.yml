@@ -10,8 +10,22 @@ on:
     # Minute 47, not :00: GitHub queues schedules at the top of the hour longest (runs came ~9 h late).
     - cron: "47 9 * * *"
     - cron: "47 10 * * *"
-  # By hand: Actions → build-feeds → Run workflow, or `gh workflow run build.yml`.
+  # By hand: Actions → build-feeds → Run workflow, or `gh workflow run build.yml` (-f mode=… -f sources=… -f forget=…).
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "full: every source. sources: only those below, the rest from the last build. frontend: the site written again from the last build's events (no fetching, no AI)"
+        type: choice
+        options: [full, sources, frontend]
+        default: full
+      sources:
+        description: "For mode sources: source ids, type:<type> or group:<group>, comma-separated"
+        type: string
+        default: ""
+      forget:
+        description: "Read again (pages, ai): the events' own pages, the AI's answers; for those sources (pages in mode full: all)"
+        type: string
+        default: ""
   # A push builds only when its (last) commit message says "[build]": every build fetches all sources
   # and spends the day's AI and proxy budget, so code changes wait for noon unless asked otherwise.
   push:
@@ -100,6 +114,7 @@ jobs:
       # Pages fetched by the proxy (it reads proxy-wanted.json from the site): zips in a private repository's
       # release, each signed with TE_PROXY_KEY and checked before use (src/tarnow_events/http.py).
       - name: Pages from the proxy
+        if: inputs.mode != 'frontend'
         env:
           GH_TOKEN: ${{ secrets.TE_PROXY_CACHE_TOKEN }}
           REPO: ${{ secrets.TE_PROXY_REPO }}
@@ -133,7 +148,18 @@ jobs:
           TE_PRIVATE_EVENTS_CSV: ${{ secrets.TE_PRIVATE_EVENTS_CSV }}
           TE_PROMO_CSV: ${{ secrets.TE_PROMO_CSV }}
           TE_OWNER_EMAIL: ${{ secrets.TE_OWNER_EMAIL }}
-        run: tarnow-events run
+          # A manual run's choices (workflow_dispatch inputs), passed via env, never pasted into the script.
+          MODE: ${{ inputs.mode || 'full' }}
+          SOURCES: ${{ inputs.sources }}
+          FORGET: ${{ inputs.forget }}
+        run: |
+          case "$MODE" in
+            frontend) tarnow-events render ;;
+            sources)
+              [ -n "$SOURCES" ] || { echo "::error::mode sources needs the sources input"; exit 1; }
+              tarnow-events run --sources "$SOURCES" ${FORGET:+--forget "$FORGET"} ;;
+            *) tarnow-events run ${FORGET:+--forget "$FORGET"} ;;
+          esac
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

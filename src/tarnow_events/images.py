@@ -555,6 +555,21 @@ def drop_dead_links(ev: Event, dead: set[str], homes: dict[str, str]) -> bool:
     return True
 
 
+def forget_pages(cache_dir: Path, pages: set[str] | None) -> int:
+    """Forget what was read from these event pages (all of them: None), so they are read again: pictures, ticket
+    links, hours, places, texts (run --forget pages). The per-run cap still applies: many pages take a few builds."""
+    path = cache_dir / "images.json"
+    try:
+        raw: dict = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return 0
+    gone = [p for p in raw if pages is None or p in pages]
+    for p in gone:
+        del raw[p]
+    path.write_text(json.dumps(raw, ensure_ascii=False))
+    return len(gone)
+
+
 def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], max_fetches: int = 250,
                   max_checks: int = 400, full_text: dict | None = None, homes: dict[str, str] | None = None,
                   ai_only: set[str] | frozenset[str] = frozenset()) -> dict:

@@ -83,6 +83,12 @@ class RssSource(Source):
 
     type = "rss"
 
+    def forget_ai(self) -> int:
+        gone = list((self.settings.cache_dir / "ai").glob(f"rss-index-{self.cfg.id}-*.json"))
+        for f in gone:  # the items' answers stay on disk, unreachable: every item is asked again
+            f.unlink()
+        return len(gone)
+
     def fetch(self):
         ai = gemini(self.settings)  # without a key: cached answers only, no new calls
         opts = self.cfg.options
