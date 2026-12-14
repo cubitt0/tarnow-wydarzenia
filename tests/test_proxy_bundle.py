@@ -64,7 +64,7 @@ def bundled(monkeypatch, tmp_path):
     monkeypatch.setattr(http, "PROXY_BUNDLE", str(tmp_path / "bundle"))
     monkeypatch.setattr(http, "PROXY_KEY", KEY)
     for name, val in (("_proxy_hosts", set()), ("_proxy_urls", set()), ("_render_urls", set()),
-                      ("_insecure_urls", set()), ("_login_urls", set()), ("_wanted", {}),
+                      ("_insecure_urls", set()), ("_login_urls", set()), ("_wanted", {}), ("_wall_urls", {}),
                       ("_bundle_info", None)):
         monkeypatch.setattr(http, name, val)
     monkeypatch.setattr(http, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
@@ -202,6 +202,25 @@ def test_login_pages_are_marked_and_only_they(bundled):
     flags = {u["url"]: u.get("login", False) for u in wanted(tmp)}
     assert flags[club] is True and flags["https://www.facebook.com/somehotel/upcoming_hosted_events"] is False
     assert "facebook.com" not in http._proxy_hosts  # proxy_exact: Facebook's other pages are not proxied
+
+
+def test_a_pages_wall_is_marked_with_its_days(bundled):
+    tmp, _ = bundled
+    from tarnow_events.config import load_sources
+    (tmp / "s.yaml").write_text("""sources:
+  - {id: fb-posts-pub, name: "Facebook - Pub", type: facebook_posts, url: "https://www.facebook.com/somepub"}
+  - {id: fb-club, name: "Facebook - Club", type: facebook_pages, url: "https://www.facebook.com/someclub/upcoming_hosted_events",
+     proxy: render, proxy_exact: true}
+""")
+    load_sources(tmp / "s.yaml")
+    http.write_wanted(tmp / "w.json")
+    entries = {u["url"]: u for u in wanted(tmp)}
+    assert entries["https://www.facebook.com/somepub"] == {
+        "url": "https://www.facebook.com/somepub", "render": True, "login": True, "wall": 7}
+    # a Page with Facebook Events: its events list only, never its wall
+    assert "https://www.facebook.com/someclub" not in entries
+    assert "wall" not in entries["https://www.facebook.com/someclub/upcoming_hosted_events"]
+    assert "facebook.com" not in http._proxy_hosts
 
 
 def test_published_list_names_no_address(bundled):

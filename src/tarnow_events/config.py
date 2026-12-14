@@ -112,5 +112,8 @@ def load_sources(path: Path) -> list[SourceConfig]:
                                      host=not cfg.options.get("proxy_exact"),
                                      login=bool(cfg.options.get("proxy_login")),
                                      scroll=int(cfg.options.get("proxy_scroll") or 0))
+        if cfg.type == "facebook_posts" and cfg.enabled:  # a Facebook Page's wall, read by the proxy
+            from .sources.facebook_posts import POSTS_DAYS, wall_url
+            http.route_via_proxy(wall_url(cfg.url), render=True, host=False, login=True, wall=POSTS_DAYS)
         out.append(cfg)
     return out

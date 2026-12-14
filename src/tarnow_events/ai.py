@@ -107,6 +107,71 @@ PROMPT_VERSION = hashlib.sha256((PROMPT + json.dumps(EVENT_SCHEMA, sort_keys=Tru
 # in a day: their events would vanish until it did. Add the old PROMPT_VERSION here when editing the prompt.
 LEGACY_PROMPT_VERSIONS = ("2474443497", "acb3ad8823", "5db24a299f", "2b5b5dfb5f")
 
+# Posts from a Facebook Page's wall (facebook_posts.py): several in one request, each with the day it was
+# published (its "w piątek" is the Friday after that day). For each post: its events, or none; needs_image when the
+# post points to its picture for what matters (a poster with the date and the line-up) and the text alone does not
+# say it: that post is then asked again with its pictures (POST_IMAGE_PROMPT).
+POSTS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "posts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "needs_image": {"type": "boolean"},
+                    "events": EVENT_SCHEMA["properties"]["events"],
+                },
+                "required": ["id", "needs_image", "events"],
+            },
+        }
+    },
+    "required": ["posts"],
+}
+
+POSTS_RULES = """To są posty ze ściany strony "{source}" na Facebooku (miejsce lub organizator; domyślne miejsce
+wydarzeń, jeśli post nie podaje innego: {default_location}). Dzisiaj jest {today}. Przy każdym poście jest dzień
+jego publikacji: daty względne ("w ten piątek", "jutro", "w sobotę") licz od dnia publikacji, nie od dzisiaj.
+
+Wypisz wydarzenia, na które mieszkaniec może PRZYJŚĆ, zapowiedziane w poście: koncerty, występy, imprezy,
+karaoke, quizy, turnieje, warsztaty, spotkania, wystawy, pokazy, seanse, zabawy, potańcówki, festyny, jarmarki,
+mecze, zajęcia otwarte z konkretnym terminem.
+
+Post NIE zapowiada wydarzenia (events = []), gdy jest:
+- menu, danie dnia, lunch, promocja, rabat, zamówienia, dowóz, nowa karta, godziny otwarcia, zamknięcie lokalu,
+- oferta stała bez konkretnego terminu (wynajem sali, organizacja przyjęć, urodziny na zamówienie, vouchery),
+- ogłoszenie o pracy, życzenia świąteczne, podziękowania, konkurs w komentarzach,
+- relacja albo zdjęcia z wydarzenia, które już się odbyło (przed dniem publikacji albo przed {today}),
+- stałe zajęcia ("w każdy wtorek") bez daty konkretnego spotkania.
+
+Zasady:
+- Data wydarzenia musi wynikać z posta. Dzień publikacji NIE jest datą wydarzenia, chyba że post mówi "dziś".
+- Jeśli rok nie jest podany, przyjmij najbliższą datę po dniu publikacji.
+- Jeden post może zapowiadać kilka wydarzeń (np. program weekendu): wypisz każde osobno.
+- Godziny w czasie lokalnym (Polska), bez strefy. Brak godziny = sama data YYYY-MM-DD.
+- title: krótka nazwa wydarzenia (np. "Koncert zespołu X", "Karaoke Night"), nie pierwsze zdanie posta.
+- description: po polsku, tylko fakty z posta o tym jednym wydarzeniu, od 1 do 4 zdań, najwyżej 500 znaków.
+- price: tylko cena biletu lub wstępu ("Wstęp wolny", "20 zł"); cena jedzenia lub napojów to NIE jest cena biletu.
+- town: miejscowość wydarzenia; url: null (link do posta dodamy sami).
+- needs_image: true tylko wtedy, gdy post ma zdjęcie, a tekst odsyła do niego albo jest zbyt krótki, by
+  stwierdzić termin wydarzenia (np. "Zapraszamy w sobotę! 🎸" z plakatem, "szczegóły na plakacie"). Gdy tekst
+  wystarcza albo post wyraźnie nie dotyczy wydarzenia: false.
+- Pole id przepisz dokładnie z nagłówka posta."""
+
+POSTS_PROMPT = POSTS_RULES + "\n\nPosty:\n{posts}"
+
+POST_IMAGE_PROMPT = POSTS_RULES + """
+
+Ten jeden post ma dołączone zdjęcia (plakaty, grafiki): odczytaj z nich termin, miejsce, wykonawców i cenę.
+needs_image ustaw na false.
+
+Post:
+{posts}"""
+
+POSTS_VERSION = hashlib.sha256((POSTS_PROMPT + POST_IMAGE_PROMPT + json.dumps(POSTS_SCHEMA, sort_keys=True))
+                               .encode()).hexdigest()[:10]
+
 # One description written from what several sources say about the same event (describe.py).
 DESC_SCHEMA = {
     "type": "object",
@@ -403,6 +468,29 @@ class Gemini:
         events = [e for e in result.get("events", []) if e.get("public_event", True)]
         self.save(key, events)
         return events
+
+    def read_posts(self, posts: list[dict], *, source: str, default_location: str,
+                   images: list[tuple[str, bytes]] | None = None) -> dict[str, dict] | None:
+        """posts: {id, day (publication, YYYY-MM-DD), text}. images: (mime type, bytes) of the one post's pictures,
+        when it is asked again with them. Returns post id -> {needs_image, events} (only public events), or None
+        when no answer came (no key, budget used up, an error): the posts are asked again at a later build."""
+        blocks = "\n\n".join(f"### id: {p['id']}\nOpublikowano: {p['day']}\n{p['text']}" for p in posts)
+        template = POST_IMAGE_PROMPT if images else POSTS_PROMPT
+        prompt = template.format(source=source, default_location=default_location or "brak",
+                                 today=date.today().isoformat(), posts=blocks)
+        import base64
+        parts = [{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}
+                 for mime, data in images or []]
+        result = self._generate(prompt, parts or None, schema=POSTS_SCHEMA)
+        if result is None:
+            return None
+        out = {}
+        for r in result.get("posts") or []:
+            pid = str(r.get("id", "")).strip()
+            if pid:
+                out[pid] = {"needs_image": bool(r.get("needs_image")) and not images,
+                            "events": [e for e in r.get("events") or [] if e.get("public_event", True)]}
+        return out
 
     def describe(self, items: list[dict], short: bool = False) -> dict[str, str] | None:
         """items: {id, title, texts: [(source name, text)], facts: {label: value} (short only)}. short: one short

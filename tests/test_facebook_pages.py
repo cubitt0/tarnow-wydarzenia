@@ -174,3 +174,29 @@ def test_proxy_login_pages_come_only_from_the_proxy_copies(monkeypatch):
         pass
     finally:
         http._proxy_urls.discard(url), http._render_urls.discard(url), http._login_urls.discard(url), http._wanted.pop(url, None)
+
+
+def test_list_with_login_and_public_event_pages(tmp_path, monkeypatch):
+    """public_events: the list comes from the proxy's login, the events' pages are still read directly."""
+    from types import SimpleNamespace
+
+    import httpx
+
+    from tarnow_events import http
+    from tarnow_events.config import SourceConfig
+    from tarnow_events.sources.facebook import FacebookPagesSource
+
+    listing = f"<script>{{\"edges\":[{{\"node\":{CARD}}}]}}</script>"
+    full = {"title": "Koncert", "start": 1797013800, "end": None, "description": "Jazz.", "place": "TCK",
+            "address": None, "town": "Tarnów", "lat": None, "lon": None, "online": False,
+            "image": "https://scontent.xx.fbcdn.net/full.jpg", "cancelled": False, "hosts": [], "tickets": None}
+    monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(200, text=listing, headers={"X-Proxy-Day": "2026-12-08"}))
+    for opts, direct in (({"proxy_login": True, "public_events": True}, True), ({"proxy_login": True}, False)):
+        cfg = SourceConfig(id="fb-tck", name="Facebook - TCK", type="facebook_pages",
+                           url="https://www.facebook.com/tecek/upcoming_hosted_events", town="Tarnów", options=opts)
+        src = FacebookPagesSource(cfg, SimpleNamespace(cache_dir=tmp_path / str(direct)))
+        reads, proxied = [], []
+        monkeypatch.setattr(src, "_read", lambda eid: reads.append(eid) or full)
+        monkeypatch.setattr(src, "_read_from_proxy", lambda eid: proxied.append(eid) or full)
+        list(src.fetch())
+        assert (bool(reads), bool(proxied)) == (direct, not direct)

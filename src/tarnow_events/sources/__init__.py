@@ -10,6 +10,7 @@ from .private_sheet import PrivateSheetSource
 from .embedded_json import EmbeddedJsonSource
 from .mec import MecSource
 from .facebook import FacebookPagesSource, FacebookSearchSource, FacebookSource
+from .facebook_posts import FacebookPostsSource
 from .halo_events import HaloEventsSource
 from .html_ai import HtmlAiSource
 from .ics import IcsSource
@@ -20,7 +21,7 @@ from .tribe import TribeSource
 REGISTRY: dict[str, type[Source]] = {
     cls.type: cls
     for cls in (
-        IcsSource, RssSource, TribeSource, JsonLdSource, HtmlAiSource, FacebookSource, FacebookPagesSource, FacebookSearchSource, MecSource, EmbeddedJsonSource,
+        IcsSource, RssSource, TribeSource, JsonLdSource, HtmlAiSource, FacebookSource, FacebookPagesSource, FacebookSearchSource, FacebookPostsSource, MecSource, EmbeddedJsonSource,
         EbiletSource, Bilety24Source, MultikinoSource, PdfAiSource, HaloEventsSource, PrivateSheetSource, BurSource,
         FilmwebSource, HeliosSource, KinoMarzenieSource, KinoTarnowSource, MaratonyPolskieSource, NinetyMinutSource, ZprpSource,
     )

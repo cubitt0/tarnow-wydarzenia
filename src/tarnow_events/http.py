@@ -69,6 +69,7 @@ _render_urls: set[str] = set()
 _insecure_urls: set[str] = set()
 _login_urls: set[str] = set()
 _scroll_urls: dict[str, int] = {}
+_wall_urls: dict[str, int] = {}  # a Facebook Page's wall: the proxy reads its posts of this many days back
 _wanted: dict[str, dict] = {}
 _bundle_lock = threading.Lock()
 _bundle_info: dict | None = None
@@ -80,7 +81,7 @@ class ProxyLimitReached(RuntimeError):
 
 
 def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host: bool = True,
-                    login: bool = False, scroll: int = 0) -> None:
+                    login: bool = False, scroll: int = 0, wall: int = 0) -> None:
     """Fetch this exact URL (a source's own) through the proxy from now on. render: the proxy
     renders it (scripts run) instead of a plain request.
     insecure: the site's certificate chain is broken (sources.yaml insecure_tls)."""
@@ -93,6 +94,8 @@ def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host
         _login_urls.add(url)
     if scroll:  # the proxy scrolls the page this many times before saving it
         _scroll_urls[url] = scroll
+    if wall:  # a Facebook Page's posts: the proxy scrolls back this many days and saves the posts it got (JSON)
+        _wall_urls[url] = wall
     # host=False: only these URLs; the site's other pages are fetched as usual.
     if host and (name := urlparse(url).hostname):
         _proxy_hosts.add(name.lower().removeprefix("www."))
@@ -264,7 +267,8 @@ def write_wanted(path: Path) -> int:
     own = [{"url": u, **({"render": True} if u in _render_urls else {}),
             **({"insecure": True} if u in _insecure_urls else {}),
             **({"login": True} if u in _login_urls else {}),
-            **({"scroll": _scroll_urls[u]} if u in _scroll_urls else {})} for u in sorted(_proxy_urls)]
+            **({"scroll": _scroll_urls[u]} if u in _scroll_urls else {}),
+            **({"wall": _wall_urls[u]} if u in _wall_urls else {})} for u in sorted(_proxy_urls)]
     extra = [w for u, w in _wanted.items() if u not in _proxy_urls]
     urls = (own + extra)[:WANTED_MAX]
     plain = json.dumps({"v": 1, "made": datetime.now(WARSAW).isoformat(timespec="seconds"), "urls": urls},

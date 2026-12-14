@@ -471,7 +471,10 @@ class FacebookPagesSource(FacebookSource):
         now = time.time()
         rec = self._store.get(event_id)
         # From the proxy only for the Pages with `proxy_login`; the event search's events are read directly.
-        via_proxy = bool(self.cfg.options.get("proxy_login")) and self.type == FacebookPagesSource.type
+        # `public_events`: only the Page's list needs the proxy's login (without it the list shows a few events), its
+        # events' own pages are public: read directly.
+        via_proxy = bool(self.cfg.options.get("proxy_login")) and not self.cfg.options.get("public_events") \
+            and self.type == FacebookPagesSource.type
         # A proxy copy that gave nothing is asked for again at the next build, not in two days (the event may be
         # over by then): the proxy fetches a page at most about once a day anyway.
         miss_days = 0 if via_proxy else self.MISS_DAYS
