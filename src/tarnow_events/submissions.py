@@ -34,7 +34,7 @@ NOT_PAGES = {"events", "people", "pages", "profile.php", "groups", "share", "wat
 def page_keys(url: str | None) -> set[str]:
     """What identifies a Facebook page in a link: its numeric id and/or its vanity name (lowercase).
     facebook.com/tarnowbema20 → {tarnowbema20}; profile.php?id=61556… → {61556…};
-    /people/Name/1000…/ and /pages/Name/7212…/ → {1000…}; /Dom-Malarek-233116…/ → {dom-malarek-233116…, 233116…}."""
+    /people/Name/1000…/, /pages/Name/7212…/ and /p/Name-1000…/ → {1000…}; /Dom-Malarek-233116…/ → {dom-malarek-233116…, 233116…}."""
     if not url:
         return set()
     parts = urlsplit(url if "://" in url else "https://" + url)
@@ -46,6 +46,10 @@ def page_keys(url: str | None) -> set[str]:
         keys.update(parse_qs(parts.query).get("id", []))
     elif segs and segs[0] in ("people", "pages"):
         keys.update(s for s in segs[1:] if s.isdigit())
+    elif segs and segs[0] == "p" and len(segs) > 1:  # /p/Akademia-Gitarowa-100063806204924/
+        m = re.search(r"-(\d{6,})$", segs[1])
+        if m:
+            keys.add(m.group(1))
     elif segs and segs[0].lower() not in NOT_PAGES:
         keys.add(segs[0].lower())
         m = re.search(r"-(\d{6,})$", segs[0])

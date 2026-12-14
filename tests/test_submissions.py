@@ -16,6 +16,7 @@ def test_page_keys():
     assert page_keys("https://www.facebook.com/pages/Gmina-Wojnicz/109744312385834") == {"109744312385834"}
     assert page_keys("https://www.facebook.com/Dom-Malarek-w-Zalipiu-233116693701844/") == {
         "dom-malarek-w-zalipiu-233116693701844", "233116693701844"}
+    assert page_keys("https://www.facebook.com/p/Akademia-Gitarowa-100063806204924/") == {"100063806204924"}
     assert page_keys("https://www.facebook.com/events/123456789/") == set()
     assert page_keys("https://example.com/tarnowbema20") == set()
 

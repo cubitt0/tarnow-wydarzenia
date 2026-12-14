@@ -532,9 +532,13 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     except Exception:  # noqa: BLE001
         log.exception("promocje: zdjęcia pominięte w tej aktualizacji")
 
-    # Facebook Pages' pictures for their events' sources (fbpages.py), kept three months after their last event.
+    # Facebook Pages' pictures for their events' sources (fbpages.py), kept three months after their last event;
+    # the Pages that are sources themselves too (zrodla.html shows them), with or without events now.
+    from .sources.facebook import page_key  # the key the Page's events list offers its picture under
+    own = {page_key(u) for c in configs if c.type in ("facebook_pages", "facebook_posts") and not c.options.get("hidden")
+           for u in [c.url, *(c.options.get("pages") or [])]} - {"", "p"}
     try:
-        fbpages.resolve({r.page for e in events for r in e.all_sources() if r.page}, settings)
+        fbpages.resolve({r.page for e in events for r in e.all_sources() if r.page} | own, settings)
     except Exception:  # noqa: BLE001 - a missing picture must never break the build
         log.exception("fb pages: pictures skipped in this build")
 

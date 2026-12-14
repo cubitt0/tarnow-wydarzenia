@@ -12,6 +12,7 @@ from html import escape
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import fbpages
 from .models import TZ
 from .submissions import page_keys
 
@@ -35,6 +36,12 @@ def _plural(n: int) -> str:
     return "wydarzenia" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "wydarzeń"
 
 
+def _page(url: str | None) -> str:
+    """ data-page="…" for a Facebook Page whose picture is kept (fbpages.py): the tile shows it in a circle."""
+    key = next((k for k in sorted(page_keys(url)) if fbpages.has(k)), None)
+    return f' data-page="{escape(key)}"' if key else ""
+
+
 FB_ONLY = "Wydarzenia ogłasza tylko na Facebooku lub Instagramie, bez strony z kalendarzem."
 
 
@@ -47,7 +54,7 @@ def _unused(recs: list[dict], groups: dict[str, str]) -> str:
         link = f'<a href="{escape(url)}" target="_blank" rel="noopener nofollow">{name}</a>' if url else f"<b>{name}</b>"
         where = " · ".join(x for x in (r.get("t", "") + (f" ({r['d']:.0f} km)" if r.get("d") else ""), groups.get(r["g"], "")) if x)
         why = r.get("r") or (FB_ONLY if r["s"] == "tylko FB/IG" else r.get("o", ""))
-        tile = (f'<span class="fi" data-site="{escape(url)}" data-name="{name}"></span>' if url
+        tile = (f'<span class="fi" data-site="{escape(url)}" data-name="{name}"{_page(url)}></span>' if url
                 else f'<span class="fi"><span class="fav av">{name[:1]}</span></span>')
         items += f'<li>{tile}<div>{link}<small>{escape(where)}</small><p class="why">{escape(why)}</p></div></li>'
     return f'<ul class="srcs">{items}</ul>'
@@ -86,7 +93,7 @@ def render_index(settings, feeds, events, configs, stats, groups: dict[str, str]
                      '<span class="st off" title="Wyłączone"></span>')
             n = per_source.get(c.id, 0)
             err = f' · <span class="errt">{escape(s.get("error", "")[:120])}</span>' if s and not s.get("ok") else ""
-            items += (f'<li><span class="fi" data-site="{escape(c.url)}" data-name="{escape(c.name)}">{state}</span>'
+            items += (f'<li><span class="fi" data-site="{escape(c.url)}" data-name="{escape(c.name)}"{_page(c.url)}>{state}</span>'
                       f'<div><a href="{escape(c.url)}" target="_blank" rel="noopener">{escape(c.name)}</a>'
                       f'<small>{escape(host(c.url))}{err}</small></div><span class="n">{n}<small>{_plural(n)}</small></span></li>')
         badge = f'<span class="bad">{bad} z błędem</span>' if bad else ""
@@ -187,6 +194,9 @@ details[open] .chev{{transform:rotate(180deg)}}
 .errt{{color:var(--err)}}
 .fi{{position:relative;width:36px;height:36px;border-radius:10px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center;flex:none}}
 .fav{{width:22px;height:22px;border-radius:5px;object-fit:contain}}
+/* a Facebook Page's picture (fbpages.py): the whole tile, a circle, as the calendar shows it */
+.fi:has(>.pg){{background:none;border-radius:50%}}
+.fav.pg{{width:36px;height:36px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 1px var(--line)}}
 .fav.av{{display:inline-grid;place-items:center;background:var(--ink);color:var(--on-ink);font-size:12px;font-weight:800;text-transform:uppercase}}
 .st{{position:absolute;right:-3px;bottom:-3px;width:12px;height:12px;border-radius:50%;border:2px solid var(--card)}}
 .st.ok{{background:var(--ok)}}.st.err{{background:var(--err)}}.st.off{{background:var(--line)}}
@@ -227,6 +237,6 @@ Niżej także źródła, które sprawdziliśmy, ale (jeszcze) nie używamy.</p>
 <footer class="wrap"><span class="herb" role="img" aria-label="Tarnów, od 1330"></span><a href="{escape(base)}/">Kalendarz</a><a href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Kontakt</a></footer>
 <script>
 {_favicon_js(base)}
-document.querySelectorAll(".fi[data-site]").forEach(t => t.insertAdjacentHTML("afterbegin", favHTML(t.dataset.site, t.dataset.name)));
+document.querySelectorAll(".fi[data-site]").forEach(t => t.insertAdjacentHTML("afterbegin", favHTML(t.dataset.site, t.dataset.name, "fav", t.dataset.page)));
 </script>
 </body></html>"""

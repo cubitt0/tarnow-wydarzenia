@@ -62,6 +62,11 @@ def shown(ref) -> str | None:
     return page if page and page in _have else None
 
 
+def has(key: str) -> bool:
+    """A picture of the Page `key` is kept (after resolve())."""
+    return key in _have
+
+
 def picture_file(url: str) -> str:
     """The picture's own name in Facebook's link ("907436281_1807459514720559_…_n"): the same at every size,
     another one when the Page changes its picture."""

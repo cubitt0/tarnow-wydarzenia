@@ -1656,6 +1656,25 @@ def test_hidden_sources_are_not_listed_on_the_sources_page(tmp_path):
     assert "redakcja" not in html and "1 źródeł" in html  # counted and listed without the hidden one
 
 
+def test_sources_page_shows_kept_facebook_page_pictures(tmp_path, monkeypatch):
+    from tarnow_events import fbpages
+    from tarnow_events.config import Settings, SourceConfig
+    from tarnow_events.site import render_index
+    settings = Settings(root=tmp_path, out_dir=tmp_path / "out", cache_dir=tmp_path / "cache",
+                        sources_file=tmp_path / "s.yaml", gemini_api_key=None, gemini_models=[], ai_max_calls=0,
+                        ai_daily_limit=0, radius_km=50, days_back=7, days_ahead=365, public_base_url=OWN_BASE)
+    monkeypatch.setattr(fbpages, "_have", {"klubjeden", "61500000000001"})
+    configs = [SourceConfig("fb-a", "Klub Jeden", "facebook_pages", "https://www.facebook.com/KlubJeden/upcoming_hosted_events",
+                            group="kultura"),
+               SourceConfig("fb-b", "Klub Dwa", "facebook_posts", "https://www.facebook.com/klubdwa", group="kultura")]
+    catalogue = [{"n": "Trzeci", "s": "tylko FB/IG", "g": "kultura", "fb": "https://www.facebook.com/profile.php?id=61500000000001"}]
+    html = render_index(settings, [], [], configs, {}, catalogue=catalogue)
+    assert 'data-name="Klub Jeden" data-page="klubjeden"' in html
+    assert 'data-name="Trzeci" data-page="61500000000001"' in html
+    assert 'data-name="Klub Dwa">' in html  # no picture kept: the Facebook logo
+    assert "t.dataset.page" in html
+
+
 # --- promotions in the outputs (promo.py) ---
 
 def test_calendar_json_promo_entries_and_own_source_link():
