@@ -165,3 +165,16 @@ def test_prices_have_two_decimal_digits_or_none():
     from tarnow_events.prices import _money, price_parts
     assert [_money(x) for x in (40, 1537.5, 106.2, 12.99, 0.5)] == ["40", "1537,50", "106,20", "12,99", "0,50"]
     assert "1537,50 zł" in str(price_parts("1537,50 zł", None).compact())
+
+
+def test_prices_with_thousands_separators():
+    from tarnow_events.prices import price_parts
+    amount = lambda p: price_parts(p, None).amount  # noqa: E731
+    assert amount("3 600 zł") == "3600 zł"
+    assert amount("3 600 zł") == "3600 zł"
+    assert amount("3.600 zł") == "3600 zł"
+    assert amount("1 537,50 zł") == "1537,50 zł"
+    assert amount("127.44 PLN") == "127,44 zł"
+    assert amount("35 – 60 zł") == "35–60 zł"
+    assert amount("od 2 900 do 3 400 zł") == "2900–3400 zł"
+    assert price_parts("3 600 zł", None).detail is None  # a plain amount: not repeated under the figure

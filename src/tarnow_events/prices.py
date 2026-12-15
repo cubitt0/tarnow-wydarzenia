@@ -17,10 +17,21 @@ from .tickets import is_ticket_url
 # Free entry (the calendar's priceHTML() and seo.py use the same words).
 FREE = re.compile(r"^(0([.,]0+)?\s*(zł|pln)?$|free|bezp[łl]at|wst[eę]p (wolny|bezp|darm)|wej[sś]cie (wolne|bezp|darm)|wolny"
                   r"|udzia[łl] bezp|darmow)", re.I)
+# A number, thousands grouped or not: "3 600" and "3.600" are 3600 (a driving course read as 600 zł, 15.12.2026),
+# "127.44" and "53,00" have grosze.
+_NUM = r"(?:\d{1,3}(?:[ \u00a0\u202f.]\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)"
 # An amount: a number followed by zł/PLN, or the first number of a range that ends in zł ("35 – 60 zł", "od 12 do 20 zł").
-_AMOUNT = re.compile(r"(\d+(?:[.,]\d{1,2})?)(?=\s*(?:zł|pln|[–-]\s*\d+(?:[.,]\d{1,2})?\s*(?:zł|pln)|do\s+\d))", re.I)
+_AMOUNT = re.compile(rf"(?<![\d.,])({_NUM})(?=\s*(?:zł|pln|[–-]\s*{_NUM}\s*(?:zł|pln)|do\s+\d))", re.I)
 # Just an amount or a range: nothing worth repeating under the tidy figure.
-_SIMPLE = re.compile(r"(?i)\s*(od\s*)?\d+([.,]\d{1,2})?\s*(zł|pln)?(\s*[–-]\s*\d+([.,]\d{1,2})?\s*(zł|pln))?\s*")
+_SIMPLE = re.compile(rf"(?i)\s*(od\s*)?{_NUM}\s*(zł|pln)?(\s*[–-]\s*{_NUM}\s*(zł|pln))?\s*")
+
+
+def _number(text: str) -> float:
+    """"3 600" → 3600, "3.600" → 3600, "127.44" → 127.44, "1 537,50" → 1537.5."""
+    t = re.sub(r"[ \u00a0\u202f]", "", text)
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d{1,2})?", t):
+        t = t.replace(".", "")
+    return float(t.replace(",", "."))
 
 
 @dataclass(frozen=True)
@@ -51,7 +62,7 @@ def price_parts(price: str | None, tickets: str | None, *, can_buy: bool = True)
     if not price:
         return Price("Bilety online", host or None, "Kup bilet" if link else None, False)
     text = price.strip()
-    paid = [float(n.replace(",", ".")) for n in _AMOUNT.findall(text)]
+    paid = [_number(n) for n in _AMOUNT.findall(text)]
     paid = [n for n in paid if n > 0]
     if FREE.match(text) and not paid:
         # A free event in a ticket shop gives out free tickets; any other link is a sign-up form.
