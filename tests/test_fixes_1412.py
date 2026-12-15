@@ -197,3 +197,40 @@ def test_a_few_days_with_session_hours_say_them_in_kiedy():
     e.description = "Trwa 15.12–17.12.2026, zwykle 10:00 i 11:00.\n\nDekoracje…"
     assert USUAL.match(e.description)[1] == "10:00 i 11:00"
     assert "zwykle 10:00 i 11:00" in when_box(e, "dzieci")
+
+
+def test_a_description_writer_that_does_not_answer_is_left_for_the_next(tmp_path, monkeypatch):
+    import httpx
+
+    from tarnow_events import ai as ai_mod
+    from tarnow_events.config import Settings
+
+    asked = []
+
+    class Ok:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"candidates": [{"content": {"parts": [{"text": '{"items": [{"id": "0", "description": "x"}]}'}]}}]}
+
+    def post(url, **kw):
+        model = url.split("/models/")[1].split(":")[0]
+        asked.append((model, kw["timeout"]))
+        if model == "busy":
+            raise httpx.ReadTimeout("The read operation timed out")
+        return Ok()
+
+    monkeypatch.setattr(ai_mod.httpx, "post", post)
+    base = dict(root=tmp_path, out_dir=tmp_path, cache_dir=tmp_path, sources_file=tmp_path / "s", gemini_api_key="k",
+                gemini_models=["lite"], ai_max_calls=9, ai_daily_limit=9, radius_km=50, days_back=7, days_ahead=365,
+                public_base_url="https://x.pl", ai_desc_daily_limit=99)
+    g = ai_mod.Gemini(Settings(**base, gemini_desc_models=["busy", "w2"]))
+    item = [{"id": "0", "title": "T", "texts": [("Źródło", "Tekst.")]}]
+    assert g.describe(item) == {"0": "x"}
+    assert asked == [("busy", ai_mod.DESC_TIMEOUT), ("w2", ai_mod.DESC_TIMEOUT)]  # one try each, not three
+    # After DESC_MINUTES of writing in a run, nothing more is asked.
+    g._desc_since -= ai_mod.DESC_MINUTES * 60 + 1
+    asked.clear()
+    assert g.describe(item) in (None, {})
+    assert asked == []

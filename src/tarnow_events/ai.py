@@ -605,11 +605,18 @@ class Gemini:
 
     def _generate_desc(self, prompt: str, *, schema: dict) -> dict | None:
         """A describe() call, counted against the descriptions' own allowance. Safe to call from several
-        threads (describe.py runs desc_parallel at once): each takes a model of its own."""
+        threads (describe.py runs desc_parallel at once): each takes a model of its own. After DESC_MINUTES of
+        writing in a run, no new requests: the rest wait for the next build (a busy model kept one at 25 minutes)."""
         if not self.key:
             return None
+        with self._count_lock:
+            self._desc_since = getattr(self, "_desc_since", None) or time.monotonic()
         tried: set[str] = set()
         while model := self._free_model(tried):
+            if time.monotonic() - self._desc_since > DESC_MINUTES * 60:
+                log.info("AI descriptions: %d minutes of writing in this run, the rest wait for the next", DESC_MINUTES)
+                self._model_locks[model].release()
+                return None
             try:
                 for attempt in range(3):
                     with self._count_lock:  # checked and counted at once: retries count too
@@ -621,10 +628,11 @@ class Gemini:
                         self._count_call("desc")
                     try:
                         # A batch of ten takes the slower writers a minute or two.
-                        resp = self._post(model, prompt, None, schema, timeout=300)
+                        resp = self._post(model, prompt, None, schema, timeout=DESC_TIMEOUT)
                     except httpx.HTTPError as e:
+                        # A model that does not answer in time is busy: the next one, not the same again.
                         log.warning("Gemini %s transport error: %s", model, e)
-                        continue
+                        break
                     if resp.status_code == 429 and attempt < 2 and (delay := per_minute(resp)) is not None:
                         log.info("Gemini %s: per-minute limit, %.0f s", model, delay)
                         time.sleep(delay)
@@ -645,6 +653,10 @@ class Gemini:
                 self._model_locks[model].release()
             tried.add(model)
         return None
+
+
+DESC_TIMEOUT = 120  # seconds for one description request (300 kept a build waiting 5 minutes a time, 15.12.2026)
+DESC_MINUTES = 8  # minutes of description writing per run
 
 
 def per_minute(resp: httpx.Response) -> float | None:
