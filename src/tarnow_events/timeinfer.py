@@ -75,6 +75,30 @@ def weekday_time(text: str, weekday: int) -> str | None:
     return next(iter(found[weekday]))
 
 
+# "godz. 10:00 i 11:00", "o 9:30, 11:00 oraz 12:30": the sessions of a workshop run on several days.
+SESSIONS = re.compile(rf"{GODZ}\s*:?\s*({H}[:.]{M}(?:\s*(?:,|i|oraz)\s*{H}[:.]{M})+)\b", re.I)
+SESSION_SPAN_DAYS = 14
+
+
+def session_hours(ev: Event) -> str | None:
+    """The daily hours of an all-day event over a few days, as its text states them: "10:00 i 11:00" (two sessions a
+    day, 15–17.12: a Christmas wreath workshop for kindergartens, 15.12.2026) or one range "10:00–18:00" (a fair's
+    opening hours). None for one day (infer_time handles it), longer runs, or no stated hours."""
+    if not ev.all_day or not ev.end:
+        return None
+    days = (ev.end.date() - ev.start.date()).days
+    if not 1 <= days < SESSION_SPAN_DAYS:
+        return None
+    text = OPEN_HOURS.sub(" ", ev.description or "")
+    if m := SESSIONS.search(text):
+        found = sorted({_hm(h, mi) for h, mi in re.findall(rf"{H}[:.]{M}", m.group(1))})
+    else:
+        found = time_candidates(text, bare=False)
+    if not 1 <= len(found) <= 3:
+        return None
+    return " i ".join(found).replace("-", "–")
+
+
 def eligible(ev: Event) -> bool:
     return ev.all_day and not (ev.end and ev.end.date() != ev.start.date())
 

@@ -178,3 +178,22 @@ def test_prices_with_thousands_separators():
     assert amount("35 – 60 zł") == "35–60 zł"
     assert amount("od 2 900 do 3 400 zł") == "2900–3400 zł"
     assert price_parts("3 600 zł", None).detail is None  # a plain amount: not repeated under the figure
+
+
+def test_a_few_days_with_session_hours_say_them_in_kiedy():
+    from tarnow_events.seo import USUAL, when_box
+    from tarnow_events.timeinfer import session_hours
+
+    def span(desc, last=17):
+        return Event(title="Stroiki bożonarodzeniowe", start=datetime(2026, 12, 15, tzinfo=TZ),
+                     end=datetime(2026, 12, last, tzinfo=TZ), all_day=True, description=desc,
+                     source=SourceRef("csm", "CSM", "https://csm.tarnow.pl/w/1"))
+
+    e = span("Data: 15,16 i 17grudnia 2026, godz. 10:00 i 11:00\n\nIlość uczestników: 30 osób")
+    assert session_hours(e) == "10:00 i 11:00"
+    assert session_hours(span("Jarmark czynny w godz. 10:00-18:00.")) == "10:00–18:00"
+    assert session_hours(span("Warsztaty plastyczne dla dzieci.")) is None
+    assert session_hours(span("godz. 10:00 i 11:00", last=15)) is None  # one day: infer_time's matter
+    e.description = "Trwa 15.12–17.12.2026, zwykle 10:00 i 11:00.\n\nDekoracje…"
+    assert USUAL.match(e.description)[1] == "10:00 i 11:00"
+    assert "zwykle 10:00 i 11:00" in when_box(e, "dzieci")

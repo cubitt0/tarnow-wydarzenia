@@ -29,10 +29,10 @@ from .models import CATEGORIES, TZ, Event
 from .series import collapse_series, is_long
 from .size import assign_sizes
 from .tickets import drop_promo_price, free_ticket, infer_free
-from .seo import home_list, write_seo
+from .seo import USUAL, home_list, write_seo
 from .ads import apply_ads
 from .site import render_index
-from .timeinfer import apply_time, eligible, infer_time, weekday_time
+from .timeinfer import apply_time, eligible, infer_time, session_hours, weekday_time
 from .places import place
 from .prices import price_parts
 from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
@@ -375,6 +375,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     for e in merged:
         if eligible(e) and (scheduled := weekday_time(e.description or "", e.start.weekday())):
             apply_time(e, scheduled)
+    # A few days with set hours ("15, 16 i 17 grudnia, godz. 10:00 i 11:00"): read before the AI rewrites the text.
+    daily = {id(e): h for e in merged if (h := session_hours(e))}
     # Events the source gave no place for and whose own page names one (enrich_images cleared their pin, or set the
     # page's own coordinates: those of a Tarnow in Germany put the event out of the radius).
     relocated = [e for e in merged if e.lat is None or distance_from_tarnow(e.lat, e.lon) > settings.radius_km]
@@ -404,6 +406,10 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     desc_stats = improve_descriptions(merged, ai, now, no_ai, new, always, secondhand)
     for e in merged:  # a category from the text that came after categorize(): the event's page, the AI's
         recategorize_unknown(e)
+    for e in merged:  # "zwykle 10:00 i 11:00" in "Kiedy" (seo.USUAL), as for a collapsed exhibition (series.py)
+        if (h := daily.get(id(e))) and not USUAL.match(e.description or ""):
+            note = f"Trwa {e.start:%d.%m}–{e.end:%d.%m.%Y}, zwykle {h}."
+            e.description = note + ("\n\n" + e.description if e.description else "")
     partial = {
         "raw_events": len(events), "kept": len(kept), "published": len(merged), "at_drawn_venues": venue_events,
         "dropped": dropped, **desc_stats, "geocoder_lookups": geo.lookups, **img_stats,

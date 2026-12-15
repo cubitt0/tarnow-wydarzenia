@@ -658,7 +658,7 @@ def venue_of(e: Event) -> Venue | None:
 
 MON_SHORT = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]
 # A collapsed exhibition (series.py) says its usual hours at the start of its description.
-USUAL = re.compile(r"^Trwa [^\n]*?, zwykle (\d{2}:\d{2}(?:–\d{2}:\d{2})?)\.")
+USUAL = re.compile(r"^Trwa [^\n]*?, zwykle (\d{2}:\d{2}(?:–\d{2}:\d{2})?(?: i \d{2}:\d{2}(?:–\d{2}:\d{2})?)*)\.")
 USUAL_LINE = re.compile(USUAL.pattern + r"\s*")
 
 

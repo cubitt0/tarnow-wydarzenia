@@ -1931,7 +1931,7 @@ function whenLabel(o) {
 // WHEN-JS-END
 // Kiedy: the day as tiles in the category's colour (two for several days), the hours big beside them.
 // A collapsed exhibition (series.py) says its usual hours at the start of its description.
-const USUAL = /^Trwa [^\n]*?, zwykle (\d{2}:\d{2}(?:–\d{2}:\d{2})?)\./;
+const USUAL = /^Trwa [^\n]*?, zwykle (\d{2}:\d{2}(?:–\d{2}:\d{2})?(?: i \d{2}:\d{2}(?:–\d{2}:\d{2})?)*)\./;
 function whenHTML(e) {
   const tile = k => `<div class="wtile"><span>${DOW[dow(k)]}</span><b>${dayNum(k)}</b><span>${MON_SHORT[mon(k)]}</span></div>`;
   const full = k => `${DOW_LONG[dow(k)]}, ${dayNum(k)} ${MONTHS_GEN[mon(k)]} ${k.slice(0, 4)}`;
