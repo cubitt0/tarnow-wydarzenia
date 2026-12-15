@@ -159,6 +159,28 @@ def _photos(node: dict) -> list[tuple[str, str]]:
     return list(out.values())
 
 
+def _web_link(node: dict | None) -> str | None:
+    """The page a post shares (its link preview's address), not a Facebook one."""
+    for n in _walk((node or {}).get("attachments") or []):
+        if n.get("__typename") == "ExternalWebLink" and (u := str(n.get("url") or "")).startswith("http") \
+                and "facebook.com" not in u:
+            return u
+    return None
+
+
+def _share_image(node: dict | None) -> str | None:
+    """The picture of a post's link preview (the shared page's own, as Facebook copied it): an article's poster."""
+    for n in _walk((node or {}).get("attachments") or []):
+        if n.get("__typename") == "GenericAttachmentMedia":
+            for k in ("flexible_height_share_image", "large_share_image"):  # the first is not cropped to 1.91:1
+                if isinstance(n.get(k), dict) and n[k].get("uri"):
+                    return str(n[k]["uri"])
+    return None
+
+
+_TEXT_LINK = re.compile(r"https?://(?![^/\s]*facebook\.com)[^\s<>\"']+[^\s<>\"'.,;:!?)]")
+
+
 VIDEO_RE = re.compile(r'"__typename":\s*"(Video|Reel\w*)"|"is_playable":\s*true|Reels?StyleRenderer|/reel/|/videos/')
 
 
@@ -188,6 +210,9 @@ def parse_wall(text: str) -> list[dict]:
                                   if n.get("__typename") == "Event" and n.get("id")}),
                 "actor": ((node.get("actors") or [{}])[0] or {}).get("name"),
                 "photo_ids": _photo_ids(node) + (_photo_ids(shared) if shared else []),
+                # A link post (an article about a Christmas-tree sale): the page it shares and its preview picture.
+                "link": _web_link(node) or _web_link(shared) or next(iter(_TEXT_LINK.findall(own)), None),
+                "link_img": _share_image(node) or _share_image(shared),
             }
             old = posts.get(pid)
             if not old or len(post["text"]) + len(post["photos"]) > len(old["text"]) + len(old["photos"]):
@@ -251,6 +276,8 @@ def _screen_posts(shown: list, feed: list[dict]) -> list[dict]:
             "events": sorted({m.group(1) for u in links if (m := re.search(r"/events/(\d+)", u))}),
             "actor": None,
             "photo_ids": sorted(fbids),
+            "link": next(iter(_TEXT_LINK.findall(text)), None),
+            "link_img": None,  # the screen's pictures (link previews too) are its photos
             "screen": True,
         })
     return out
@@ -363,7 +390,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
 
     def remember(p: dict, h: str, ev: list, why: str, **more) -> None:
         # the post's link and picture too: its events stay listed after the post leaves the days read (below)
-        link = {"url": p["url"], "img": p["photos"][0][0] if p["photos"] else None} if ev else {}
+        link = {"url": p["url"], "img": _picture(p), "link": p.get("link")} if ev else {}
         store.put(p["id"], t=p["t"] or int(time.time()), h=h, ev=ev, why=why, page=key, **link, **more)
 
     # A post read off the screen without its date written out: shown among this week's posts, so it is recent.
@@ -454,10 +481,15 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
     # Posts older than the days read: their events, as answered then, stay until KEEP_DAYS (a post of 8 December
     # announcing 31 December is still listed on the 20th). Events already over are dropped later, as any source's.
     shown = {p["id"] for p, _ in answered} | {a["id"] for a in ask}
+    by_id = {p["id"]: p for p in posts}
     for pid, rec in list(store.data.items()):
         if rec.get("page") == key and rec.get("ev") and pid not in shown and not rec.get("more"):
+            # Remembered before links were kept: the wall's copy still shows the post (an article's picture, 15.12.2026).
+            whole = by_id.get(pid) or {}
+            img = rec.get("img") or _picture(whole)
             answered.append(({"id": pid, "t": rec.get("t"), "url": rec.get("url"), "text": "",
-                              "photos": [(rec["img"], "")] if rec.get("img") else []}, rec["ev"]))
+                              "link": rec.get("link") or whole.get("link"),
+                              "photos": [(img, "")] if img else []}, rec["ev"]))
 
     found = 0
     taken: set[str] = set()
@@ -474,12 +506,15 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                 title=item.get("title"), start=item.get("start"), end=item.get("end"),
                 url=p["url"] or url, description=item.get("description") or p["text"][:1500],
                 location_name=item.get("location_name"), address=item.get("address"), town=item.get("town"),
-                price=item.get("price"), image=p["photos"][0][0] if p["photos"] else None, images=[],
+                price=item.get("price"), image=_picture(p), images=[],
                 categories=[item.get("category")] if item.get("category") else None,
             )
             if ev:
                 ev.title = unicodedata.normalize("NFKC", ev.title)
                 ev.source = SourceRef(src.cfg.id, fb_label(page), ev.source.url, page=key)
+                if p.get("link"):  # the article the post shares: its page is read too (picture, hour, text)
+                    host = (urlsplit(p["link"]).hostname or "").removeprefix("www.")
+                    ev.sources = [ev.source, SourceRef(src.cfg.id, host or p["link"], p["link"])]
                 if isinstance(getattr(src, "_page_of", None), dict):  # the venue's kind applies (venue_kind)
                     src._page_of[ev.source.url] = key
                 found += 1
@@ -506,6 +541,11 @@ def _near(src, data: dict) -> bool:
     if data.get("lat") is None or data.get("lon") is None:
         return False
     return distance_from_tarnow(float(data["lat"]), float(data["lon"])) <= src.settings.radius_km
+
+
+def _picture(post: dict) -> str | None:
+    """The post's own photo, else its link preview's picture."""
+    return post["photos"][0][0] if post.get("photos") else post.get("link_img")
 
 
 def _images(post: dict) -> list[tuple[str, bytes]]:

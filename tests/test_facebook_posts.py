@@ -232,3 +232,41 @@ def test_posters_without_text_are_each_asked(source, monkeypatch):
     ai = FakeAi(answer)
     monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
     assert sorted(e.title for e in source.fetch()) == ["Karaoke", "Quiz"]
+
+
+def link_story(pid, text, t, url, image):
+    node = story(pid, text, t)
+    node["attachments"] = [{"media": {"__typename": "GenericAttachmentMedia", "id": "77"}, "styles": {"attachment": {
+        "media": {"__typename": "GenericAttachmentMedia", "id": "77",
+                  "flexible_height_share_image": {"uri": image, "width": 526, "height": 526},
+                  "large_share_image": {"uri": image + "&crop", "width": 526, "height": 275}},
+        "story_attachment_link_renderer": {"attachment": {"web_link": {"__typename": "ExternalWebLink", "url": url}}},
+        "action_links": [{"__typename": "LinkOpenActionLink", "url": "https://l.facebook.com/l.php?u=x"}]}}}]
+    return node
+
+
+def test_a_link_posts_event_has_the_articles_picture_and_page(source, monkeypatch):
+    article = "https://kaplanowka.pl/blog/choinka-tarnow-gdzie-kupic/"
+    posts = parse_wall(wall(link_story("7", "Choinka w Tarnowie – gdzie kupić? 16 grudnia akcja „Choinka dla Życia”.",
+                                       NOW - DAY, article, "https://scontent/share.jpg")))
+    assert posts[0]["link"] == article and posts[0]["link_img"] == "https://scontent/share.jpg"
+    assert posts[0]["photos"] == []
+
+    def copy(age):
+        return wall(link_story("7", "Choinka w Tarnowie – gdzie kupić? 16 grudnia akcja „Choinka dla Życia”.",
+                               NOW - age * DAY, article, "https://scontent/share.jpg"))
+
+    text = copy(1)
+    monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(
+        200, text=text, headers={"X-Proxy-Day": date.today().isoformat()}))
+    ai = FakeAi(lambda p, img: {"needs_image": False, "events": [
+        {"title": "Akcja Choinka dla Życia", "start": "2026-12-16T07:15", "category": "inne", "public_event": True}]})
+    monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
+    (e,) = list(source.fetch())
+    assert e.image == "https://scontent/share.jpg"
+    assert [r.url for r in e.all_sources()] == [e.source.url, article]
+    assert e.all_sources()[1].source_name == "kaplanowka.pl"
+    # Older than the days read: the remembered answer keeps the picture and the article.
+    text = copy(10)
+    (e,) = list(source.fetch())
+    assert e.image == "https://scontent/share.jpg" and e.all_sources()[1].url == article
