@@ -739,7 +739,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 if isinstance(desc_spec[page], str) and home and host.removeprefix("www.") != home:
                     # Another site's page the source links ("Strona wydarzenia (…)"): the source's own selector is
                     # for its own pages (17.12.2026: a stub "Szczegóły wkrótce" next to the article that said it all).
-                    desc_spec[page] = "auto"
+                    desc_spec[page] = {"selector": "auto", "elsewhere": True}
                 entry = cache.get(page)
                 # Read by an older full_text(): again, through the proxy only from its copy at hand (the
                 # rest waits for the TTL there).
@@ -860,7 +860,11 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             text = _FOOTER.sub("", entry.get("d") or "").strip() if entry and ref.url in desc_spec else None
             # A page found by "auto" that events of other names link to is a list or a programme, not this event's
             # text (one series' days, "Brzask" on the 16th and the 17th, share their page).
-            shared = len(titles[ref.url]) > 1 and _spec_selector(desc_spec[ref.url]) == "auto" if text else False
+            # Not a page the source named as the event's own on another site: a fair's two runs under two names link
+            # one article (17.12.2026); its heading must still name the event (an organiser's front page does not).
+            elsewhere = isinstance(desc_spec.get(ref.url), dict) and desc_spec[ref.url].get("elsewhere")
+            shared = len(titles[ref.url]) > 1 and _spec_selector(desc_spec[ref.url]) == "auto" and not elsewhere \
+                if text else False
             # linked: the source picked this page for the event (tribe.py course_pages: "Kurs kategoria D" →
             # "Kurs prawo jazdy kat. D"), whatever words its heading uses
             chosen = isinstance(desc_spec.get(ref.url), dict) and desc_spec[ref.url].get("linked")

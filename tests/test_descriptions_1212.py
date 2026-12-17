@@ -242,3 +242,30 @@ def test_cut_text_keeps_the_links_of_its_end():
     inside = "a" * (DESC_CHARS - 20) + " " + rules + " i dalej tekst."
     out = short_desc(inside)
     assert "](" not in out.split("…")[0] and out.endswith(rules)
+
+
+def test_another_sites_page_two_runs_of_one_fair_link(tmp_path, monkeypatch):
+    """A city's calendar links the city's article as both runs' page ("Kiermasz Świąteczny" on the 12th, "Kupuj lokalnie
+    na święta" on the 18th): the run its heading names gets the article; an organiser's front page, no event."""
+    import json as _json
+
+    article = "https://www.miasto.pl/aktualnosci/kupuj-lokalnie-na-swieta"
+    home = "https://www.organizator.pl/"
+    text = "Wydarzenie odbywa się w ramach projektu i jest dofinansowane, by promować lokalnych producentów. " * 3
+    (tmp_path / "images.json").write_text(_json.dumps({
+        url: {"i": None, "t": 9e12, "k": [], "pv": 99, "pl": 99, "n": heading, "d": text, "dv": images.TEXT_VERSION, "h": []}
+        for url, heading in ((article, "Kupuj lokalnie na święta - Miasto"), (home, "Organizator - strona główna"))}))
+    monkeypatch.setattr(images.http, "gone", lambda url: False)
+
+    def run(title, d, page):
+        e = ev(title, "city", "https://www.kalendarz.pl/wydarzenie/" + str(d))
+        e.sources = [e.source, SourceRef("city", "Strona wydarzenia", page)]
+        e.start = T + timedelta(days=d)
+        e.description, e.tickets, e.image, e.price = "Szczegóły wkrótce.", "https://x.pl/t", "https://x.pl/i.jpg", "1 zł"
+        return e
+    first, second = run("Kiermasz Świąteczny", 0, article), run("Kupuj lokalnie na święta", 6, article)
+    fronts = [run("Koncert", 1, home), run("Spektakl", 2, home)]
+    images.enrich_images([first, second, *fronts], tmp_path, set(), full_text={"city": ".opis"},
+                         homes={"city": "https://www.kalendarz.pl"})
+    assert second.description == text.strip() and first.description == "Szczegóły wkrótce."
+    assert all(f.description == "Szczegóły wkrótce." for f in fronts)
