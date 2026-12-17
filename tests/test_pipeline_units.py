@@ -1912,7 +1912,7 @@ def test_description_writers_side_by_side_and_lite_only_when_all_are_used_up(tmp
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(3) as pool:
         answers = list(pool.map(lambda _: g.describe(item), range(12)))
-    assert all(a == {"0": {"d": "x", "p": None, "h": None}} for a in answers)
+    assert all(a["0"]["d"] == "x" for a in answers)
     assert "lite" not in asked and asked.count("w2") == 1  # its day is over: asked once, never again
     assert peak[0] >= 2 and set(asked) >= {"w1", "w3"}
     assert slept == [8.0]  # w3's per-minute 429: retryDelay 7 s + 1, then w3 again
@@ -1922,7 +1922,7 @@ def test_description_writers_side_by_side_and_lite_only_when_all_are_used_up(tmp
     day_gone.update({"w1", "w3"})
     g2 = ai_mod.Gemini(Settings(**base, gemini_desc_models=["w1", "w2", "w3"], gemini_desc_fallback=["lite"]))
     asked.clear()
-    assert g2.describe(item) == {"0": {"d": "x", "p": None, "h": None}} and asked == ["w1", "w2", "w3", "lite"]
+    assert g2.describe(item)["0"]["d"] == "x" and asked == ["w1", "w2", "w3", "lite"]
     assert ai_mod.per_minute(Ok()) is None
 
 

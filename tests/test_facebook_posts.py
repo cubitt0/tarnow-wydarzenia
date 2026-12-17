@@ -323,3 +323,18 @@ def test_a_post_read_with_its_photos_in_the_old_order_is_known_still():
             "photo_ids": ["1", "2"]}
     old_order = {**post, "photos": post["photos"][::-1], "photo_ids": ["2", "1"]}
     assert post_hash(post, legacy=True) == post_hash(old_order) != post_hash(post)
+
+
+def test_a_post_whose_pictures_could_not_be_read_is_asked_again(source, monkeypatch):
+    photos = ["https://scontent/cover.jpg", "https://scontent/week.jpg"]
+    text = wall(story("1", "Harmonogram grudnia gotowy, wybierzcie coś dla siebie!", NOW - DAY, photos=photos))
+    monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(
+        200, text=text, headers={"X-Proxy-Day": date.today().isoformat()}))
+    pictures = []
+    monkeypatch.setattr(facebook_posts, "_images", lambda post: list(pictures))
+    one = [{"title": "Zajęcia A", "start": "2026-12-21T11:30", "public_event": True, "picture": 2}]
+    ai = FakeAi(lambda p, img: {"needs_image": not img, "events": one if img else []})
+    monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
+    assert list(source.fetch()) == []  # the pictures could not be read
+    pictures[:] = [(u, "image/jpeg", b"jpg") for u in photos]
+    assert [(e.title, e.image) for e in source.fetch()] == [("Zajęcia A", photos[1])]

@@ -520,9 +520,9 @@ class Gemini:
                             "events": [e for e in r.get("events") or [] if e.get("public_event", True)]}
         return out
 
-    def describe(self, items: list[dict]) -> dict[str, dict] | None:
+    def describe(self, items: list[dict], writers_only: bool = False) -> dict[str, dict] | None:
         """items: {id, title, texts: [(source name, text)], facts: {label: value}}. Returns id -> {d: description, p: price, h: start time "HH:MM"} (both
-        only when the texts state them, else None), or None when no answer came (no key,
+        only when the texts state them, else None), m: the model that wrote it; or None when no answer came (no key,
         budget used up, quota or network error): the caller keeps what it has."""
         blocks = []
         for it in items:
@@ -530,10 +530,11 @@ class Gemini:
             facts = "".join(f"{k}: {v}\n" for k, v in (it.get("facts") or {}).items())
             blocks.append(f"### id: {it['id']}\nTytuł: {it['title']}\n{facts}{texts}")
         prompt = DESC_PROMPT
-        result = self._generate_desc(prompt + "\n\n".join(blocks), schema=DESC_SCHEMA)
+        result = self._generate_desc(prompt + "\n\n".join(blocks), schema=DESC_SCHEMA, writers_only=writers_only)
         if result is None:
             return None
-        return {str(r.get("id", "")).strip(): {"d": r.get("description") or "", "p": r.get("price"), "h": r.get("time")}
+        return {str(r.get("id", "")).strip(): {"d": r.get("description") or "", "p": r.get("price"), "h": r.get("time"),
+                                                "m": result.get("model")}
                 for r in result.get("items", [])}
 
     def _post(self, model: str, prompt: str, extra_parts: list[dict] | None, schema: dict,
@@ -614,14 +615,15 @@ class Gemini:
                     return result
             return None
 
-    def _free_model(self, tried: set[str]) -> str | None:
+    def _free_model(self, tried: set[str], writers_only: bool = False) -> str | None:
         """A description model with quota left and no request of ours in flight, held until released: the first
-        writer free (waiting while they are all busy), a fallback model only once every writer is used up. None:
-        nothing left to ask."""
+        writer free (waiting while they are all busy), a fallback model only once every writer is used up (never with
+        writers_only). None: nothing left to ask."""
         while True:
             with self._count_lock:
                 left = [m for m in self.desc_models if m not in self._exhausted and m not in tried]
-                left = left or [m for m in self.desc_fallback if m not in self._exhausted and m not in tried]
+                if not writers_only:
+                    left = left or [m for m in self.desc_fallback if m not in self._exhausted and m not in tried]
                 if not left:
                     return None
                 for m in left:
@@ -629,7 +631,7 @@ class Gemini:
                         return m
             time.sleep(0.5)
 
-    def _generate_desc(self, prompt: str, *, schema: dict) -> dict | None:
+    def _generate_desc(self, prompt: str, *, schema: dict, writers_only: bool = False) -> dict | None:
         """A describe() call, counted against the descriptions' own allowance. Safe to call from several
         threads (describe.py runs desc_parallel at once): each takes a model of its own. After DESC_MINUTES of
         writing in a run, no new requests: the rest wait for the next build (a busy model kept one at 25 minutes)."""
@@ -638,7 +640,7 @@ class Gemini:
         with self._count_lock:
             self._desc_since = getattr(self, "_desc_since", None) or time.monotonic()
         tried: set[str] = set()
-        while model := self._free_model(tried):
+        while model := self._free_model(tried, writers_only):
             if time.monotonic() - self._desc_since > DESC_MINUTES * 60:
                 log.info("AI descriptions: %d minutes of writing in this run, the rest wait for the next", DESC_MINUTES)
                 self._model_locks[model].release()
@@ -678,7 +680,7 @@ class Gemini:
                         log.warning("Gemini %s HTTP %s: %s", model, resp.status_code, resp.text[:300])
                         continue
                     if (result := self._parse(model, resp)) is not None:
-                        return result
+                        return {**result, "model": model}
             finally:
                 self._model_locks[model].release()
             tried.add(model)

@@ -396,8 +396,9 @@ FULL_TEXT_MAX = 4000      # kept in the cache; the page shows up to pipeline.DES
 FULL_TEXT_WANTED = 1000   # a description shorter than this (or cut, "…") is completed from the page
 # Bump when full_text() reads more, or a source's full_text spec drops more: pages read before for their text are
 # read again (a proxied site's only from the proxy's copy at hand). 2: links kept as [words](address). 3: a
-# portal's related-article box and source line left out.
-TEXT_VERSION = 3
+# portal's related-article box and source line left out. 4: "auto" for every AI-read source and another site's page
+# a source links, "headerOne__text" no longer taken for a header (17.12.2026).
+TEXT_VERSION = 4
 # allevents.in's appended links: "Also check out other …", "You may also like the following events from …:"
 _FOOTER = re.compile(r"\s*((Also )?check out other |You may also like the following\b).*$", re.I | re.S)
 _CUT_MARK = re.compile(r"(\.\.\.|…|\[(…|\.\.\.)\])\s*$")
@@ -420,8 +421,11 @@ def _cf_email(hexed: str) -> str:
 # readers do. Left out first: page furniture, and blocks named like it (cookie banners, menus, footers, an
 # accessibility overlay's statement, "related articles").
 _AUTO_DROP = "script, style, noscript, svg, iframe, form, nav, header, footer, aside, template, button, select"
+# "header" and "footer" as a word of a class ("site-header", "header__inner"), not inside one: an article's text in
+# "headerOne__text" was dropped as the page's header (17.12.2026).
 _AUTO_NOISE = re.compile(r"cookie|consent|gdpr|\brodo|newsletter|share|social|comment|sidebar|breadcrumb|menu|widget|related"
-                         r"|footer|header|\bnav|banner|popup|modal|advert|reklam|polecan|zobacz-tez|(?:^|\s)tags?(?:$|\s)|login|stopka"
+                         r"|(?:^|(?<=[\s_-]))(?:footer|header)(?=$|[\s_-])|\bnav|banner|popup|modal|advert|reklam|polecan|zobacz-tez"
+                         r"|(?:^|\s)tags?(?:$|\s)|login|stopka"
                          r"|polityk|aghai|accessib|dostepnosc|\bselect", re.I)
 AUTO_MIN = 80  # a shorter block is no description
 # An article's own furniture: "Data publikacji: 28.09.2026 r.", "opublikowano: 10.12.2026", "oprac. WTZ w Kupieninie".
@@ -445,7 +449,8 @@ def _remove(nodes: list) -> None:
 
 def auto_block(html: str):
     tree = HTMLParser(html)
-    _remove(tree.css(_AUTO_DROP))
+    # A <header> holding the <article> is the post's own top, not the site's (a mall's news page, 17.12.2026).
+    _remove([n for n in tree.css(_AUTO_DROP) if not (n.tag == "header" and n.css_first("article"))])
     _remove([n for n in tree.css("[class], [id]") if n.tag not in ("html", "body", "main", "article")
              and _AUTO_NOISE.search(f'{n.attributes.get("class") or ""} {n.attributes.get("id") or ""}')])
     score: dict[int, float] = defaultdict(float)

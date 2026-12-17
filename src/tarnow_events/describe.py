@@ -62,6 +62,7 @@ SHORT_BATCH = 10  # short texts: their answers are short too, more of them to a 
 SHORT_CHARS = 300  # one source's text shorter than this is a short one
 TEXT_MAX = 6000  # characters of one source's text sent along (a long one is sent whole to be shortened)
 MIN_LEN = 40  # shorter answers are not descriptions
+WEAK_SHARE = 0.5  # a fallback model's answer shorter than this share of the text is not shown
 KEEP_DAYS = 60  # cache entries not used for this long are dropped
 DESC_MINUTES = 30  # no new request after this long: the build has 60 minutes, the rest waits for the next one
 
@@ -312,6 +313,7 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
     stamp = time.time()
 
     todo: list[tuple[str, Event, list[tuple[str, str]]]] = []
+    redo: list[tuple[str, Event, list[tuple[str, str]]]] = []  # a fallback model's answers, for a writer to redo
     # Events waiting for a rewrite they must have: what they show meanwhile (an `always` source's lead, the other
     # source's own text next to a secondhand one's, or nothing)
     leads: dict[int, str | None] = {}
@@ -323,10 +325,20 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         hosts = {_host(r.url) for r in e.all_sources() if r.source_id in secondhand and r.url}
         return with_contacts(answer, _lined(e, texts), _own_links(e), bare, hosts)
 
+    writers = set(getattr(ai, "desc_models", None) or [])
+
+    def provisional(entry: dict) -> bool:
+        """Written by a fallback model (or before the model was noted, 17.12.2026), while the writers were used up:
+        the lite models shorten every text, so a writer redoes it when one has quota."""
+        return bool(writers) and entry.get("m") not in writers
+
     def use(entry: dict, e: Event, texts: list[tuple[str, str]]) -> None:
         """A cached answer on its event: the description, and the price and start time the texts stated where the
-        event's own fields have none (a price only in prose: "Koszt udziału wynosi 65 zł od osoby", 17.12.2026)."""
-        e.description = back(entry["d"], e, texts)
+        event's own fields have none (a price only in prose: "Koszt udziału wynosi 65 zł od osoby", 17.12.2026).
+        A fallback model's answer shorter than half the longest text is not shown: the text says more (an artist's
+        biography cut to "Wernisaż wystawy rzeźby" in one line, 17.12.2026)."""
+        if not (provisional(entry) and len(entry["d"]) < WEAK_SHARE * max(len(t) for _, t in texts)):
+            e.description = back(entry["d"], e, texts)
         if not e.price and (p := _price(entry.get("p"))):
             e.price = p
         if eligible(e) and isinstance(entry.get("h"), str) and _HHMM.match(entry["h"]):
@@ -374,6 +386,8 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
             use(cache[key], e, texts)
             cache[key]["t"] = stamp
             applied += 1
+            if provisional(cache[key]) and not past:
+                redo.append((key, e, texts))
         elif old:  # described with an earlier prompt: that text until the current prompt's answer comes
             use(cache[old], e, texts)
             cache[old]["t"] = stamp
@@ -386,12 +400,20 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         else:
             todo.append((key, e, texts))
 
-    # Short texts 20 to a request, the rest 10, soonest events first.
-    shorts = {key for key, e, texts in todo if len(texts) == 1 and len(texts[0][1]) < SHORT_CHARS and id(e) not in leads}
-    batches = [b for kind, size in ((False, BATCH), (True, SHORT_BATCH))
-               for group in [[t for t in todo if (t[0] in shorts) == kind]]
-               for b in (group[i:i + size] for i in range(0, len(group), size))]
-    batches.sort(key=lambda b: b[0][1].start)
+    # Short texts 10 to a request, the rest 4, soonest events first; then a fallback model's answers to redo, by the
+    # writers only (once they are used up, a fallback would only write another of the same).
+    shorts = {key for key, e, texts in todo + redo
+              if len(texts) == 1 and len(texts[0][1]) < SHORT_CHARS and id(e) not in leads}
+
+    def batched(group):
+        out = [b for kind, size in ((False, BATCH), (True, SHORT_BATCH))
+               for part in [[t for t in group if (t[0] in shorts) == kind]]
+               for b in (part[i:i + size] for i in range(0, len(part), size))]
+        return sorted(out, key=lambda b: b[0][1].start)
+
+    batches, again = batched(todo), batched(redo)
+    redoing = {id(b) for b in again}
+    batches += again
     written: set[str] = set()
     deadline = time.monotonic() + DESC_MINUTES * 60
     blocked = threading.Event()  # one request got no answer from any model: the rest are not sent
@@ -400,6 +422,8 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         if blocked.is_set() or time.monotonic() > deadline:
             return None
         items = [{"id": str(i), "title": e.title, "texts": texts, "facts": _facts(e)} for i, (_, e, texts) in enumerate(batch)]
+        if id(batch) in redoing:
+            return ai.describe(items, writers_only=True)  # None: the writers are used up, the others may go on
         answer = ai.describe(items)
         if answer is None:
             blocked.set()
@@ -419,7 +443,7 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
             text = clean(got.get("d") or "", emoji)
             if text:
                 # the answer as it came: with_contacts() is applied on use
-                cache[key] = {"d": text, "t": stamp, **{k: got[k] for k in ("p", "h") if got.get(k)}}
+                cache[key] = {"d": text, "t": stamp, **{k: got[k] for k in ("p", "h", "m") if got.get(k)}}
                 use(cache[key], e, sent[key])
                 written.add(key)
     for key, e, _ in todo:  # not rewritten yet: the lead, not the page's raw text (an earlier prompt's answer stays)
@@ -436,7 +460,8 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
     pending_path.write_text(json.dumps(pending))
     return {"descriptions_ai": applied + len(written), "descriptions_new": len(written),
             "descriptions_earlier": len(earlier - written),
-            "descriptions_waiting": len(todo) - len(written), "descriptions_long_kept": kept_long}
+            "descriptions_waiting": len(todo) - len({k for k, _, _ in todo} & written),
+            "descriptions_to_redo": len({k for k, _, _ in redo} - written), "descriptions_long_kept": kept_long}
 
 
 def _load(path) -> dict:

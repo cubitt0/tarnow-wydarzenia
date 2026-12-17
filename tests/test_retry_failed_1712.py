@@ -81,3 +81,57 @@ def test_a_503_is_not_counted_against_the_days_allowance(tmp_path, monkeypatch):
     answers[:] = [busy, Resp(200, '{"items": [{"id": "0", "description": "Opis."}]}')]
     assert g.describe([{"id": "0", "title": "T", "texts": [("Źródło", "Tekst.")]}])["0"]["d"] == "Opis."
     assert g.desc_calls == 1 and g._usage()["desc"] == 1
+
+
+def test_a_fallback_models_answer_is_redone_by_a_writer(tmp_path):
+    """The lite fallback shortens every text: its answer is shown only when not much shorter than the text, and a
+    writer redoes it when one has quota; while the writers are used up, it is not asked again."""
+    from datetime import timedelta
+    from tarnow_events.describe import improve_descriptions
+
+    bio = "Magdalena Prokop urodziła się w 2004 roku w Gorlicach i ukończyła liceum plastyczne w Krośnie. " * 6
+
+    class AI:
+        enabled, cache_dir, desc_models, desc_parallel = True, tmp_path, ["writer"], 1
+
+        def __init__(self, model, ok=True):
+            self.model, self.ok, self.asked = model, ok, []
+
+        def describe(self, items, writers_only=False):
+            self.asked.append(writers_only)
+            if not self.ok:
+                return None
+            d = "Wernisaż wystawy rzeźby Magdaleny Prokop w Gorlicach." if self.model != "writer" else bio[:300] + " Długi opis od pisarza."
+            return {it["id"]: {"d": d, "m": self.model} for it in items}
+
+    def event():
+        e = _ev("gck", "Wernisaż wystawy rzeźby SZEPTY")
+        e.description, e.source_texts = bio, [("gck", "GCK", bio)]
+        return e
+
+    now = datetime(2026, 12, 17, 12, tzinfo=TZ)
+    first = event()
+    lite = AI("lite")
+    improve_descriptions([first], lite, now)
+    assert first.description == bio and lite.asked == [False]  # a one-line answer is not shown over the text
+    busy, waiting = AI("writer", ok=False), event()
+    stats = improve_descriptions([waiting], busy, now)
+    assert busy.asked == [True] and waiting.description == bio and stats["descriptions_to_redo"] == 1
+    good, done = AI("writer"), event()
+    improve_descriptions([done], good, now)
+    assert good.asked == [True] and done.description.endswith("Długi opis od pisarza.")
+    again = AI("writer")
+    improve_descriptions([event()], again, now)
+    assert again.asked == []  # a writer's answer stays
+
+
+def test_auto_text_inside_a_header_that_holds_the_article():
+    from tarnow_events.images import full_text
+    html = ('<html><body class="no-sidebar"><header class="site-header"><nav>Sklepy Plan centrum Aktualności</nav></header>'
+            '<header><div class="headerOne__background"></div><article class="headerOne__text"><h1>Targi</h1>'
+            '<div class="headerOne__textNormal"><p>Ciao, Tarnów! Na święta włoskie smaki wracają, a z nimi rodowici '
+            'Włosi, którzy chętnie doradzą i opowiedzą o swoich produktach.</p><ul><li>dojrzewający parmezan i '
+            'tradycyjne salami, oliwa z oliwek</li></ul></div></article></header><footer>Kontakt, polityka</footer>'
+            '</body></html>')
+    text = full_text(html, "auto", "https://example.pl/aktualnosci/targi/")
+    assert text and text.startswith("Ciao, Tarnów!") and "parmezan" in text and "Sklepy" not in text

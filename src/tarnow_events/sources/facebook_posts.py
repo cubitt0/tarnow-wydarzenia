@@ -452,9 +452,10 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
         if rec and rec.get("h") in (h, h_before) and rec.get("ev") is not None and not rec.get("more"):
             if rec.get("sent"):
                 p["sent"] = rec["sent"]
-            elif len(rec["ev"]) > 1 and len(p["photos"]) > 1:
-                # Several events, several pictures, read before the AI said which picture is whose: once more with
-                # them (a month's timetable gave every event its cover, 17.12.2026); its answer stays until then.
+            elif (len(rec["ev"]) > 1 or rec.get("why") == "no picture") and len(p["photos"]) > 1:
+                # Several events, several pictures, read before the AI said which picture is whose (a month's
+                # timetable gave every event its cover, 17.12.2026), or its pictures could not be read: once more with
+                # them; its answer stays until then.
                 day = _day(p["t"]).isoformat() if p["t"] else f"nieznany (przed {fetched.isoformat()})"
                 ask.append({"post": p, "id": p["id"], "day": day, "text": text, "h": h, "more": True,
                             "fallback": rec["ev"]})
@@ -644,6 +645,8 @@ def _images(post: dict) -> list[tuple[str, str, bytes]]:
         mime = r.headers.get("content-type", "").split(";")[0].strip()
         if r.status_code == 200 and mime.startswith("image/") and len(r.content) <= MAX_IMAGE_BYTES:
             out.append((uri, mime, r.content))
+        else:
+            log.info("facebook posts: picture not read: HTTP %s, %s, %d B", r.status_code, mime, len(r.content))
     return out
 
 
