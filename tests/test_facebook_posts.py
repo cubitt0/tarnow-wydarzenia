@@ -338,3 +338,15 @@ def test_a_post_whose_pictures_could_not_be_read_is_asked_again(source, monkeypa
     assert list(source.fetch()) == []  # the pictures could not be read
     pictures[:] = [(u, "image/jpeg", b"jpg") for u in photos]
     assert [(e.title, e.image) for e in source.fetch()] == [("Zajęcia A", photos[1])]
+
+
+def test_timetable_pictures_read_when_the_text_gives_no_events(source, monkeypatch):
+    photos = ["https://scontent/cover.jpg", "https://scontent/week.jpg"]
+    text = wall(story("1", "Harmonogram grudnia gotowy, wybierzcie coś dla siebie!", NOW - DAY, photos=photos))
+    monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(
+        200, text=text, headers={"X-Proxy-Day": date.today().isoformat()}))
+    monkeypatch.setattr(facebook_posts, "_images", lambda post: [(u, "image/jpeg", b"jpg") for u, _ in post["photos"]])
+    one = [{"title": "Zajęcia A", "start": "2026-12-21T11:30", "public_event": True, "picture": 2}]
+    ai = FakeAi(lambda p, img: {"needs_image": False, "events": one if img else []})  # "pictures not needed"
+    monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
+    assert [(e.title, e.image) for e in source.fetch()] == [("Zajęcia A", photos[1])]  # the captions say "tekst"

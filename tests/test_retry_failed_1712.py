@@ -135,3 +135,23 @@ def test_auto_text_inside_a_header_that_holds_the_article():
             '</body></html>')
     text = full_text(html, "auto", "https://example.pl/aktualnosci/targi/")
     assert text and text.startswith("Ciao, Tarnów!") and "parmezan" in text and "Sklepy" not in text
+
+
+def test_several_sources_write_from_the_main_sources_page_text(tmp_path):
+    from tarnow_events.describe import improve_descriptions
+    lead = "Wernisaż wystawy rzeźby SZEPTY w Gorlickim Centrum Kultury."
+    page = lead + " Magdalena Prokop urodziła się w 2004 roku w Gorlicach. Wystawa jest dedykowana pamięci Dziadka Jana." * 3
+    note = "Wystawa rzeźby Magdaleny Prokop pt. Szepty, do 21 grudnia."
+
+    class AI:
+        enabled, cache_dir = True, tmp_path
+        sent = []
+
+        def describe(self, items, writers_only=False):
+            AI.sent += [t for it in items for _, t in it["texts"]]
+            return None
+
+    e = _ev("gck", "Wernisaż wystawy rzeźby SZEPTY")
+    e.source_texts, e.description = [("gck", "GCK", lead), ("halo", "HALO", note)], page
+    improve_descriptions([e], AI(), datetime(2026, 12, 17, 12, tzinfo=TZ))
+    assert any("Dziadka Jana" in t for t in AI.sent) and e.description == page  # the page's text meanwhile

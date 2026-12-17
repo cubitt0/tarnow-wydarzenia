@@ -377,6 +377,16 @@ def _post_text(post: dict) -> str:
     return text.strip()
 
 
+POSTERS_MIN = 2
+
+
+def posters(post: dict) -> bool:
+    """Several pictures with text on them ("Może być ilustracją przedstawiającą tekst"): a month's timetable, a week's
+    programme. When the text says nothing of events, the pictures are read all the same (the text's model once said
+    they were not needed for a timetable of 26 classes, 17.12.2026)."""
+    return sum("tekst" in (c or "").lower() for _, c in post["photos"]) >= POSTERS_MIN
+
+
 def post_hash(post: dict, legacy: bool = False) -> str:
     """What tells a post read before from a new or changed one: its text, with its photos' descriptions (what the
     AI reads); a post of a few words by its pictures too (every poster posted without text would otherwise be "the
@@ -501,7 +511,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             break
         for a in batch:
             r = got.get(a["id"]) or {"needs_image": False, "events": []}
-            more = r["needs_image"] and bool(a["post"]["photos"])
+            more = (r["needs_image"] or (not r["events"] and posters(a["post"]))) and bool(a["post"]["photos"])
             remember(a["post"], a["h"], r["events"], "ai", more=more)
             a["more"] = more
             if not more:

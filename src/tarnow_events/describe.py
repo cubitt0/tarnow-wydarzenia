@@ -355,7 +355,9 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
             e.source_texts = [(main, e.all_sources()[0].source_name, e.description)] + e.source_texts
         page = page_text(e, main) if main in always else None
         texts = distinct_texts(e, no_ai, {main: page} if page else None)
-        if len(texts) == 1 and not page and (own_page := page_text(e, main)):
+        if not page and (own_page := page_text(e, main)):
+            # Several sources too: the main source's text read from its page, not its lead (an exhibition's article
+            # of 849 characters next to a portal's note gave a description of 174, 17.12.2026).
             # The event page's text: rewritten whatever its length (17.12.2026: texts left as the page had them lacked
             # the afisz's paragraphs, bold names and lists); shown as it came until then
             texts = distinct_texts(e, no_ai, {main: own_page})
