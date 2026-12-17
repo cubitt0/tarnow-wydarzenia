@@ -309,12 +309,17 @@ Zasady:
   (kilka terminów, harmonogram, ulgi, warunki wstępu, wstęp za zamówienie przy barze).
 - Pierwszy akapit to 1 lub 2 pełne zdania (z orzeczeniem, nie sam równoważnik "Impreza X, podczas której…"):
   czym jest wydarzenie i co w nim najciekawsze. Nie zaczynaj od "X zaprasza". Nie zaczynaj kolejnych zdań
-  od "Organizatorzy": najwyżej raz lub dwa w opisie. Akapity krótkie, 1 do 3 zdań: nowa myśl to nowy akapit,
-  oddzielony pustą linią. Energiczny tekst może mieć akapit z jednego zdania, jak u organizatora.
+  od "Organizatorzy": najwyżej raz lub dwa w opisie. Akapity krótkie, 1 do 2 zdań: nowa myśl to nowy akapit,
+  oddzielony pustą linią. Proza z 3 lub więcej zdań to co najmniej 2 akapity: pierwszy to sam hak (powitanie,
+  obietnica, najciekawsza rzecz), dalej szczegóły. Energiczny tekst może mieć akapit z jednego zdania, jak
+  u organizatora. Powitanie albo pożegnanie organizatora z charakterem („Ciao, Tarnów!”, „Buon appetito!”)
+  zostaje; odpada tylko pusta formułka.
 - Poprawna polszczyzna: obce słowa tylko te, które są w tekście (nazwy, tańce, terminy).
 - Formatowanie Markdown, oszczędnie i tylko tam, gdzie pomaga czytać:
-  - **pogrubienie**: tylko najważniejsze nazwy (wykonawca, zespół, prowadzący, artysta), najwyżej 3 w opisie,
-    każde to kilka słów; nigdy całe zdanie, akapit ani pierwsze zdanie opisu;
+  - **pogrubienie**: 1 do 3 rzeczy, na które czytelnik spojrzy najpierw: nazwy wykonawców, zespołów,
+    prowadzących, artystów; gdy ich nie ma, najmocniejsze konkrety (główna atrakcja, „rodowici Włosi”,
+    „sycylijskie cannoli”, „wstęp wolny”, „4 mikrofony”). Każde to kilka słów; nigdy całe zdanie, akapit
+    ani pierwsze zdanie opisu. Opis z dwoma akapitami lub więcej ma co najmniej jedno pogrubienie;
   - *kursywa*: tytuły dzieł (spektakl, film, książka, utwór, wystawa), zamiast cudzysłowu;
   - lista punktowana (każda pozycja w osobnym wierszu, od "- "): tylko gdy tekst wylicza 3 lub więcej rzeczy,
     najwyżej dwie listy w opisie, każda najwyżej 7 pozycji. Pozycje krótkie, bez kropki na końcu;
@@ -323,10 +328,10 @@ Zasady:
   Formatowanie nie dodaje treści: nagłówek i lista porządkują tylko to, co tekst mówi wprost ("Co zabrać"
   tylko z rzeczami, które tekst każe zabrać).
   Nic poza tym: bez linków, tabel, cytatów blokowych, obrazów, kodu, poziomych linii i nagłówków # lub ##.
-- Emoji tylko wtedy, gdy organizator ich używa, i najwyżej 3 w całym opisie: tam, gdzie niosą klimat (❄️ przy
-  mroźnej imprezie, 🔥 przy obietnicy), najlepiej te, których użył organizator. Nigdy na początku opisu, przy
-  telefonie, mailu, adresie ani godzinie, nie zamiast słów i nie na początku pozycji listy. Gdy organizator
-  pisze bez emoji, opis też. Bez innych symboli graficznych i bez pisania WIELKIMI LITERAMI (poza skrótami
+- Emoji: gdy organizator ich używa, opis też ma od 1 do 3, tam, gdzie niosą klimat (❄️ przy mroźnej
+  imprezie, 🔥 przy obietnicy, 🧀 przy serach na liście), najlepiej te, których użył organizator, także na
+  początku pozycji listy, jeśli on tak pisze. Nigdy na początku opisu, przy telefonie, mailu, adresie ani
+  godzinie i nie zamiast słów. Gdy organizator pisze bez emoji, opis też. Bez innych symboli graficznych i bez pisania WIELKIMI LITERAMI (poza skrótami
   i nazwami tak zapisywanymi).
 - Bez pustych formułek ("serdecznie zapraszamy", "nie przegap", "wyjątkowe wydarzenie", "niezapomniane
   wrażenia/wspomnienia", "fantastyczna zabawa", "do zobaczenia"), bez wezwań do klikania, udostępniania
@@ -352,7 +357,7 @@ DESC_VERSION = hashlib.sha256((DESC_PROMPT + json.dumps(DESC_SCHEMA, sort_keys=T
 # description from one of these stays (describe.py), instead of the source's own text. "ef87bc4c5f": Markdown but
 # matter-of-fact, which kept the facts and lost the hook, the backstory and the organiser's voice (2026-12-12).
 # "d9617ab602": plain text, before the Markdown (2026-12).
-DESC_VERSIONS_BEFORE = ("a424bca909", "ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
+DESC_VERSIONS_BEFORE = ("db878a8e8d", "a424bca909", "ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
 # Short texts had a prompt of their own until 17.12.2026 (dry, no emoji, 1 to 3 sentences): its answers, keyed with
 # the event's place and source (describe._facts), stay the same way until the one prompt's answer comes.
 SHORT_VERSIONS_BEFORE = ("s3feda9a57",)

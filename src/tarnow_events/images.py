@@ -398,8 +398,8 @@ MAX_TEXT_FETCHES = 200    # pages read for their text in one build, besides max_
 # Bump when full_text() reads more, or a source's full_text spec drops more: pages read before for their text are
 # read again (a proxied site's only from the proxy's copy at hand). 2: links kept as [words](address). 3: a
 # portal's related-article box and source line left out. 4: "auto" for every AI-read source and another site's page
-# a source links, "headerOne__text" no longer taken for a header (17.12.2026).
-TEXT_VERSION = 4
+# a source links, "headerOne__text" no longer taken for a header (17.12.2026). 5: emoji pictures kept as emoji.
+TEXT_VERSION = 5
 # allevents.in's appended links: "Also check out other …", "You may also like the following events from …:"
 _FOOTER = re.compile(r"\s*((Also )?check out other |You may also like the following\b).*$", re.I | re.S)
 _CUT_MARK = re.compile(r"(\.\.\.|…|\[(…|\.\.\.)\])\s*$")
@@ -490,6 +490,20 @@ def _keep_links(node, base: str | None) -> None:
         a.replace_with(f"[{words}]({href})")
 
 
+# An emoji pasted from Facebook or drawn by WordPress is a picture: <img alt="🧀" src="…/emoji.php/…">.
+_EMOJI_ALT = re.compile("^[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u2300-\u23FF\U0001F1E6-\U0001F1FF"
+                        "\u20E3\uFE0F\u200D]{1,8}$")
+
+
+def _keep_emoji(node) -> None:
+    """Emoji pictures as the emoji their alt names, so the text keeps the organiser's emoji (the description may use
+    them: a mall's 🧀 and 🍰 were lost as pictures, 17.12.2026)."""
+    for img in node.css("img"):
+        alt = (img.attributes.get("alt") or "").strip()
+        if _EMOJI_ALT.match(alt):
+            img.replace_with(alt)
+
+
 def full_text(html: str, spec, base: str | None = None) -> str | None:
     """The description block of an event page (base: its address, for its links). spec: a CSS selector, or
     {selector, drop: CSS of blocks to remove (reviews), min_paragraph: shorter <p> are labels ("Czas trwania:
@@ -508,6 +522,7 @@ def full_text(html: str, spec, base: str | None = None) -> str | None:
     for n in node.css(", ".join(filter(None, ["script, style, noscript, svg, iframe, form", spec.get("drop")]))):
         n.decompose()
     _keep_links(node, base)
+    _keep_emoji(node)
     tidy = lambda t: " ".join((t or "").split())
     min_len = int(spec.get("min_paragraph", 0))
     skip = re.compile(spec["skip"], re.I) if spec.get("skip") else _AUTO_SKIP if spec["selector"] == "auto" else None

@@ -155,3 +155,13 @@ def test_several_sources_write_from_the_main_sources_page_text(tmp_path):
     e.source_texts, e.description = [("gck", "GCK", lead), ("halo", "HALO", note)], page
     improve_descriptions([e], AI(), datetime(2026, 12, 17, 12, tzinfo=TZ))
     assert any("Dziadka Jana" in t for t in AI.sent) and e.description == page  # the page's text meanwhile
+
+
+def test_emoji_pictures_kept_as_emoji_in_page_text():
+    from tarnow_events.images import full_text
+    html = ('<article><p>Ciao, Tarnów! Na święta włoskie smaki wracają, a z nimi rodowici Włosi, którzy doradzą. '
+            '<img alt="👌🏻" src="https://static.xx.fbcdn.net/images/emoji.php/v9/x.png"></p><ul>'
+            '<li><img alt="🧀" src="https://static.xx.fbcdn.net/e.png"> dojrzewający parmezan i salami</li>'
+            '<li><img alt="Logo sklepu" src="/logo.png"> oliwa z oliwek i suszone pomidory</li></ul></article>')
+    text = full_text(html, "article")
+    assert "👌🏻" in text and "🧀 dojrzewający parmezan" in text and "Logo sklepu" not in text
