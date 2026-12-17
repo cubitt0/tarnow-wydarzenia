@@ -394,6 +394,7 @@ def stated_place(html: str) -> list | None:
 # Full description from an event's page, for sources that send only its start (sources.yaml: full_text).
 FULL_TEXT_MAX = 4000      # kept in the cache; the page shows up to pipeline.DESC_CHARS
 FULL_TEXT_WANTED = 1000   # a description shorter than this (or cut, "…") is completed from the page
+MAX_TEXT_FETCHES = 200    # pages read for their text in one build, besides max_fetches for pictures and hints
 # Bump when full_text() reads more, or a source's full_text spec drops more: pages read before for their text are
 # read again (a proxied site's only from the proxy's copy at hand). 2: links kept as [words](address). 3: a
 # portal's related-article box and source line left out. 4: "auto" for every AI-read source and another site's page
@@ -717,8 +718,11 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                     and not http._on_proxied_host(page) and page not in upgrade:
                 upgrade.append(page)
 
-    # Pages with a full description to take (ticket shops' pages too: there it is the event's own text).
+    # Pages with a full description to take (ticket shops' pages too: there it is the event's own text), with an
+    # allowance of their own: the pictures' pages used up max_fetches first, and a page the new rules read differently
+    # waited builds for its turn (17.12.2026).
     desc_spec: dict[str, object] = {}
+    texts_read = 0
     for ev in events:
         if not wants_full_text(ev):
             continue
@@ -742,8 +746,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 older = entry is not None and entry.get("dv", 1) < TEXT_VERSION \
                     and (not http._on_proxied_host(page) or http.proxy_has(page))
                 if (entry is None or now - entry["t"] > TTL or "d" not in entry or older) \
-                        and page not in todo and len(todo) < max_fetches:
+                        and page not in todo and texts_read < MAX_TEXT_FETCHES:
                     todo.append(page)
+                    texts_read += 1
 
     # Pages read for their text on a proxied site: the proxy is asked for a few new ones a build,
     # those of the soonest events; the rest wait for later builds' lists (each page stays wanted until it comes).
