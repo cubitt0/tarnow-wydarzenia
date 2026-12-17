@@ -415,9 +415,9 @@ class Gemini:
     def desc_budget_left(self) -> bool:
         return self.enabled and self._usage().get("desc", 0) < self.desc_daily_limit
 
-    def _count_call(self, kind: str = "calls") -> None:
+    def _count_call(self, kind: str = "calls", n: int = 1) -> None:
         u = self._usage()
-        u[kind] = u.get(kind, 0) + 1
+        u[kind] = max(0, u.get(kind, 0) + n)
         self._usage_path.write_text(json.dumps(u))
 
     # ---- per-page memory: what the AI last said about a page, and when -------------------
@@ -591,6 +591,10 @@ class Gemini:
                 except httpx.HTTPError as e:
                     log.warning("Gemini %s transport error: %s", model, e)
                     continue
+                if resp.status_code == 503:  # "high demand": Google did no work, the day's allowance is not spent
+                    self.calls -= 1
+                    with self._count_lock:
+                        self._count_call("calls", -1)
                 if resp.status_code == 429 and attempt < 2 and (delay := per_minute(resp)) is not None:
                     log.info("Gemini %s: per-minute limit, %.0f s", model, delay)
                     time.sleep(delay)
@@ -655,6 +659,10 @@ class Gemini:
                         # A model that does not answer in time is busy: the next one, not the same again.
                         log.warning("Gemini %s transport error: %s", model, e)
                         break
+                    if resp.status_code == 503:  # "high demand": no work done, the allowance is not spent
+                        with self._count_lock:
+                            self.desc_calls -= 1
+                            self._count_call("desc", -1)
                     if resp.status_code == 429 and attempt < 2 and (delay := per_minute(resp)) is not None:
                         log.info("Gemini %s: per-minute limit, %.0f s", model, delay)
                         time.sleep(delay)

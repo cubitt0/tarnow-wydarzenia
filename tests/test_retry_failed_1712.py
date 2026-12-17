@@ -49,3 +49,35 @@ def test_english_pm_time_on_an_allevents_page():
     assert time_candidates("16 Dec, 2026 at 06:30 pm", bare=False) == ["18:30"]
     assert time_candidates("Wed, 16 Dec at 12:15 am", bare=False) == ["00:15"]
     assert time_candidates("Meet at 12:00 pm", bare=False) == ["12:00"]
+
+
+def test_a_503_is_not_counted_against_the_days_allowance(tmp_path, monkeypatch):
+    """"This model is currently experiencing high demand": Google did no work, the day's allowance stays."""
+    from tarnow_events import ai as ai_mod
+    from tarnow_events.config import Settings
+
+    answers = []
+
+    class Resp:
+        def __init__(self, code, text):
+            self.status_code, self.text = code, text
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": self.text}]}}]}
+
+    def post(url, **kw):
+        return answers.pop(0)
+
+    monkeypatch.setattr(ai_mod.httpx, "post", post)
+    monkeypatch.setattr(ai_mod.time, "sleep", lambda s: None)
+    g = ai_mod.Gemini(Settings(root=tmp_path, out_dir=tmp_path, cache_dir=tmp_path, sources_file=tmp_path / "s",
+                               gemini_api_key="k", gemini_models=["lite"], ai_max_calls=9, ai_daily_limit=9,
+                               radius_km=50, days_back=7, days_ahead=365, public_base_url="https://x.pl",
+                               ai_desc_daily_limit=9, gemini_desc_models=["w1"]))
+    busy = Resp(503, '{"error": {"code": 503, "status": "UNAVAILABLE"}}')
+    answers[:] = [busy, Resp(200, '{"events": []}')]
+    assert g._generate("tekst") == {"events": []}
+    assert g.calls == 1 and g.calls_today() == 1  # the 503 is not counted
+    answers[:] = [busy, Resp(200, '{"items": [{"id": "0", "description": "Opis."}]}')]
+    assert g.describe([{"id": "0", "title": "T", "texts": [("Źródło", "Tekst.")]}])["0"]["d"] == "Opis."
+    assert g.desc_calls == 1 and g._usage()["desc"] == 1
