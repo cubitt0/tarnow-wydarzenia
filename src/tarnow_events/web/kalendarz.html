@@ -1259,8 +1259,9 @@ function orderCats() {
 // Shown when any of its categories is on; a box item (long-running) also when "wystawy" is, which switches the box.
 function visible(e) { return baseOK(e) && (catOK(e) || (inBox(e) && !state.off.has("wystawy"))); }
 function overlaps(e, a, b) { return e.sk <= b && e.ek >= a; }
-// "What's on this day" count: dated items on that day; multi-day items count on their first day only.
-function dayItems(k) { return EVENTS.filter(e => !inBox(e) && e.sk === k && visible(e)); }
+// "What's on this day": what the day's view lists. An all-day or multi-day item counts on every day it runs, as the
+// day shows it (a party of 25–27.12 made the 26th's tile say 2 over a day of 3, 17.12.2026).
+function dayItems(k) { return EVENTS.filter(e => !inBox(e) && visible(e) && (e.span ? overlaps(e, k, k) : e.sk === k)); }
 
 // ================= small render helpers =================
 // FAV-JS-START (zrodla.html reuses this block, see site.py)
@@ -1531,11 +1532,11 @@ function monthView() {
   }
   const counts = cells.map(k => dayItems(k));
   const max = Math.max(1, ...counts.filter((_, i) => cells[i].slice(0, 7) === month).map(l => l.length));
-  let total = 0;
+  const inMonth = new Set();  // the month's events, each once however many days it runs
   const html = cells.map((k, i) => {
     const evs = counts[i], n = evs.length;
     const inM = k.slice(0, 7) === month;
-    if (inM) total += n;
+    if (inM) evs.forEach(e => inMonth.add(e));
     const r = n / max;
     const h = [0, 12, 26, 46, 80][!n ? 0 : r <= .25 ? 1 : r <= .5 ? 2 : r <= .8 ? 3 : 4];  // 5 buckets keep text contrast AA
     const cats = [...new Set(evs.map(e => e.cat))];
@@ -1546,7 +1547,7 @@ function monthView() {
   }).join("");
   const node = el(`<section class="view"><div class="mdow">${DOW.map(d => `<div>${d}</div>`).join("")}</div><div class="mgrid">${html}</div>
     <div class="legend">mniej ${[0, 12, 26, 46, 80].map(p => `<i style="--h:${p}%"></i>`).join("")} więcej · kliknij dzień, aby zobaczyć plakaty</div></section>`);
-  return {node, total};
+  return {node, total: inMonth.size};
 }
 
 // ================= header pieces =================
