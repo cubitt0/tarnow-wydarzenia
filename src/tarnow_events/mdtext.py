@@ -25,7 +25,6 @@ HEAD = re.compile(r"^#{1,6}\s+(.+?)\s*#*$")
 # Applied to escaped text (desc_html) and to raw text (plain): a quote is either '"' or "&quot;".
 BOLD = re.compile(r"\*\*(?=\S)([^*\n]+?)\*\*")
 ITALIC = re.compile(r"(^|[\s(„]|&quot;|\")\*(?=[^\s*])([^*\n]+?)\*(?=$|[\s.,;:!?)”]|&quot;|\")")
-LEAD_MAX = 280  # a longer first paragraph (a source's own text) is not set in bold
 DROP_MIN = 120  # nor is a drop cap put on a shorter one: it would stand beside a single line
 # "XXIV Mistrzostwa", "MOSiR zaprasza", "2026": a big first letter would read as a word of its own
 _NO_DROP = re.compile(r"^(\d|\w*[A-ZĄĆĘŁŃÓŚŹŻ]\w*[A-ZĄĆĘŁŃÓŚŹŻ])")
@@ -209,8 +208,7 @@ def desc_html(text: str, linkify: Callable[[str], str] = escape, more: str = "",
             html = html_of(val).replace("\n", "<br>")
             if i == 0 and drop:
                 html = _INITIAL.sub(_initial, html, count=1)
-            lead = i == 0 and len(first) <= LEAD_MAX
-            parts.append(f'<p class="lead">{html}</p>' if lead else f"<p>{html}</p>")
+            parts.append(f"<p>{html}</p>")  # no paragraph in bold: only the words the text sets in **bold** (17.12.2026)
     return f'<div class="desc" data-c="{escape(cat)}">{"".join(parts)}{contact_buttons(found)}{more}</div>'
 
 

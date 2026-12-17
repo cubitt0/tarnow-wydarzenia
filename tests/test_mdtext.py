@@ -21,14 +21,14 @@ def test_blocks_paragraphs_headings_lists():
 
 def test_desc_html():
     html = desc_html(AI, more='<a class="more">Czytaj dalej</a>', cat="koncerty")
-    assert html.startswith('<div class="desc" data-c="koncerty"><p class="lead"><span class="ini">K</span>oncert')
+    assert html.startswith('<div class="desc" data-c="koncerty"><p><span class="ini">K</span>oncert')
     assert "<strong>MAXIMUS</strong>" in html and "<em>Kraina lodu</em>" in html
     assert '<h3 class="dh">Program</h3><ul><li>utwory z <em>Rocky</em> i <em>Titanic</em></li>' in html
     assert html.endswith('<a class="more">Czytaj dalej</a></div>')
     assert desc_html("") == "" and desc_html("\n\n") == ""
 
 
-def test_drop_cap_and_lead_rules():
+def test_drop_cap_and_no_bold_paragraph():
     long = "Spektakl o związkach, w których szczerość szybko zamienia się w pole minowe, a bohaterowie przekonują się, że nie wiedzą wszystkiego."
     assert '<span class="ini">S</span>' in desc_html(long)
     # a quote before the first letter is kept, set apart to hang in the margin
@@ -36,7 +36,8 @@ def test_drop_cap_and_lead_rules():
     assert "ini" not in desc_html("Krótki opis wydarzenia.")  # beside a single line it would stick out
     for start in ("XXIV Otwarte Mistrzostwa", "MOSiR zaprasza", "2026 rok"):
         assert "ini" not in desc_html(f"{start} {long}")
-    assert '<p class="lead">' not in desc_html(long * 3)  # a source's long first paragraph is not set in bold
+    # no paragraph is set in bold, short or long: a one-paragraph description would be bold from end to end
+    assert 'class="lead"' not in desc_html("Krótki opis wydarzenia.") + desc_html(long * 3)
     # an unmatched "**" (a text cut by the page) disappears; a lone asterisk in a source's text stays
     assert "**" not in desc_html("Koncert zespołu **Kult i przyjaciele…") and "5 * 3" in desc_html("Wynik 5 * 3 i tyle.")
 

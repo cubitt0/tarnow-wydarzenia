@@ -24,6 +24,8 @@ NOT_END = r"(?<![Dd]o )(?<![Dd]o\xa0)"
 CUED = re.compile(rf"{NOT_END}(?:{GODZ}|o\s+godz\.?|start(?:\s+o)?|pocz[aą]tek(?:\s+o)?|od)\s*:?\s*{H}[:.]{M}\b{NOT_DATE}", re.I)
 HOUR = re.compile(rf"{NOT_END}\b{GODZ}\s*:?\s*{H}(?:[:.]{M})?(?![\d:])", re.I)  # "o godz. 17"
 BARE = re.compile(rf"(?<![\d.:/-]){H}:{M}(?![\d:])")
+# English event pages: "16 Dec, 2026 at 06:30 pm" (an author's evening listed all day, 17.12.2026).
+AT_AMPM = re.compile(r"\bat\s+(0?[1-9]|1[0-2])[:.]([0-5]\d)\s*([ap])\.?m\b", re.I)
 
 
 # An office's or a shop's hours in a page's header or footer ("Poniedziałek - Piątek 7:30 -15:30", "Godziny
@@ -45,6 +47,7 @@ def time_candidates(text: str, bare: bool = True) -> list[str]:
     ranges = {_hm(h1, m1) + "-" + _hm(h2, m2) for h1, m1, h2, m2 in RANGE.findall(text)}
     ranges |= {_hm(h1, m1) + "-" + _hm(h2, m2) for h1, m1, h2, m2 in SPAN.findall(text)}
     cued = {_hm(h, m) for h, m in CUED.findall(text)} | {_hm(h, m) for h, m in HOUR.findall(text)}
+    cued |= {_hm(str(int(h) % 12 + (12 if ap.lower() == "p" else 0)), m) for h, m, ap in AT_AMPM.findall(text)}
     if len(ranges) == 1:
         # One range, unless another cued hour says otherwise ("godz. 9:00 … basen czynny w godz. 11–21").
         return sorted(ranges | (cued - {r.split("-")[0] for r in ranges}))

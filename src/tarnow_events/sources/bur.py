@@ -15,6 +15,8 @@ log = logging.getLogger(__name__)
 SITE = "https://uslugirozwojowe.parp.gov.pl"
 DETAIL = SITE + "/wyszukiwarka/uslugi/podglad?id={id}"
 DETAIL_DAYS = 7  # a course's page (address, schedule, who it is for) is read again after a week
+DETAIL_VERSION = 2  # 2: who it is for, the programme and the teacher, for the description (17.12.2026)
+PROGRAM_MAX = 2500
 
 # "Skierowana do uczestników projektu …", "dedykowana dla uczestników projektów współfinansowanych …": only people
 # already in a funded project can sign up. Unless it is also for everyone ("również", "osoby prywatne").
@@ -84,6 +86,14 @@ def parse_detail(html: str) -> dict:
     first = re.search(r"Data realizacji zajęć\s*\n?\s*(\d{2}-\d{2}-\d{4})\s*\n?\s*Godzina rozpoczęcia\s*\n?\s*(\d{1,2}:\d{2})",
                       text)
     goal = _after(lines, "Cel edukacyjny")
+    # "Program" (the tab) then "Program" (the heading): the provider's own text about the course, up to the timetable.
+    program: list[str] = []
+    if "Program" in lines:
+        i = max(n for n, line in enumerate(lines) if line == "Program") + 1
+        stop = next((j for j in range(i, len(lines)) if lines[j] == "Harmonogram"), len(lines))
+        program = [line for line in lines[i:stop] if line.strip()]
+    teacher = next((lines[j + 1] for j, line in enumerate(lines[:-1])
+                    if line == "Prowadzący" and lines[j + 1] not in ("-", "Data realizacji zajęć")), None)
     addr = []
     if "Adres" in lines:
         # "Adres" (the tab) then "Adres" (the heading): the street and "33-100 Tarnów" follow the second one.
@@ -97,6 +107,9 @@ def parse_detail(html: str) -> dict:
         "first_time": first.group(2) if first else None,
         "deadline": (_after(lines, "Data zakończenia rekrutacji") or [None])[0],
         "goal": _sentences(goal[0]) if goal else None,
+        "program": "\n".join(program)[:PROGRAM_MAX] or None,
+        "teacher": teacher,
+        "v": DETAIL_VERSION,
         # "Tarnów 5/3": a provider that typed the town where the street goes; the town alone is better
         "street": addr[0] if addr and not re.match(r"\d{2}-\d{3}|tarn[oó]w\b", addr[0], re.I) else None,
         "fetched": time.time(),
@@ -175,10 +188,15 @@ class BurSource(Source):
             lines = []
             if detail.get("goal"):
                 lines.append(_sentences(detail["goal"]))
-            facts = [f"Prowadzi: {c['provider']}" if c.get("provider") else None,
-                     f"{c['hours'].removesuffix(' h').removesuffix(':00')} godz." if c.get("hours") else None,
-                     f"miejsc: {c['seats'][1] - c['seats'][0]} z {c['seats'][1]}" if c.get("seats") else None]
-            lines.append(". ".join(f for f in facts if f) + ".")
+            if detail.get("target"):
+                lines.append(f"Dla kogo: {detail['target']}")
+            if detail.get("program"):
+                lines.append(f"Program:\n{detail['program']}")
+            facts = [f"Organizator: {c['provider']}" if c.get("provider") else None,
+                     f"Prowadzący: {detail['teacher']}" if detail.get("teacher") else None,
+                     f"{c['hours'].removesuffix(' h').removesuffix(':00')} godz. zajęć" if c.get("hours") else None,
+                     f"wolnych miejsc: {c['seats'][1] - c['seats'][0]} z {c['seats'][1]}" if c.get("seats") else None]
+            lines.append(", ".join(f for f in facts if f) + ".")
             if detail.get("deadline"):
                 lines.append(f"Zapisy przez Bazę Usług Rozwojowych do {detail['deadline'].replace('-', '.')}"
                              " (konto w BUR); możliwe dofinansowanie.")
@@ -202,7 +220,7 @@ class BurSource(Source):
         path = cache / f"{sid}.json"
         if path.exists():
             old = json.loads(path.read_text())
-            if time.time() - old.get("fetched", 0) < DETAIL_DAYS * 86400:
+            if time.time() - old.get("fetched", 0) < DETAIL_DAYS * 86400 and old.get("v", 1) >= DETAIL_VERSION:
                 return old
         else:
             old = None

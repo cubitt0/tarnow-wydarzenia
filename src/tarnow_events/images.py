@@ -260,8 +260,8 @@ def page_hints(html: str) -> dict:
             "p": stated_place(html), "pr": stated_price(html), "hv": HINTS_VERSION}
 
 
-# 2: the time of the page's one structured event (14.12.2026).
-HINTS_VERSION = 2
+# 2: the time of the page's one structured event (14.12.2026). 3: English "at 06:30 pm" (17.12.2026).
+HINTS_VERSION = 3
 _ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}[T ](\d{2}):(\d{2})")
 
 
@@ -726,6 +726,11 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                     and not (only and not re.search(only, page)) \
                     and not http.is_short_link(page):  # a play's page serves every show
                 desc_spec[page] = full_text[ref.source_id]
+                home = (urlparse((homes or {}).get(ref.source_id) or "").hostname or "").removeprefix("www.")
+                if isinstance(desc_spec[page], str) and home and host.removeprefix("www.") != home:
+                    # Another site's page the source links ("Strona wydarzenia (…)"): the source's own selector is
+                    # for its own pages (17.12.2026: a stub "Szczegóły wkrótce" next to the article that said it all).
+                    desc_spec[page] = "auto"
                 entry = cache.get(page)
                 # Read by an older full_text(): again, through the proxy only from its copy at hand (the
                 # rest waits for the TTL there).

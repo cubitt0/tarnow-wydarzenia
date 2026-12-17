@@ -1,10 +1,10 @@
 """Reported 12.12.2026: Hotel Tarnovia shown as the mall, allevents' "You may also like" trailer, prices in Facebook
-texts, a library page's link to its rules lost, and short descriptions: the event page's text, the short prompt."""
+texts, a library page's link to its rules lost, and short descriptions: the event page's text, short texts rewritten."""
 
 from datetime import datetime, timedelta
 
 from tarnow_events import images, mdtext, seo
-from tarnow_events.describe import clean, improve_descriptions, prose, with_contacts
+from tarnow_events.describe import clean, improve_descriptions, with_contacts
 from tarnow_events.images import full_text, price_in_text
 from tarnow_events.models import TZ, Event, SourceRef
 from tarnow_events.prices import price_parts
@@ -90,14 +90,6 @@ def test_auto_block_takes_the_article_not_the_furniture():
     assert full_text("<html><body><p>Krótko.</p></body></html>", "auto") is None
 
 
-def test_prose_or_labels():
-    assert prose("Gminny Ośrodek Kultury w Sękowej zaprasza na otwarcie sezonu w Centrum Narciarstwa Biegowego.")
-    assert not prose("Zapraszamy na Premier do GiKa!\nWpisowe: 20 PLN (booster od gracza)\nZapisy: https://melee.gg/x\n"
-                     "Start: 17:30\nFormat: Swiss (Best of 3)")
-    assert not prose("👍REZERWUJCIE TERMIN👉11.04.2027r.")
-    assert not prose("Zaproszenie na Sylwestra w Szczucinie.")  # a fragment: five words
-
-
 def test_clean_drops_a_label_left_without_its_link_and_links_come_back():
     answer = clean("Turniej rangi Premier w grze karcianej *Star Wars: Unlimited* w sklepie GiKa:\n- wpisowe: 20 PLN\n"
                    "- Zapisy:\n- format: Swiss (Best of 3)\n- czas na rundę: 55 minut")
@@ -113,7 +105,7 @@ def test_clean_drops_a_label_left_without_its_link_and_links_come_back():
         == "Zapoznaj się z regulaminem przed zapisem na zajęcia w bibliotece."
 
 
-def test_short_label_text_rewritten_with_its_own_prompt(tmp_path):
+def test_short_texts_rewritten_with_their_place_and_source(tmp_path):
     class FakeAI:
         enabled, cache_dir = True, tmp_path
 
@@ -133,12 +125,12 @@ def test_short_label_text_rewritten_with_its_own_prompt(tmp_path):
     ski.description, ski.source_texts = plain_, [("halo", "HALO", plain_)]
     ai = FakeAI()
     stats = improve_descriptions([sw, ski], ai, T - timedelta(days=1))
-    assert len(ai.calls) == 1 and ai.calls[0][0] is True  # the short prompt, and only the tournament
-    (item,) = ai.calls[0][1]
+    assert len(ai.calls) == 1  # both short texts in one request, prose too (17.12.2026), with the one prompt
+    item, _ = ai.calls[0][1]
     assert item["title"] == sw.title and item["facts"] == {"Miejsce": "Gry i Karty, Tarnów", "Źródło": "Gry i Karty Tarnów"}
     assert sw.description == ("Turniej rangi Premier w grze karcianej Star Wars: Unlimited w sklepie GiKa.\n\n"
                               "Zapisy: https://melee.gg/T/1.")
-    assert ski.description == plain_ and stats["descriptions_new"] == 1
+    assert ski.description.startswith("Turniej") and stats["descriptions_new"] == 2
     # Cached: the next build asks nothing.
     again = ev("Star Wars: Unlimited - Premier", "fb-search", "https://www.facebook.com/events/1/", place="Gry i Karty",
                source_name="Facebook - Gry i Karty Tarnów")
@@ -148,7 +140,7 @@ def test_short_label_text_rewritten_with_its_own_prompt(tmp_path):
     assert not ai2.calls and again.description == sw.description
 
 
-def test_short_source_text_completed_from_its_page_is_not_rewritten(tmp_path):
+def test_short_source_text_completed_from_its_page_is_rewritten(tmp_path):
     class FakeAI:
         enabled, cache_dir = True, tmp_path
         calls = 0
@@ -163,7 +155,8 @@ def test_short_source_text_completed_from_its_page_is_not_rewritten(tmp_path):
     e.source_texts = [("csm", "CSM", "Warsztaty szydełkowania i robienia na drutach.")]
     e.description = page  # images.full_text took the page's text
     improve_descriptions([e], FakeAI(), T - timedelta(days=1))
-    assert FakeAI.calls == 0 and e.description == page
+    # Rewritten like any page's text (17.12.2026); no answer: the source's lead meanwhile, never the raw page.
+    assert FakeAI.calls == 1 and e.description == "Warsztaty szydełkowania i robienia na drutach."
     assert images.TEXT_VERSION >= 2
 
 
@@ -175,9 +168,7 @@ def test_allevents_trailer_with_its_links_dropped():
         == "Ponad 100 wystawców z całej Polski."
 
 
-def test_messy_text_rewritten_and_its_lead_shown_meanwhile(tmp_path):
-    from tarnow_events.describe import messy
-
+def test_page_text_rewritten_and_its_lead_shown_meanwhile(tmp_path):
     class FakeAI:
         enabled, cache_dir = True, tmp_path
 
@@ -193,7 +184,6 @@ def test_messy_text_rewritten_and_its_lead_shown_meanwhile(tmp_path):
                  "🏛️ Ok. godz. 11:00 – przyjazd do Ołomuńca i zwiedzanie miasta z przewodnikiem.\n"
                  "🎄 Ok. godz. 13:00 – czas wolny i Jarmark Bożonarodzeniowy.")
     lead = "Wycieczka krajoznawcza z Tarnowa do czeskiego Ołomuńca, ze zwiedzaniem miasta."
-    assert messy(programme) and not messy(lead) and not messy("🎟️ Bilet: 40 zł")
 
     def trip():
         e = ev("OŁOMUNIEC (Czechy): JARMARK", "organizer")
@@ -209,7 +199,7 @@ def test_messy_text_rewritten_and_its_lead_shown_meanwhile(tmp_path):
     post = ("🎄 Ponad 100 wystawców z całej Polski, rękodzieło, dekoracje i prezenty\n🎅 Domek Świętego Mikołaja\n"
             "🎨 Bezpłatne animacje dla dzieci w hali Areny\n🚂 Kolejka świąteczna\n🍪 Regionalne przysmaki i słodkości\n"
             "❄️ Wszystko pod dachem, w komfortowych warunkach, z dużym i bezpłatnym parkingiem przy Arenie Jaskółka w Tarnowie.")
-    assert len(post) > 300  # shorter, it would go to the short prompt
+    assert len(post) > 300  # a long text, ten to a request
     fb = ev("Targi Bożonarodzeniowe", "fb-search")
     fb.description, fb.source_texts = post, [("fb-search", "FB", post)]
     ai = FakeAI()

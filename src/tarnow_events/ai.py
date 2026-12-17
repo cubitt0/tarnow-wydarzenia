@@ -86,8 +86,10 @@ Zasady:
   "w weekend zagrają trzy nasze drużyny").
 - Godziny w czasie lokalnym (Polska), bez strefy. Brak godziny = sama data YYYY-MM-DD.
 - url: link do strony tego wydarzenia, jeśli występuje w tekście (linki są w formacie [tekst](adres)).
-- description: po polsku, tylko fakty z tekstu o tym jednym wydarzeniu: co to jest, kto występuje, program,
-  dla kogo, zapisy. Od 1 do 4 zdań, najwyżej 500 znaków.
+- description: po polsku, wszystko, co tekst mówi o tym jednym wydarzeniu: co to jest, kto występuje (z
+  nazwiskami), program, historia i powód wydarzenia, klimat, dla kogo, co w cenie, zapisy i warunki. Zachowaj
+  zdania i obrazy organizatora, nie streszczaj do jednego zdania. Tekst o kilku wydarzeniach: tylko to, co dotyczy
+  tego jednego, i to, co wspólne (zapisy, ceny). Najwyżej 1500 znaków.
 - town: miejscowość, w której wydarzenie się odbywa. Mecz wyjazdowy albo wydarzenie w innym mieście: podaj
   tamtą miejscowość (np. "zagra w Kobierzycach" to Kobierzyce), nie miasto drużyny ani organizatora.
   Domyślne miejsce, jeśli tekst nie podaje innego: {default_location}.
@@ -105,7 +107,7 @@ PROMPT_VERSION = hashlib.sha256((PROMPT + json.dumps(EVENT_SCHEMA, sort_keys=Tru
 # Earlier versions whose saved answers stay in use until their page, feed item or PDF changes. Without this a
 # prompt edit would drop every saved answer at once, and the daily budget (60) cannot re-read ~90 AI sources
 # in a day: their events would vanish until it did. Add the old PROMPT_VERSION here when editing the prompt.
-LEGACY_PROMPT_VERSIONS = ("2474443497", "acb3ad8823", "5db24a299f", "2b5b5dfb5f")
+LEGACY_PROMPT_VERSIONS = ("58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f", "2b5b5dfb5f")
 
 # Posts from a Facebook Page's wall (facebook_posts.py): several in one request, each with the day it was
 # published (its "w piątek" is the Friday after that day). For each post: its events, or none; needs_image when the
@@ -121,7 +123,14 @@ POSTS_SCHEMA = {
                 "properties": {
                     "id": {"type": "string"},
                     "needs_image": {"type": "boolean"},
-                    "events": EVENT_SCHEMA["properties"]["events"],
+                    "events": {"type": "array", "items": {
+                        **EVENT_SCHEMA["properties"]["events"]["items"],
+                        "properties": {
+                            **EVENT_SCHEMA["properties"]["events"]["items"]["properties"],
+                            "picture": {"type": "integer", "nullable": True,
+                                        "description": "number of the attached picture that shows this event"},
+                        },
+                    }},
                 },
                 "required": ["id", "needs_image", "events"],
             },
@@ -151,20 +160,29 @@ Zasady:
 - Jeden post może zapowiadać kilka wydarzeń (np. program weekendu): wypisz każde osobno.
 - Godziny w czasie lokalnym (Polska), bez strefy. Brak godziny = sama data YYYY-MM-DD.
 - title: krótka nazwa wydarzenia (np. "Koncert zespołu X", "Karaoke Night"), nie pierwsze zdanie posta.
-- description: po polsku, tylko fakty z posta o tym jednym wydarzeniu, od 1 do 4 zdań, najwyżej 500 znaków.
+- description: po polsku, wszystko, co post mówi o tym jednym wydarzeniu: co to jest, program, kto prowadzi lub
+  występuje, dla kogo i w jakim wieku, co w cenie, zapisy i warunki; także to, co post mówi wspólnie o kilku swoich
+  wydarzeniach (zapisy, ceny, limit miejsc). Nie streszczaj do jednego zdania; najwyżej 900 znaków.
 - price: tylko cena biletu lub wstępu ("Wstęp wolny", "20 zł"); cena jedzenia lub napojów to NIE jest cena biletu.
 - town: miejscowość wydarzenia; url: null (link do posta dodamy sami).
-- needs_image: true tylko wtedy, gdy post ma zdjęcie, a tekst odsyła do niego albo jest zbyt krótki, by
-  stwierdzić termin wydarzenia (np. "Zapraszamy w sobotę! 🎸" z plakatem, "szczegóły na plakacie"). Gdy tekst
-  wystarcza albo post wyraźnie nie dotyczy wydarzenia: false.
+- needs_image: true tylko wtedy, gdy post ma zdjęcie, a tekst odsyła do niego, jest zbyt krótki, by
+  stwierdzić termin wydarzenia (np. "Zapraszamy w sobotę! 🎸" z plakatem, "szczegóły na plakacie"), albo nie
+  podaje godziny ani ceny wydarzenia, które plakat może podawać. Gdy tekst wystarcza albo post wyraźnie nie
+  dotyczy wydarzenia: false.
+- picture: null (numery zdjęć mają znaczenie tylko wtedy, gdy zdjęcia są dołączone).
 - Pole id przepisz dokładnie z nagłówka posta."""
 
 POSTS_PROMPT = POSTS_RULES + "\n\nPosty:\n{posts}"
 
 POST_IMAGE_PROMPT = POSTS_RULES + """
 
-Ten jeden post ma dołączone zdjęcia (plakaty, grafiki): odczytaj z nich termin, miejsce, wykonawców i cenę.
-needs_image ustaw na false.
+Ten jeden post ma dołączone zdjęcia (plakaty, grafiki), w kolejności od 1: odczytaj z nich termin, miejsce,
+wykonawców i cenę. needs_image ustaw na false.
+- description: także to, co zdjęcia mówią o tym wydarzeniu (opis zajęć z plakatu, wiek, prowadzący, cena,
+  zapisy), własnymi słowami, ale bez skracania do jednego zdania.
+- picture (zamiast null): numer zdjęcia, które pokazuje właśnie to wydarzenie. Najlepiej jego własny plakat albo
+  grafika z jego opisem; gdy takiej nie ma, strona harmonogramu, na której jest jego dzień (nie okładka i nie
+  tydzień, w którym go nie ma). null, gdy żadne zdjęcie go nie pokazuje.
 
 Post:
 {posts}"""
@@ -180,7 +198,14 @@ DESC_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"id": {"type": "string"}, "description": {"type": "string"}},
+                "properties": {
+                    "id": {"type": "string"},
+                    "description": {"type": "string"},
+                    "price": {"type": "string", "nullable": True,
+                              "description": "ticket, entry or participation price the texts state, else null"},
+                    "time": {"type": "string", "nullable": True,
+                             "description": "HH:MM the event starts, when the texts state one start, else null"},
+                },
                 "required": ["id", "description"],
             },
         }
@@ -190,8 +215,9 @@ DESC_SCHEMA = {
 
 DESC_PROMPT = """Piszesz opisy wydarzeń do publicznego kalendarza "Wydarzenia Tarnów", jak redaktor dobrego afisza:
 z charakterem. Ton i energia opisu idą za organizatorem: impreza klubowa brzmi jak impreza, wieczór poezji jak
-wieczór poezji. Każde wydarzenie poniżej opisuje jedna albo kilka stron. Dla każdego
-napisz JEDEN opis po polsku na podstawie ich tekstów.
+wieczór poezji. Każde wydarzenie poniżej opisuje jedna albo kilka stron: długi tekst organizatora albo tylko zdanie
+czy kilka punktów. Dla każdego napisz JEDEN opis po polsku na podstawie ich tekstów. Pola Miejsce i Źródło mówią,
+gdzie się odbywa i kto je podaje (organizator, jego profil albo portal z wydarzeniami).
 
 Opis ma dwie zalety naraz: oddaje duszę wydarzenia i podaje fakty tak, żeby dało się je szybko znaleźć.
 
@@ -213,6 +239,11 @@ rzeczowy albo uroczysty tekst zostaje taki: nie dodawaj entuzjazmu, którego w n
 
 Fakty: to, co praktyczne (program, co w cenie, dla kogo, wiek, zasady, zapisy, co zabrać, dress code, promocje
 z kwotami i hasłem, terminy), podaj wyraźnie, nie zakopane w długich zdaniach. Gdy jest ich 3 lub więcej, daj je jako listę.
+
+Jeden tekst o kilku wydarzeniach (post z harmonogramem miesiąca, program dnia, kilka grup zajęć, kilka terminów):
+opisz tylko to wydarzenie, którego tytuł podano, i dodaj to, co tekst mówi o wszystkich naraz (o organizatorze
+i miejscu, zapisy, ceny, limit miejsc, co dalej). Tekst nazwany „…, o tym wydarzeniu” mówi, które to wydarzenie
+i co o nim wiadomo (także z plakatu); o innych wydarzeniach z tekstu nie pisz.
 
 To nie jest streszczenie. Opowiedz wydarzenie tak, jak opowiada je organizator, tylko czytelniej: zachowaj
 większość jego treści, jego obrazy i mocne zdania, i rozpisz ją na krótkie akapity. Najpierw 2 do 4 krótkich
@@ -252,13 +283,23 @@ Zasady:
   przypisz jemu ("organizatorzy zapowiadają…", "jak piszą organizatorzy…") albo przytocz w cudzysłowie.
   Obietnica zabawy i klimatu (gorący parkiet, noc do rana, ściany się trzęsą) to nie opinia: oddaj ją w tonie
   organizatora albo w cudzysłowie, bez dopisywania przy każdym zdaniu, kto tak twierdzi.
+- Krótki tekst (zdanie lub dwa albo same punkty: "Wpisowe: 20 PLN / Start: 17:30 / Format: Swiss"): opis tak
+  długi, jak jego treść, czasem jedno pełne zdanie, które mówi, czym jest wydarzenie i kto je prowadzi lub
+  organizuje (jeśli tekst to mówi). Każdy konkret zostaje: wpisowe, format i zasady turnieju, nagrody, co zabrać,
+  terminy zgłoszeń; obce terminy (Swiss, Best of 3, Redraft) mogą zostać po angielsku. Nie wyjaśniaj pojęć (czym są
+  szachy, planetarium, gra), nie rozwijaj skrótów i nie dopisuj programu, prowadzących, wieku ani atmosfery,
+  których tekst nie podaje. Ton zostaje: "Hej! Zapraszamy na piątkowy wieczór KARAOKE! Do Waszej dyspozycji
+  4 mikrofony" to "Piątkowy wieczór karaoke: cztery mikrofony, scena i miejsce do tańca!", nie "Wieczór karaoke
+  organizowany w klubie".
+- Miejsce z pola Miejsce możesz nazwać ("w Centrum Sztuki Mościce"), bez ulicy. Źródło nazwij tylko, jeśli to
+  organizator, nie portal.
 - Kilka źródeł: połącz to, co najciekawsze ze wszystkich, bez powtórzeń. Jeśli źródła sobie przeczą, pomiń tę
   informację.
-- Długość: większość treści tekstu, mniej więcej dwie trzecie (liczonej bez ozdobników, powtórzeń, emoji,
-  danych z ramki, formułek i stopek sklepów z biletami), najwyżej 1200 znaków. Tekst z historią, opisem,
-  programem albo ofertą daje zwykle 700 do 1200 znaków; krótki tekst daje krótki opis, nie rozdmuchuj go.
-  Odpada to, co puste, nie to, co konkretne albo żywe: zdanie z klimatem, oferta lóż, fotorelacja po imprezie
-  zostają.
+- Długość: prawie cała treść tekstu o tym wydarzeniu (bez ozdobników, powtórzeń, emoji, danych z ramki, formułek
+  i stopek sklepów z biletami), najwyżej 1500 znaków. Czytelnik ma znaleźć w opisie wszystko, czego szuka, bez
+  wychodzenia ze strony. Tekst z historią, opisem, programem albo ofertą daje zwykle 800 do 1500 znaków; krótki
+  tekst daje krótki opis, nie rozdmuchuj go. Odpada to, co puste, nie to, co konkretne albo żywe: zdanie
+  z klimatem, zaproszenie, zachęta dla niepewnych, oferta lóż, fotorelacja po imprezie zostają.
 - Uważaj, kto jest kim: bohaterów spektaklu nie myl z aktorami, organizatora z wykonawcą, miejsca wydarzenia
   z siedzibą organizatora.
 - Zachowaj nazwiska i nazwy (autor, reżyser, wykonawcy, prowadzący, bohaterowie, organizatorzy) i konkretne
@@ -272,8 +313,8 @@ Zasady:
   oddzielony pustą linią. Energiczny tekst może mieć akapit z jednego zdania, jak u organizatora.
 - Poprawna polszczyzna: obce słowa tylko te, które są w tekście (nazwy, tańce, terminy).
 - Formatowanie Markdown, oszczędnie i tylko tam, gdzie pomaga czytać:
-  - **pogrubienie**: najważniejsze nazwy (wykonawca, zespół, prowadzący, artysta), najwyżej 3 w opisie,
-    nigdy całe zdania;
+  - **pogrubienie**: tylko najważniejsze nazwy (wykonawca, zespół, prowadzący, artysta), najwyżej 3 w opisie,
+    każde to kilka słów; nigdy całe zdanie, akapit ani pierwsze zdanie opisu;
   - *kursywa*: tytuły dzieł (spektakl, film, książka, utwór, wystawa), zamiast cudzysłowu;
   - lista punktowana (każda pozycja w osobnym wierszu, od "- "): tylko gdy tekst wylicza 3 lub więcej rzeczy,
     najwyżej dwie listy w opisie, każda najwyżej 7 pozycji. Pozycje krótkie, bez kropki na końcu;
@@ -293,48 +334,28 @@ Zasady:
   formułka: zostają, najlepiej w jego słowach.
 - Narracja w trzeciej osobie albo bezosobowo ("nie trzeba umieć tańczyć"); gdy źródło zwraca się do czytelnika,
   opis też może ("szykuj się na…"). Słowa organizatora w pierwszej osobie ("mamy dla Was") tylko w cudzysłowie.
-- Pole id przepisz dokładnie z nagłówka wydarzenia.
-
+{fields}
 Wydarzenia:
 """
 
-# One source that says only a line or two (describe.SHORT_CHARS): a short description that says what the event is.
-SHORT_PROMPT = """Piszesz opisy wydarzeń do publicznego kalendarza "Wydarzenia Tarnów".
-Każde wydarzenie poniżej ma tylko krótki tekst źródła: zdanie lub dwa albo same informacje w punktach. Napisz z niego
-po polsku krótki, jasny opis, z którego czytelnik zrozumie, czym jest to wydarzenie i co go czeka.
-
-Zasady:
-- Tylko fakty z tytułu, tekstu i pól Miejsce i Źródło. Niczego nie dopisuj i nie zgaduj: bez programu, prowadzących,
-  wieku uczestników, nagród, cen, liczby miejsc ani atmosfery, których tekst nie podaje. Nie wyjaśniaj pojęć
-  (czym są szachy, planetarium, gra) i nie rozwijaj skrótów. Formatowanie nie dodaje treści.
-- Każdy konkret z tekstu zostaje w opisie: nazwiska, nazwy, wiek, zapisy, wpisowe, nagrody, format i zasady
-  (np. turnieju), czas, terminy zgłoszeń, co zabrać, harmonogram, warunki. Liczby i nazwy przepisz dokładnie,
-  obce terminy (Swiss, Best of 3, Redraft) mogą zostać po angielsku.
-- Nie podawaj daty, godziny, ulicy ani adresu strony (kalendarz pokazuje je obok opisu), chyba że tekst mówi coś
-  więcej: kilka terminów, termin zgłoszeń, godzinę zbiórki, harmonogram. Miejsce możesz nazwać, jeśli to część
-  opisu ("w Centrum Sztuki Mościce"), bez ulicy. Źródło to strona, z której pochodzi tekst: organizator, jego
-  profil albo portal z wydarzeniami; nazwij je tylko, jeśli to organizator.
-- Długość: od 1 do 3 zdań. Gdy tekst podaje 3 lub więcej konkretów (zasady, harmonogram, warunki, oferta), daj
-  je jako listę pod zdaniem wstępnym: każda pozycja w osobnym wierszu od "- ", krótka, bez kropki na końcu.
-  Najwyżej 600 znaków. Gdy tekst mówi niewiele, wystarczy jedno pełne zdanie.
-- Pierwsze zdanie mówi, czym jest wydarzenie: rodzaj, temat, kto je prowadzi lub organizuje (jeśli tekst to mówi).
-  Zdanie zawsze kończy się kropką; zdanie przed listą może kończyć się dwukropkiem.
-- Markdown oszczędnie: **pogrubienie** najwyżej 2 nazw (wykonawca, prowadzący, zespół), *kursywa* dla tytułów
-  dzieł zamiast cudzysłowu. Bez nagłówków, linków, tabel i adresów stron.
-- Bez emoji i innych symboli graficznych. Bez zwrotów reklamowych ("nie przegap", "serdecznie zapraszamy",
-  "wyjątkowe wydarzenie"). Język rzeczowy i naturalny, w trzeciej osobie.
+# The answer's other fields (DESC_SCHEMA): what the event's own fields miss is taken from them
+# (describe.py: a price written only in prose, "Koszt udziału wynosi 65 zł od osoby", 17.12.2026).
+FIELDS_RULES = """- price: cena biletu, wstępu albo udziału, jeśli teksty ją podają ("65 zł", "normalny 40 zł, ulgowy 30 zł",
+  "Wstęp wolny"); cena jedzenia, napojów, towaru albo karnetu na później to nie cena wydarzenia. Inaczej null.
+- time: godzina rozpoczęcia tego wydarzenia (HH:MM), jeśli teksty podają jedną; kilka godzin albo żadna: null.
 - Pole id przepisz dokładnie z nagłówka wydarzenia.
-
-Wydarzenia:
 """
-SHORT_VERSION = "s" + hashlib.sha256((SHORT_PROMPT + json.dumps(DESC_SCHEMA, sort_keys=True)).encode()).hexdigest()[:9]
+DESC_PROMPT = DESC_PROMPT.replace("{fields}", FIELDS_RULES)
 
 DESC_VERSION = hashlib.sha256((DESC_PROMPT + json.dumps(DESC_SCHEMA, sort_keys=True)).encode()).hexdigest()[:10]
 # Earlier prompts' versions, newest first: while an event waits to be described again with the current prompt, its
 # description from one of these stays (describe.py), instead of the source's own text. "ef87bc4c5f": Markdown but
 # matter-of-fact, which kept the facts and lost the hook, the backstory and the organiser's voice (2026-12-12).
 # "d9617ab602": plain text, before the Markdown (2026-12).
-DESC_VERSIONS_BEFORE = ("ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
+DESC_VERSIONS_BEFORE = ("a424bca909", "ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
+# Short texts had a prompt of their own until 17.12.2026 (dry, no emoji, 1 to 3 sentences): its answers, keyed with
+# the event's place and source (describe._facts), stay the same way until the one prompt's answer comes.
+SHORT_VERSIONS_BEFORE = ("s3feda9a57",)
 
 
 class Gemini:
@@ -499,20 +520,21 @@ class Gemini:
                             "events": [e for e in r.get("events") or [] if e.get("public_event", True)]}
         return out
 
-    def describe(self, items: list[dict], short: bool = False) -> dict[str, str] | None:
-        """items: {id, title, texts: [(source name, text)], facts: {label: value} (short only)}. short: one short
-        text each, rewritten under SHORT_PROMPT. Returns id -> description, or None when no answer came (no key,
+    def describe(self, items: list[dict]) -> dict[str, dict] | None:
+        """items: {id, title, texts: [(source name, text)], facts: {label: value}}. Returns id -> {d: description, p: price, h: start time "HH:MM"} (both
+        only when the texts state them, else None), or None when no answer came (no key,
         budget used up, quota or network error): the caller keeps what it has."""
         blocks = []
         for it in items:
             texts = "\n\n".join(f"[{name}]\n{text}" for name, text in it["texts"])
             facts = "".join(f"{k}: {v}\n" for k, v in (it.get("facts") or {}).items())
             blocks.append(f"### id: {it['id']}\nTytuł: {it['title']}\n{facts}{texts}")
-        prompt = SHORT_PROMPT if short else DESC_PROMPT
+        prompt = DESC_PROMPT
         result = self._generate_desc(prompt + "\n\n".join(blocks), schema=DESC_SCHEMA)
         if result is None:
             return None
-        return {str(r.get("id", "")).strip(): r.get("description") or "" for r in result.get("items", [])}
+        return {str(r.get("id", "")).strip(): {"d": r.get("description") or "", "p": r.get("price"), "h": r.get("time")}
+                for r in result.get("items", [])}
 
     def _post(self, model: str, prompt: str, extra_parts: list[dict] | None, schema: dict,
               timeout: float = 120) -> httpx.Response:

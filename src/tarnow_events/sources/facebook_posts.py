@@ -38,7 +38,7 @@ POSTS_DAYS = 7
 KEEP_DAYS = 45          # a post's answer is remembered this long after it was published
 POSTS_PER_CALL = 8
 MAX_TEXT = 3000         # characters of one post sent to the AI
-MAX_IMAGES = 2
+MAX_IMAGES = 10         # pictures sent with one post: a month's timetable is a cover, a page a week and the classes' posters
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 STORE = "facebook_posts.json"
 TZ_NAME = "Europe/Warsaw"
@@ -95,14 +95,16 @@ def _documents(copy: dict) -> list[Any]:
 
 
 def _walk(node: Any, skip: tuple[str, ...] = ()):
+    """Every dict inside node, in the order of the document: a post's photos come first to last (taken from the
+    end, a timetable's events all got its last page for picture, 17.12.2026)."""
     stack = [node]
     while stack:
         n = stack.pop()
         if isinstance(n, dict):
             yield n
-            stack.extend(v for k, v in n.items() if k not in skip)
+            stack.extend(reversed([v for k, v in n.items() if k not in skip]))
         elif isinstance(n, list):
-            stack.extend(n)
+            stack.extend(reversed(n))
 
 
 def _feed_stories(doc: Any) -> list[dict]:
@@ -179,6 +181,36 @@ def _share_image(node: dict | None) -> str | None:
 
 
 _TEXT_LINK = re.compile(r"https?://(?![^/\s]*facebook\.com)[^\s<>\"']+[^\s<>\"'.,;:!?)]")
+# Facebook shows a long address shortened, "https://example.app/.../fc0f4001-5926-4ce8-bf98...": not an address.
+_SHORTENED = re.compile(r"/\.\.\./|/…/")
+
+
+def _whole(link: str | None) -> str | None:
+    """A remembered link, unless it is one Facebook shortened (remembered before _text_link() knew them)."""
+    return None if not link or _SHORTENED.search(link) else link
+
+
+def _text_link(text: str) -> str | None:
+    """The first whole address written in a post's text, not one Facebook shortened for showing."""
+    for m in _TEXT_LINK.finditer(text or ""):
+        after = text[m.end():m.end() + 3]
+        if not _SHORTENED.search(m.group(0)) and not after.startswith(("...", "…")):
+            return m.group(0)
+    return None
+
+
+def _href_link(links: list[str]) -> str | None:
+    """The first page outside Facebook a post links to, as its link's href gives it: Facebook's redirect
+    (l.facebook.com/l.php?u=…) is undone."""
+    for u in links:
+        parts = urlsplit(u)
+        host = (parts.hostname or "").lower()
+        if host.endswith("facebook.com") and parts.path == "/l.php":
+            u = (parse_qs(parts.query).get("u") or [""])[0]
+            host = (urlsplit(u).hostname or "").lower()
+        if u.startswith("http") and host and not host.endswith(("facebook.com", "fb.me", "fbcdn.net", "instagram.com")):
+            return u
+    return None
 
 
 VIDEO_RE = re.compile(r'"__typename":\s*"(Video|Reel\w*)"|"is_playable":\s*true|Reels?StyleRenderer|/reel/|/videos/')
@@ -211,7 +243,7 @@ def parse_wall(text: str) -> list[dict]:
                 "actor": ((node.get("actors") or [{}])[0] or {}).get("name"),
                 "photo_ids": _photo_ids(node) + (_photo_ids(shared) if shared else []),
                 # A link post (an article about a Christmas-tree sale): the page it shares and its preview picture.
-                "link": _web_link(node) or _web_link(shared) or next(iter(_TEXT_LINK.findall(own)), None),
+                "link": _web_link(node) or _web_link(shared) or _text_link(own),
                 "link_img": _share_image(node) or _share_image(shared),
             }
             old = posts.get(pid)
@@ -276,7 +308,7 @@ def _screen_posts(shown: list, feed: list[dict]) -> list[dict]:
             "events": sorted({m.group(1) for u in links if (m := re.search(r"/events/(\d+)", u))}),
             "actor": None,
             "photo_ids": sorted(fbids),
-            "link": next(iter(_TEXT_LINK.findall(text)), None),
+            "link": _href_link(links) or _text_link(text),
             "link_img": None,  # the screen's pictures (link previews too) are its photos
             "screen": True,
         })
@@ -390,7 +422,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
 
     def remember(p: dict, h: str, ev: list, why: str, **more) -> None:
         # the post's link and picture too: its events stay listed after the post leaves the days read (below)
-        link = {"url": p["url"], "img": _picture(p), "link": p.get("link")} if ev else {}
+        link = {"url": p["url"], "img": _picture(p), "link": p.get("link"), "text": p["text"][:MAX_TEXT]} if ev else {}
         store.put(p["id"], t=p["t"] or int(time.time()), h=h, ev=ev, why=why, page=key, **link, **more)
 
     # A post read off the screen without its date written out: shown among this week's posts, so it is recent.
@@ -409,6 +441,16 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             p.get("photo_ids") or [u.split("?")[0] for u, _ in p["photos"]]) + ("|video" if p["video"] else ""))
         rec = store.get(p["id"])
         if rec and rec.get("h") == h and rec.get("ev") is not None and not rec.get("more"):
+            if rec.get("sent"):
+                p["sent"] = rec["sent"]
+            elif len(rec["ev"]) > 1 and len(p["photos"]) > 1:
+                # Several events, several pictures, read before the AI said which picture is whose: once more with
+                # them (a month's timetable gave every event its cover, 17.12.2026); its answer stays until then.
+                day = _day(p["t"]).isoformat() if p["t"] else f"nieznany (przed {fetched.isoformat()})"
+                ask.append({"post": p, "id": p["id"], "day": day, "text": text, "h": h, "more": True,
+                            "fallback": rec["ev"]})
+                counts["known"] += 1
+                continue
             answered.append((p, rec["ev"]))
             counts["known"] += 1
             continue
@@ -461,17 +503,26 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             continue
         if WallReader.image_calls >= WallReader.IMAGE_CALLS_PER_BUILD or not ai.budget_left():
             break
-        images = _images(a["post"])
-        if not images:
-            remember(a["post"], a["h"], [], "no picture")
+        sent = _images(a["post"])
+        if not sent:
+            if "fallback" not in a:
+                remember(a["post"], a["h"], [], "no picture")
             continue
         WallReader.image_calls += 1
-        got = ai.read_posts([a], source=page, default_location=src.default_location_text(), images=images)
+        a["post"]["sent"] = [uri for uri, _, _ in sent]  # the AI's "picture" counts these, from 1
+        got = ai.read_posts([a], source=page, default_location=src.default_location_text(),
+                            images=[(mime, data) for _, mime, data in sent])
         if got is None:
             break
         events = (got.get(a["id"]) or {}).get("events") or []
-        remember(a["post"], a["h"], events, "ai+img", pictures=True)
+        if not events and a.get("fallback"):  # asked again and found nothing: what it found before stays
+            continue
+        remember(a["post"], a["h"], events, "ai+img", pictures=True, sent=a["post"]["sent"])
         answered.append((a["post"], events))
+        a["done"] = True
+    for a in ask:  # asked again with pictures but not answered in this build: the earlier answer meanwhile
+        if a.get("fallback") and not a.get("done"):
+            answered.append((a["post"], a["fallback"]))
     for p, h in twins:
         if twin := store.same_text(key, h):
             remember(p, h, twin["ev"], "same text")
@@ -487,8 +538,9 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             # Remembered before links were kept: the wall's copy still shows the post (an article's picture, 15.12.2026).
             whole = by_id.get(pid) or {}
             img = rec.get("img") or _picture(whole)
-            answered.append(({"id": pid, "t": rec.get("t"), "url": rec.get("url"), "text": "",
-                              "link": rec.get("link") or whole.get("link"),
+            answered.append(({"id": pid, "t": rec.get("t"), "url": rec.get("url"),
+                              "text": whole.get("text") or rec.get("text") or "",
+                              "link": _whole(rec.get("link")) or whole.get("link"), "sent": rec.get("sent"),
                               "photos": [(img, "")] if img else []}, rec["ev"]))
 
     found = 0
@@ -506,12 +558,13 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                 title=item.get("title"), start=item.get("start"), end=item.get("end"),
                 url=p["url"] or url, description=item.get("description") or p["text"][:1500],
                 location_name=item.get("location_name"), address=item.get("address"), town=item.get("town"),
-                price=item.get("price"), image=_picture(p), images=[],
+                price=item.get("price"), image=_picture(p, item), images=[],
                 categories=[item.get("category")] if item.get("category") else None,
             )
             if ev:
                 ev.title = unicodedata.normalize("NFKC", ev.title)
                 ev.source = SourceRef(src.cfg.id, fb_label(page), ev.source.url, page=key)
+                ev.source_texts = post_texts(p["text"], item.get("description"), src.cfg.id, fb_label(page))
                 if p.get("link"):  # the article the post shares: its page is read too (picture, hour, text)
                     host = (urlsplit(p["link"]).hostname or "").removeprefix("www.")
                     ev.sources = [ev.source, SourceRef(src.cfg.id, host or p["link"], p["link"])]
@@ -543,12 +596,35 @@ def _near(src, data: dict) -> bool:
     return distance_from_tarnow(float(data["lat"]), float(data["lon"])) <= src.settings.radius_km
 
 
-def _picture(post: dict) -> str | None:
-    """The post's own photo, else its link preview's picture."""
+def _picture(post: dict, item: dict | None = None) -> str | None:
+    """The picture the AI named for this event (item "picture": its number among the pictures sent with the post: a
+    week's page of a month's timetable, a class's own poster), else the post's first photo, else its link preview's
+    picture. All of a timetable's events got its cover, or another week's page (17.12.2026)."""
+    sent = post.get("sent") or []
+    n = (item or {}).get("picture")
+    if isinstance(n, int) and 1 <= n <= len(sent):
+        return sent[n - 1]
     return post["photos"][0][0] if post.get("photos") else post.get("link_img")
 
 
-def _images(post: dict) -> list[tuple[str, bytes]]:
+POST_TEXT_MIN = 40  # shorter: "Zapraszamy! 🎄" says nothing the AI's summary does not
+
+
+def post_texts(post: str | None, summary: str | None, sid: str, name: str) -> list[tuple[str, str, str]]:
+    """What describe.py writes the event's description from: the post as the organiser wrote it (its voice, its
+    story; the reading AI keeps only a few sentences, 17.12.2026), then that AI's summary of this one event (which of
+    the post's events it is, and what its pictures say). The page shows the summary until the description comes."""
+    post = (post or "").strip()
+    if len(post) < POST_TEXT_MIN:
+        return []  # the summary alone, as the event's own text (dedup.merge)
+    out = [(sid, name, post[:MAX_TEXT])]
+    if summary and summary.strip():
+        out.append((sid, f"{name}, o tym wydarzeniu", summary.strip()))
+    return out
+
+
+def _images(post: dict) -> list[tuple[str, str, bytes]]:
+    """(address, mime type, bytes) of the post's pictures that could be read."""
     out = []
     for uri, _ in post["photos"][:MAX_IMAGES]:
         try:
@@ -558,7 +634,7 @@ def _images(post: dict) -> list[tuple[str, bytes]]:
             continue
         mime = r.headers.get("content-type", "").split(";")[0].strip()
         if r.status_code == 200 and mime.startswith("image/") and len(r.content) <= MAX_IMAGE_BYTES:
-            out.append((mime, r.content))
+            out.append((uri, mime, r.content))
     return out
 
 

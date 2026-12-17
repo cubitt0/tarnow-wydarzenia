@@ -583,8 +583,8 @@ dialog:focus,dialog:focus-visible,.sheet:focus{outline:none}
    taped on, slightly tilted (only the paper: the text stays straight). The paper is light in both themes (in the dark
    dimmed, like a lit poster on a dark wall), so its ink is dark and its accents are the light theme's category colours
    (--pa, --poa below), whatever the theme. The text is a little Markdown (mdtext.py, descHTML()): paragraphs, ###
-   headings as printed labels, lists, bold, italic. A short first paragraph is in bold; a long enough one starts
-   with a drop cap printed slightly off its colour. */
+   headings as printed labels, lists, bold, italic. No paragraph is set in bold (only the words the text bolds);
+   a long enough first one starts with a drop cap printed slightly off its colour. */
 .desc{--paper:#fffaf0;--tape:rgb(236 222 170 / .78);--ink:#1c1b1a;--psh:0 1px 1px rgb(0 0 0 / .08),0 10px 22px -8px rgb(0 0 0 / .3);
   --pa:#51657b;--poa:#ffffff;position:relative;isolation:isolate;margin:14px 6px 24px;padding:30px 26px 24px;color:var(--ink);
   font-size:15px;line-height:1.6;overflow-wrap:break-word}
@@ -594,7 +594,6 @@ dialog:focus,dialog:focus-visible,.sheet:focus{outline:none}
 .desc p{margin:0 0 .8em}
 .desc>:last-child{margin-bottom:0}
 .desc strong{font-weight:750}
-.desc .lead{font-weight:600}
 .desc .ini{position:relative;float:left;font:950 4.2em/.8 var(--font);font-stretch:70%;margin:.05em .1em -.06em -.02em;text-shadow:.06em .05em 0 var(--pa)}
 .desc .ini .q{position:absolute;right:100%;bottom:-.02em;font-size:.4em;line-height:1;margin-right:.04em}
 .desc .dh{display:inline-block;margin:1.2em 0 .6em;padding:4px 9px 3px;font:850 14px/1.2 var(--font);font-stretch:85%;letter-spacing:1px;
@@ -1836,7 +1835,7 @@ document.addEventListener("click", ev => {
 // Calendar files, links and search get the words only.
 const mdPlain = t => t && mathDigits(t).replace(/^[ \t]*#{1,6}[ \t]+(.+?)[ \t]*#*$/gm, "$1").replace(/^[ \t]*[-*•][ \t]+/gm, "• ")
   .replace(MD_BOLD, "$1").replace(MD_ITALIC, "$1$2").replaceAll("**", "");
-// "Afisz" (DESC-CSS): a short first paragraph in bold, a drop cap on a long enough one, but not on "XXIV", "MOSiR",
+// "Afisz" (DESC-CSS): a drop cap on a long enough one, but not on "XXIV", "MOSiR",
 // "2026" (the big first letter would read as a word of its own). The usual hours of a collapsed exhibition
 // ("Trwa …, zwykle …") are in "Kiedy" already.
 function descHTML(e) {
@@ -1853,7 +1852,7 @@ function descHTML(e) {
     let s = md(b.p).replace(/\n/g, "<br>");
     if (!i && drop) s = s.replace(/^((?:<(?:strong|em)>)*)((?:„|&quot;|«|\()*)([\p{L}\d])/u,
       (m, tags, q, l) => `${tags}<span class="ini">${q ? `<span class="q">${q}</span>` : ""}${l}</span>`);
-    return !i && first.length <= 280 ? `<p class="lead">${s}</p>` : `<p>${s}</p>`;
+    return `<p>${s}</p>`;
   }).join("");
   return `<div class="desc" data-c="${esc(e.cat)}">${html}${contactButtons(found)}${more}</div>`;
 }

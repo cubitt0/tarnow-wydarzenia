@@ -1,9 +1,11 @@
 """Better descriptions, written by Gemini from the sources' own texts.
 
-After dedup an event keeps every source's own text (Event.source_texts). Two kinds of event get one:
-- several sources say something different: one description from all of them;
-- one source's text is longer than the page shows (pipeline.DESC_CHARS): shortened to what matters,
-  instead of being cut mid-text. The page still links "Czytaj dalej" to the main source (Event.desc_more).
+After dedup an event keeps every source's own text (Event.source_texts), and every event with a text gets one
+description from all of them (since 17.12.2026 one source's text too, prose or not: those left as they came were
+the shortest and flattest on the site). A text longer than the page shows (pipeline.DESC_CHARS) is shortened to
+what matters instead of being cut mid-text; the page still links "Czytaj dalej" to the main source
+(Event.desc_more). The answer also gives the price and the start time the texts state: they fill the event's own
+fields when those are empty (a price only in prose, an all-day event whose text says the hour).
 Polish prose in a little Markdown (paragraphs, ### headings, - lists, **bold**, *italic*: mdtext.py renders it),
 emoji only where the organiser used them, at most EMOJI_MAX (the prompt asks; clean() makes sure) and no dashes as punctuation (clean() replaces them). Sources with `ai_description: false` (sources.yaml) are left out: their texts are never
 sent, and an event whose main source is one of them keeps its text as it is.
@@ -11,17 +13,16 @@ Sources with `ai_description: always` give only a lead and have the whole text o
 that page's text is always rewritten, short or long, new event or not, and until it is the
 event shows the source's lead, never the page's raw text.
 A secondhand source (option secondhand) is stricter: none of its text is shown as it is, not
-even its lead. An event with any of its text is always rewritten (one text alone, short or long, under the prompt
-its length calls for), and until it is, the event shows its other source's own text, or no description. From its
+even its lead. An event with any of its text is always rewritten, and until it is, the event shows its other source's own text, or no description. From its
 text only bare contacts and links are put back, never its sentences, and never a link to its own site.
 Events already under way (an all-day one from midnight) get their cached answer too, but no new request.
 
-A third kind: one source with only a line or two (SHORT_CHARS: "Warsztaty szydełkowania zatytułowane Brzask", a
-tournament's "Wpisowe: 20 PLN / Start: 17:30 / Format: Swiss") is rewritten as a short, clear description of what
-the event is, under its own prompt (ai.SHORT_PROMPT, 20 to a request), from the event page's text where the page
-said more (images.full_text). Links the answer leaves out (sign-up, rules) are put back under it, like contacts.
-And a text written in emoji lines (a Facebook post, a trip programme: messy()) is rewritten like several
-sources' texts; one that came from the event's page shows the source's lead until it is.
+Short texts and long ones have one prompt (ai.DESC_PROMPT, which also knows the event's place and who lists it): a
+short text (SHORT_CHARS: "Warsztaty szydełkowania zatytułowane Brzask", a tournament's "Wpisowe: 20 PLN / Start:
+17:30 / Format: Swiss", a club's "Hej! Zapraszamy na piątkowy wieczór KARAOKE!") gets a short description in the
+organiser's tone, 20 to a request. Links the answer leaves out (sign-up, rules) are put back under it, like contacts. Text read from the event's own
+page (images.full_text), or a Facebook post's whole text (facebook_posts.post_texts), is always rewritten, and the
+source's lead is shown until it is.
 
 Events go ~10 to a request, soonest first, within their own daily allowance (TE_AI_DESC_DAILY_LIMIT), so
 the sources' calls are never spent on this. The writer models (GEMINI_DESC_MODELS, each with its own free quota)
@@ -45,15 +46,16 @@ from datetime import datetime
 
 from urllib.parse import urlsplit
 
-from .ai import DESC_VERSION, DESC_VERSIONS_BEFORE, SHORT_VERSION, Gemini
+from .ai import DESC_VERSION, DESC_VERSIONS_BEFORE, SHORT_VERSIONS_BEFORE, Gemini
 from .mdtext import CONTACT, LINK
 from .models import Event
+from .timeinfer import apply_time, eligible
 
 log = logging.getLogger(__name__)
 
 BATCH = 10  # events per request
-SHORT_BATCH = 20  # short texts: their answers are short too
-SHORT_CHARS = 300  # one source's text shorter than this is rewritten (SHORT_PROMPT)
+SHORT_BATCH = 20  # short texts: their answers are short too, more of them to a request
+SHORT_CHARS = 300  # one source's text shorter than this is a short one
 TEXT_MAX = 6000  # characters of one source's text sent along (a long one is sent whole to be shortened)
 MIN_LEN = 40  # shorter answers are not descriptions
 KEEP_DAYS = 60  # cache entries not used for this long are dropped
@@ -71,6 +73,16 @@ _EMOJI_ONE = re.compile(f"[\U0001F1E6-\U0001F1FF]{{2}}|[0-9#*]\uFE0F?\u20E3"
 EMOJI_MAX = 3  # in one description, and only when the organiser's own text has emoji
 _URL = re.compile(r"\(?https?://\S+\)?|\bwww\.\S+")
 _MD_LINK = re.compile(r"\[([^\[\]\n]{1,200})\]\(https?://[^\s()]+\)")
+
+
+_HHMM = re.compile(r"^\s*([01]?\d|2[0-3]):[0-5]\d\s*$")
+_PRICE_OK = re.compile(r"\d\s*(zł|pln)\b|bezpłat|wstęp wolny|wolny|darmow", re.I)
+
+
+def _price(value) -> str | None:
+    """The AI's price, when it is one: an amount in zł or free entry, short ("Wstęp wolny", "65 zł")."""
+    v = " ".join(str(value or "").split()).strip(" .;")
+    return v if v and len(v) <= 120 and _PRICE_OK.search(v) else None
 
 
 def _norm(text: str) -> str:
@@ -245,30 +257,6 @@ def _key(e: Event, texts: list[tuple[str, str]], version: str = DESC_VERSION, fa
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
-_LABEL_LINE = re.compile(r"^[^\w\n]*[\w ]{2,25}:[ \t]*\S", re.M)  # "Wpisowe: 20 PLN", "🎟️ Bilet: 40 zł"
-_FULL_SENTENCE = re.compile(r"(?:\S+\s+){5,}\S*[.!?…](?:\s|$)")  # six words or more, ending as a sentence does
-
-
-def prose(text: str) -> bool:
-    """The text reads as sentences, which the short prompt would only reword (most short texts were written by
-    the sources' own AI: describe.SHORT_CHARS): not "label: value" lines, not emoji, not a mere fragment."""
-    return len(_LABEL_LINE.findall(text)) < 2 and len(_PICTO.findall(text)) < 2 and bool(_FULL_SENTENCE.search(text))
-
-
-MESSY_EMOJI = 3
-
-
-def messy(text: str) -> bool:
-    """A text written for Facebook ("🚌 PROGRAM WYCIECZKI:", "⏰ Godz. 07:30 – wyjazd", "🎁 Co na Was czeka? 🎄 …"):
-    the AI rewrites it under the description prompt, as it does several sources' texts."""
-    return len(_PICTO.findall(text)) >= MESSY_EMOJI
-
-
-def _text_of(e: Event, texts: list[tuple[str, str]]) -> str:
-    """The one text with its line breaks (distinct_texts() joins lines): the event page's, or the source's own."""
-    return _lined(e, texts)[0][1]
-
-
 def _lined(e: Event, texts: list[tuple[str, str]]) -> list[tuple[str, str]]:
     """texts as the sources wrote them, with their line breaks, which distinct_texts() joins (the cache key stays
     the same): with_contacts() takes a sentence or a line ("Zapisy: https://melee.gg/…"), not the whole run."""
@@ -280,8 +268,8 @@ def _lined(e: Event, texts: list[tuple[str, str]]) -> list[tuple[str, str]]:
 
 
 def _facts(e: Event) -> dict[str, str]:
-    """What the short prompt knows besides the text: where, and who lists it (an organiser, a Facebook page's
-    name, or a portal)."""
+    """What the prompt knows besides the texts: where, and who lists it (an organiser, a Facebook page's name, or a
+    portal). A one-line text says little without them."""
     place = ", ".join(p for p in (e.location_name, e.town) if p)
     source = e.all_sources()[0].source_name.removeprefix("Facebook - ")
     return {k: v for k, v in (("Miejsce", place), ("Źródło", source)) if v}
@@ -298,9 +286,8 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
                          secondhand: set[str] | frozenset[str] = frozenset()) -> dict:
     """Give every upcoming event with 2+ distinct source texts, or with one text too long for the page, the
     AI description, from the cache or a new request. no_ai: ids of sources kept away from the AI.
-    new: uids of events first seen in this build. Only those get a long text shortened; events published
-    before keep their text (cut on the page, with "Czytaj dalej"). None: every event counts as new.
-    A new event that cannot be shortened in its first build (allowance used up) waits in
+    new: uids of events first seen in this build (no longer used: since 17.12.2026 every event's text is rewritten,
+    published before or not). An event that cannot be shortened in its build (allowance used up) waits in
     cache/ai/shorten_pending.json until it is. always: ids of sources whose event-page text is always rewritten
     (ai_description: always). secondhand: ids of sources none of whose text is ever shown as it is
     (sources.yaml: secondhand). Returns counts for status.json."""
@@ -323,6 +310,15 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         hosts = {_host(r.url) for r in e.all_sources() if r.source_id in secondhand and r.url}
         return with_contacts(answer, _lined(e, texts), _own_links(e), bare, hosts)
 
+    def use(entry: dict, e: Event, texts: list[tuple[str, str]]) -> None:
+        """A cached answer on its event: the description, and the price and start time the texts stated where the
+        event's own fields have none (a price only in prose: "Koszt udziału wynosi 65 zł od osoby", 17.12.2026)."""
+        e.description = back(entry["d"], e, texts)
+        if not e.price and (p := _price(entry.get("p"))):
+            e.price = p
+        if eligible(e) and isinstance(entry.get("h"), str) and _HHMM.match(entry["h"]):
+            apply_time(e, entry["h"].strip())
+
     for e in sorted(events, key=lambda e: e.start):
         if not e.in_main or e.all_sources()[0].source_id in no_ai:
             continue
@@ -335,17 +331,21 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         page = page_text(e, main) if main in always else None
         texts = distinct_texts(e, no_ai, {main: page} if page else None)
         if len(texts) == 1 and not page and (own_page := page_text(e, main)):
-            texts = distinct_texts(e, no_ai, {main: own_page})  # the event page's text, which the page shows
-            if messy(own_page):  # rewritten whatever its length, like an `always` source's; the source's lead until then
-                page = own_page
+            # The event page's text (or a Facebook post's, facebook_posts.py): rewritten whatever its length, like an
+            # `always` source's, never shown raw; the source's lead until then (17.12.2026: texts left as the page
+            # had them lacked the afisz's paragraphs, bold names and lists)
+            texts = distinct_texts(e, no_ai, {main: own_page})
+            page = own_page
         retold = {name for sid, name, _ in e.source_texts if sid in secondhand}
         borrowed = any(name in retold for name, _ in texts)  # some of it is a secondhand source's: always rewritten
         must = bool(page) or borrowed
+        if main in always and not page and not borrowed:
+            continue  # only the lead: its page's text has not come yet, and is rewritten when it does (not twice)
         shorten = len(texts) == 1 and len(texts[0][1]) > DESC_CHARS
-        short = len(texts) == 1 and len(texts[0][1]) < SHORT_CHARS and not page \
-            and (borrowed or not prose(_text_of(e, texts)))
-        raw = len(texts) == 1 and not short and messy(_text_of(e, texts))  # a Facebook post's emoji list
-        if not (len(texts) >= 2 or shorten or short or must or raw):
+        # Every text is rewritten, a sentence of prose too (17.12.2026: one source's text was left as it came when it
+        # read as prose, and those were the shortest, flattest descriptions). One prompt for all, short or long.
+        short = len(texts) == 1 and len(texts[0][1]) < SHORT_CHARS and not page
+        if not texts:
             continue
         if main in secondhand:
             leads[id(e)] = None  # nothing of its own text: no description until the AI's comes
@@ -353,26 +353,17 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
             leads[id(e)] = next(t for s, _, t in e.source_texts if s == main)
         elif borrowed:
             leads[id(e)] = e.description  # the main source's own text (dedup never fills it from a secondhand one)
-        if short:  # a prompt of its own, which knows the event's place and organiser too
-            key = _key(e, texts, SHORT_VERSION, _facts(e))
-            if key in cache:
-                e.description = back(cache[key]["d"], e, texts)
-                cache[key]["t"] = stamp
-                applied += 1
-            elif past:
-                if id(e) in leads:
-                    e.description = leads[id(e)]
-            else:
-                todo.append((key, e, texts))
-            continue
-        key = _key(e, texts)
-        old = next((k for k in (_key(e, texts, v) for v in DESC_VERSIONS_BEFORE) if k in cache), None)
+        key = _key(e, texts, DESC_VERSION, _facts(e))
+        # An earlier prompt's answer meanwhile: short texts had their own prompt, keyed with the place and source too
+        befores = [_key(e, texts, v, _facts(e)) for v in SHORT_VERSIONS_BEFORE] if short else \
+            [_key(e, texts, v) for v in DESC_VERSIONS_BEFORE]
+        old = next((k for k in befores if k in cache), None)
         if key in cache:
-            e.description = back(cache[key]["d"], e, texts)
+            use(cache[key], e, texts)
             cache[key]["t"] = stamp
             applied += 1
         elif old:  # described with an earlier prompt: that text until the current prompt's answer comes
-            e.description = back(cache[old]["d"], e, texts)
+            use(cache[old], e, texts)
             cache[old]["t"] = stamp
             if not past:
                 earlier.add(key)
@@ -380,13 +371,11 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         elif past:  # no new request for it: what it shows while waiting, if it must not show its own
             if id(e) in leads:
                 e.description = leads[id(e)]
-        elif shorten and not must and new is not None and e.uid not in new and e.uid not in pending:
-            kept_long += 1  # published before: its text stays as it was
         else:
             todo.append((key, e, texts))
 
-    # Requests of one kind each (short texts have their own prompt), soonest events first.
-    shorts = {key for key, e, texts in todo if key == _key(e, texts, SHORT_VERSION, _facts(e))}
+    # Short texts 20 to a request, the rest 10, soonest events first.
+    shorts = {key for key, e, texts in todo if len(texts) == 1 and len(texts[0][1]) < SHORT_CHARS and id(e) not in leads}
     batches = [b for kind, size in ((False, BATCH), (True, SHORT_BATCH))
                for group in [[t for t in todo if (t[0] in shorts) == kind]]
                for b in (group[i:i + size] for i in range(0, len(group), size))]
@@ -398,10 +387,8 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
     def ask(batch) -> dict[str, str] | None:
         if blocked.is_set() or time.monotonic() > deadline:
             return None
-        short = batch[0][0] in shorts
-        items = [{"id": str(i), "title": e.title, "texts": texts, **({"facts": _facts(e)} if short else {})}
-                 for i, (_, e, texts) in enumerate(batch)]
-        answer = ai.describe(items, short=True) if short else ai.describe(items)
+        items = [{"id": str(i), "title": e.title, "texts": texts, "facts": _facts(e)} for i, (_, e, texts) in enumerate(batch)]
+        answer = ai.describe(items)
         if answer is None:
             blocked.set()
         return answer
@@ -413,13 +400,15 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         if answer is None:  # blocked (allowance, quota, time): these keep the main source's description
             continue
         sent = {key: texts for key, _, texts in batch}
-        short = batch[0][0] in shorts
         for i, (key, e, _) in enumerate(batch):
-            emoji = 0 if short else EMOJI_MAX * any(_PICTO.search(t) for _, t in sent[key])
-            text = clean(answer.get(str(i), ""), emoji)
+            emoji = EMOJI_MAX * any(_PICTO.search(t) for _, t in sent[key])
+            got = answer.get(str(i)) or ""
+            got = got if isinstance(got, dict) else {"d": got}
+            text = clean(got.get("d") or "", emoji)
             if text:
-                cache[key] = {"d": text, "t": stamp}  # the answer as it came: with_contacts() is applied on use
-                e.description = back(text, e, sent[key])
+                # the answer as it came: with_contacts() is applied on use
+                cache[key] = {"d": text, "t": stamp, **{k: got[k] for k in ("p", "h") if got.get(k)}}
+                use(cache[key], e, sent[key])
                 written.add(key)
     for key, e, _ in todo:  # not rewritten yet: the lead, not the page's raw text (an earlier prompt's answer stays)
         if key not in written and key not in earlier and id(e) in leads:

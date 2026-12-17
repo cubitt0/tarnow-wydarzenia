@@ -513,7 +513,7 @@ def test_seo_pages_sitemap_and_jsonld(tmp_path):
                      "uid1abcdef@x": "wydarzenie/2026-12-05/koncert-kult-uid1ab/"}
     html = (tmp_path / pages[a.uid] / "index.html").read_text()
     assert '<link rel="canonical" href="https://example.pl/wydarzenie/2026-12-05/koncert-kult/">' in html
-    assert '<div class="desc" data-c="inne"><p class="lead">Opis &lt;b&gt;koncertu' in html and "<b>koncertu</b>" not in html
+    assert '<div class="desc" data-c="inne"><p>Opis &lt;b&gt;koncertu' in html and "<b>koncertu</b>" not in html
     css = html[html.index("<style>"):html.index("</style>")]
     assert "\n.desc{--paper:" in css and "the paper is light in both themes" not in css.lower()  # whole rules, no loose comment
     ld = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html).group(1))
@@ -1087,12 +1087,12 @@ def test_ai_descriptions_cached_and_fallback(tmp_path):
 
     now = T - timedelta(days=1)
     single = ev("Solo", T)
-    one = "Tylko jedno źródło opisuje ten koncert pełnym zdaniem."  # prose: nothing for the short prompt
+    one = "Tylko jedno źródło opisuje ten koncert pełnym zdaniem."  # prose: rewritten too (17.12.2026)
     single.description, single.source_texts = one, [("a", "A", one)]
     e = event()
     stats = improve_descriptions([e, single], FakeAI("Zespół Kult zagra w Tarnowie przeboje — także z płyty Ostateczny krach 🎸."), now)
     assert e.description == "Zespół Kult zagra w Tarnowie przeboje, także z płyty Ostateczny krach."
-    assert single.description == one and stats["descriptions_new"] == 1
+    assert single.description == e.description and stats["descriptions_new"] == 2
     # Blocked the next day: the cached answer still applies.
     again = event()
     blocked = FakeAI(None)
@@ -1154,11 +1154,12 @@ def test_long_text_shortened_by_ai_and_no_ai_sources(tmp_path):
     stats = improve_descriptions([venue, info, both], ai, T - timedelta(days=1), no_ai={"kept-away"})
     assert venue.description.startswith("Krótszy opis") and read_more(venue)  # shortened, still links to the source
     assert info.description == long and read_more(info)  # never sent: cut on the page as before
-    assert both.description == chamber  # one text left without the kept-away one: nothing to merge
-    assert [it["title"] for it in ai.sent] == ["Spektakl"] and stats["descriptions_new"] == 1
+    # one text left without the kept-away one: rewritten from it alone, the kept-away text never sent
+    assert both.description.startswith("Krótszy opis") and "Inny tekst" not in str(ai.sent)
+    assert sorted(it["title"] for it in ai.sent) == ["Koncert", "Spektakl"] and stats["descriptions_new"] == 2
 
 
-def test_only_new_events_get_long_text_shortened(tmp_path):
+def test_long_texts_shortened_published_before_or_not(tmp_path):
     from tarnow_events.describe import improve_descriptions
     from tarnow_events.pipeline import DESC_CHARS
 
@@ -1183,8 +1184,9 @@ def test_only_new_events_get_long_text_shortened(tmp_path):
     old, fresh = event("Stary", "old@x"), event("Nowy", "new@x")
     ai = FakeAI()
     stats = improve_descriptions([old, fresh], ai, now, new={"new@x"})
-    assert ai.sent == ["Nowy"] and old.description == long and fresh.description.startswith("Skrócony")
-    assert stats["descriptions_long_kept"] == 1
+    # Since 17.12.2026 an event published before is rewritten too (it kept its source's long, unstyled text).
+    assert ai.sent == ["Stary", "Nowy"] and old.description.startswith("Skrócony") and fresh.description.startswith("Skrócony")
+    assert stats["descriptions_long_kept"] == 0
     # New, but the allowance is used up today: it waits, and is shortened in a later build (no longer "new").
     late = event("Późny", "late@x")
     improve_descriptions([late], FakeAI(ok=False), now, new={"late@x"})
@@ -1794,10 +1796,10 @@ def test_page_text_of_an_always_source_is_rewritten_never_shown_raw(tmp_path):
     only_lead, idle = event(lead), FakeAI("x" * 50)
     improve_descriptions([only_lead], idle, now, new=set(), always={"portal"})
     assert only_lead.description == lead and not idle.sent
-    # Not an `always` source: a short page text is shown as before.
+    # Not an `always` source: its page's text is rewritten too (17.12.2026): the same texts, the same answer.
     other = event(page)
     improve_descriptions([other], FakeAI(None), now, new=set())
-    assert other.description == page
+    assert other.description == done.description
 
 
 def test_contacts_the_ai_left_out_are_put_back():
@@ -1910,7 +1912,7 @@ def test_description_writers_side_by_side_and_lite_only_when_all_are_used_up(tmp
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(3) as pool:
         answers = list(pool.map(lambda _: g.describe(item), range(12)))
-    assert all(a == {"0": "x"} for a in answers)
+    assert all(a == {"0": {"d": "x", "p": None, "h": None}} for a in answers)
     assert "lite" not in asked and asked.count("w2") == 1  # its day is over: asked once, never again
     assert peak[0] >= 2 and set(asked) >= {"w1", "w3"}
     assert slept == [8.0]  # w3's per-minute 429: retryDelay 7 s + 1, then w3 again
@@ -1920,7 +1922,7 @@ def test_description_writers_side_by_side_and_lite_only_when_all_are_used_up(tmp
     day_gone.update({"w1", "w3"})
     g2 = ai_mod.Gemini(Settings(**base, gemini_desc_models=["w1", "w2", "w3"], gemini_desc_fallback=["lite"]))
     asked.clear()
-    assert g2.describe(item) == {"0": "x"} and asked == ["w1", "w2", "w3", "lite"]
+    assert g2.describe(item) == {"0": {"d": "x", "p": None, "h": None}} and asked == ["w1", "w2", "w3", "lite"]
     assert ai_mod.per_minute(Ok()) is None
 
 

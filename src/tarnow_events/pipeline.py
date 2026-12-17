@@ -59,6 +59,43 @@ def run_source(src, stats: dict) -> list[Event]:
         return []
 
 
+STALE_DAYS = 3  # a source that fails keeps its last good read's events this long
+
+
+def retry_failed(fetched, stats: dict, by_source: dict, previous: dict, reused: dict) -> list[Event]:
+    """Sources that failed in this build: asked once more, now that the others are done (16.12.2026: 9 sources
+    failed in one build, all of them fine in the builds before and after).
+    Failing again, a source keeps the events of its last good read up to STALE_DAYS old instead of none (they are
+    marked "stale_from" in status.json; the source still shows its error). Returns the events gained."""
+    out: list[Event] = []
+    http._unreachable.clear()  # "did not take a connection earlier in this run": asked once more all the same
+    for src in fetched:
+        sid = src.cfg.id
+        if (stats.get(sid) or {}).get("ok") is not False:
+            continue
+        first = stats[sid]
+        if isinstance(src, FacebookSource):  # its reads are counted and capped: not asked twice
+            got = []
+        else:
+            got = run_source(src, stats)
+        if stats[sid].get("ok"):
+            log.info("%s: read on the second try (first: %s)", sid, first.get("error", "")[:120])
+            by_source[sid] = got
+            out += got
+            continue
+        rec = previous.get(sid) or {}
+        if rec.get("events") and (rec.get("stats") or {}).get("ok") is not False \
+                and time.time() - rec.get("t", 0) < STALE_DAYS * 86400:
+            kept = [snapshot.restore(d) for d in rec["events"]]
+            stats[sid] = {**stats[sid], "events": len(kept), "stale_from": rec["t"]}
+            reused[sid] = rec  # stored again with its own time: never older than STALE_DAYS
+            by_source.pop(sid, None)
+            out += kept
+            log.info("%s: failed twice, its %d events from %s kept", sid, len(kept),
+                     datetime.fromtimestamp(rec["t"], TZ).strftime("%d.%m %H:%M"))
+    return out
+
+
 def depart_from(ev: Event, loc: dict) -> None:
     """A trip (sources.yaml `trips: true`) is where it leaves from: a club's walk on the Babia Góra near Strzyżów or its
     kulig in the Bieszczady starts in Tarnów, and the destination's distance must not drop it. A meeting point in the
@@ -228,10 +265,11 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         sources.append(cls(cfg, settings))
 
     stats: dict[str, dict] = {}
-    previous = snapshot.load_sources(settings.cache_dir) if refetch is not None else {}
+    previous = snapshot.load_sources(settings.cache_dir)  # partial builds' copies, and failed sources' last read
     chosen = snapshot.select(configs, refetch) if refetch is not None else {s.cfg.id for s in sources}
     # Sources the last build read are taken as they were then; the rest are fetched (a new source has no copy).
-    reused = {s.cfg.id: previous[s.cfg.id] for s in sources if s.cfg.id not in chosen and s.cfg.id in previous}
+    reused = {s.cfg.id: previous[s.cfg.id] for s in sources if s.cfg.id not in chosen and s.cfg.id in previous} \
+        if refetch is not None else {}
     if "ai" in forget:
         for s in sources:
             if s.cfg.id in chosen and (n := s.forget_ai()):
@@ -270,6 +308,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     for fb in fb_sources:
         fb.discovered = fb_ids
         events += fetch(fb)
+    events += retry_failed(fetching, stats, by_source, previous, reused)
     # Every source's events as it returned them, for the next partial build: before anything below changes them.
     # A build with --only is a test of a few sources: it keeps the last full snapshot as it is.
     if not only:
@@ -367,7 +406,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     always = {c.id for c in configs if c.options.get("ai_description") == "always"} | secondhand
     img_stats = enrich_images([e for e in merged if e.in_main], settings.cache_dir,
                               listing_urls={c.url for c in configs} | {f"{settings.public_base_url}/"},
-                              full_text={c.id: c.options["full_text"] for c in configs if c.options.get("full_text")},
+                              full_text=full_text_specs(configs),
                               homes={c.id: c.options.get("homepage") or c.url for c in configs
                                      if c.options.get("homepage") or not is_machine_url(c.url)},
                               ai_only=always)
@@ -496,6 +535,21 @@ def render(settings: Settings) -> dict:
 
 
 DESC_CHARS = 1200  # room for the AI's multi-source descriptions (describe.py), up to 1200
+# Sources the AI reads (an article, a page of events): it keeps a few of a text's sentences, the event's own page has
+# them all. Its text is read there ("auto") unless the source says otherwise (full_text: false, or a selector).
+FULL_TEXT_AUTO_TYPES = ("html_ai", "rss")
+
+
+def full_text_specs(configs) -> dict:
+    """{source id: full_text spec} for images.enrich_images(): sources.yaml's, or "auto" for the AI-read types."""
+    out = {}
+    for c in configs:
+        spec = c.options.get("full_text")
+        if spec is None and c.type in FULL_TEXT_AUTO_TYPES:
+            spec = "auto"
+        if spec:
+            out[c.id] = spec
+    return out
 
 
 # A source that sends only the start of its text marks the cut ("...", "…", "[…]") - the rest is on its page.

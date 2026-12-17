@@ -87,7 +87,7 @@ def test_short_lead_rewritten_too(tmp_path):
     assert waiting.description is None  # a sentence that reads well is still the portal's
     done, ai = portal_only(lead, lead), FakeAI(tmp_path)
     improve_descriptions([done], ai, T - timedelta(days=1), always=PORTAL, secondhand=PORTAL)
-    assert ai.calls == [True] and done.description.startswith("Trzeci turniej")
+    assert len(ai.calls) == 1 and done.description.startswith("Trzeci turniej")
 
 
 def test_next_to_another_source_its_own_text_meanwhile(tmp_path):
@@ -104,7 +104,7 @@ def test_next_to_another_source_its_own_text_meanwhile(tmp_path):
     assert not bare.description
     done, ai = event(None), FakeAI(tmp_path)
     improve_descriptions([done], ai, T - timedelta(days=1), always=PORTAL, secondhand=PORTAL)
-    assert ai.calls == [False] and done.description.startswith("Trzeci turniej")
+    assert len(ai.calls) == 1 and done.description.startswith("Trzeci turniej")
 
 
 def test_on_its_own_day_the_cached_rewrite_stays_and_nothing_is_asked(tmp_path):

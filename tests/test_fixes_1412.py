@@ -227,7 +227,7 @@ def test_a_description_writer_that_does_not_answer_is_left_for_the_next(tmp_path
                 public_base_url="https://x.pl", ai_desc_daily_limit=99)
     g = ai_mod.Gemini(Settings(**base, gemini_desc_models=["busy", "w2"]))
     item = [{"id": "0", "title": "T", "texts": [("Źródło", "Tekst.")]}]
-    assert g.describe(item) == {"0": "x"}
+    assert g.describe(item) == {"0": {"d": "x", "p": None, "h": None}}
     assert asked == [("busy", ai_mod.DESC_TIMEOUT), ("w2", ai_mod.DESC_TIMEOUT)]  # one try each, not three
     # After DESC_MINUTES of writing in a run, nothing more is asked.
     g._desc_since -= ai_mod.DESC_MINUTES * 60 + 1

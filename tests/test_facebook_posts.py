@@ -136,7 +136,7 @@ def test_poster_asked_with_its_pictures(source, monkeypatch):
     text = wall(story("1", "Zapraszamy w sobotę! 🎸", NOW - DAY, photos=["https://scontent/p.jpg"]))
     monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(
         200, text=text, headers={"X-Proxy-Day": date.today().isoformat()}))
-    monkeypatch.setattr(facebook_posts, "_images", lambda post: [("image/jpeg", b"jpg")])
+    monkeypatch.setattr(facebook_posts, "_images", lambda post: [(post["photos"][0][0], "image/jpeg", b"jpg")])
     ai = FakeAi(lambda p, img: {"needs_image": not img, "events": [
         {"title": "Koncert X", "start": "2026-12-19T20:00", "category": "koncerty", "public_event": True}] if img else []})
     monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
@@ -222,7 +222,8 @@ def test_posters_without_text_are_each_asked(source, monkeypatch):
                 story("2", "", NOW - 2 * DAY, photos=["https://scontent/quiz.jpg"]))
     monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(
         200, text=text, headers={"X-Proxy-Day": date.today().isoformat()}))
-    monkeypatch.setattr(facebook_posts, "_images", lambda post: [("image/jpeg", post["photos"][0][0].encode())])
+    monkeypatch.setattr(facebook_posts, "_images",
+                        lambda post: [(post["photos"][0][0], "image/jpeg", post["photos"][0][0].encode())])
     def answer(p, img):
         if not img:
             return {"needs_image": True, "events": []}
@@ -270,3 +271,46 @@ def test_a_link_posts_event_has_the_articles_picture_and_page(source, monkeypatc
     text = copy(10)
     (e,) = list(source.fetch())
     assert e.image == "https://scontent/share.jpg" and e.all_sources()[1].url == article
+
+
+def test_shortened_link_not_taken_and_href_undone():
+    from tarnow_events.sources.facebook_posts import _href_link, _text_link, _whole
+    text = "Świąteczny turniej, zapraszamy 🙂 https://example.app/.../fc0f4001-5926-4ce8-bf98..."
+    assert _text_link(text) is None and _whole("https://example.app/.../fc0f4001-5926-4ce8-bf98") is None
+    assert _text_link("Zapisy: https://melee.gg/T/1.") == "https://melee.gg/T/1"
+    links = ["https://www.facebook.com/hashtag/turniej",
+             "https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.app%2Ft%2Ffc0f4001-5926-4ce8-bf98-1234&h=AT0"]
+    assert _href_link(links) == "https://example.app/t/fc0f4001-5926-4ce8-bf98-1234"
+
+
+def test_event_picture_named_by_the_ai_and_post_texts():
+    from tarnow_events.sources.facebook_posts import _picture, post_texts
+    post = {"photos": [("cover.jpg", ""), ("w1.jpg", "")], "sent": ["cover.jpg", "w1.jpg", "w4.jpg", "class.jpg"]}
+    assert _picture(post, {"picture": 4}) == "class.jpg"
+    assert _picture(post, {"picture": 9}) == _picture(post, {}) == "cover.jpg"
+    long = "Harmonogram zajęć na grudzień jest gotowy, wybierzcie coś dla siebie!"
+    assert post_texts(long, "Zajęcia dla dzieci 0,5-1 rok.", "venue", "Venue") == [
+        ("venue", "Venue", long), ("venue", "Venue, o tym wydarzeniu", "Zajęcia dla dzieci 0,5-1 rok.")]
+    assert post_texts("Zapraszamy! 🎄", "Warsztaty.", "venue", "Venue") == []
+
+
+def test_timetable_post_read_before_pictures_were_matched_is_asked_again(source, monkeypatch):
+    """A post with several events and several pictures, answered before the AI named each event's picture: asked
+    once more with all its pictures, and each event gets the one named for it; never a third time."""
+    photos = ["https://scontent/cover.jpg", "https://scontent/week.jpg", "https://scontent/class.jpg"]
+    text = wall(story("1", "Harmonogram grudnia gotowy, wybierzcie coś dla siebie!", NOW - DAY, photos=photos))
+    monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(
+        200, text=text, headers={"X-Proxy-Day": date.today().isoformat()}))
+    monkeypatch.setattr(facebook_posts, "_images", lambda post: [(u, "image/jpeg", b"jpg") for u, _ in post["photos"]])
+    two = [{"title": "Zajęcia A", "start": "2026-12-21T11:30", "public_event": True},
+           {"title": "Zajęcia B", "start": "2026-12-21T12:30", "public_event": True}]
+    ai = FakeAi(lambda p, img: {"needs_image": False, "events": two})  # the first reading: no pictures named
+    monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
+    first = list(source.fetch())
+    assert {e.image for e in first} == {photos[0]}  # the cover for both
+    named = [{**two[0], "picture": 3}, {**two[1], "picture": 2}]
+    ai.answers = lambda p, img: {"needs_image": False, "events": named if img else two}
+    again = {e.title: e.image for e in source.fetch()}
+    assert again == {"Zajęcia A": photos[2], "Zajęcia B": photos[1]} and ai.asked[-1] == (["1"], True)
+    asked = len(ai.asked)
+    assert {e.title: e.image for e in source.fetch()} == again and len(ai.asked) == asked  # not asked a third time
