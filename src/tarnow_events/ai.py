@@ -685,8 +685,8 @@ class Gemini:
         return None
 
 
-DESC_TIMEOUT = 120  # seconds for one description request (300 kept a build waiting 5 minutes a time, 15.12.2026)
-DESC_MINUTES = 8  # minutes of description writing per run
+DESC_TIMEOUT = 150  # seconds for one description request (300 kept a build waiting 5 minutes a time, 15.12.2026)
+DESC_MINUTES = 15  # minutes of description writing per run (a build takes ~30 of its 60)
 
 
 def per_minute(resp: httpx.Response) -> float | None:

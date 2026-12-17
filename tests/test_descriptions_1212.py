@@ -155,8 +155,8 @@ def test_short_source_text_completed_from_its_page_is_rewritten(tmp_path):
     e.source_texts = [("csm", "CSM", "Warsztaty szydełkowania i robienia na drutach.")]
     e.description = page  # images.full_text took the page's text
     improve_descriptions([e], FakeAI(), T - timedelta(days=1))
-    # Rewritten like any page's text (17.12.2026); no answer: the source's lead meanwhile, never the raw page.
-    assert FakeAI.calls == 1 and e.description == "Warsztaty szydełkowania i robienia na drutach."
+    # Rewritten like any page's text (17.12.2026); no answer: the page's text meanwhile, not the one-line lead.
+    assert FakeAI.calls == 1 and e.description == page
     assert images.TEXT_VERSION >= 2
 
 
@@ -169,6 +169,7 @@ def test_allevents_trailer_with_its_links_dropped():
 
 
 def test_page_text_rewritten_and_its_lead_shown_meanwhile(tmp_path):
+    from tarnow_events.describe import messy
     class FakeAI:
         enabled, cache_dir = True, tmp_path
 
@@ -184,6 +185,7 @@ def test_page_text_rewritten_and_its_lead_shown_meanwhile(tmp_path):
                  "🏛️ Ok. godz. 11:00 – przyjazd do Ołomuńca i zwiedzanie miasta z przewodnikiem.\n"
                  "🎄 Ok. godz. 13:00 – czas wolny i Jarmark Bożonarodzeniowy.")
     lead = "Wycieczka krajoznawcza z Tarnowa do czeskiego Ołomuńca, ze zwiedzaniem miasta."
+    assert messy(programme) and not messy(lead)
 
     def trip():
         e = ev("OŁOMUNIEC (Czechy): JARMARK", "organizer")

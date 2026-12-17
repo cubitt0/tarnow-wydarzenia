@@ -377,6 +377,18 @@ def _post_text(post: dict) -> str:
     return text.strip()
 
 
+def post_hash(post: dict, legacy: bool = False) -> str:
+    """What tells a post read before from a new or changed one: its text, with its photos' descriptions (what the
+    AI reads); a post of a few words by its pictures too (every poster posted without text would otherwise be "the
+    same text" as the first one). legacy: its photos in the order they were taken before 17.12.2026 (last to
+    first), so the posts read then are known still and not asked again."""
+    if legacy:
+        post = {**post, "photos": post["photos"][::-1], "photo_ids": (post.get("photo_ids") or [])[::-1]}
+    text = _post_text(post)
+    return text_hash(text if len(post["text"]) >= 40 else text + "|" + " ".join(
+        post.get("photo_ids") or [u.split("?")[0] for u, _ in post["photos"]]) + ("|video" if post["video"] else ""))
+
+
 # ── reading a wall ───────────────────────────────────────────────────────────────────────────
 
 
@@ -435,12 +447,9 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
     for p in recent:
         attached += [e for e in p["events"] if e not in seen_events and e not in attached]
         text = _post_text(p)
-        # A post of a few words is told apart by its pictures too: every poster posted without text would otherwise
-        # be "the same text" as the first one.
-        h = text_hash(text if len(p["text"]) >= 40 else text + "|" + " ".join(
-            p.get("photo_ids") or [u.split("?")[0] for u, _ in p["photos"]]) + ("|video" if p["video"] else ""))
+        h, h_before = post_hash(p), post_hash(p, legacy=True)
         rec = store.get(p["id"])
-        if rec and rec.get("h") == h and rec.get("ev") is not None and not rec.get("more"):
+        if rec and rec.get("h") in (h, h_before) and rec.get("ev") is not None and not rec.get("more"):
             if rec.get("sent"):
                 p["sent"] = rec["sent"]
             elif len(rec["ev"]) > 1 and len(p["photos"]) > 1:

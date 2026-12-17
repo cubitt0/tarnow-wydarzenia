@@ -20,9 +20,11 @@ Events already under way (an all-day one from midnight) get their cached answer 
 Short texts and long ones have one prompt (ai.DESC_PROMPT, which also knows the event's place and who lists it): a
 short text (SHORT_CHARS: "Warsztaty szydełkowania zatytułowane Brzask", a tournament's "Wpisowe: 20 PLN / Start:
 17:30 / Format: Swiss", a club's "Hej! Zapraszamy na piątkowy wieczór KARAOKE!") gets a short description in the
-organiser's tone, 20 to a request. Links the answer leaves out (sign-up, rules) are put back under it, like contacts. Text read from the event's own
-page (images.full_text), or a Facebook post's whole text (facebook_posts.post_texts), is always rewritten, and the
-source's lead is shown until it is.
+organiser's tone, 10 to a request. Links the answer leaves out (sign-up, rules) are put back under it, like
+contacts. Text read from the event's own page (images.full_text), or a Facebook post's whole text
+(facebook_posts.post_texts), is always rewritten; until it is, the page's text is shown as it came (the source's
+lead instead for an `always` source's and for a text in emoji lines, messy(): 17.12.2026, waiting with the lead
+for every page cut 142 events' texts to a line for a day).
 
 Events go ~10 to a request, soonest first, within their own daily allowance (TE_AI_DESC_DAILY_LIMIT), so
 the sources' calls are never spent on this. The writer models (GEMINI_DESC_MODELS, each with its own free quota)
@@ -53,8 +55,10 @@ from .timeinfer import apply_time, eligible
 
 log = logging.getLogger(__name__)
 
-BATCH = 10  # events per request
-SHORT_BATCH = 20  # short texts: their answers are short too, more of them to a request
+# Events per request. Answers are up to 1500 characters since 17.12.2026: ten of them took a busy model past
+# DESC_TIMEOUT, every request of that build timed out and nothing was written.
+BATCH = 4
+SHORT_BATCH = 10  # short texts: their answers are short too, more of them to a request
 SHORT_CHARS = 300  # one source's text shorter than this is a short one
 TEXT_MAX = 6000  # characters of one source's text sent along (a long one is sent whole to be shortened)
 MIN_LEN = 40  # shorter answers are not descriptions
@@ -257,6 +261,15 @@ def _key(e: Event, texts: list[tuple[str, str]], version: str = DESC_VERSION, fa
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
+MESSY_EMOJI = 3
+
+
+def messy(text: str) -> bool:
+    """A text written in emoji lines ("🚌 PROGRAM WYCIECZKI:", "⏰ Godz. 07:30 – wyjazd"): while it waits for the
+    rewrite, the source's lead is shown instead of it."""
+    return len(_PICTO.findall(text)) >= MESSY_EMOJI
+
+
 def _lined(e: Event, texts: list[tuple[str, str]]) -> list[tuple[str, str]]:
     """texts as the sources wrote them, with their line breaks, which distinct_texts() joins (the cache key stays
     the same): with_contacts() takes a sentence or a line ("Zapisy: https://melee.gg/…"), not the whole run."""
@@ -331,9 +344,8 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         page = page_text(e, main) if main in always else None
         texts = distinct_texts(e, no_ai, {main: page} if page else None)
         if len(texts) == 1 and not page and (own_page := page_text(e, main)):
-            # The event page's text (or a Facebook post's, facebook_posts.py): rewritten whatever its length, like an
-            # `always` source's, never shown raw; the source's lead until then (17.12.2026: texts left as the page
-            # had them lacked the afisz's paragraphs, bold names and lists)
+            # The event page's text: rewritten whatever its length (17.12.2026: texts left as the page had them lacked
+            # the afisz's paragraphs, bold names and lists); shown as it came until then
             texts = distinct_texts(e, no_ai, {main: own_page})
             page = own_page
         retold = {name for sid, name, _ in e.source_texts if sid in secondhand}
@@ -349,7 +361,7 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
             continue
         if main in secondhand:
             leads[id(e)] = None  # nothing of its own text: no description until the AI's comes
-        elif page:
+        elif page and (main in always or messy(page)):  # not shown raw: the source's lead until the rewrite comes
             leads[id(e)] = next(t for s, _, t in e.source_texts if s == main)
         elif borrowed:
             leads[id(e)] = e.description  # the main source's own text (dedup never fills it from a secondhand one)

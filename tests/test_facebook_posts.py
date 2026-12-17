@@ -314,3 +314,12 @@ def test_timetable_post_read_before_pictures_were_matched_is_asked_again(source,
     assert again == {"Zajęcia A": photos[2], "Zajęcia B": photos[1]} and ai.asked[-1] == (["1"], True)
     asked = len(ai.asked)
     assert {e.title: e.image for e in source.fetch()} == again and len(ai.asked) == asked  # not asked a third time
+
+
+def test_a_post_read_with_its_photos_in_the_old_order_is_known_still():
+    from tarnow_events.sources.facebook_posts import post_hash
+    post = {"text": "Harmonogram grudnia gotowy, wybierzcie coś dla siebie!", "video": False,
+            "photos": [("a.jpg", "Może być grafiką przedstawiającą choinka"), ("b.jpg", "Może być tekstem")],
+            "photo_ids": ["1", "2"]}
+    old_order = {**post, "photos": post["photos"][::-1], "photo_ids": ["2", "1"]}
+    assert post_hash(post, legacy=True) == post_hash(old_order) != post_hash(post)
