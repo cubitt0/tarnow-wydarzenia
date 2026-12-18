@@ -180,27 +180,41 @@ LOADING_CSS = ("html.pl-boot body>*:not([class^='pl-']){visibility:hidden}"
 LOADING_JS = 'const h = document.documentElement; h.classList.add("pl-boot"); setTimeout(() => h.classList.contains("pl-on") || h.classList.remove("pl-boot"), 10000);'
 
 
-def _boot(html: str, data_src: str, assets: dict[str, str]) -> str:
-    """A static page that opens the planner: the loading state, its styles, the calendar's data, the script."""
-    html = html.replace("</head>", f'<style>{LOADING_CSS}</style><script>{LOADING_JS}</script>\n'
-                                   f'<link rel="stylesheet" href="/{assets["css"]}">\n</head>', 1)
-    html = html.replace("</body>", f'<script src="/{data_src}" defer></script><script src="/{assets["js"]}" defer></script>\n</body>', 1)
-    return with_icons(html)
+# First thing in the head of a /co-robic/ page: the planner's address is noted (or the one 404.html passed on, ?d=),
+# and the page becomes the calendar's own address, so the calendar under the planner works as it does at "/" and
+# closing the planner just shows it. planer.js puts the planner's address back.
+HEAD_JS = ('(() => { const d = new URLSearchParams(location.search).get("d") || "";'
+           ' window.PLANER_PATH = d.startsWith("/co-robic/") ? d : location.pathname; history.replaceState(null, "", "/"); })();')
+# src="data.js", href="favicon.ico": absolute, since the page is not at the root (resolved before the script above runs)
+_RELATIVE = re.compile(r'\b(src|href)="(?![#/$]|[a-z][a-z0-9+.-]*:)([^"]+)"')
 
 
-def patch_404(out: Path, data_src: str, assets: dict[str, str]) -> None:
-    """404.html opens the planner for any /co-robic/… address no page was written for (more answers, pinned dates)."""
+def on_calendar(calendar: str, url: str, title: str, desc: str, listing: str, noindex: bool) -> str:
+    """A /co-robic/ page: the calendar (index.html as built) with the planner opening over it, its own title, description
+    and address, and its list for search engines where the calendar has its own (hidden once scripts run)."""
+    t, d, u = escape(title), escape(desc, quote=True), escape(url, quote=True)
+    page = calendar.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<script>{HEAD_JS}</script>\n'
+                            f'<style>{LOADING_CSS}</style><script>{LOADING_JS}</script>', 1)
+    page = re.sub(r"<title>.*?</title>", f"<title>{t}</title>", page, count=1, flags=re.S)
+    for attr, value in (('name="description"', d), ('property="og:title"', t), ('property="og:description"', d),
+                        ('property="og:url"', u), ('name="twitter:title"', t), ('name="twitter:description"', d)):
+        page = re.sub(rf'<meta {attr} content="[^"]*">', f'<meta {attr} content="{value}">', page, count=1)
+    canon = '<meta name="robots" content="noindex">' if noindex else f'<link rel="canonical" href="{u}">'
+    page = re.sub(r'<link rel="canonical" href="[^"]*">', canon, page, count=1)
+    page = re.sub(r'<section class="static-list".*?</section>',
+                  lambda _: f'<section class="static-list" aria-label="{t}">{listing}</section>', page, count=1, flags=re.S)
+    return _RELATIVE.sub(lambda m: f'{m.group(1)}="/{m.group(2)}"', page)
+
+
+def patch_404(out: Path) -> None:
+    """A /co-robic/… address no page was written for (more answers, pinned dates): 404.html hands it to /co-robic/,
+    which is the calendar with the planner (?d=…), before anything is drawn."""
     f = out / "404.html"
     if not f.exists():
         return
-    boot = ('<script>if (location.pathname.startsWith("/co-robic/")) {'
-            'document.title = "Co robić? | Wydarzenia Tarnów";'
-            f'document.head.append(Object.assign(document.createElement("style"), {{textContent: {json.dumps(LOADING_CSS)}}})); {LOADING_JS}'
-            f'const l = Object.assign(document.createElement("link"), {{rel: "stylesheet", href: "/{assets["css"]}"}}); document.head.append(l);'
-            f'const d = Object.assign(document.createElement("script"), {{src: "/{data_src}"}});'
-            f'd.onload = () => document.body.append(Object.assign(document.createElement("script"), {{src: "/{assets["js"]}"}}));'
-            'document.body.append(d);}</script>')
-    f.write_text(with_icons(f.read_text(encoding="utf-8").replace("</body>", boot + "\n</body>", 1)), encoding="utf-8")
+    go = ('<script>if (location.pathname.startsWith("/co-robic/")) { document.documentElement.style.visibility = "hidden";'
+          ' location.replace("/co-robic/?d=" + encodeURIComponent(location.pathname)); }</script>')
+    f.write_text(f.read_text(encoding="utf-8").replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + go, 1), encoding="utf-8")
 
 
 def add_to_sitemap(out: Path, urls: list[tuple[str, str, str, str]]) -> None:
@@ -230,10 +244,11 @@ h1.plp-h1{font:900 clamp(40px,8vw,76px)/1.04 var(--font);font-stretch:30%;text-t
 </style>"""
 
 
-def write_pages(out: Path, base: str, events: list[Event], paths: dict[str, str], now: datetime, data_src: str,
-                assets: dict[str, str]) -> list[tuple[str, str, str, str]]:
-    """The /co-robic/ pages; returns the sitemap entries of those that list something."""
-    from .seo import SITE, _page
+def write_pages(out: Path, base: str, events: list[Event], paths: dict[str, str], now: datetime,
+                calendar: str) -> list[tuple[str, str, str, str]]:
+    """The /co-robic/ pages, each the calendar (index.html as built) with the planner over it; returns the sitemap
+    entries of those that list something."""
+    from .seo import SITE
 
     shutil.rmtree(out / ROOT, ignore_errors=True)
     now = now.astimezone(TZ)
@@ -282,19 +297,19 @@ def write_pages(out: Path, base: str, events: list[Event], paths: dict[str, str]
             for m, c in MOODS.items()) if when else ""
         times_nav = "".join(f'<a href="/{ROOT}/{k}/"{" aria-current=page" if k == when else ""}>{escape(w.capitalize())}</a>'
                             for k, (w, _, _) in times.items())
-        body = (f'{PAGE_CSS}<nav class="crumbs" aria-label="Okruszki"><a href="/">Kalendarz</a><span class="ms" aria-hidden="true">chevron_right</span>'
+        body = (f'{PAGE_CSS}<nav class="plp-crumbs" aria-label="Okruszki"><a href="/">Kalendarz</a> › '
                 f'<a href="/{ROOT}/">Co robić?</a></nav><h1 class="plp-h1">{escape(h1)}</h1><p class="plp-intro">{escape(intro)}</p>'
-                f'<a class="plp-start" href="/{path}"><span class="ms">quiz</span>Zaplanuj w kilku pytaniach</a>'
+                f'<a class="plp-start" href="/{path}">Zaplanuj w kilku pytaniach</a>'
                 f'<nav class="plp-moods" aria-label="Kiedy">{times_nav}</nav>'
                 + (f'<nav class="plp-moods" aria-label="Na co masz ochotę">{moods}</nav>' if moods else "")
                 + (items(evs, mood == "film", a) if evs else '<p class="plp-intro">Na razie nic tu nie ma. Zajrzyj do kalendarza albo wybierz inny dzień.</p>'))
         first = ", ".join(e.title for e in evs[:3] if "kino" not in e.categories)
         desc = (f"{n} {_plural(n, 'propozycja', 'propozycje', 'propozycji')} w Tarnowie i do 50 km" + (f": {first}" if first else "")
                 + ". Odpowiedz na kilka pytań i dostaniesz plan.") if n else "Kilka pytań i plan wyjścia z kalendarza wydarzeń Tarnowa."
-        html = _page(base, path, f"{title} | {SITE}", desc[:300], body, noindex=not n and path != f"{ROOT}/")
+        html = on_calendar(calendar, f"{base}/{path}", f"{title} | {SITE}", desc[:300], body, noindex=not n and path != f"{ROOT}/")
         f = out / path / "index.html"
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(_boot(html, data_src, assets), encoding="utf-8")
+        f.write_text(html, encoding="utf-8")
         if n or path == f"{ROOT}/":
             urls.append((f"{base}/{path}", today, "daily", "0.5" if mood else "0.7"))
 

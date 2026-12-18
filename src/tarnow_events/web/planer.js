@@ -498,7 +498,7 @@
       if (done) return; done = true;
       if (standalone()) { location.href = "/"; return; }
       pl.hidden = true; stage.innerHTML = "";
-      document.documentElement.classList.remove("pl-on");
+      document.documentElement.classList.remove("pl-on", "pl-boot");  // a /co-robic/ page: the calendar under it shows
       document.documentElement.style.overflow = "";
       inerted.forEach(el => el.inert = false); inerted = [];
       button()?.focus();
@@ -1038,8 +1038,11 @@
 
   window.Planer = { open, close, poster: posterPNG };
   button()?.addEventListener("click", open);
-  if (location.pathname.startsWith("/co-robic/")) {  // a /co-robic/ page, or 404.html for a deeper address
-    history.replaceState(null, "", location.pathname);
-    fromPath(location.pathname);
+  // A /co-robic/ page (planer.py on_calendar): the calendar, already at "/", the planner's address noted by the page;
+  // an older page without that note opens from its own address.
+  const start = window.PLANER_PATH || (location.pathname.startsWith("/co-robic/") ? location.pathname : null);
+  if (start) {
+    homeURL = location.pathname.startsWith("/co-robic/") ? "/" : location.pathname + location.search + location.hash;
+    fromPath(start);
   }
 })();

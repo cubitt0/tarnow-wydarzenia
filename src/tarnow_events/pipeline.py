@@ -824,20 +824,22 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # 10 minutes, so a fixed name gave a new page with yesterday's data (no "Miejsce" box, fields missing).
     page = page.replace('<script src="data.js"></script>',
                         f'<script src="data.js?v={hashlib.sha1(data_js.encode()).hexdigest()[:10]}"></script>', 1)
-    # "Co robić?" (planer.py): its files, the /co-robic/ pages (in the sitemap), 404.html opening it for the rest.
+    # "Co robić?" (planer.py): its files and icons on the calendar.
     try:  # the planner must never break the build
-        data_src = f"data.js?v={hashlib.sha1(data_js.encode()).hexdigest()[:10]}"
-        planner = planer.write_assets(out)
-        planer.add_to_sitemap(out, planer.write_pages(out, settings.public_base_url, events, pages, datetime.now(TZ), data_src, planner))
-        planer.patch_404(out, data_src, planner)
-        page = planer.calendar_page(page, planner)
+        page = planer.calendar_page(page, planer.write_assets(out))
     except Exception:  # noqa: BLE001
         log.exception("planer: pominięty w tej aktualizacji")
     if fb_form:  # the button takes the place of ‹ Dziś › (keyboard ←/t/→ still works)
         a, b = page.index("<!--NAV-->"), page.index("<!--/NAV-->") + len("<!--/NAV-->")
         page = page[:a] + FB_ADD_BUTTON.replace("{href}", escape(fb_form, quote=True)) + page[b:]
-    (out / "index.html").write_text(apply_ads(page, out, settings.adsense_client, settings.adsense_slot),
-                                    encoding="utf-8")
+    calendar = apply_ads(page, out, settings.adsense_client, settings.adsense_slot)
+    (out / "index.html").write_text(calendar, encoding="utf-8")
+    # The /co-robic/ pages are this calendar with the planner over it (in the sitemap); 404.html hands on the rest.
+    try:
+        planer.add_to_sitemap(out, planer.write_pages(out, settings.public_base_url, events, pages, datetime.now(TZ), calendar))
+        planer.patch_404(out)
+    except Exception:  # noqa: BLE001
+        log.exception("planer: strony /co-robic/ pominięte w tej aktualizacji")
     return pic_stats
 
 

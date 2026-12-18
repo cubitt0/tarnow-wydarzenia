@@ -64,19 +64,34 @@ def test_the_audience_keys_go_to_the_planner():
     assert planner_audience(ev("X", FRI, audience={"a": "wszyscy", "g": []})) is None
 
 
-def test_pages_list_what_is_on_and_go_in_the_sitemap(tmp_path):
-    (tmp_path / "404.html").write_text("<html><head></head><body>nf</body></html>")
+CALENDAR = """<!doctype html><html><head><meta charset="utf-8"><title>Kalendarz</title>
+<meta name="description" content="Wszystko"><link rel="canonical" href="https://t.pl/">
+<meta property="og:title" content="K"><meta property="og:url" content="https://t.pl/">
+<link rel="icon" href="favicon.ico"><link rel="stylesheet" href="planer.css?v=1"></head>
+<body><header><a href="#top">x</a><a href="https://t.pl/zrodla.html">z</a></header>
+<main><section class="static-list" aria-label="Najbliższe"><h1>Najbliższe 7 dni</h1></section></main>
+<script src="data.js?v=1"></script><script src="planer.js?v=1" defer></script><script>const u = `miejsce/${k}/`;</script></body></html>"""
+
+
+def test_pages_are_the_calendar_with_their_own_list_and_go_in_the_sitemap(tmp_path):
+    (tmp_path / "404.html").write_text('<html><head><meta charset="utf-8"></head><body>nf</body></html>')
     (tmp_path / "sitemap.xml").write_text('<urlset>\n</urlset>\n')
     sat = datetime(2026, 12, 19, 19, tzinfo=TZ)
-    events = [ev("Kolędy od środy", FRI - timedelta(days=2), end=sat + timedelta(days=1)), ev("Koncert kolęd", sat), ev("Diuna 2D", sat, ("kino",), in_main=False), ev("Diuna dubbing", sat + timedelta(hours=2), ("kino",), in_main=False)]
+    events = [ev("Kolędy od środy", FRI - timedelta(days=2), end=sat + timedelta(days=1)), ev("Koncert kolęd", sat),
+              ev("Diuna 2D", sat, ("kino",), in_main=False), ev("Diuna dubbing", sat + timedelta(hours=2), ("kino",), in_main=False)]
     paths = {e.uid: f"wydarzenie/2026-12-19/{i}/" for i, e in enumerate(events)}
-    assets = {"js": "planer.js?v=1", "css": "planer.css?v=1"}
-    urls = planer.write_pages(tmp_path, "https://t.pl", events, paths, FRI, "data.js?v=1", assets)
+    urls = planer.write_pages(tmp_path, "https://t.pl", events, paths, FRI, CALENDAR)
     page = (tmp_path / "co-robic/weekend/muzyka/index.html").read_text()
-    assert "Koncert kolęd" in page and 'src="/planer.js?v=1"' in page and "noindex" not in page
-    assert page.index('classList.add("pl-boot")') < page.index("</head>")  # the list never shows before the planer
-    body = page[page.index("<main"):]
-    assert body.index("Kolędy od środy") > body.index("Trwa dłużej")  # began before the weekend: not under Wednesday
+    head = page[:page.index("</head>")]
+    # the calendar, at "/" before anything else loads, under the planner; its own head; its list in the calendar's slot
+    assert head.index("PLANER_PATH") < head.index("<title>") and 'history.replaceState(null, "", "/")' in head
+    assert 'classList.add("pl-boot")' in head and "<title>Koncerty i muzyka w Tarnowie w weekend" in head
+    assert '<link rel="canonical" href="https://t.pl/co-robic/weekend/muzyka/">' in head
+    assert '<meta property="og:url" content="https://t.pl/co-robic/weekend/muzyka/">' in head and "Najbliższe 7 dni" not in page
+    assert 'src="/data.js?v=1"' in page and 'href="/favicon.ico"' in page and 'href="/planer.css?v=1"' in page
+    assert 'href="#top"' in page and 'href="https://t.pl/zrodla.html"' in page and "`miejsce/${k}/`" in page
+    listing = page[page.index('<section class="static-list"'):]
+    assert "Koncert kolęd" in listing and listing.index("Kolędy od środy") > listing.index("Trwa dłużej")  # began before
     film = (tmp_path / "co-robic/weekend/film/index.html").read_text()
     assert "2 seanse" in film and film.count("Diuna</a>") == 1
     assert 'name="robots" content="noindex"' in (tmp_path / "co-robic/weekend/klub/index.html").read_text()
@@ -85,9 +100,9 @@ def test_pages_list_what_is_on_and_go_in_the_sitemap(tmp_path):
     assert "https://t.pl/co-robic/weekend/klub/" not in locs and "https://t.pl/co-robic/swieta/" not in locs  # nothing on then
     planer.add_to_sitemap(tmp_path, urls)
     assert "co-robic/weekend/muzyka/" in (tmp_path / "sitemap.xml").read_text()
-    planer.patch_404(tmp_path, "data.js?v=1", assets)
+    planer.patch_404(tmp_path)
     nf = (tmp_path / "404.html").read_text()
-    assert 'startsWith("/co-robic/")' in nf and "pl-boot" in nf
+    assert nf.index('location.replace("/co-robic/?d="') < nf.index("</head>")
 
 
 def test_assets_get_the_light_poster_colours(tmp_path):
