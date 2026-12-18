@@ -1,6 +1,7 @@
 """Reported 12.12.2026: Hotel Tarnovia shown as the mall, allevents' "You may also like" trailer, prices in Facebook
 texts, a library page's link to its rules lost, and short descriptions: the event page's text, short texts rewritten."""
 
+import json
 from datetime import datetime, timedelta
 
 from tarnow_events import images, mdtext, seo
@@ -298,3 +299,14 @@ def test_a_series_programme_page_goes_to_the_ai_not_on_the_page(tmp_path, monkey
     assert [n for _, n, _ in hats.source_texts] == ["Galeria", hats.source.source_name + ", cały program"]
     assert len(cookies.source_texts) == 2 and len(other.source_texts) == 1
     assert images.named_by(hats, "Mikołajkowa Fabryka Elfów") and not images.named_by(other, '"Brzask" - warsztaty')
+
+
+def test_line_breaks_escaped_twice_become_paragraphs(tmp_path):
+    """18.12.2026: "…mieszkańcach.\\n\\nAtrakcja…" came from the model escaped twice and was shown as it came."""
+    from tarnow_events.describe import _load
+    answer = ("Na tarnowskim Rynku zakręci się tradycyjna **karuzela wenecka**.\\n\\n"
+              "Atrakcja dostępna jest dla dzieci do 12. roku życia.")
+    assert clean(answer) == answer.replace("\\n", "\n")
+    path = tmp_path / "descriptions.json"
+    path.write_text(json.dumps({"k": {"d": answer, "t": 1.0}, "uid": 2.0}))
+    assert _load(path)["k"]["d"] == answer.replace("\\n", "\n")

@@ -116,6 +116,10 @@ def when_text(e: Event) -> str:
             return f"{long_date(s.date())} – {long_date(end.date())}"
         return f"{long_date(s.date())}, cały dzień"
     out = f"{long_date(s.date())}, {s:%H:%M}"
+    if end and end - s > timedelta(hours=20) and (end.hour, end.minute) == (0, 0):
+        # Days long and ending at midnight: through the day before, as the calendar shows it (kalendarz.html), not
+        # "– niedziela, 20 grudnia, 00:00" for a carousel open to Saturday night (18.12.2026)
+        return f"{out} – {long_date((end - timedelta(days=1)).date())}"
     if end and end.date() == s.date():
         out += f"–{end:%H:%M}"
     elif end:

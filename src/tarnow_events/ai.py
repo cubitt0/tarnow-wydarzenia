@@ -85,6 +85,12 @@ Zasady:
 - Jeśli rok nie jest podany, przyjmij najbliższą przyszłą datę.
 - Wydarzenie wielodniowe: start = pierwszy dzień, end = ostatni dzień. Także gdy już trwa: targi "od 10 do 20
   grudnia" mają start = 10 grudnia, nawet jeśli dziś jest 13 grudnia (nie zamieniaj startu na dzisiejszą datę).
+- Wielodniowe z godzinami na każdy dzień ("codziennie w godz. od 12 do 20"): start = pierwszy dzień z godziną
+  otwarcia, end = ostatni dzień z godziną zamknięcia (np. start 2026-12-10T12:00, end 2026-12-22T20:00).
+- Coś, co już trwa, a tekst podaje tylko koniec ("do 22 grudnia na rynku dostępna jest karuzela"): start = dzień
+  publikacji tekstu (a gdy go nie znasz, {today}), end = ten ostatni dzień.
+- Atrakcja wspomniana przy innym wydarzeniu (karuzela, lodowisko, wystawa przy jarmarku): osobne wydarzenie
+  z JEJ datami i godzinami, z jej własnego zdania, nigdy z dat i godzin wydarzenia, przy którym ją wspomniano.
 - Jeden tekst może zapowiadać kilka wydarzeń (np. kilka meczów, koncertów albo spotkań w różnych dniach lub
   miejscach): wypisz każde osobno, z jego własną datą, godziną i miejscem. Nie łącz ich w jedno wydarzenie
   na cały weekend albo tydzień.
@@ -116,11 +122,15 @@ PROMPT_VERSION = hashlib.sha256((PROMPT + json.dumps(EVENT_SCHEMA, sort_keys=Tru
 # Earlier versions whose saved answers stay in use until their page, feed item or PDF changes. Without this a
 # prompt edit would drop every saved answer at once, and the daily budget (60) cannot re-read ~90 AI sources
 # in a day: their events would vanish until it did. Add the old PROMPT_VERSION here when editing the prompt.
-LEGACY_PROMPT_VERSIONS = ("c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f", "2b5b5dfb5f")
+LEGACY_PROMPT_VERSIONS = ("ff8925466e", "c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f",
+                          "2b5b5dfb5f")
 # Earlier versions whose answers are only a stand-in: a source with any left of the day's budget asks again, unchanged
 # page or not (18.12.2026: events for one group were left out before "c0c74427f3"; all sources are read again over
-# a few days, the most important first, and keep their old answers meanwhile).
-STALE_PROMPT_VERSIONS = ("c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f", "2b5b5dfb5f")
+# a few days, the most important first, and keep their old answers meanwhile). "ff8925466e": an attraction named
+# beside a bigger event took that event's days, and a daily "12 to 20" was lost (a carousel "do 22 grudnia" shown
+# 16 to 20 December, 18.12.2026).
+STALE_PROMPT_VERSIONS = ("ff8925466e", "c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f",
+                         "2b5b5dfb5f")
 
 # Posts from a Facebook Page's wall (facebook_posts.py): several in one request, each with the day it was
 # published (its "w piątek" is the Friday after that day). For each post: its events, or none; needs_image when the
@@ -259,7 +269,11 @@ opisz tylko to wydarzenie, którego tytuł podano, i dodaj to, co tekst mówi o 
 i miejscu, zapisy, ceny, limit miejsc, co dalej). Tekst nazwany „…, o tym wydarzeniu” mówi, które to wydarzenie
 i co o nim wiadomo (także z plakatu); tekst nazwany „…, cały program” to program całego cyklu, z którego bierzesz
 tylko ten dzień i to, co wspólne (wstęp, godziny, dla kogo, klimat). O innych wydarzeniach z tekstu nie pisz,
-najwyżej jednym zdaniem, że są częścią cyklu.
+najwyżej jednym zdaniem, że są częścią cyklu. Tekst nazwany „…, cały artykuł” to artykuł, z którego wzięto to
+wydarzenie, często o czymś większym (karuzela wspomniana w artykule o kiermaszu): weź z niego wszystko o tym
+wydarzeniu (terminy, godziny, dla kogo, wstęp) i dodaj jedno lub dwa zdania kontekstu, czego jest częścią albo
+przy czym się odbywa (np. "Karuzela stoi na rynku przy Miasteczku Świątecznym").
+Programu, oferty ani szczegółów tamtego wydarzenia nie opisuj: ma swój opis.
 
 To nie jest streszczenie. Opowiedz wydarzenie tak, jak opowiada je organizator, tylko czytelniej: zachowaj
 większość jego treści, jego obrazy i mocne zdania, i rozpisz ją na krótkie akapity. Najpierw 2 do 4 krótkich
@@ -373,7 +387,7 @@ DESC_VERSION = hashlib.sha256((DESC_PROMPT + json.dumps(DESC_SCHEMA, sort_keys=T
 # description from one of these stays (describe.py), instead of the source's own text. "ef87bc4c5f": Markdown but
 # matter-of-fact, which kept the facts and lost the hook, the backstory and the organiser's voice (2026-12-12).
 # "d9617ab602": plain text, before the Markdown (2026-12).
-DESC_VERSIONS_BEFORE = ("adcddc8836", "db878a8e8d", "a424bca909", "ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
+DESC_VERSIONS_BEFORE = ("c17be928d6", "adcddc8836", "db878a8e8d", "a424bca909", "ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
 # Short texts had a prompt of their own until 17.12.2026 (dry, no emoji, 1 to 3 sentences): its answers, keyed with
 # the event's place and source (describe._facts), stay the same way until the one prompt's answer comes.
 SHORT_VERSIONS_BEFORE = ("s3feda9a57",)

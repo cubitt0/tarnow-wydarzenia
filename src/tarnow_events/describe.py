@@ -49,6 +49,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 
 from .ai import DESC_VERSION, DESC_VERSIONS_BEFORE, SHORT_VERSIONS_BEFORE, Gemini
+from .images import ARTICLE
 from .mdtext import CONTACT, LINK
 from .models import Event
 from .timeinfer import apply_time, eligible
@@ -147,11 +148,18 @@ def _few_emoji(text: str, keep: int) -> str:
     return "\n".join(out)
 
 
+def _unescape(text: str) -> str:
+    """A line break the model escaped twice comes as a backslash and an "n": "…mieszkańcach.\\n\\nAtrakcja…" was
+    shown as it came (18.12.2026, two short texts' answers)."""
+    return re.sub(r"(?:\\r)?\\n", "\n", text).replace("\\t", " ")
+
+
 def clean(text: str, emoji: int = 0) -> str | None:
     """The model's answer as published: no dashes as punctuation, no links; of Markdown only what mdtext.py shows
     (one heading level "### ", "- " lists, **bold**, *italic*); emoji: at most this many (_few_emoji), else none.
     None when nothing usable is left."""
-    t = _MD_LINK.sub(r"\1", text or "")  # a link's words stay (with_contacts() puts links back)
+    t = _unescape(text or "")
+    t = _MD_LINK.sub(r"\1", t)  # a link's words stay (with_contacts() puts links back)
     t = _few_emoji(t, emoji) if emoji else _EMOJI.sub("", t)
     t = re.sub(r"\s*[—―]\s*", ", ", t)  # em dash
     t = re.sub(r"[ \t]+–[ \t]+", ", ", t)  # en dash used as a dash; "18:00–20:00" stays
@@ -323,7 +331,9 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         """with_contacts() for this event: a secondhand source's sentences and its own site never put back."""
         bare = {name for sid, name, _ in e.source_texts if sid in secondhand}
         hosts = {_host(r.url) for r in e.all_sources() if r.source_id in secondhand and r.url}
-        return with_contacts(answer, _lined(e, texts), _own_links(e), bare, hosts)
+        # Not from a whole article (images.ARTICLE): its phone numbers and links are the bigger event's.
+        own = [(name, t) for name, t in texts if not name.endswith(ARTICLE)]
+        return with_contacts(answer, _lined(e, own), _own_links(e), bare, hosts)
 
     writers = set(getattr(ai, "desc_models", None) or [])
 
@@ -467,7 +477,12 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
 
 
 def _load(path) -> dict:
+    """The cached answers; one written before clean() undid escaped line breaks is repaired, not asked for again."""
     try:
-        return json.loads(path.read_text())
+        cache = json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
+    for entry in cache.values():
+        if isinstance(entry, dict) and isinstance(entry.get("d"), str):
+            entry["d"] = _unescape(entry["d"])
+    return cache

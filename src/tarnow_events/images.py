@@ -549,6 +549,9 @@ def _spec_selector(spec) -> str:
     return spec if isinstance(spec, str) else spec.get("selector", "")
 
 
+ARTICLE = ", cały artykuł"  # a source text's name suffix: the article an event was read from, context only (ai.DESC_PROMPT)
+
+
 def wants_full_text(ev: Event) -> bool:
     d = (ev.description or "").strip()
     return not ev.cancelled and (len(d) < FULL_TEXT_WANTED or bool(_CUT_MARK.search(d)))
@@ -606,12 +609,16 @@ def forget_pages(cache_dir: Path, pages: set[str] | None) -> int:
 
 def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], max_fetches: int = 250,
                   max_checks: int = 400, full_text: dict | None = None, homes: dict[str, str] | None = None,
-                  ai_only: set[str] | frozenset[str] = frozenset()) -> dict:
+                  ai_only: set[str] | frozenset[str] = frozenset(),
+                  articles: set[str] | frozenset[str] = frozenset()) -> dict:
     """Fill ev.image and ev.tickets from the events' pages, and complete cut descriptions of the sources in
     full_text ({source id: spec of full_text()}). Links to pages that are gone are replaced (drop_dead_links;
     homes: {source id: its listing page}). ai_only: sources whose page text is never shown as it is
     (ai_description: always): on another source's event it replaces only that
     source's own text in ev.source_texts, for the AI to write from (describe.py); the event keeps its text.
+    articles: sources whose events the AI read from a news article: an article about more than this event (a
+    carousel in an article about a Christmas fair) is never this event's text, it goes to the AI as context
+    ("…, cały artykuł", ARTICLE).
     Cache entry: {i: image, t: fetched at, k: ticket links, v: image last seen alive, d: full description,
     g: the page answered 404/410}."""
     full_text = full_text or {}
@@ -906,6 +913,15 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 # from it, with the day's own text (18.12.2026).
                 if all(t != text for _, _, t in ev.source_texts):
                     ev.source_texts = ev.source_texts + [(ref.source_id, f"{ref.source_name}, cały program", text)]
+                continue
+            if text and ref.source_id in articles and not elsewhere \
+                    and (shared or not about(ev, entry.get("n") or ev.title)) \
+                    and len(text) > len((ev.description or "").strip()) + 40:
+                # The article it was read from, about more than this event: the AI gets it for the event's own
+                # facts the extraction left out and a sentence of context (a carousel "do 22 grudnia, codziennie
+                # 12-20" from an article about a Christmas fair, given 16 to 20 December and two lines, 18.12.2026).
+                if all(t != text for _, _, t in ev.source_texts):
+                    ev.source_texts = ev.source_texts + [(ref.source_id, f"{ref.source_name}{ARTICLE}", text)]
                 continue
             if text and not shared and (chosen or about(ev, entry.get("n") or ev.title)) \
                     and len(text) > len((ev.description or "").strip()) + 40:

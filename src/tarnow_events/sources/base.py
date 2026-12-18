@@ -92,7 +92,12 @@ class Source:
         start_dt, start_all_day = to_datetime(start)
         if not title or start_dt is None:
             return None
-        end_dt, _ = to_datetime(end) if end else (None, False)
+        end_dt, end_day = to_datetime(end) if end else (None, False)
+        if end_dt is not None and end_day and not start_all_day:
+            # A timed start and a last day without its hour ("2026-12-20"): the event runs through that day, to the
+            # midnight after it, as the calendar reads a midnight end. Read as its first minute, the last day was lost
+            # (a carousel to 20 December shown "do niedzieli, 00:00", 18.12.2026). Its first day only: no end.
+            end_dt = end_dt + timedelta(days=1) if end_dt.date() > start_dt.date() else None
         if end_dt is not None and end_dt < start_dt:
             end_dt = None
         loc = self.cfg.location or {}

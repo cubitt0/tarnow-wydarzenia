@@ -430,7 +430,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
                               full_text=full_text_specs(configs),
                               homes={c.id: c.options.get("homepage") or c.url for c in configs
                                      if c.options.get("homepage") or not is_machine_url(c.url)},
-                              ai_only=always)
+                              ai_only=always,
+                              articles={c.id for c in configs if c.type == "rss"})
     # A course's timetable ("Środa 20:00 - 21:00, Piątek 19:00 - 20:00") often comes with its page's full text only.
     for e in merged:
         if eligible(e) and (scheduled := weekday_time(e.description or "", e.start.weekday())):
