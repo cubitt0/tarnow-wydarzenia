@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from html import escape
 
-from . import archive, fbpages, http, promo, snapshot
+from . import archive, fbpages, http, planer, promo, snapshot
 from .address_names import name_address
 from .ai import gemini
 from .audience import display as audience_display, tag_audiences
@@ -655,6 +655,15 @@ def plain_dashes(events: list[Event], configs: list[SourceConfig]) -> None:
         c.name = plain(c.name)
 
 
+def planner_audience(e: Event) -> dict | None:
+    """The line "Dla kogo" (audience.py) and, for the planner (planer.js), the groups' keys and the access level:
+    group-only events wait until "Czy któraś z tych grup to ty?" lets them in."""
+    shown = audience_display(e.audience)
+    if shown is None:
+        return None
+    return {**shown, "g": [k for k, _ in e.audience.get("g") or []], "a": e.audience.get("a")}
+
+
 def write_outputs(settings: Settings, events: list[Event], configs: list[SourceConfig], stats: dict,
                   promos: list[promo.Promo] = ()) -> dict:
     """Write the site and feeds; returns the picture copying's stats (mirror.py). promos: the owner's
@@ -791,6 +800,15 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # 10 minutes, so a fixed name gave a new page with yesterday's data (no "Miejsce" box, fields missing).
     page = page.replace('<script src="data.js"></script>',
                         f'<script src="data.js?v={hashlib.sha1(data_js.encode()).hexdigest()[:10]}"></script>', 1)
+    # "Co robić?" (planer.py): its files, the /co-robic/ pages (in the sitemap), 404.html opening it for the rest.
+    try:  # the planner must never break the build
+        data_src = f"data.js?v={hashlib.sha1(data_js.encode()).hexdigest()[:10]}"
+        planner = planer.write_assets(out)
+        planer.add_to_sitemap(out, planer.write_pages(out, settings.public_base_url, events, pages, datetime.now(TZ), data_src, planner))
+        planer.patch_404(out, data_src, planner)
+        page = planer.calendar_page(page, planner)
+    except Exception:  # noqa: BLE001
+        log.exception("planer: pominięty w tej aktualizacji")
     if fb_form:  # the button takes the place of ‹ Dziś › (keyboard ←/t/→ still works)
         a, b = page.index("<!--NAV-->"), page.index("<!--/NAV-->") + len("<!--/NAV-->")
         page = page[:a] + FB_ADD_BUTTON.replace("{href}", escape(fb_form, quote=True)) + page[b:]
@@ -877,7 +895,8 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
             "km": round(distance_from_tarnow(e.lat, e.lon)) if e.lat is not None else None,
             "town": e.town,
             "v": e.venue,  # a drawn venue's key (venues.py): its building on the card and the map
-            "au": audience_display(e.audience),  # the line "Dla kogo" (audience.py), or None
+            "au": planner_audience(e),  # the line "Dla kogo" (audience.py), or None
+            "z": round(e.size or 0, 1),  # how big it is (size.py): the planner's "Duże czy kameralnie?"
         })
     return {
         "generated": datetime.now(TZ).isoformat(),
