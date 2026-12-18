@@ -475,7 +475,7 @@
     homeURL = homeURL || location.pathname + location.search + location.hash;
     pl.hidden = false;
     document.documentElement.classList.add("pl-on");
-    document.documentElement.classList.remove("pl-boot");  // the page's loading state (planer.py LOADING_CSS)
+    // the page's loading state (planer.py LOADING_CSS) stays: what is under the planner never shows while it opens
     document.documentElement.style.overflow = "hidden";
     inerted = [...document.body.children].filter(el => !el.className.startsWith?.("pl-") && !el.inert);
     inerted.forEach(el => el.inert = true);

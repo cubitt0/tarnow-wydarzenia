@@ -165,7 +165,8 @@ def calendar_page(page: str, assets: dict[str, str]) -> str:
 
 
 # Until the planner is drawn (the calendar's data is ~2 MB), a page that opens it shows the paper and the poster column,
-# not its list for search engines underneath. Only with scripts on; if the planner never comes, the list after 10 s.
+# not its list for search engines underneath, also while the planner grows over it (it covers the page until it closes).
+# Only with scripts on; if the planner never comes, the list after 10 s.
 _SLUP_MASK = ("data:image/svg+xml," + SLUP_SVG.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1)
               .replace('stroke="currentColor"', 'stroke="black"').replace('"', "'")
               .replace("<", "%3C").replace(">", "%3E").replace("#", "%23"))
@@ -174,8 +175,9 @@ LOADING_CSS = ("html.pl-boot body>*:not([class^='pl-']){visibility:hidden}"
                f'-webkit-mask:url("{_SLUP_MASK}") center/contain no-repeat;mask:url("{_SLUP_MASK}") center/contain no-repeat;'
                "opacity:.2;animation:pl-boot 1.1s ease-in-out infinite alternate}"
                "@keyframes pl-boot{to{opacity:.55;transform:scale(1.06)}}"
-               "@media (prefers-reduced-motion:reduce){html.pl-boot::after{animation:none;opacity:.4}}")
-LOADING_JS = 'const h = document.documentElement; h.classList.add("pl-boot"); setTimeout(() => h.classList.remove("pl-boot"), 10000);'
+               "@media (prefers-reduced-motion:reduce){html.pl-boot::after{animation:none;opacity:.4}}"
+               "html.pl-boot.pl-on::after{animation:none}")
+LOADING_JS = 'const h = document.documentElement; h.classList.add("pl-boot"); setTimeout(() => h.classList.contains("pl-on") || h.classList.remove("pl-boot"), 10000);'
 
 
 def _boot(html: str, data_src: str, assets: dict[str, str]) -> str:
