@@ -34,3 +34,38 @@ def test_merge_corrects_only_an_ai_title_from_a_source_title():
     m = merge([ev("Dębickie Miasteczko Bożonarodzeniowy", "fb", 70), ev("Dębickie Miasteczko Bożonarodzeniowe", "um", 45)],
               ai_titled={"um"})
     assert m.title == "Dębickie Miasteczko Bożonarodzeniowy"  # the organiser's own title is never changed
+
+
+def span(title, first, last, sid="um", town="Dębica", prio=50):
+    e = ev(title, sid, prio)
+    e.town, e.start = town, datetime(2026, 12, first, tzinfo=TZ)
+    e.end = datetime(2026, 12, last, tzinfo=TZ)
+    e.uid = f"{sid}-{first}"
+    return e
+
+
+def day(title, d, sid="portal", town="Dębica", prio=30):
+    e = ev(title, sid, prio)
+    e.town, e.start, e.all_day, e.uid = town, datetime(2026, 12, d, 8, tzinfo=TZ), False, f"{sid}-{d}"
+    return e
+
+
+def test_a_day_of_a_longer_event_joins_it():
+    from tarnow_events.dedup import absorb_days
+    fair = span("Dębickie Miasteczko Bożonarodzeniowe", 18, 20)
+    out = absorb_days([fair, day("Dębickie Miasteczko Bożonarodzeniowe - sobota", 19)])
+    assert len(out) == 1 and out[0].uid == "um-18" and out[0].end.day == 20
+    assert {r.source_id for r in out[0].all_sources()} == {"um", "portal"}
+    # The day outranks the whole: the whole keeps its dates and its address in the calendar.
+    fair = span("Dębickie Miasteczko Bożonarodzeniowe", 18, 20, prio=30)
+    out = absorb_days([fair, day("Dębickie Miasteczko Bożonarodzeniowe – sobota 19 grudnia", 19, prio=70)])
+    assert len(out) == 1 and out[0].uid == "um-18" and out[0].start.day == 18 and out[0].end.day == 20
+
+
+def test_own_events_within_a_longer_one_stay():
+    from tarnow_events.dedup import absorb_days
+    fair = span("Jarmark Bożonarodzeniowy", 1, 24, town="Tarnów")
+    for t in ["Jarmark Bożonarodzeniowy – koncert kolęd", "Wernisaż wystawy Jarmark Bożonarodzeniowy"]:
+        assert len(absorb_days([fair, day(t, 19, town="Tarnów")])) == 2, t
+    assert len(absorb_days([fair, day("Jarmark Bożonarodzeniowy - sobota", 19, town="Bochnia")])) == 2  # another town
+    assert len(absorb_days([fair, day("Jarmark Bożonarodzeniowy - sobota", 27, town="Tarnów")])) == 2  # after it

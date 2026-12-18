@@ -397,6 +397,59 @@ def merge_spans(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
     return [e for e in events if id(e) not in gone]
 
 
+# Words that only say which day of a longer event an entry is: "Dębickie Miasteczko Bożonarodzeniowe - sobota",
+# "Festiwal X – dzień 2", "program na niedzielę", a date. First five letters, without accents.
+DAY_WORDS = {"ponie", "wtore", "sroda", "srode", "srody", "czwar", "piate", "piatk", "sobot", "niedz", "dzien", "dnia",
+             "progr", "stycz", "luteg", "marca", "kwiet", "maja", "czerw", "lipca", "sierp", "wrzes", "pazdz", "listo",
+             "grudn", "godz", "pierw", "drugi", "trzec", "ostat"}
+
+
+def _title_words(title: str) -> set[str]:
+    """A title's words as first five letters, without the ones that say only which day; numbers and roman
+    numerals out too."""
+    words = re.findall(r"[a-z]+", unidecode(title).lower())
+    return {w[:5] for w in words if len(w) >= 3 and w[:5] not in DAY_WORDS and w not in ("dla", "oraz")
+            and not re.fullmatch(r"[ivx]+", w)} - {"the"}
+
+
+def _near(a: Event, b: Event) -> bool:
+    if a.town and b.town and norm_town(a.town) == norm_town(b.town):
+        return True
+    return None not in (a.lat, a.lon, b.lat, b.lon) and haversine_km(a.lat, a.lon, b.lat, b.lon) <= PLACE_TOLERANCE_KM
+
+
+def absorb_days(events: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset()) -> list[Event]:
+    """A one-day entry that is only one day of a longer event joins it: a portal's "Dębickie Miasteczko
+    Bożonarodzeniowe - sobota" (19.12) is a day of the town's 18–20.12 fair, not a second fair on the 19th. Only
+    when the day is within the longer event, in its town, and its title says nothing the longer one does not, but
+    for the day ("sobota", "dzień 2", a date): "Wernisaż wystawy X" or "Jarmark – koncert Y" stay events of their own.
+    The longer event keeps its dates and its address; the day adds its link and text."""
+    spans = [e for e in events if _first_last(e)[1] > _first_last(e)[0]]
+    gone: set[int] = set()
+    for e in events:
+        first, last = _first_last(e)
+        if first != last or e in spans:
+            continue
+        words = _title_words(e.title)
+        if len(words) < 2:
+            continue
+        for s in spans:
+            sf, sl = _first_last(s)
+            if sf <= first <= sl and _near(e, s) and words <= _title_words(s.title):
+                start, end, all_day, uid = s.start, s.end, s.all_day, s.uid
+                merged = merge([s, e], secondhand, ai_titled)
+                merged.start, merged.end, merged.all_day, merged.uid = start, end, all_day, uid
+                if merged is not s:  # the day outranked the whole: it takes the whole's place
+                    spans[spans.index(s)] = merged
+                    gone.add(id(s))
+                else:
+                    gone.add(id(e))
+                log.info("merged a day into its longer event: %r (%s) into %r", e.title[:40], e.source.source_id,
+                         s.title[:40])
+                break
+    return [e for e in events if id(e) not in gone]
+
+
 def _richness(e: Event) -> int:
     return sum(
         bool(x)
@@ -640,6 +693,7 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
             out.append(merged)
 
     out = merge_spans(out, secondhand, ai_titled)
+    out = absorb_days(out, secondhand, ai_titled)
     # Two clusters can claim the same old UID after a split; keep UIDs unique.
     seen: set[str] = set()
     for e in sorted(out, key=lambda e: (-e.priority, e.start)):
