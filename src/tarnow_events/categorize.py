@@ -74,10 +74,12 @@ TRIP_TITLE = re.compile(
 # for couples, swimming lessons, a first-aid KPP; user, 13.12.2026), not years of school and not one evening's
 # workshop (that stays "spotkania"). Off on the calendar until switched on, like trips, and only this category: a
 # swimming course is not a game to watch in "Sport". From sources that list nothing else (default
-# `category: kursy`), else from a title naming a course: "Kursy pływackie", "Kurs nauczyciela jogi". Not
-# "szkolenie" alone: "Szkolenie dla bibliotek powiatu" is a closed meeting, a source's "szkolenie" a talk.
+# `category: kursy`), else from a title naming a course: "Kursy pływackie", "Kurs nauczyciela jogi", and since
+# 18.12.2026 a training ("Szkolenie RODO dla bibliotekarzy", "Szkolenie logopedyczne"): who it is for is said
+# beside it (audience.py), and trainings for one trade no longer crowd the main calendar.
 COURSES = "kursy"
 COURSE_TITLE = re.compile(r"(?:^|\W)(kurs|kursy|kursu|kursow|kursie|kursach|kursami|nauka plywania|nauki plywania"
+                          r"|szkolenie|szkolenia|szkolen|szkoleniu|szkoleniowe|szkoleniowy"
                           r"|szkola rodzenia|szkoly rodzenia|katechez\w* przedmalzensk|nauka jazdy|nauki jazdy)(?!\w)")
 
 
@@ -134,9 +136,10 @@ def resolve_pairs(cats: list[str], text: str, trusted: set[str]) -> list[str]:
     return cats
 
 
-# Not events, whatever the source says: council business, shop promotions, incidents, outages.
+# Not events, whatever the source says: shop promotions, incidents, outages. (Council sessions are events since
+# 18.12.2026: the calendar shows them, with who they are for, audience.py.)
 JUNK = re.compile(
-    r"(?:^|\W)(sesj[aie] rady|komisj[aiey]|posiedzeni|wybory do|black ?week|black ?friday|rabat|wyprzedaz"
+    r"(?:^|\W)(wybory do|black ?week|black ?friday|rabat|wyprzedaz"
     # A shop's promotion, not a book's ("Promocja tomiku", "promocja książki" are author evenings).
     r"|promocj(?!\w* (ksiazk|tomik|plyt|album|publikacj|powiesci|zbior|wierszy|monografi|reportaz|nowej ksiazk))"
     r"|voucher|bon\w* podarunkow|kart\w* podarunkow"

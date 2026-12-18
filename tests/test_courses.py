@@ -21,9 +21,10 @@ def ev(title, src="a", desc=None, cats=None, start=J18, end=None, all_day=False)
 
 def test_course_titles():
     for t in ("Kursy pływackie - nauka i doskonalenie", "Kurs florystyczny", "Międzynarodowy Kurs nauczyciela jogi",
-              "ŚWIĄTECZNE KURSY INDYWIDUALNE DLA DZIECI", "Szkoła rodzenia – nowa edycja", "Nauka pływania dla dorosłych"):
+              "ŚWIĄTECZNE KURSY INDYWIDUALNE DLA DZIECI", "Szkoła rodzenia – nowa edycja", "Nauka pływania dla dorosłych",
+              "Szkolenie dla bibliotek powiatu", "Szkolenia z pierwszej pomocy"):
         assert is_course_title(t), t
-    for t in ("Konkurs recytatorski", "Szkolenie dla bibliotek powiatu", "Warsztaty ceramiczne",
+    for t in ("Konkurs recytatorski", "Warsztaty ceramiczne",
               "Wykład: kursywa w typografii", "Turniej szachowy"):
         assert not is_course_title(t), t
 

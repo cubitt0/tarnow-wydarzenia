@@ -15,7 +15,7 @@ import feedparser
 from .. import http
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
-from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, gemini
+from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, gemini
 from ..htmltext import html_to_text
 from ..models import TZ
 from ..pictures import feed_picture, logo_like
@@ -77,7 +77,7 @@ class RssSource(Source):
       pages: (html_links) more list pages whose links are items too (page 2, 3… of the list)
       ai_note: extra instructions sent to the AI with this source's text only
 
-    Items with a junk title (accidents, promotions, council sessions) or without any date or time
+    Items with a junk title (accidents, promotions, outages) or without any date or time
     in their text are dropped before the AI sees them.
     """
 
@@ -104,10 +104,16 @@ class RssSource(Source):
         index_path = ai.cache_dir / f"rss-index-{self.cfg.id}-{PROMPT_VERSION}.json"
         index: dict[str, str] = json.loads(index_path.read_text()) if index_path.exists() else {}
         # Items read under an earlier prompt keep their answers (articles do not change); new ones get the new prompt.
+        # A stale prompt's answers (STALE_PROMPT_VERSIONS) only stand in until the budget allows asking again.
+        stale_index: dict[str, str] = {}
         for old in LEGACY_PROMPT_VERSIONS:
             old_path = ai.cache_dir / f"rss-index-{self.cfg.id}-{old}.json"
             if old_path.exists():
-                index = {**json.loads(old_path.read_text()), **index}
+                if old in STALE_PROMPT_VERSIONS:
+                    stale_index = {**json.loads(old_path.read_text()), **stale_index}
+                else:
+                    index = {**json.loads(old_path.read_text()), **index}
+        fallback: dict[str, str] = {}  # item key -> the stale answer it keeps until it is asked again
 
         batch_keys: list[str] = []  # batches whose cached answers cover already-seen items
         fresh: list[tuple[str, str]] = []  # (item key, text) not yet sent to the AI
@@ -162,6 +168,8 @@ class RssSource(Source):
             else:
                 fresh.append((item_key, block))
                 links_of["fresh:" + item_key].add(entry.get("link") or "")
+                if item_key in stale_index and ai.load(stale_index[item_key]) is not None:
+                    fallback[item_key] = stale_index[item_key]
 
         # Batch the new items (~15 articles per call).
         batches: list[list[tuple[str, str]]] = [[]]
@@ -185,7 +193,14 @@ class RssSource(Source):
             if not batch:
                 continue
             if not ai.budget_left():
-                waiting += len(batch)  # unseen items wait for tomorrow's budget
+                for item_key, _ in batch:
+                    if fb := fallback.get(item_key):  # asked again another day; its old answer meanwhile
+                        if fb not in batch_keys:
+                            batch_keys.append(fb)
+                            items += ai.load(fb) or []
+                        links_of[fb] |= links_of.pop("fresh:" + item_key, set())
+                    else:
+                        waiting += 1  # unseen items wait for tomorrow's budget
                 continue
             text = note + "\n\n".join(b for _, b in batch)
             key = hashlib.sha256(("rss" + PROMPT_VERSION + self.cfg.id + text).encode()).hexdigest()

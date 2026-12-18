@@ -362,7 +362,7 @@ def _rank(e: Event, secondhand: Set[str]) -> tuple:
     return (e.source.source_id not in secondhand, e.priority, _richness(e))
 
 
-def merge_spans(events: list[Event], secondhand: Set[str] = frozenset()) -> list[Event]:
+def merge_spans(events: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset()) -> list[Event]:
     spans = [e for e in events if is_span(e)]
     parent = list(range(len(spans)))
 
@@ -387,7 +387,7 @@ def merge_spans(events: list[Event], secondhand: Set[str] = frozenset()) -> list
         last = max(_first_last(m)[1] for m in members)
         all_day = all(m.all_day for m in members)
         log.info("merged multi-day: %s", " + ".join(f"{m.title[:40]!r} ({m.source.source_id})" for m in members))
-        merged = merge(members, secondhand)  # primary keeps its UID, gains the others' links and details
+        merged = merge(members, secondhand, ai_titled)  # primary keeps its UID, gains the others' links and details
         if all_day:  # the sources disagree on the dates: the event covers all of them
             merged.all_day = True
             merged.start = merged.start.astimezone(TZ).replace(year=first.year, month=first.month, day=first.day,
@@ -430,10 +430,57 @@ def fuller_title(primary: Event, cluster: list[Event], secondhand: Set[str] = fr
     return min(better, key=len) if better else primary.title
 
 
-def merge(cluster: list[Event], secondhand: Set[str] = frozenset()) -> Event:
+TITLE_WORD = re.compile(r"\w+")
+
+
+def _ending_only(a: str, b: str) -> bool:
+    """b is a with another ending: "Bożonarodzeniowy"/"Bożonarodzeniowe", "Miasteczku"/"Miasteczko"."""
+    a, b = a.lower(), b.lower()
+    if abs(len(a) - len(b)) > 2:
+        return False
+    n = 0
+    while n < min(len(a), len(b)) and a[n] == b[n]:
+        n += 1
+    return n >= max(len(a), len(b)) - 3
+
+
+def endings_from(title: str, verbatim: list[str]) -> str:
+    """An AI-made title with its words' endings as a source wrote them. The AI half-turns a name from a sentence into
+    the nominative ("w Dębickim Miasteczku Bożonarodzeniowym" → "Dębickie Miasteczko Bożonarodzeniowy"); the
+    organiser's own title of the same event ("Dębickie Miasteczko Bożonarodzeniowe") has them right. Only when
+    each long word of the AI title has a word of the other title with the same start and another ending only:
+    then the two say the same, and a different title is never taken over. The AI title's capitals stay."""
+    def key(w: str) -> str:
+        return unidecode(w).lower()[:5]
+
+    long_words = [w for w in TITLE_WORD.findall(title) if len(w) >= 5 and not w.isdigit()]
+    if len(long_words) < 2:
+        return title
+    for other in verbatim:
+        forms: dict[str, str] = {}
+        for w in TITLE_WORD.findall(other):
+            if len(w) >= 5 and not w.isdigit():
+                forms.setdefault(key(w), w)
+        if not all(key(w) in forms and _ending_only(w, forms[key(w)]) for w in long_words):
+            continue
+
+        def fix(m: re.Match) -> str:
+            w = m.group(0)
+            if len(w) < 5 or w.isdigit():
+                return w
+            o = forms[key(w)].lower()
+            return o.upper() if w.isupper() else o[0].upper() + o[1:] if w[0].isupper() else o
+
+        return TITLE_WORD.sub(fix, title)
+    return title
+
+
+def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset()) -> Event:
     cluster = sorted(cluster, key=lambda e: _rank(e, secondhand), reverse=True)
     primary = cluster[0]
     primary.title = fuller_title(primary, cluster, secondhand)
+    if primary.source.source_id in ai_titled:
+        primary.title = endings_from(primary.title, [e.title for e in cluster[1:] if e.source.source_id not in ai_titled])
     # Every source's own text, read before the loop below swaps the primary's description for a longer one.
     texts: list[tuple[str, str, str]] = []
     for e in cluster:
@@ -506,7 +553,8 @@ def member_key(e: Event) -> str:
 SAME_PAGE_DAYS = 7
 
 
-def merge_same_page(events: list[Event], secondhand: Set[str] = frozenset()) -> list[Event]:
+def merge_same_page(events: list[Event], secondhand: Set[str] = frozenset(),
+                    ai_titled: Set[str] = frozenset()) -> list[Event]:
     """Events from different sources whose own link is one event page are one event, even when their days
     differ: a weekly round-up ("Halo tu weekend") files the GKPS match under "Sobota (6 grudnia)", the event's
     own page (which the round-up links and the portal's event feed reads) says 5.12, 18:00. The higher
@@ -531,7 +579,7 @@ def merge_same_page(events: list[Event], secondhand: Set[str] = frozenset()) -> 
         if len(members) < 2:
             continue
         log.info("merged by event page: %s", " + ".join(f"{m.title[:40]!r} ({m.source.source_id})" for m in members))
-        merge(members, secondhand)
+        merge(members, secondhand, ai_titled)
         gone.update(id(m) for m in members[1:])
     return [e for e in events if id(e) not in gone]
 
@@ -547,10 +595,12 @@ def _two_showings(xs: list[Event], ys: list[Event]) -> bool:
     )
 
 
-def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[str] = frozenset()) -> list[Event]:
+def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[str] = frozenset(),
+                ai_titled: Set[str] = frozenset()) -> list[Event]:
     """Returns merged events with stable UIDs. `uid_state` (member key → uid) is updated in place. secondhand: ids
-    of sources that retell others' announcements (sources.yaml: secondhand), last in every merge."""
-    events = merge_same_page(events, secondhand)
+    of sources that retell others' announcements (sources.yaml: secondhand), last in every merge. ai_titled: ids of
+    sources whose titles the AI wrote from a text (their words' endings are corrected from a source's own title)."""
+    events = merge_same_page(events, secondhand, ai_titled)
     by_day: dict = defaultdict(list)
     for e in events:
         by_day[e.day].append(e)
@@ -581,7 +631,7 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
 
         for members in clusters.values():
             keys = sorted(member_key(m) for m in members)
-            merged = merge(members, secondhand)
+            merged = merge(members, secondhand, ai_titled)
             # Reuse a UID any member had before, so calendar apps update instead of duplicating.
             uid = next((uid_state[k] for k in keys if k in uid_state), None) or f"{keys[0][:24]}@tarnow-wydarzenia"
             for k in keys:
@@ -589,7 +639,7 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
             merged.uid = uid
             out.append(merged)
 
-    out = merge_spans(out, secondhand)
+    out = merge_spans(out, secondhand, ai_titled)
     # Two clusters can claim the same old UID after a split; keep UIDs unique.
     seen: set[str] = set()
     for e in sorted(out, key=lambda e: (-e.priority, e.start)):

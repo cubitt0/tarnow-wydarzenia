@@ -78,6 +78,8 @@ class Event:
     venue: str | None = None  # a drawn Tarnów venue (venues.py), its key
     # How big the event is, 0-10 (size.py; X-WIELKOSC in the feeds, "size" in events.json). Not priority.
     size: float | None = None
+    # Who it is for, when its organiser says so (audience.py): {"a": access, "g": [[key, words]], "dla", "age", "q"}.
+    audience: dict | None = None
 
     @property
     def day(self) -> date:

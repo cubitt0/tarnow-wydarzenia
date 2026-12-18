@@ -44,6 +44,7 @@ class Settings:
     ai_desc_daily_limit: int = 15  # Gemini requests/day for merged events' descriptions (describe.py)
     gemini_desc_models: list[str] = field(default_factory=list)  # for descriptions; empty: gemini_models
     gemini_desc_fallback: list[str] = field(default_factory=list)  # descriptions once every writer is used up
+    ai_aud_daily_limit: int = 40  # Gemini requests/day for the events' audiences (audience.py), ~25 events each
     # The owner's two Google Forms: their response Sheets' published CSV addresses and
     # the only email whose rows count. Secrets: never logged, never in an exception message.
     private_events_csv: str | None = None
@@ -70,6 +71,8 @@ class Settings:
             # Separate cap for merged events' descriptions (describe.py), about 8 events per request. The four
             # writers' free tiers are 20/day each; the rest is left for retries and anyone else using the key.
             ai_desc_daily_limit=int(os.environ.get("TE_AI_DESC_DAILY_LIMIT", "75")),
+            # Who an event is for (audience.py): ~25 events a request on the lite models, only new or changed texts.
+            ai_aud_daily_limit=int(os.environ.get("TE_AI_AUD_DAILY_LIMIT", "40")),
             # Descriptions: models that keep the text's voice, writing side by side (one request each at a time);
             # gemini-3.5-flash answers as gemini-3.6-flash and shares its quota. Tried 12.2026 on DESC_PROMPT.
             gemini_desc_models=os.environ.get(

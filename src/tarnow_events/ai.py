@@ -38,7 +38,8 @@ EVENT_SCHEMA = {
                     "url": {"type": "string", "nullable": True, "description": "link to the event's own page if present in the text"},
                     "description": {"type": "string", "nullable": True},
                     "price": {"type": "string", "nullable": True},
-                    "public_event": {"type": "boolean", "description": "true only for events open to the public that someone can attend"},
+                    "public_event": {"type": "boolean", "description": "true for every event someone attends, also one for a single "
+                                     "group (a class, a club, invited guests); false for what is not an event"},
                     "category": {
                         "type": "string",
                         "description": "koncerty: koncerty i muzyka na żywo; teatr: spektakle, kabarety, stand-up; "
@@ -67,10 +68,15 @@ mieszkaniec może PRZYJŚĆ: koncerty, spektakle, kabarety, seanse, wystawy, mec
 wykłady, spotkania autorskie, festiwale, jarmarki, pikniki, imprezy, potańcówki, quizy, zwiedzanie z przewodnikiem,
 uroczystości otwarte dla publiczności.
 
+Wypisz też wydarzenia dla jednej grupy albo zamknięte: zajęcia dla konkretnej klasy lub przedszkola, spotkania
+klubu i jego członków, sesje rad i komisji, uroczystości dla zaproszonych, szkolenia dla jednej branży. Kalendarz
+pokazuje je z dopiskiem, dla kogo są: public_event=true, a w description napisz wyraźnie, dla kogo jest wydarzenie
+(słowami tekstu, np. "dla dzieci z Przedszkola nr 3", "dla członków klubu").
+
 NIE są wydarzeniami (pomiń je albo ustaw public_event=false):
 - wypadki, kolizje, przestępstwa, rozprawy sądowe, interwencje służb, pogoda,
 - wyłączenia prądu/wody, utrudnienia drogowe, remonty, przetargi, nabory, rekrutacje, konkursy z terminem zgłoszeń,
-- sesje rad, komisje, posiedzenia urzędowe, dyżury, konsultacje i spotkania dla wąskich grup (np. tylko dla szkół, pracowników),
+- dyżury i godziny przyjęć urzędników, wewnętrzna organizacja (przyjazdy, wyjazdy, początek zajęć, sesja egzaminacyjna),
 - promocje sklepów, wyprzedaże, black week, godziny otwarcia, oferty stałe,
 - relacje z wydarzeń, które już się odbyły (przed {today}).
 
@@ -85,6 +91,9 @@ Zasady:
 - Pomiń krótką zapowiedź, z której nie wynika dzień ani miejsce poszczególnych wydarzeń (np. sam wstęp
   "w weekend zagrają trzy nasze drużyny").
 - Godziny w czasie lokalnym (Polska), bez strefy. Brak godziny = sama data YYYY-MM-DD.
+- title: nazwa wydarzenia w mianowniku. Gdy tekst podaje ją tylko w zdaniu, w innym przypadku ("zaprasza do udziału
+  w Dębickim Miasteczku Bożonarodzeniowym"), przepisz w mianowniku całą nazwę, każde słowo ("Dębickie Miasteczko
+  Bożonarodzeniowe", nie "Dębickie Miasteczko Bożonarodzeniowy").
 - url: link do strony tego wydarzenia, jeśli występuje w tekście (linki są w formacie [tekst](adres)).
 - description: po polsku, wszystko, co tekst mówi o tym jednym wydarzeniu: co to jest, kto występuje (z
   nazwiskami), program, historia i powód wydarzenia, klimat, dla kogo, co w cenie, zapisy i warunki. Zachowaj
@@ -107,7 +116,11 @@ PROMPT_VERSION = hashlib.sha256((PROMPT + json.dumps(EVENT_SCHEMA, sort_keys=Tru
 # Earlier versions whose saved answers stay in use until their page, feed item or PDF changes. Without this a
 # prompt edit would drop every saved answer at once, and the daily budget (60) cannot re-read ~90 AI sources
 # in a day: their events would vanish until it did. Add the old PROMPT_VERSION here when editing the prompt.
-LEGACY_PROMPT_VERSIONS = ("58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f", "2b5b5dfb5f")
+LEGACY_PROMPT_VERSIONS = ("c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f", "2b5b5dfb5f")
+# Earlier versions whose answers are only a stand-in: a source with any left of the day's budget asks again, unchanged
+# page or not (18.12.2026: events for one group were left out before "c0c74427f3"; all sources are read again over
+# a few days, the most important first, and keep their old answers meanwhile).
+STALE_PROMPT_VERSIONS = ("c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f", "2b5b5dfb5f")
 
 # Posts from a Facebook Page's wall (facebook_posts.py): several in one request, each with the day it was
 # published (its "w piątek" is the Friday after that day). For each post: its events, or none; needs_image when the
@@ -159,7 +172,8 @@ Zasady:
 - Jeśli rok nie jest podany, przyjmij najbliższą datę po dniu publikacji.
 - Jeden post może zapowiadać kilka wydarzeń (np. program weekendu): wypisz każde osobno.
 - Godziny w czasie lokalnym (Polska), bez strefy. Brak godziny = sama data YYYY-MM-DD.
-- title: krótka nazwa wydarzenia (np. "Koncert zespołu X", "Karaoke Night"), nie pierwsze zdanie posta.
+- title: krótka nazwa wydarzenia (np. "Koncert zespołu X", "Karaoke Night"), nie pierwsze zdanie posta; w mianowniku,
+  każde słowo nazwy ("na Jarmarku Świątecznym" → "Jarmark Świąteczny").
 - description: po polsku, wszystko, co post mówi o tym jednym wydarzeniu: co to jest, program, kto prowadzi lub
   występuje, dla kogo i w jakim wieku, co w cenie, zapisy i warunki; także to, co post mówi wspólnie o kilku swoich
   wydarzeniach (zapisy, ceny, limit miejsc). Nie streszczaj do jednego zdania; najwyżej 900 znaków.
@@ -390,6 +404,9 @@ class Gemini:
         # Descriptions (describe.py) have their own, smaller allowance: they must not take the sources' calls.
         self.desc_daily_limit = settings.ai_desc_daily_limit
         self.desc_calls = 0
+        # Audiences (audience.py): an allowance of their own on the sources' models.
+        self.aud_daily_limit = settings.ai_aud_daily_limit
+        self.aud_calls = 0
         self._usage_path = self.cache_dir / "usage.json"
         self._pages_path = self.cache_dir / "pages.json"
         try:
@@ -421,6 +438,22 @@ class Gemini:
 
     def desc_budget_left(self) -> bool:
         return self.enabled and self._usage().get("desc", 0) < self.desc_daily_limit
+
+    def aud_budget_left(self) -> bool:
+        return self.enabled and self._usage().get("aud", 0) < self.aud_daily_limit
+
+    def _add(self, kind: str, n: int) -> None:
+        """One request more (or less, n=-1) in this run and in today's count."""
+        if kind == "aud":
+            self.aud_calls += n
+        else:
+            self.calls += n
+        with self._count_lock:
+            self._count_call(kind, n)
+
+    def classify(self, prompt: str, schema: dict) -> dict | None:
+        """One audience request (audience.py), on the sources' models within the audiences' allowance."""
+        return self._generate(prompt, schema=schema, kind="aud")
 
     def _count_call(self, kind: str = "calls", n: int = 1) -> None:
         u = self._usage()
@@ -485,13 +518,18 @@ class Gemini:
             digest += "-" + hashlib.sha256(note.encode()).hexdigest()[:12]
         key = "pdf-" + PROMPT_VERSION + "-" + digest
         cached = self.load(key)
+        stale = None  # read under a stale prompt (STALE_PROMPT_VERSIONS): kept until the budget allows asking again
         for old in LEGACY_PROMPT_VERSIONS:  # the same file read under an earlier prompt: no new call
-            cached = cached if cached is not None else self.load("pdf-" + old + "-" + digest)
+            if cached is None and (got := self.load("pdf-" + old + "-" + digest)) is not None:
+                if old not in STALE_PROMPT_VERSIONS:
+                    cached = got
+                elif stale is None:
+                    stale = got
         if cached is not None:
             self.cache_hits += 1
             return cached
         if not self.budget_left():
-            return []
+            return stale or []
         prompt = PROMPT.format(today=date.today().isoformat(), source=source, url=url,
                                default_location=default_location or "brak",
                                text=(f"Uwaga do tego źródła: {note}\n\n" if note else "") + "(treść w załączonym pliku PDF)")
@@ -499,7 +537,7 @@ class Gemini:
         result = self._generate(prompt, extra_parts=[{"inline_data": {"mime_type": "application/pdf",
                                                                       "data": base64.b64encode(pdf).decode()}}])
         if result is None:
-            return []
+            return stale or []
         events = [e for e in result.get("events", []) if e.get("public_event", True)]
         self.save(key, events)
         return events
@@ -573,36 +611,35 @@ class Gemini:
             return None
 
     def _generate(self, prompt: str, extra_parts: list[dict] | None = None, *,
-                  schema: dict = EVENT_SCHEMA) -> dict | None:
-        """Reading a source: one request at a time down GEMINI_MODELS, within the sources' allowance."""
+                  schema: dict = EVENT_SCHEMA, kind: str = "calls") -> dict | None:
+        """Reading a source: one request at a time down GEMINI_MODELS, within the sources' allowance (kind "calls"),
+        or the audiences' (kind "aud", audience.py)."""
         if not self.key:
             return None
+        left = self.aud_budget_left if kind == "aud" else self.budget_left
         with self._lock:  # serialise: the free tier is ~15 requests/minute per project
-            if not self.budget_left():
-                log.warning("AI budget exhausted (run %d/%d, today %d/%d); reusing previous answers",
-                            self.calls, self.max_calls, self.calls_today(), self.daily_limit)
+            if not left():
+                if kind == "calls":
+                    log.warning("AI budget exhausted (run %d/%d, today %d/%d); reusing previous answers",
+                                self.calls, self.max_calls, self.calls_today(), self.daily_limit)
                 return None
             for attempt, model in ((a, m) for m in self.models for a in range(3)):
                 if model in self._exhausted:
                     continue
-                if not self.budget_left():  # retries count too
+                if not left():  # retries count too
                     return None
                 wait = 4.5 - (time.monotonic() - self._last_call)
                 if wait > 0:
                     time.sleep(wait)
                 self._last_call = time.monotonic()
-                self.calls += 1
-                with self._count_lock:
-                    self._count_call("calls")
+                self._add(kind, 1)
                 try:
                     resp = self._post(model, prompt, extra_parts, schema)
                 except httpx.HTTPError as e:
                     log.warning("Gemini %s transport error: %s", model, e)
                     continue
                 if resp.status_code == 503:  # "high demand": Google did no work, the day's allowance is not spent
-                    self.calls -= 1
-                    with self._count_lock:
-                        self._count_call("calls", -1)
+                    self._add(kind, -1)
                 if resp.status_code == 429 and attempt < 2 and (delay := per_minute(resp)) is not None:
                     log.info("Gemini %s: per-minute limit, %.0f s", model, delay)
                     time.sleep(delay)

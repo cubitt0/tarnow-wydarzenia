@@ -14,6 +14,7 @@ from html import escape
 from . import archive, fbpages, http, promo, snapshot
 from .address_names import name_address
 from .ai import gemini
+from .audience import display as audience_display, tag_audiences
 from .describe import improve_descriptions
 from .mdtext import unstyle
 from .categorize import COURSES, TRIPS, categorize, is_junk, recategorize_unknown
@@ -398,7 +399,9 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     published_before = set(uid_state.values())
     # Portals that retell others' announcements (sources.yaml: secondhand): last in every merge, text never shown.
     secondhand = {c.id for c in configs if c.options.get("secondhand")}
-    merged = deduplicate(kept, uid_state, secondhand)
+    # Titles the AI wrote from a text (pages, feeds, PDFs, wall posts), not copied from a field of the source.
+    ai_titled = {c.id for c in configs if c.type in AI_TYPES or c.type == "facebook_posts"}
+    merged = deduplicate(kept, uid_state, secondhand, ai_titled)
     venue_events = assign_venues(merged)
     # Pictures and ticket links from the events' own pages (cinema has posters already; skip it).
     # Also the full description where a source sends only its start (sources.yaml: full_text).
@@ -442,6 +445,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     ai = gemini(settings)
     no_ai = {c.id for c in configs if c.options.get("ai_description") is False}
     new = {e.uid for e in merged if e.uid not in published_before} if published_before else set()
+    # Who each event is for, read from the sources' own texts before the AI rewrites them (cached).
+    aud_stats = tag_audiences(merged, ai)
     desc_stats = improve_descriptions(merged, ai, now, no_ai, new, always, secondhand)
     for e in merged:  # a category from the text that came after categorize(): the event's page, the AI's
         recategorize_unknown(e)
@@ -451,7 +456,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             e.description = note + ("\n\n" + e.description if e.description else "")
     partial = {
         "raw_events": len(events), "kept": len(kept), "published": len(merged), "at_drawn_venues": venue_events,
-        "dropped": dropped, **desc_stats, "geocoder_lookups": geo.lookups, **img_stats,
+        "dropped": dropped, **desc_stats, **aud_stats, "geocoder_lookups": geo.lookups, **img_stats,
     }
     if not only:  # render (below) writes the site again from these, without fetching
         snapshot.save_final(settings.cache_dir, merged, stats, partial)
@@ -499,6 +504,7 @@ def finish(settings: Settings, merged: list[Event], configs: list[SourceConfig],
         "ai_cache_hits": ai.cache_hits,
         "ai_stale_reuses": ai.stale_reuses,
         "ai_desc_calls": ai.desc_calls,
+        "ai_aud_calls": ai.aud_calls,
         **pic_stats,
         "seconds": round(time.monotonic() - t0, 1),
         **({"proxy_pages": {**http.load_bundle(), "wanted": http.write_wanted(out / "proxy-wanted.json")}}
@@ -871,6 +877,7 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
             "km": round(distance_from_tarnow(e.lat, e.lon)) if e.lat is not None else None,
             "town": e.town,
             "v": e.venue,  # a drawn venue's key (venues.py): its building on the card and the map
+            "au": audience_display(e.audience),  # the line "Dla kogo" (audience.py), or None
         })
     return {
         "generated": datetime.now(TZ).isoformat(),

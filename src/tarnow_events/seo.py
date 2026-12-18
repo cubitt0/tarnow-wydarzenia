@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from .addcal import google_url, outlook_url
+from .audience import ICONS as AUD_ICONS, display as audience_display
 from .howto import app_icon
 from .ical_out import event_ics
 from .mdtext import LINK, desc_html as md_desc, plain as md_plain
@@ -144,7 +145,7 @@ SHORT = {"koncerty": "Koncerty", "teatr": "Teatr i stand-up", "kino": "Kino", "s
          "uroczystosci": "Uroczystości", "wycieczki": "Wycieczki", "kursy": "Kursy", "inne": "Inne"}
 DAYS_SHORT = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"]
 # Google Fonts wants the icon names sorted.
-_ICON_NAMES = ",".join(sorted({*ICONS.values(), "calendar_month", "call", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "download", "event_available", "event_busy",
+_ICON_NAMES = ",".join(sorted({*ICONS.values(), *AUD_ICONS, "calendar_month", "call", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "download", "event_available", "event_busy",
                                "arrow_forward", "history", "location_city", "location_on", "mail", "museum",
                                "zoom_in", "zoom_out", "open_in_new", "redeem", "schedule",
                                "share"}))
@@ -724,6 +725,26 @@ def place_box(e: Event, v: Venue | None, count: int = 0) -> str:
             f'{map_pills(q, lat, lon)}{more}</div><img class="part" src="{art}" alt="" width="170" height="170"></section>')
 
 
+def aud_box(e: Event) -> str:
+    """"Dla kogo", as in the calendar's audHTML(): one line after the boxes, the tag naming the group and the organiser's
+    words; it opens to their quote and the groups when there is more to say (audience.py)."""
+    a = audience_display(e.audience)
+    if not a:
+        return ""
+    tile = (f'<span class="aud-tile age">{escape(a["y"])}</span>' if a["y"]
+            else f'<span class="aud-tile"><span class="ms f">{escape(a["i"])}</span></span>')
+    head = f'{tile}<span class="aud-tag">{escape(a["t"])}</span><span class="aud-line">{escape(a["l"] or "")}</span>'
+    if not a["q"] and len(a["c"]) < 2:
+        return f'<div class="aud acc-{a["k"]}"><div class="aud-sum">{head}</div></div>'
+    chips = "".join(f'<span class="aud-chip{"" if known else " new"}"><span class="ms">{escape(i)}</span>{escape(n)}</span>'
+                    for n, i, known in a["c"])
+    quote = f'<div class="aud-q">„{escape(a["q"])}”</div>' if a["q"] else ""
+    chips = f'<div class="aud-chips">{chips}</div>' if chips else ""
+    more = f'<div class="aud-more">{quote}{chips}</div>'
+    return (f'<details class="aud acc-{a["k"]}"><summary class="aud-sum">{head}<span class="ms aud-x">expand_more</span>'
+            f'</summary>{more}</details>')
+
+
 def map_pills(q: str, lat: float | None, lon: float | None) -> str:
     """Google Maps finds a venue by name, OpenStreetMap opens at the pin. Pill buttons with the apps' icons
     (web/mapy: Google Maps icon, public domain; OpenStreetMap logo, Ken Vermette, CC BY-SA 3.0)."""
@@ -811,7 +832,8 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     # button is in "Bilety"; an archived or cancelled event's tickets are not for sale.
     boxes = (when_box(e, main_cat)
              + (place_box(e, v, (venue_counts or {}).get(v.key, 0) if v else 0) if v or e.location_name or e.address or e.town else "")
-             + ticket_box(price_parts(e.price, e.tickets, can_buy=not (status or e.cancelled)), e.tickets))
+             + ticket_box(price_parts(e.price, e.tickets, can_buy=not (status or e.cancelled)), e.tickets)
+             + aud_box(e))
 
     desc_html = ""
     if e.description:

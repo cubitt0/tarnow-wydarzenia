@@ -5,7 +5,7 @@ import logging
 import time
 
 from .. import http
-from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, gemini
+from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, gemini
 from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture
 from .base import Source, absolutize
@@ -75,14 +75,18 @@ class HtmlAiSource(Source):
             page_key = key(PROMPT_VERSION)
             text_hash = hashlib.sha256(text.encode()).hexdigest()[:24]
             # The answer under an earlier prompt counts as this page's last one: reused while the page is
-            # unchanged, re-read under the new prompt (when allowed) once it changes.
-            state = next((st for v in (PROMPT_VERSION, *LEGACY_PROMPT_VERSIONS) if (st := ai.page_state(key(v)))), None)
+            # unchanged, re-read under the new prompt (when allowed) once it changes. A stale prompt's answer
+            # (STALE_PROMPT_VERSIONS) only stands in until the day's budget allows reading the page again.
+            version, state = next(((v, st) for v in (PROMPT_VERSION, *LEGACY_PROMPT_VERSIONS)
+                                   if (st := ai.page_state(key(v)))), (None, None))
             previous = ai.load(state["result"]) if state else None
+            stale = version in STALE_PROMPT_VERSIONS
 
-            if state and state["text"] == text_hash and previous is not None:
+            if state and state["text"] == text_hash and previous is not None and not (stale and ai.budget_left()):
                 items = previous  # unchanged page: free
                 ai.cache_hits += 1
-            elif state and previous is not None and (time.time() - state["ts"] < refresh or not ai.budget_left()):
+            elif state and previous is not None and (
+                    (not stale and time.time() - state["ts"] < refresh) or not ai.budget_left()):
                 items = previous  # changed, but too soon to re-read or out of budget: reuse
                 ai.stale_reuses += 1
             elif ai.budget_left():

@@ -161,10 +161,11 @@ def test_long_counts_the_last_day():
 def test_junk_filter_and_town_names():
     from tarnow_events.categorize import is_junk
     from tarnow_events.geo import canonical_town
-    for t in ["XXXI Sesja Rady Gminy Wierzchosławice", "DEICHMANN: black week -50% na wybrane produkty",
-              "Planowane wyłączenia prądu", "BMW uderzyło w tył Nissana", "XVII Komisja Kultury, Sportu"]:
+    for t in ["DEICHMANN: black week -50% na wybrane produkty", "Planowane wyłączenia prądu", "BMW uderzyło w tył Nissana"]:
         assert is_junk(t), t
-    for t in ["Koncert kolęd", "Komisarz Alex – spektakl dla dzieci", "Dzień otwarty w ZSM"]:
+    # Council business is listed, with who it is for (audience.py).
+    for t in ["Koncert kolęd", "Komisarz Alex – spektakl dla dzieci", "Dzień otwarty w ZSM",
+              "XXXI Sesja Rady Gminy Wierzchosławice", "XVII Komisja Kultury, Sportu"]:
         assert not is_junk(t), t
     assert canonical_town("Tarnow") == "Tarnów" and canonical_town("Kraków") == "Kraków"
     assert detect("Tribute to Pink Floyd")[0] == "koncerty"

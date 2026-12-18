@@ -151,8 +151,8 @@ class BurSource(Source):
 
     Kept: group courses with a seat limit ("0 / 8 zapisanych"). Out: one-to-one tuition ("tryb indywidualny":
     a provider may re-post each course for every start date), offers without a schedule ("Liczba pozycji
-    harmonogramu: 0", dates agreed later: their cards show no seat limit) and those only for a funded
-    project's participants. Each kept course's page
+    harmonogramu: 0", dates agreed later: their cards show no seat limit). Those only for a funded project's
+    participants are kept, with who may sign up (audience.py). Each kept course's page
     is read once a week (cache/bur/<id>.json): its street, first lesson's hour, deadline and goal.
     The price is BUR's, for people with funding (Małopolski pociąg do kariery) as for those paying themselves.
     """
@@ -163,7 +163,7 @@ class BurSource(Source):
         cache = self.settings.cache_dir / "bur"
         cache.mkdir(parents=True, exist_ok=True)
         cards = parse_list(http.get(self.cfg.url).text)
-        skipped = {"individual": 0, "no_seats": 0, "project": 0, "no_schedule": 0}
+        skipped = {"individual": 0, "no_seats": 0, "no_schedule": 0}
         for c in cards:
             if not c["stationary"]:
                 continue
@@ -179,9 +179,8 @@ class BurSource(Source):
             if detail.get("schedule") == 0:
                 skipped["no_schedule"] += 1
                 continue
-            if project_only(detail.get("target", "")):
-                skipped["project"] += 1
-                continue
+            # Courses only for a funded project's participants (project_only) were left out until 18.12.2026; they are
+            # listed since, "Dla kogo" below saying who may sign up (audience.py reads it).
             start = _day(c["start"])
             if detail.get("first_time") and detail.get("first_day") and _day(detail["first_day"]) == start:
                 start += "T" + detail["first_time"].zfill(5)
