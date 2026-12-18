@@ -68,12 +68,15 @@ def test_pages_list_what_is_on_and_go_in_the_sitemap(tmp_path):
     (tmp_path / "404.html").write_text("<html><head></head><body>nf</body></html>")
     (tmp_path / "sitemap.xml").write_text('<urlset>\n</urlset>\n')
     sat = datetime(2026, 12, 19, 19, tzinfo=TZ)
-    events = [ev("Koncert kolęd", sat), ev("Diuna 2D", sat, ("kino",), in_main=False), ev("Diuna dubbing", sat + timedelta(hours=2), ("kino",), in_main=False)]
+    events = [ev("Kolędy od środy", FRI - timedelta(days=2), end=sat + timedelta(days=1)), ev("Koncert kolęd", sat), ev("Diuna 2D", sat, ("kino",), in_main=False), ev("Diuna dubbing", sat + timedelta(hours=2), ("kino",), in_main=False)]
     paths = {e.uid: f"wydarzenie/2026-12-19/{i}/" for i, e in enumerate(events)}
     assets = {"js": "planer.js?v=1", "css": "planer.css?v=1"}
     urls = planer.write_pages(tmp_path, "https://t.pl", events, paths, FRI, "data.js?v=1", assets)
     page = (tmp_path / "co-robic/weekend/muzyka/index.html").read_text()
     assert "Koncert kolęd" in page and 'src="/planer.js?v=1"' in page and "noindex" not in page
+    assert page.index('classList.add("pl-boot")') < page.index("</head>")  # the list never shows before the planer
+    body = page[page.index("<main"):]
+    assert body.index("Kolędy od środy") > body.index("Trwa dłużej")  # began before the weekend: not under Wednesday
     film = (tmp_path / "co-robic/weekend/film/index.html").read_text()
     assert "2 seanse" in film and film.count("Diuna</a>") == 1
     assert 'name="robots" content="noindex"' in (tmp_path / "co-robic/weekend/klub/index.html").read_text()
@@ -83,7 +86,8 @@ def test_pages_list_what_is_on_and_go_in_the_sitemap(tmp_path):
     planer.add_to_sitemap(tmp_path, urls)
     assert "co-robic/weekend/muzyka/" in (tmp_path / "sitemap.xml").read_text()
     planer.patch_404(tmp_path, "data.js?v=1", assets)
-    assert 'startsWith("/co-robic/")' in (tmp_path / "404.html").read_text()
+    nf = (tmp_path / "404.html").read_text()
+    assert 'startsWith("/co-robic/")' in nf and "pl-boot" in nf
 
 
 def test_assets_get_the_light_poster_colours(tmp_path):

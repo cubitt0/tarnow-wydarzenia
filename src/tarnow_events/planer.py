@@ -164,9 +164,24 @@ def calendar_page(page: str, assets: dict[str, str]) -> str:
     return with_icons(page)
 
 
+# Until the planner is drawn (the calendar's data is ~2 MB), a page that opens it shows the paper and the poster column,
+# not its list for search engines underneath. Only with scripts on; if the planner never comes, the list after 10 s.
+_SLUP_MASK = ("data:image/svg+xml," + SLUP_SVG.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1)
+              .replace('stroke="currentColor"', 'stroke="black"').replace('"', "'")
+              .replace("<", "%3C").replace(">", "%3E").replace("#", "%23"))
+LOADING_CSS = ("html.pl-boot body>*:not([class^='pl-']){visibility:hidden}"
+               "html.pl-boot::after{content:'';position:fixed;left:50%;top:50%;width:56px;height:56px;margin:-28px;background:var(--on-surface);"
+               f'-webkit-mask:url("{_SLUP_MASK}") center/contain no-repeat;mask:url("{_SLUP_MASK}") center/contain no-repeat;'
+               "opacity:.2;animation:pl-boot 1.1s ease-in-out infinite alternate}"
+               "@keyframes pl-boot{to{opacity:.55;transform:scale(1.06)}}"
+               "@media (prefers-reduced-motion:reduce){html.pl-boot::after{animation:none;opacity:.4}}")
+LOADING_JS = 'const h = document.documentElement; h.classList.add("pl-boot"); setTimeout(() => h.classList.remove("pl-boot"), 10000);'
+
+
 def _boot(html: str, data_src: str, assets: dict[str, str]) -> str:
-    """A static page that opens the planner: its styles, the calendar's data, the script."""
-    html = html.replace("</head>", f'<link rel="stylesheet" href="/{assets["css"]}">\n</head>', 1)
+    """A static page that opens the planner: the loading state, its styles, the calendar's data, the script."""
+    html = html.replace("</head>", f'<style>{LOADING_CSS}</style><script>{LOADING_JS}</script>\n'
+                                   f'<link rel="stylesheet" href="/{assets["css"]}">\n</head>', 1)
     html = html.replace("</body>", f'<script src="/{data_src}" defer></script><script src="/{assets["js"]}" defer></script>\n</body>', 1)
     return with_icons(html)
 
@@ -178,6 +193,7 @@ def patch_404(out: Path, data_src: str, assets: dict[str, str]) -> None:
         return
     boot = ('<script>if (location.pathname.startsWith("/co-robic/")) {'
             'document.title = "Co robić? | Wydarzenia Tarnów";'
+            f'document.head.append(Object.assign(document.createElement("style"), {{textContent: {json.dumps(LOADING_CSS)}}})); {LOADING_JS}'
             f'const l = Object.assign(document.createElement("link"), {{rel: "stylesheet", href: "/{assets["css"]}"}}); document.head.append(l);'
             f'const d = Object.assign(document.createElement("script"), {{src: "/{data_src}"}});'
             f'd.onload = () => document.body.append(Object.assign(document.createElement("script"), {{src: "/{assets["js"]}"}}));'
@@ -208,7 +224,7 @@ PAGE_CSS = """<style>
 .plp-list a{font-weight:650;color:var(--on-surface)}
 .plp-list small{display:block;color:var(--on-surface-var)}
 .plp-day{margin:20px 0 4px;font:750 12.5px/1.2 var(--font);letter-spacing:1.2px;text-transform:uppercase;color:var(--on-surface-var)}
-h1.plp-h1{font:900 clamp(40px,8vw,76px)/.9 var(--font);font-stretch:30%;text-transform:uppercase;margin:8px 0 14px}
+h1.plp-h1{font:900 clamp(40px,8vw,76px)/1.04 var(--font);font-stretch:30%;text-transform:uppercase;margin:8px 0 14px}
 </style>"""
 
 
@@ -230,7 +246,7 @@ def write_pages(out: Path, base: str, events: list[Event], paths: dict[str, str]
         return sorted((e for e in live if e.start < b and _end(e) > a and (cat is None or cat in e.categories)
                        and (e.in_main or cat == "kino")), key=lambda e: (e.start, e.title))
 
-    def items(evs: list[Event], film: bool) -> str:
+    def items(evs: list[Event], film: bool, a: datetime) -> str:
         if film:  # one line per film: its showings counted, the first one linked
             by: dict[str, list[Event]] = {}
             for e in evs:
@@ -239,8 +255,9 @@ def write_pages(out: Path, base: str, events: list[Event], paths: dict[str, str]
             return '<ul class="plp-list">' + "".join(
                 f'<li><time>{len(r)} {_plural(len(r), "seans", "seanse", "seansów")}</time><span><a href="/{paths[r[0].uid]}">{escape(_film(r[0].title))}</a>'
                 f'<small>{escape(", ".join(sorted({e.location_line() or "" for e in r} - {""})[:3]))}</small></span></li>' for r in rows) + "</ul>"
-        short = [e for e in evs if not is_long(e)][:40]
-        longer = [e for e in evs if is_long(e)][:10]
+        # what began before the time asked about is "Trwa dłużej", not a line under a day already past
+        short = [e for e in evs if not is_long(e) and e.start >= a][:40]
+        longer = [e for e in evs if is_long(e) or e.start < a][:10]
         html, day = "", None
         for e in short:
             t = e.start.astimezone(TZ)
@@ -256,7 +273,7 @@ def write_pages(out: Path, base: str, events: list[Event], paths: dict[str, str]
                 f'<small>{escape(e.location_line() or "")}</small></span></li>' for e in longer) + "</ul>"
         return html
 
-    def write(path: str, title: str, h1: str, intro: str, evs: list[Event], when: str | None, mood: str | None) -> None:
+    def write(path: str, title: str, h1: str, intro: str, evs: list[Event], when: str | None, mood: str | None, a: datetime) -> None:
         n = len({_film(e.title).lower() if "kino" in e.categories else e.uid for e in evs})
         moods = "".join(
             f'<a href="/{ROOT}/{when}/{m}/"{" aria-current=page" if m == mood else ""}>{escape(CATEGORIES[c])}</a>'
@@ -268,7 +285,7 @@ def write_pages(out: Path, base: str, events: list[Event], paths: dict[str, str]
                 f'<a class="plp-start" href="/{path}"><span class="ms">quiz</span>Zaplanuj w kilku pytaniach</a>'
                 f'<nav class="plp-moods" aria-label="Kiedy">{times_nav}</nav>'
                 + (f'<nav class="plp-moods" aria-label="Na co masz ochotę">{moods}</nav>' if moods else "")
-                + (items(evs, mood == "film") if evs else '<p class="plp-intro">Na razie nic tu nie ma. Zajrzyj do kalendarza albo wybierz inny dzień.</p>'))
+                + (items(evs, mood == "film", a) if evs else '<p class="plp-intro">Na razie nic tu nie ma. Zajrzyj do kalendarza albo wybierz inny dzień.</p>'))
         first = ", ".join(e.title for e in evs[:3] if "kino" not in e.categories)
         desc = (f"{n} {_plural(n, 'propozycja', 'propozycje', 'propozycji')} w Tarnowie i do 50 km" + (f": {first}" if first else "")
                 + ". Odpowiedz na kilka pytań i dostaniesz plan.") if n else "Kilka pytań i plan wyjścia z kalendarza wydarzeń Tarnowa."
@@ -282,17 +299,17 @@ def write_pages(out: Path, base: str, events: list[Event], paths: dict[str, str]
     week = times["tydzien"]
     write(f"{ROOT}/", "Co robić w Tarnowie? Planer wyjścia", "Co robić w Tarnowie?",
           "Kilka pytań, jedno na ekranie: kiedy, na co masz ochotę, z kim. Na końcu plan z wydarzeń w Tarnowie i do 50 km, "
-          "do udostępnienia znajomym.", listed(week[1], week[2], None), None, None)
+          "do udostępnienia znajomym.", listed(week[1], week[2], None), None, None, week[1])
     for when, (phrase, a, b) in times.items():
         occasion = when not in WHEN
         h1 = f"Co robić {phrase}?" if not occasion else f"{phrase}: co robić?"
         write(f"{ROOT}/{when}/", f"Co robić w Tarnowie {phrase}?" if not occasion else f"{phrase} w Tarnowie: co robić?", h1,
               f"Wydarzenia w Tarnowie i okolicach {phrase if not occasion else '– ' + phrase.lower()}: koncerty, teatr, kino, sport, wystawy.",
-              listed(a, b, None), when, None)
+              listed(a, b, None), when, None, a)
         if occasion:
             continue
         for mood, cat in MOODS.items():
             label = CATEGORIES[cat]
             write(f"{ROOT}/{when}/{mood}/", f"{label} w Tarnowie {phrase}", f"{label} {phrase}",
-                  f"{label}: Tarnów i 50 km dookoła, {phrase}.", listed(a, b, mood), when, mood)
+                  f"{label}: Tarnów i 50 km dookoła, {phrase}.", listed(a, b, mood), when, mood, a)
     return urls

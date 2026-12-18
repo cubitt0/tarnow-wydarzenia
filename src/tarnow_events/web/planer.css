@@ -41,7 +41,8 @@ html.pl-on{overflow:hidden}
 /* the poster: kicker, the question set big and condensed */
 .pl-kick{display:flex;align-items:baseline;gap:10px;font:700 12.5px/1 var(--font);letter-spacing:.14em;text-transform:uppercase;margin:6px 0 10px}
 .pl-kick b{font:900 30px/1 var(--font);font-stretch:30%;letter-spacing:0}
-.pl-qt{margin:.16em 0 0;font:900 clamp(50px,13.6vw,118px)/.84 var(--font);font-stretch:28%;text-transform:uppercase;letter-spacing:-.005em;overflow-wrap:break-word}
+/* 1.04: a capital's accent (Ś, Ć, Ó: ~.15em above) never meets the ogonek of the line above (Ę, Ą: ~.1em below) */
+.pl-qt{margin:.16em 0 0;font:900 clamp(50px,13.6vw,118px)/1.04 var(--font);font-stretch:28%;text-transform:uppercase;letter-spacing:-.005em;overflow-wrap:break-word}
 .pl-qt:focus{outline:none}
 .pl-w{display:inline-block;overflow:hidden;vertical-align:top;padding:.14em .02em .1em;margin:-.14em -.02em -.1em}
 .pl-w>span{display:inline-block}
@@ -113,10 +114,15 @@ html.pl-on{overflow:hidden}
 .pl-bt{height:48px;padding:0 20px;border-radius:24px;border:2px solid var(--on-surface);background:transparent;color:var(--on-surface);font-weight:700;font-size:15px;
   display:inline-flex;align-items:center;gap:8px;white-space:nowrap;text-decoration:none}
 .pl-bt.pl-ink{background:var(--on-surface);color:var(--surface)}
-.pl-bt.pl-txt{border-color:transparent}
+/* every other button: outlined, with the answers' flat shadow, pressed like them (never bare text) */
+.pl-bt.pl-txt,.pl-bt.pl-alt{background:var(--surface-c-lowest);box-shadow:3px 3px 0 var(--on-surface);transition:transform .14s var(--ease),box-shadow .14s var(--ease)}
+.pl-bt.pl-txt:active,.pl-bt.pl-alt:active{transform:translate(3px,3px);box-shadow:none}
+.pl-bt.pl-ink:not([disabled]):active{transform:translate(2px,2px)}
+.pl-bt[disabled].pl-alt{box-shadow:none}
 .pl-bt[disabled]{opacity:.35;pointer-events:none}
 .pl-bt .ms{font-size:20px}
-@media (max-width:420px){.pl-bt{padding:0 16px}.pl-foot .pl-bt.pl-txt{padding:0 8px}}
+@media (max-width:420px){.pl-bt{padding:0 14px;gap:6px}}
+@media (max-width:370px){.pl-foot .pl-cnt small,.pl-foot .pl-cnt{font-size:11px}.pl-bt{padding:0 11px;font-size:14px}}
 @media (min-width:900px){.pl-foot{left:50%;right:auto;transform:translateX(-50%);bottom:20px;border:2px solid var(--on-surface);border-radius:28px;width:min(720px,calc(100% - 40px));
   box-shadow:5px 5px 0 var(--on-surface);padding:8px 8px 8px 22px}
   .pl-step{padding-bottom:140px}}
@@ -175,7 +181,7 @@ html.pl-on{overflow:hidden}
 .pl-ri i{width:10px;height:10px;border-radius:3px;background:var(--ka);align-self:center}
 .pl-ri b{font-weight:650}
 .pl-ri small{display:block;color:var(--on-surface-var);font-size:12.5px}
-.pl-allcal{display:inline-flex;align-items:center;gap:6px;margin:18px 0 0;font-weight:700;color:var(--on-surface)}
+.pl-allcal{margin:22px 0 0}
 .pl-empty{max-width:640px;margin-top:24px}
 .pl-empty p{font-size:16px}
 .pl-empty .pl-pill{margin:4px 6px 4px 0}
@@ -198,7 +204,8 @@ html.pl-on{overflow:hidden}
 .pl-sh-side{min-width:0}
 .pl-sh-url{min-width:0;display:flex;align-items:center;gap:8px;border:2px solid var(--on-surface);border-radius:14px;padding:6px 6px 6px 12px;margin:6px 0 12px}
 .pl-sh-url code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13px/1.3 ui-monospace,monospace}
-.pl-sh-url .pl-bt{height:36px;padding:0 10px}
+.pl-sh-url .pl-bt{height:36px;padding:0 12px}
+.pl-sh-act{padding:0 3px 3px 0}
 .pl-sh-act{display:flex;flex-wrap:wrap;gap:8px}
 .pl-toast{position:fixed;left:50%;bottom:110px;z-index:1004;transform:translate(-50%,20px);opacity:0;background:var(--inverse);color:var(--on-inverse);padding:12px 18px;
   border-radius:14px;font-weight:600;transition:opacity .3s var(--ease-dec),transform .3s var(--ease-dec);pointer-events:none}

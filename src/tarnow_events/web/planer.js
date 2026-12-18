@@ -327,8 +327,9 @@
     if (q.always) return true;
     if (q.useful) return q.useful(o, R);
     if (q.unlock) return o.some(x => x.n > 0);
-    const real = o.filter(x => x.test && x.n > 0), S = q.scope ? R.filter(q.scope) : R;
-    return real.length >= (q.minOpts || 2) && real.some(x => x.raw < S.length);
+    // an answer has to leave out a real share (10 %, at least 2) or the question changes nothing (ages: 37, 37, 37, 38)
+    const real = o.filter(x => x.test && x.n > 0), S = q.scope ? R.filter(q.scope) : R, total = q.countRaw ? S.length : things(S);
+    return real.length >= (q.minOpts || 2) && real.some(x => total - x.n >= Math.max(2, Math.ceil(total * 0.1)));
   }
   // The next question worth asking, or null: show the plan.
   function next(answers) {
@@ -460,7 +461,7 @@
     [shape, stage, foot, trail, prog] = [".pl-shape", ".pl-stage", ".pl-foot", ".pl-trail", ".pl-prog"].map(s => pl.querySelector(s));
     pl.querySelector('[data-pl="back"]').onclick = () => back();
     pl.querySelector('[data-pl="close"]').onclick = () => close();
-    addEventListener("resize", () => !pl.hidden && steps[cur] && setShape(steps[cur]));
+    addEventListener("resize", () => { if (!pl.hidden && steps[cur]) { setShape(steps[cur]); fitAll(); } });
   }
 
   /* ---------- opening: the button's own shape grows to the whole screen (closing: back into it) ---------- */
@@ -474,6 +475,7 @@
     homeURL = homeURL || location.pathname + location.search + location.hash;
     pl.hidden = false;
     document.documentElement.classList.add("pl-on");
+    document.documentElement.classList.remove("pl-boot");  // the page's loading state (planer.py LOADING_CSS)
     document.documentElement.style.overflow = "hidden";
     inerted = [...document.body.children].filter(el => !el.className.startsWith?.("pl-") && !el.inert);
     inerted.forEach(el => el.inert = true);
@@ -568,6 +570,8 @@
     el.querySelectorAll(".pl-opt,.pl-tk,.pl-more,.pl-rest,.pl-stp,.pl-allcal").forEach((o, k) =>
       anim(o, [{ opacity: 0, transform: o.classList.contains("pl-tk") ? `translateY(36px) rotate(${k % 2 ? 2.5 : -2.5}deg)` : "translateY(18px)" }, { opacity: 1, transform: "none" }],
         { duration: 520, easing: EASE_DEC, delay: (old ? 200 : 320) + Math.min(k, 10) * 45, fill: "backwards" }));
+    fitTitle(el.querySelector(".pl-qt"));
+    document.fonts?.ready.then(fitAll);  // measured again in the poster face once it is there
     setShape(s);
     drawProgress();
     drawTrail();
@@ -575,6 +579,14 @@
     setTimeout(() => el.querySelector(".pl-qt")?.focus({ preventScroll: true }), 50);
   }
   const words = t => t.split(" ").map(w => `<span class="pl-w"><span>${esc(w)}</span></span>`).join(" ");
+  // A word never breaks, so the heading shrinks until its widest word fits the column ("NAJMŁODSZE?" on a wide screen).
+  function fitTitle(h) {
+    if (!h) return;
+    h.style.fontSize = "";
+    const room = h.clientWidth, widest = Math.max(...[...h.querySelectorAll(".pl-w")].map(w => w.getBoundingClientRect().width));
+    if (room && widest > room) h.style.fontSize = Math.floor(parseFloat(getComputedStyle(h).fontSize) * room / widest * 0.97) + "px";
+  }
+  const fitAll = () => pl && !pl.hidden && pl.querySelectorAll(".pl-step:not(.pl-leaving) .pl-qt").forEach(fitTitle);
 
   /* ---------- the flat shape behind the poster: one per question, morphing between them ---------- */
   function setShape(s) {
@@ -769,7 +781,9 @@
     const q = Q[s.q];
     const n = q.multi && sel.size && !q.unlock ? things(s.R.filter(e => s.o.filter(o => sel.has(o.v)).some(o => o.test(e)))) : things(s.R);
     foot.innerHTML = `<span class="pl-cnt"><b>${n}</b>${q.multi && sel.size && !q.unlock ? "pasuje do wyboru" : plural(n, "propozycja", "propozycje", "propozycji")}</span>` +
-      (q.multi ? `<button class="pl-bt pl-txt" data-pl="skip">${esc(q.any?.label || "Wszystko jedno")}</button><button class="pl-bt pl-ink" data-pl="next" ${sel.size ? "" : "disabled"}>Dalej<span class="ms">arrow_forward</span></button>`
+      // nothing chosen yet: "Zaskocz mnie" is the button to press; once something is, "Dalej" takes over
+      (q.multi ? `<button class="pl-bt ${sel.size ? "pl-alt" : "pl-ink"}" data-pl="skip"><span class="ms">${esc(q.any?.icon || "all_inclusive")}</span>${esc(q.any?.label || "Wszystko jedno")}</button>` +
+        `<button class="pl-bt ${sel.size ? "pl-ink" : "pl-alt"}" data-pl="next" ${sel.size ? "" : "disabled"}>Dalej<span class="ms">arrow_forward</span></button>`
         : `<button class="pl-bt pl-txt" data-pl="skip">${s.q === "kiedy" ? "Najbliższe dni" : "Pomiń"}<span class="ms">fast_forward</span></button>`);
     ticker(n);
     foot.querySelector('[data-pl="skip"]').onclick = () => {
@@ -831,7 +845,7 @@
         <div class="pl-qs2">${ex.map(k => `<button class="pl-pill" data-ex="${k}">${esc(Q[k].title)}</button>`).join("")}</div></div>` : ""}
       ${r.rest.length ? `<details class="pl-rest"><summary>Pasują też · ${r.rest.length}<span class="ms">expand_more</span></summary>${Object.entries(byDay).map(([d, es]) =>
         `<h5>${esc(d)}</h5>${es.map(e => `<a class="pl-ri" href="${href(e)}" style="${catVars(e.c[0])}"><time>${e.L || e.ad || e.S < sod(winA()) ? "" : hm(e.S)}</time><i></i><span><b>${esc(e.t)}</b><small>${esc(e.pn || e.town || "")}${e.f ? " · wstęp wolny" : ""}</small></span></a>`).join("")}`).join("")}</details>` : ""}
-      <a class="pl-allcal" href="${cal}"><span class="ms">calendar_month</span>Wszystko z tych dni w kalendarzu</a>
+      <a class="pl-allcal pl-bt pl-alt" href="${cal}"><span class="ms">calendar_month</span>Wszystko z tych dni w kalendarzu</a>
     </div>`;
     el.querySelectorAll(".pl-stp button").forEach(b => b.onclick = () => dropAnswer(+b.dataset.k));
     el.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => dropAnswer(+b.dataset.drop));
@@ -864,7 +878,7 @@
 .pl-art .pa-brand{position:relative;display:flex;align-items:center;gap:18px;font-weight:800;font-size:30px;line-height:1;letter-spacing:.14em;text-transform:uppercase}
 .pl-art .pa-brand .lg{width:64px;height:64px;border-radius:18px;background:#1c1b1a;color:#faf8f5;display:flex;align-items:center;justify-content:center}
 .pl-art .pa-brand svg{width:80%;height:80%;fill:currentColor}
-.pl-art h1{position:relative;margin:56px 0 0;font-weight:900;font-size:160px;line-height:.82;font-stretch:28%;text-transform:uppercase}
+.pl-art h1{position:relative;margin:56px 0 0;font-weight:900;font-size:160px;line-height:1.04;font-stretch:28%;text-transform:uppercase}
 .pl-art .pa-when{position:relative;font-weight:800;font-size:52px;line-height:1.1;font-stretch:70%;margin:22px 0 0}
 .pl-art .pa-stamps{display:flex;flex-wrap:wrap;gap:16px;margin:34px 0 0}
 .pl-art .pa-stamps span{border:4px solid #1c1b1a;border-radius:16px;padding:12px 20px;font-weight:800;font-size:30px;line-height:1;letter-spacing:.06em;text-transform:uppercase;transform:rotate(var(--r))}
@@ -934,7 +948,7 @@
     sh.innerHTML = `<div class="pl-grab"></div><h3>Udostępnij plan</h3><div class="pl-sh-grid">
       <div class="pl-pv" style="width:${W}px;height:${Math.round(1350 * sc)}px">${posterHTML().replace('class="pl-art"', `class="pl-art" style="transform:scale(${sc})"`)}</div>
       <div class="pl-sh-side"><div class="pl-sh-url"><code>${esc(url.replace(/^https?:\/\//, ""))}</code><button class="pl-bt pl-txt" data-pl="copy"><span class="ms">content_copy</span>Kopiuj</button></div>
-        <div class="pl-sh-act"><button class="pl-bt pl-ink" data-pl="sys"><span class="ms">ios_share</span>Udostępnij</button><button class="pl-bt" data-pl="png"><span class="ms">download</span>Zapisz obraz</button><button class="pl-bt pl-txt" data-pl="shut">Zamknij</button></div></div></div>`;
+        <div class="pl-sh-act"><button class="pl-bt pl-ink" data-pl="sys"><span class="ms">ios_share</span>Udostępnij</button><button class="pl-bt pl-alt" data-pl="png"><span class="ms">download</span>Zapisz obraz</button><button class="pl-bt pl-txt" data-pl="shut">Zamknij</button></div></div></div>`;
     const title = `${headline(answers).big} w Tarnowie`;
     sh.querySelector('[data-pl="copy"]').onclick = () => { navigator.clipboard?.writeText(url).then(() => toast("Skopiowano link"), () => toast(url)); };
     sh.querySelector('[data-pl="shut"]').onclick = closeShare;
