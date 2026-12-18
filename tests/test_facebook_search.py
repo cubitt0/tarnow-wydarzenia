@@ -48,7 +48,7 @@ def test_kept_only_within_the_radius_with_a_map_point(tmp_path, monkeypatch):
     events = list(src.fetch())
     assert [e.title for e in events] == ["Koncert w Maranto"]
     assert "2222222222" not in reads  # online: its page is not even read
-    assert src.venue_kind(events[0]) == (None, False)
+    assert src.venue_kind(events[0]) == (None, False, False)
 
 
 def test_only_plain_dashes_on_the_site():

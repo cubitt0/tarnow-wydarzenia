@@ -37,10 +37,10 @@ class Source:
         how many were dropped; sources without the AI have none."""
         return 0
 
-    def venue_kind(self, ev: Event) -> tuple[str | None, bool]:
-        """(the category of the place this event was listed by, whether every event there has it) – see
-        categorize(): Facebook Pages of clubs and venues."""
-        return None, False
+    def venue_kind(self, ev: Event) -> tuple[str | None, bool, bool]:
+        """(the category of the place this event was listed by, whether every event there is a club night, whether
+        every event there is for children too) – see categorize(): Facebook Pages of clubs and venues."""
+        return None, False, False
 
     # --- helpers shared by all adapters -------------------------------------------------
 

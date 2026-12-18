@@ -283,10 +283,12 @@ def refine(cats: list[str], ev: Event) -> list[str]:
 
 
 def categorize(ev: Event, source_default: str, from_source: bool,
-               venue: str | None = None, club: bool = False) -> None:
+               venue: str | None = None, club: bool = False, kids: bool = False) -> None:
     """Title wins over description: 'Koncert dla dzieci' is muzyka first, dzieci second.
     venue: the kind of place a Facebook Page is (its events' category when nothing else says);
-    club: the Page is a club, and every event there is a club night ("imprezy") whatever its title."""
+    club: the Page is a club, and every event there is a club night ("imprezy") whatever its title;
+    kids: the Page is a children's place (a playroom), and every event there is for children too, after what its
+    title says: a Christmas concert there is koncerty and dzieci (user, 18.12.2026)."""
     title_cats = detect(ev.title)
     if is_trip_title(ev.title):
         title_cats.insert(0, TRIPS)
@@ -316,6 +318,8 @@ def categorize(ev: Event, source_default: str, from_source: bool,
     seen = refine([c for c in seen if c != "inne"] or ["inne"], ev)
     if club and TRIPS not in seen and COURSES not in seen:
         seen = [CLUB] + [c for c in seen if c not in (CLUB, "inne")]
+    if kids and TRIPS not in seen and COURSES not in seen and "dzieci" not in seen:
+        seen = [c for c in seen if c != "inne"] + ["dzieci"]
     ev.categories = exclusive(seen)
 
 

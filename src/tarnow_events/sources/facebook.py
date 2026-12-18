@@ -603,8 +603,9 @@ class FacebookPagesSource(FacebookSource):
 
     def venue_kind(self, ev):
         if ev.source.url not in getattr(self, "_page_of", {}):
-            return None, False  # not one of this Page's listed events
-        return self.cfg.options.get("venue"), bool(self.cfg.options.get("club"))
+            return None, False, False  # not one of this Page's listed events
+        opts = self.cfg.options
+        return opts.get("venue"), bool(opts.get("club")), bool(opts.get("kids"))
 
 
 # ── Facebook's event search ("Tarnów") ────────────────────────────────────────────────────────
@@ -717,4 +718,4 @@ class FacebookSearchSource(FacebookPagesSource):
         return got
 
     def venue_kind(self, ev):
-        return None, False
+        return None, False, False

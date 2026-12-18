@@ -690,6 +690,25 @@ def test_same_venue_same_time_merges_on_a_short_shared_word():
                for x in out)
 
 
+def test_same_venue_same_time_merges_an_inflected_word():
+    """twoje-miasto's "Koncert kolęd Świerczkowiaków" and it.tarnow's "Kolędowanie na Starówce", both at the
+    katedra at 19:00: "kolęd" begins "kolędowanie", though the six-letter stems differ."""
+    t = datetime(2026, 12, 28, 19, 0, tzinfo=TZ)
+    katedra = dict(lat=50.01306, lon=20.98714)
+    a = ev("Koncert kolęd Świerczkowiaków", t, src="twoje-miasto-tarnow", **katedra)
+    b = ev("Kolędowanie na Starówce", t, src="it-tarnow", **katedra)
+    c = ev("Kolędowanie na Starówce w Katedrze", t, src="kultura-tarnow", **katedra)
+    for e in (a, b, c):
+        e.venue = "katedra"
+    # Half an hour later the inflection alone is not enough.
+    d = ev("Kolędy i pastorałki", t + timedelta(minutes=30), src="x", **katedra)
+    d.venue = "katedra"
+    out = deduplicate([a, b, c, d], {})
+    assert len(out) == 2
+    assert any({r.source_id for r in x.all_sources()} == {"twoje-miasto-tarnow", "it-tarnow", "kultura-tarnow"}
+               for x in out)
+
+
 def test_one_sources_two_entries_merge_only_as_copies():
     """biblioteka.tarnow lists two clubs and two trainings with near titles, 0.3 km and 1 km apart; mok-brzesko
     lists one event on its event page and in a news post."""
@@ -1975,3 +1994,21 @@ def test_a_few_emoji_where_the_organiser_used_them():
     assert "📞" not in out and "✉️" not in out and "🥂" not in out
     assert clean(answer) == clean(answer, 0) and "🔥" not in clean(answer)  # no emoji in the source: none at all
     assert clean("Wieczór z 👩‍👩‍👧 rodziną i flagą 🇵🇱 przy stole, długie zdanie dla minimalnej długości.", 3).count("‍") == 2
+
+
+def test_an_event_without_a_place_is_not_in_tarnow():
+    """A ticket shop's Tarnów list carries a Warsaw forum and an online workshop with no place at all: pinned to
+    Tarnów's centre only because of the list's city. Without a place they are not Tarnów's."""
+    from tarnow_events.pipeline import placeless_in_tarnow
+    centre = dict(lat=50.0121, lon=20.9858)
+    assert placeless_in_tarnow(ev("Skromne już byłyśmy", T, src="shop", **centre))
+    assert placeless_in_tarnow(ev("Szkoła Human Design", T, src="shop", town=None))
+    # A place named, a drawn venue, a pin of its own, another town, or Tarnów in the title: stays.
+    named = ev("Koncert", T, src="shop", **centre)
+    named.location_name = "Bazylika Katedralna"
+    drawn = ev("Koncert", T, src="shop", **centre)
+    drawn.venue = "katedra"
+    assert not placeless_in_tarnow(named) and not placeless_in_tarnow(drawn)
+    assert not placeless_in_tarnow(ev("Koncert", T, src="fb", lat=50.0131, lon=20.9871))
+    assert not placeless_in_tarnow(ev("Sylwester", T, src="ug", town="Szczucin", lat=50.31, lon=21.07))
+    assert not placeless_in_tarnow(ev("Tarnów - koncert zespołu Ponad Chmurami", T, src="shop", **centre))

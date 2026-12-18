@@ -243,7 +243,7 @@ def same_slot(a: Event, b: Event) -> bool:
     if gap <= SLOT_TOLERANCE_MIN * 60:
         # At the same minute a short word counts too: "Piotr Góryjowski „All that jazz”" and "„All that jazz” –
         # niezwykłe oblicze jazzu na wystawie fotografii" share only "jazz".
-        if shared or _short_words(a.title) & _short_words(b.title):
+        if shared or _short_words(a.title) & _short_words(b.title) or _inflected_roots(a.title, b.title):
             return True
         # One title is the other's start: "Spektakl „Żar”" and "Spektakl „Żar” - Teatr Polonia" at CSM at 18:00, a
         # short name no rule above counts (14.12.2026).
@@ -272,6 +272,14 @@ def same_venue_day(a: Event, b: Event) -> bool:
 
 # Words of a show's title that say what kind of show, not which one.
 SLOT_GENERIC = {"progra", "stand", "koncer", "spekta", "kabare", "premie", "testy", "wystep", "muzycz", "teatra"}
+
+
+def _inflected_roots(a: str, b: str) -> bool:
+    """A five-letter word of one title begins a longer word of the other: "Koncert kolęd Świerczkowiaków" and
+    "Kolędowanie na Starówce" at the katedra at 19:00 (twoje-miasto / it.tarnow, 18.12.2026). Stems are six
+    letters, so "kolęd" and "kolędo…" never meet there."""
+    sa, sb = _stems(a) - SLOT_GENERIC, _stems(b) - SLOT_GENERIC
+    return any(len(x) == 5 and y != x and y.startswith(x) for xs, ys in ((sa, sb), (sb, sa)) for x in xs for y in ys)
 
 
 def _named_in_description(a: Event, b: Event) -> set[str]:

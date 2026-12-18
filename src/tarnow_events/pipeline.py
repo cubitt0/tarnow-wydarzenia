@@ -244,6 +244,23 @@ def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> flo
     return dist
 
 
+PIN_IS_CENTRE_KM = 0.05
+
+
+def placeless_in_tarnow(ev: Event) -> bool:
+    """No source and no page named a place, and the event is in "Tarnów" only because a source lists Tarnów: a
+    ticket shop's or a portal's Tarnów list also carries a forum in Warsaw or a workshop online (user, 18.12.2026:
+    an event without a place is never shown as Tarnów). Read after the events' own pages, which may name it.
+    Another town stays: a source names that one on purpose; so does a title that names Tarnów ("Tarnów - koncert
+    zespołu …", a ticket shop's)."""
+    if ev.location_name or ev.address or ev.venue or norm_town(ev.town) not in (None, "tarnow"):
+        return False
+    if norm_town(town_named(ev.title)) == "tarnow":
+        return False
+    # A pin of the source's own away from the centre is a place, unnamed (the fallback pin is the centre).
+    return ev.lat is None or ev.lon is None or distance_from_tarnow(ev.lat, ev.lon) <= PIN_IS_CENTRE_KM
+
+
 FORGET = {"pages", "ai"}
 
 
@@ -379,8 +396,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             dropped["too_far"] += 1
             continue
         src = src_by_id.get(ev.source.source_id)
-        venue, club = src.venue_kind(ev) if src else (None, False)
-        categorize(ev, cfg.category, from_source=ev.categories != [cfg.category], venue=venue, club=club)
+        venue, club, kids = src.venue_kind(ev) if src else (None, False, False)
+        categorize(ev, cfg.category, from_source=ev.categories != [cfg.category], venue=venue, club=club, kids=kids)
         if COURSES in ev.categories and not course_start(ev):
             dropped["window"] += 1
             continue
@@ -428,6 +445,10 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         if (dist is None or dist > settings.radius_km) and e.priority < OWN_PRIORITY:  # own events stay (warned above)
             gone.add(id(e))
             dropped["no_location" if dist is None else "too_far"] += 1
+    for e in merged:
+        if id(e) not in gone and placeless_in_tarnow(e) and e.priority < OWN_PRIORITY:
+            gone.add(id(e))
+            dropped["no_location"] += 1
     merged = [e for e in merged if id(e) not in gone]
     venue_events += assign_venues([e for e in relocated if id(e) not in gone])
     for e in merged:

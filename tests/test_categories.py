@@ -10,11 +10,11 @@ from tarnow_events.sources.facebook import page_key
 T = datetime(2026, 12, 12, 19, 0, tzinfo=TZ)
 
 
-def cats(title, source_cats=None, default="inne", desc=None, place=None, days=1, venue=None, club=False):
+def cats(title, source_cats=None, default="inne", desc=None, place=None, days=1, venue=None, club=False, kids=False):
     e = Event(title=title, start=T, end=T + timedelta(days=days - 1) if days > 1 else None,
               source=SourceRef("a", "A", "https://a.pl/x"), description=desc, location_name=place)
     e.categories = source_cats or [default]
-    categorize(e, default, from_source=e.categories != [default], venue=venue, club=club)
+    categorize(e, default, from_source=e.categories != [default], venue=venue, club=club, kids=kids)
     return e.categories
 
 
@@ -85,6 +85,17 @@ def test_clubs_and_venues():
     assert cats("STARA CZACHA DYMI: FUTRO Z RYBY ✠ THELEMA", venue="koncerty") == ["koncerty"]
     assert cats("KARAOKE w Piwnicy", venue="koncerty") == ["imprezy"]  # the title says what it is
     assert cats("Stand-up: Kuba Wu", venue="koncerty") == ["teatr"]
+
+
+def test_childrens_place_is_always_for_children():
+    # A playroom's Christmas concert: a concert first, for children too.
+    assert cats("Koncert świąteczny z Misiem Mozartem", venue="dzieci", kids=True) == ["koncerty", "dzieci"]
+    assert cats("Bliżej przyrody - ślady i tropy", venue="dzieci", kids=True) == ["dzieci"]
+    # Its parents' evening said "for grown-ups", still the playroom's: dzieci too.
+    assert "dzieci" in cats("Przerwa na przygodę! - fantasy rpg dla dorosłych", venue="dzieci", kids=True)
+    assert cats("Sensoplastyka", venue="dzieci", kids=True) == ["dzieci"]
+    # Without the option, the place's kind is only the fallback.
+    assert cats("Koncert świąteczny z Misiem Mozartem", venue="dzieci") == ["koncerty"]
 
 
 def test_holidays_and_vouchers_are_no_events():
