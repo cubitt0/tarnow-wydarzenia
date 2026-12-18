@@ -140,17 +140,29 @@ Wydarzenia:
 
 BATCH = 25
 TEXT_CHARS = 1400
+# A long text's end too: ticket shops close with the rules of entry ("18+ występ tylko dla widzów pełnoletnich" at
+# character 1290 of a stand-up's text was past the cut, 18.12.2026).
+TAIL_CHARS = 800
 VERSION = hashlib.sha256((PROMPT + json.dumps(SCHEMA, sort_keys=True)).encode()).hexdigest()[:8]
 
 
 def _texts(e: Event) -> str:
     """What the sources say about the event, as fetched (before describe.py rewrites the description)."""
     texts = list(dict.fromkeys(t for _, _, t in e.source_texts if t)) or [e.description or ""]
-    return "\n".join(texts)[:TEXT_CHARS]
+    text = "\n".join(texts)
+    if len(text) <= TEXT_CHARS + TAIL_CHARS:
+        return text
+    return text[:TEXT_CHARS] + "\n[…]\n" + text[-TAIL_CHARS:]  # the start says what it is, the end who may come
 
 
 def _key(e: Event) -> str:
     return hashlib.sha256(f"{VERSION}|{e.title}|{_texts(e)}".encode()).hexdigest()[:20]
+
+
+def _key_head_only(e: Event) -> str:
+    """The key of answers given before 18.12.2026's TAIL_CHARS: the first TEXT_CHARS only."""
+    texts = list(dict.fromkeys(t for _, _, t in e.source_texts if t)) or [e.description or ""]
+    return hashlib.sha256(f"{VERSION}|{e.title}|{chr(10).join(texts)[:TEXT_CHARS]}".encode()).hexdigest()[:20]
 
 
 def slug(text: str) -> str:
@@ -202,6 +214,8 @@ def tag_audiences(events: list[Event], ai: Gemini) -> dict:
         if k in cache:
             e.audience = cache[k] or None
         else:
+            # Read before a long text's end was sent too (TAIL_CHARS): that answer stands in until this one comes.
+            e.audience = cache.get(_key_head_only(e)) or None
             todo.append((k, e))
     asked = 0
     keys = list(dict.fromkeys(k for k, _ in todo))  # a series' days with the same texts: one answer

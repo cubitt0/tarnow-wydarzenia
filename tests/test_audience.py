@@ -109,3 +109,20 @@ def test_pdf_read_under_a_stale_prompt_stands_in_without_budget(tmp_path, monkey
 def test_an_age_limit_alone_names_no_group():
     d = display(normalize({"access": "z-mysla", "groups": [{"key": "wiek", "label": "widzowie od 10 lat"}], "age": "10+"}))
     assert d["t"] == "Od 10 lat" and d["l"] == "" and d["y"] == "10+"
+
+
+def test_a_long_texts_end_is_read_too():
+    from tarnow_events.audience import _texts
+    e = ev("Stand-up", "Program. " * 400 + "18+ występ tylko dla widzów pełnoletnich.")
+    t = _texts(e)
+    assert t.startswith("Program.") and t.endswith("18+ występ tylko dla widzów pełnoletnich.") and len(t) < 2300
+
+
+def test_an_earlier_answer_stands_in_while_a_long_text_waits(tmp_path):
+    import json
+    from tarnow_events.audience import _key_head_only, _cache_path
+    e = ev("Stand-up", "Program. " * 400 + "18+ występ tylko dla widzów pełnoletnich.")
+    ai = FakeAI(tmp_path, budget=0)
+    _cache_path(ai).write_text(json.dumps({_key_head_only(e): {"a": "z-mysla", "g": [["dorosli", "dorośli"]]}}))
+    stats = tag_audiences([e], ai)
+    assert e.audience == {"a": "z-mysla", "g": [["dorosli", "dorośli"]]} and stats["audiences_waiting"] == 1
