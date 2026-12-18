@@ -69,3 +69,15 @@ def test_own_events_within_a_longer_one_stay():
         assert len(absorb_days([fair, day(t, 19, town="Tarnów")])) == 2, t
     assert len(absorb_days([fair, day("Jarmark Bożonarodzeniowy - sobota", 19, town="Bochnia")])) == 2  # another town
     assert len(absorb_days([fair, day("Jarmark Bożonarodzeniowy - sobota", 27, town="Tarnów")])) == 2  # after it
+
+
+def test_a_picture_named_after_its_event_is_not_a_logo():
+    from tarnow_events.pictures import logo_like, named_after
+    page = "https://www.biblioteka.tarnow.pl/wydarzenia/literacka-kawiarenka-4"
+    pic = "https://www.biblioteka.tarnow.pl/wp-content/uploads/2026/05/literacka-kawiarenka_logo2.svg"
+    assert named_after(pic, page) and not logo_like(pic, declared=True, pages=[page])
+    assert logo_like(pic, declared=True)  # without its page: a "logo" in the name
+    site_logo = "https://www.biblioteka.tarnow.pl/wp-content/uploads/2020/08/logo_male_white.png"
+    assert logo_like(site_logo, declared=True, pages=[page])  # the site's own mark stays a logo
+    assert not named_after(pic, "https://www.biblioteka.tarnow.pl/wydarzenia/ale-zima")
+    assert logo_like(pic, pages=[page])  # found among the page's pictures, not declared: still passed over

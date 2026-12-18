@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import html
 import re
+from collections.abc import Iterable
 from urllib.parse import urljoin, urlsplit
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
@@ -39,15 +40,20 @@ def is_embedded(url: str | None) -> bool:
     return bool(url) and urlsplit(url).fragment.startswith(EMBEDDED)
 
 
-def logo_like(img: str, declared: bool = False) -> bool:
+def logo_like(img: str, declared: bool = False, pages: Iterable[str] = ()) -> bool:
     """A site's mark, not an event's picture: "logo" in the file name, or an SVG (logos, banners and
     decorations are) found among a page's pictures. Sites that put their logo in og:image (Gemini Park)
     still have the post's picture.
     declared: the source names it as the event's picture (a feed's media:content, og:image, WordPress's
     featured image). Then an SVG is a poster: the Tarnów library (and it.tarnow re-posting it) uploads every
-    poster as an Inkscape SVG wrapping a JPEG."""
+    poster as an Inkscape SVG wrapping a JPEG.
+    pages: the event's pages. A declared picture named after one of them is the event's own, "logo" or not: a
+    club's mark as its meeting's featured image ("literacka-kawiarenka_logo2.svg" on
+    /wydarzenia/literacka-kawiarenka-4); a site's logo never carries one event's name."""
     folder, _, name = urlsplit(img).path.lower().rpartition("/")
     if _EVENT_LOGO_FOLDER.search(folder):  # one event's own banner, whatever the shop calls it
+        return False
+    if declared and any(named_after(img, page) for page in pages):
         return False
     # Category icons a CMS puts on every news item of a kind (biecz.pl: /asp/pliki/_db_ikonki/kondolencje.png),
     # and emoji: WordPress feeds turn each into an <img> (s.w.org/images/core/emoji/17.0.2/72x72/1f4c5.png).
@@ -56,6 +62,14 @@ def logo_like(img: str, declared: bool = False) -> bool:
 
 # "logo" as a word of the file name (logo.png, mck-logotyp.png, firmalogo.jpg), not inside one: every
 # picture of halogorlice.info is named "…-halogorlice-info-<n>.jpg".
+
+
+def named_after(img: str, page: str) -> bool:
+    """The picture's file name carries two or more words of the page's address (its last part: the event's slug)."""
+    slug = urlsplit(page).path.rstrip("/").rpartition("/")[2]
+    words = {w for w in re.split(r"[^a-z]+", unidecode(slug).lower()) if len(w) >= 4}
+    plain = unidecode(urlsplit(img).path.lower().rpartition("/")[2])
+    return len(words) >= 2 and sum(w in plain for w in words) >= 2
 
 
 def is_svg(img: str | None) -> bool:

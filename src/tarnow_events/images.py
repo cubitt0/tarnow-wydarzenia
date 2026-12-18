@@ -32,7 +32,7 @@ from . import http
 from .dedup import link_key
 from .geo import FAR_CITIES, canonical_town, known_place, norm_town, place_named, town_in_text, town_named
 from .models import Event
-from .pictures import embedded_ref, is_svg, logo_like, same_picture
+from .pictures import embedded_ref, is_svg, logo_like, named_after, same_picture
 from .sources.base import is_machine_url
 from .sources.jsonld import extract_jsonld_events
 from .tickets import STOP, choose_ticket, free_ticket, is_ticket_url, page_ticket_candidates, says_free
@@ -140,7 +140,7 @@ def page_image(html: str, url: str) -> str | None:
         declared.append(src)
     found = [src for src, _ in _content_pictures(tree, url, limit=1)]
     pictures = [(urljoin(url, c), True) for c in declared] + [(urljoin(url, c), False) for c in found]
-    return next((p for p, d in pictures if not logo_like(p, declared=d)), None)
+    return next((p for p, d in pictures if not logo_like(p, declared=d, pages=[url])), None)
 
 
 def _content_pictures(tree, url: str, limit: int) -> list[tuple[str, str]]:
@@ -636,7 +636,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             per_host2[urlparse(page).hostname or ""][entry["i2"]].add(event_key(page))
 
     def is_logo(page: str, img: str) -> bool:
-        return len(per_host[urlparse(page).hostname or ""][img]) >= LOGO_REPEATS
+        # A series' own picture on each of its pages ("literacka-kawiarenka_logo2.svg" on every meeting of the
+        # club) is not the site's, however often it repeats.
+        return len(per_host[urlparse(page).hostname or ""][img]) >= LOGO_REPEATS and not named_after(img, page)
 
     def own_picture(page: str, entry: dict) -> str | None:
         """The page's content picture, when its declared one is the site's: not one the site repeats too."""
@@ -672,7 +674,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
 
     def wants(ev: Event) -> tuple[bool, bool]:
         # A source's own picture can be the organiser's logo too (Bilety24: sokol-kino-mck-logotyp.png).
-        need_img = not ev.image or logo_like(ev.image, declared=True) or is_logo(ev.source.url, ev.image) \
+        need_img = not ev.image or logo_like(ev.image, declared=True, pages=[r.url for r in ev.all_sources()]) \
+            or is_logo(ev.source.url, ev.image) \
             or tiny(ev.image)
         return need_img, not ev.tickets and not ev.cancelled
 
@@ -737,7 +740,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                     or (eligible(ev) and entry.get("hv", 1) < HINTS_VERSION and linked[page] == 1
                         and (not http._on_proxied_host(page) or http.proxy_has(page) or ref.source_id in full_text)) \
                     or (need_img and entry.get("pv", 1) < PAGE_VERSION  # read before page_image() improved,
-                        and (not entry.get("i") or logo_like(entry["i"], declared=True) or is_logo(page, entry["i"]))) \
+                        and (not entry.get("i") or logo_like(entry["i"], declared=True, pages=[page])
+                             or is_logo(page, entry["i"]))) \
                     or (need_img and not entry.get("i") and not entry.get("g") and now - entry["t"] > NO_PICTURE_EVERY
                         and ev.start.timestamp() > now and not http._on_proxied_host(page)):
                 if len(todo) < max_fetches:
@@ -846,7 +850,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 ev.image = named
                 filled += 1
             elif need_img and not ev.image and entry.get("i") and not is_logo(ref.url, entry["i"]) \
-                    and not logo_like(entry["i"], declared=True):
+                    and not logo_like(entry["i"], declared=True, pages=[ref.url]):
                 ev.image = entry["i"]
                 filled += 1
             elif need_img and not ev.image and (pic := own_picture(ref.url, entry)):
