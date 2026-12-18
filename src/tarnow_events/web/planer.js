@@ -461,7 +461,7 @@
     [shape, stage, foot, trail, prog] = [".pl-shape", ".pl-stage", ".pl-foot", ".pl-trail", ".pl-prog"].map(s => pl.querySelector(s));
     pl.querySelector('[data-pl="back"]').onclick = () => back();
     pl.querySelector('[data-pl="close"]').onclick = () => close();
-    addEventListener("resize", () => { if (!pl.hidden && steps[cur]) { setShape(steps[cur]); fitAll(); } });
+    addEventListener("resize", () => { if (!pl.hidden && steps[cur]) { setShape(steps[cur], true); fitAll(); } });
   }
 
   /* ---------- opening: the button's own shape grows to the whole screen (closing: back into it) ---------- */
@@ -498,6 +498,7 @@
       if (done) return; done = true;
       if (standalone()) { location.href = "/"; return; }
       pl.hidden = true; stage.innerHTML = "";
+      delete shape.dataset.on; shape.removeAttribute("style");  // the next opening starts with its shape in place again
       document.documentElement.classList.remove("pl-on", "pl-boot");  // a /co-robic/ page: the calendar under it shows
       document.documentElement.style.overflow = "";
       inerted.forEach(el => el.inert = false); inerted = [];
@@ -589,7 +590,8 @@
   const fitAll = () => pl && !pl.hidden && pl.querySelectorAll(".pl-step:not(.pl-leaving) .pl-qt").forEach(fitTitle);
 
   /* ---------- the flat shape behind the poster: one per question, morphing between them ---------- */
-  function setShape(s) {
+  // instant: placed without its morph (the first screen, a resize: the phone's address bar showing or hiding).
+  function setShape(s, instant = !shape.dataset.on) {
     const W = innerWidth, H = innerHeight, q = s.q ? Q[s.q] : null;
     const acc = q ? q.accent : (rank(answers).picks[0]?.c[0] || "inne");
     pl.style.setProperty("--acc-k", `var(--k-${acc})`); pl.style.setProperty("--acc-a", `var(--ka-${acc})`); pl.style.setProperty("--acc-oa", `var(--koa-${acc})`);
@@ -602,7 +604,16 @@
       square: () => { const w = Math.min(m * .6, 420); return [w, w, "36px", W - w * .62, H - w * .7, 14]; },
       res: () => { const w = Math.min(m * .5, 340); return [w, w, "50%", W - w * .72, -w * .28, 0]; },
     }[q ? q.shape : "res"]();
-    Object.assign(shape.style, { width: w + "px", height: h + "px", borderRadius: r, transform: `translate(${x}px,${y}px) rotate(${rot}deg)` });
+    const place = `translate(${x}px,${y}px) rotate(${rot}deg)`;
+    if (instant) shape.style.transition = "none";
+    Object.assign(shape.style, { width: w + "px", height: h + "px", borderRadius: r, transform: place });
+    if (instant) {
+      shape.getBoundingClientRect();  // applied before the transitions come back
+      shape.style.transition = "";
+      // the first screen: it settles in where it belongs, instead of growing out of nothing across the screen
+      if (!shape.dataset.on) anim(shape, [{ opacity: 0, transform: place + " scale(.86)" }, { opacity: 1, transform: place }], { duration: 700, easing: EASE_DEC, delay: 120, fill: "backwards" });
+      shape.dataset.on = "1";
+    }
   }
 
   /* ---------- progress: up to five, the unused fold away once the plan is ready ---------- */
