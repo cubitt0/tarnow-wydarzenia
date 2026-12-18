@@ -1997,8 +1997,9 @@ def test_a_few_emoji_where_the_organiser_used_them():
 
 
 def test_an_event_without_a_place_is_not_in_tarnow():
-    """A ticket shop's Tarnów list carries a Warsaw forum and an online workshop with no place at all: pinned to
-    Tarnów's centre only because of the list's city. Without a place they are not Tarnów's."""
+    """A nationwide ticket shop's Tarnów list carries a Warsaw forum and an online workshop with no place at all:
+    pinned to Tarnów's centre only because of the list's city. Without a place they are not Tarnów's (the pipeline
+    asks this only for sources with placeless_elsewhere)."""
     from tarnow_events.pipeline import placeless_in_tarnow
     centre = dict(lat=50.0121, lon=20.9858)
     assert placeless_in_tarnow(ev("Skromne już byłyśmy", T, src="shop", **centre))

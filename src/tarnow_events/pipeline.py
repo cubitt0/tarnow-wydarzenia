@@ -249,8 +249,9 @@ PIN_IS_CENTRE_KM = 0.05
 
 def placeless_in_tarnow(ev: Event) -> bool:
     """No source and no page named a place, and the event is in "Tarnów" only because a source lists Tarnów: a
-    ticket shop's or a portal's Tarnów list also carries a forum in Warsaw or a workshop online (user, 18.12.2026:
-    an event without a place is never shown as Tarnów). Read after the events' own pages, which may name it.
+    nationwide ticket shop's Tarnów list also carries a forum in Warsaw or a workshop online (user, 18.12.2026).
+    Only for such sources (sources.yaml: placeless_elsewhere): a local one's placeless event is in Tarnów or near it.
+    Read after the events' own pages, which may name the place.
     Another town stays: a source names that one on purpose; so does a title that names Tarnów ("Tarnów - koncert
     zespołu …", a ticket shop's)."""
     if ev.location_name or ev.address or ev.venue or norm_town(ev.town) not in (None, "tarnow"):
@@ -445,8 +446,10 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         if (dist is None or dist > settings.radius_km) and e.priority < OWN_PRIORITY:  # own events stay (warned above)
             gone.add(id(e))
             dropped["no_location" if dist is None else "too_far"] += 1
-    for e in merged:
-        if id(e) not in gone and placeless_in_tarnow(e) and e.priority < OWN_PRIORITY:
+    elsewhere = {c.id for c in configs if c.options.get("placeless_elsewhere")}
+    for e in merged:  # every source of it a nationwide list's: a local one vouches for the town
+        if id(e) not in gone and e.priority < OWN_PRIORITY and placeless_in_tarnow(e) \
+                and all(r.source_id in elsewhere for r in e.all_sources()):
             gone.add(id(e))
             dropped["no_location"] += 1
     merged = [e for e in merged if id(e) not in gone]
