@@ -127,7 +127,7 @@ def same_event(a: Event, b: Event) -> bool:
     # two titles say ("Oczami i sercem - wernisaż…" / "Wernisaż: Oczami i sercem. Dwa spojrzenia…").
     if fb_events(a) & fb_events(b):
         return True
-    if same_slot(a, b) or same_venue_day(a, b):
+    if same_slot(a, b) or same_venue_day(a, b) or same_fair(a, b):
         return True
     # One source lists an event twice only as copies (mok-brzesko's event page and its news post): the same
     # title at the same time. Otherwise two of its entries are two events: biblioteka's "Spotkanie Klubu"
@@ -256,6 +256,30 @@ def same_slot(a: Event, b: Event) -> bool:
     # Sources disagree on the start (doors at 19:00, the bands at 19:30): within the hour, two shared
     # distinctive words ("SICK SAINTS + HYPNOSAUR" / "SICK SAINTS Hypnosaur TENETband") make it one event.
     return len(shared) >= 2
+
+
+# A town's fair runs for hours and two sources give it different starts and spots: the culture centre's "Jarmark
+# Bożonarodzeniowy w Żabnie" at 9:00 at its building, a Facebook group's "III Żabnieński Jarmark Bożonarodzeniowy"
+# 10:30-17:30 on the Rynek, 150 m away (18.12.2026). A town holds no two such fairs one morning a few streets apart.
+FAIR = re.compile(r"\b(jarmark|kiermasz|festyn|piknik|dozynk|miasteczk)", re.I)
+FAIR_KM = 1.0
+FAIR_HOURS = 3
+
+
+def same_fair(a: Event, b: Event) -> bool:
+    if a.all_day or b.all_day or not (a.in_main and b.in_main):
+        return False
+    if not (FAIR.search(unidecode(a.title)) and FAIR.search(unidecode(b.title))):
+        return False
+    if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
+        return False  # one source's two fairs are two
+    ta, tb = norm_town(a.town), norm_town(b.town)
+    if not ta or ta != tb or None in (a.lat, a.lon, b.lat, b.lon) \
+            or haversine_km(a.lat, a.lon, b.lat, b.lon) > FAIR_KM:
+        return False
+    if abs((a.start - b.start).total_seconds()) > FAIR_HOURS * 3600:
+        return False
+    return titles_match(a.title, b.title)
 
 
 def same_venue_day(a: Event, b: Event) -> bool:

@@ -30,6 +30,7 @@ import httpx
 
 from . import http
 from .dedup import link_key
+from .mdtext import CONTACT
 from .geo import FAR_CITIES, canonical_town, known_place, norm_town, place_named, town_in_text, town_named
 from .models import Event
 from .pictures import embedded_ref, is_svg, logo_like, named_after, same_picture
@@ -431,7 +432,8 @@ _AUTO_NOISE = re.compile(r"cookie|consent|gdpr|\brodo|newsletter|share|social|co
                          r"|(?<!elementor-)widget|related"
                          r"|(?:^|(?<=[\s_-]))(?:footer|header)(?=$|[\s_-])|\bnav|banner|popup|modal|advert|reklam|polecan|zobacz-tez"
                          r"|(?:^|\s)tags?(?:$|\s)|login|stopka"
-                         r"|polityk|aghai|accessib|dostepnosc|\bselect", re.I)
+                         r"|polityk|aghai|accessib|dostepnosc|\bselect"
+                         r"|unsupported|outdated|browser", re.I)  # "Sorry, this website uses features that your browser…"
 AUTO_MIN = 80  # a shorter block is no description
 # An article's own furniture: "Data publikacji: 28.09.2026 r.", "opublikowano: 10.12.2026", "oprac. WTZ w Kupieninie".
 _AUTO_SKIP = re.compile(r"^(data publikacji|opublikowano|data dodania|dodano|autor|oprac\.|fot\.|źródło:)", re.I)
@@ -452,6 +454,20 @@ def _remove(nodes: list) -> None:
         n.decompose()
 
 
+SENTENCE_WORDS = 8  # "auto" text has one line of this many words at least, a sentence (an account number is none)
+_WORD = re.compile(r"[^\W\d_]{2,}")
+DIRECTORY_WORDS = 5  # fewer words than this per phone number or e-mail: a list of contacts, not a description
+
+
+def _directory(text: str) -> bool:
+    """A site's list of contacts ("Centrala: 14 645 66 79 / Sekretariat: … wew. 21 / Dyrektor: … wew. 25"): it was
+    the only text block on a cultural centre's event page with no description and became the event's (18.12.2026)."""
+    n = len(CONTACT.findall(text))
+    rest = CONTACT.sub(" ", text)
+    sentence = any(len(_WORD.findall(part)) >= SENTENCE_WORDS for part in re.split(r"[.:;!?\n]", rest))
+    return n >= 3 and not sentence and len(_WORD.findall(rest)) < DIRECTORY_WORDS * n
+
+
 def auto_block(html: str):
     tree = HTMLParser(html)
     # A <header> holding the <article> is the post's own top, not the site's (a mall's news page, 17.12.2026).
@@ -463,7 +479,7 @@ def auto_block(html: str):
     for p in tree.css("p, li, div, td"):  # a programme is often a list
         # A <div> counts for its own text only (lines split by <br>), not its children's.
         text = " ".join((p.text(deep=p.tag != "div") or "").split())
-        if len(text) < (60 if p.tag == "div" else 40):
+        if len(text) < (60 if p.tag == "div" else 40) or _directory(text):
             continue
         parent = p.parent
         while parent is not None and parent.tag in ("ul", "ol", "li", "tr", "tbody", "table", "span", "strong", "b", "em"):
@@ -542,6 +558,10 @@ def full_text(html: str, spec, base: str | None = None) -> str | None:
         if skip:
             text = "\n\n".join(p for p in text.split("\n\n") if not skip.search(words(p.strip())))
     text = _FOOTER.sub("", text).strip()
+    if spec["selector"] == "auto" and not any(len(_WORD.findall(line)) >= SENTENCE_WORDS for line in text.split("\n")):
+        # Only short lines: the site's address, account number or contacts, not a description (a cultural centre's
+        # event page with none gave its footer's phone list, then its address and NIP, 18.12.2026)
+        return None
     return text[:FULL_TEXT_MAX] or None
 
 
@@ -897,6 +917,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
         for ref in ev.all_sources():
             entry = cache.get(ref.url or "")
             text = _FOOTER.sub("", entry.get("d") or "").strip() if entry and ref.url in desc_spec else None
+            if text and _directory(text):  # read before contact lists were left out (18.12.2026)
+                text = None
             # A page found by "auto" that events of other names link to is a list or a programme, not this event's
             # text (one series' days, "Brzask" on the 16th and the 17th, share their page).
             # Not a page the source named as the event's own on another site: a fair's two runs under two names link

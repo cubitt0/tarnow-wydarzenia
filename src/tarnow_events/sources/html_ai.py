@@ -7,7 +7,7 @@ import time
 from .. import http
 from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, gemini
 from ..htmltext import chunks, html_to_text
-from ..pictures import listing_images, listing_picture
+from ..pictures import listing_images, listing_picture, section_images, section_pictures
 from .base import Source, absolutize
 from .jsonld import JsonLdSource, extract_jsonld_events
 
@@ -107,6 +107,8 @@ class HtmlAiSource(Source):
 
             # The AI reads text only; the cards' posters are matched to its events by their alt text.
             posters = listing_images(html, page, opts.get("selector"))
+            # Else the picture over its section of the page (a banner over each kind of course)
+            under = section_pictures([item.get("title") for item in items], section_images(html, page, opts.get("selector")))
             for item in items:
                 ev = self.make_event(
                     title=item.get("title"),
@@ -121,7 +123,7 @@ class HtmlAiSource(Source):
                     categories=[item.get("category")] if item.get("category") else None,
                 )
                 if ev:
-                    ev.listing_image = listing_picture(item.get("title"), posters)
+                    ev.listing_image = listing_picture(item.get("title"), posters) or under.get(item.get("title"))
                     yield ev
 
     def _price_text(self) -> str:

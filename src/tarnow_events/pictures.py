@@ -209,6 +209,49 @@ def listing_picture(title: str | None, posters: dict[tuple[str, ...], str]) -> s
     return urls.pop() if len(urls) == 1 else None
 
 
+def section_images(page_html: str, base: str, selector: str | None = None) -> list[tuple[tuple[str, ...], str]]:
+    """The pictures that head a listing's sections, each with the words of the text under it up to the next
+    picture: a school's page of courses shows a banner over each kind ("bannnerseminarium.png" over "SEMINARIUM
+    … 1. Wybrane zagadnienia z prawa medycznego 18.12.2026", 18.12.2026), its alt text only the file's name.
+    A picture shown more than once on the page (the menu's icons) heads nothing; the same file in another folder
+    (the banner again in the page's slider) is another picture."""
+    tree = HTMLParser(page_html)
+    roots = (tree.css(selector) if selector else []) or [tree.root]
+    out: list[tuple[tuple[str, ...], str]] = []
+    for root in roots:
+        body = root.html or ""
+        tags = list(IMG_TAG.finditer(body))
+        urls = [_img_url({k.lower(): v1 or v2 or v3 for k, v1, v2, v3 in _ATTR.findall(m.group(0))}, base)
+                for m in tags]
+        for i, (m, url) in enumerate(zip(tags, urls)):
+            if not url or logo_like(url) or urls.count(url) > 1:
+                continue
+            end = tags[i + 1].start() if i + 1 < len(tags) else len(body)
+            text = html.unescape(re.sub(r"<[^>]+>", " ", body[m.end():end]))
+            if words := _words(text):
+                out.append((words, url))
+    return out
+
+
+def section_pictures(titles: list[str | None], sections: list[tuple[tuple[str, ...], str]]) -> dict[str, str]:
+    """{title: the picture over the section whose text names it}; named in several, the one naming it nearest its top
+    ("Pierwsza pomoc BLS + AED" heads its own section and is listed inside the advanced course's). Only when the events
+    fall under two pictures or more: one picture over all of them is the page's banner, not theirs."""
+    found: dict[str, str] = {}
+    for title in titles:
+        words = _words(title or "")
+        if len(words) < 2:
+            continue
+        at = [(i, url) for key, url in sections
+              for i in [next((i for i in range(len(key) - len(words) + 1) if key[i:i + len(words)] == words), -1)]
+              if i >= 0]
+        first = min((i for i, _ in at), default=-1)
+        urls = {url for i, url in at if i == first}
+        if len(urls) == 1:
+            found[title] = urls.pop()
+    return found if len(set(found.values())) >= 2 else {}
+
+
 _IMG_EXT = re.compile(r"\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)", re.I)
 
 

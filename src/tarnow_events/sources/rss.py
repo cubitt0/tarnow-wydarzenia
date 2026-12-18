@@ -24,7 +24,7 @@ from rapidfuzz import fuzz
 from unidecode import unidecode
 
 from ..dedup import norm_title
-from .base import Source, absolutize, clean_text, is_machine_url
+from .base import Source, absolutize, clean_text, is_machine_url, to_datetime
 
 log = logging.getLogger(__name__)
 
@@ -218,10 +218,11 @@ class RssSource(Source):
         index_path.write_text(json.dumps(index))
         items += self._gone_from_feed(ai, links_of, in_feed, index)
 
+        folded = self._parts_of_whole(items, articles)
         seen: set[tuple] = set()
         for item in items:
             ident = (item.get("title"), item.get("start"))
-            if ident in seen:
+            if ident in seen or id(item) in folded:
                 continue
             seen.add(ident)
             url = self._article_url(item, articles)
@@ -248,6 +249,42 @@ class RssSource(Source):
             if ev:
                 yield ev
 
+
+    def _parts_of_whole(self, items: list[dict], articles: list[tuple[str, str, str, float]]) -> set[int]:
+        """ids of the items that are parts of their article's whole event: the AI gives the day under the article's
+        own headline ("Pilzno: kiermasz, wspólna wigilia i rejestracja dawców szpiku", 8 to 13) and also its
+        parts in those hours ("Kiermasz świąteczny w Pilźnie", "Gminne spotkanie wigilijne w Pilźnie", 10 to 13):
+        three events on the calendar for one morning on one square (18.12.2026). The whole stays, it says it all;
+        parts on other days, or outside its hours, are events of their own."""
+        headline = {link: norm_title(t) for t, link, _, _ in articles if t}
+        by_article: dict[str, list[dict]] = defaultdict(list)
+        for item in items:
+            by_article[self._article_url(item, articles) or ""].append(item)
+        out: set[int] = set()
+        for link, group in by_article.items():
+            head = headline.get(link)
+            if not head or len(group) < 3:
+                continue
+
+            def span(item):
+                start, _ = to_datetime(item.get("start"))
+                end = to_datetime(item.get("end"))[0] if item.get("end") else None
+                return start, end or start
+
+            for whole in group:
+                if fuzz.token_set_ratio(norm_title(whole.get("title") or ""), head) < 90:
+                    continue
+                w0, w1 = span(whole)
+                if w0 is None:
+                    continue
+                # Its day, from its start; to its end, when it has one (else the whole day)
+                parts = [it for it in group if it is not whole and (sp := span(it))[0] is not None
+                         and sp[0].date() == w0.date() and w0 <= sp[0] and (not whole.get("end") or sp[1] <= w1)]
+                if len(parts) >= 2:
+                    log.info("%s: %s: its %d parts are folded into it", self.cfg.id, whole.get("title"), len(parts))
+                    out |= {id(it) for it in parts}
+                    break
+        return out
 
     def _gone_from_feed(self, ai, links_of: dict[str, set[str]], in_feed: set[str], index: dict[str, str]) -> list[dict]:
         """The events of articles no longer in the feed, as they were answered, for ARTICLE_DAYS after the feed last
