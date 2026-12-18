@@ -263,23 +263,40 @@ def same_slot(a: Event, b: Event) -> bool:
 # 10:30-17:30 on the Rynek, 150 m away (18.12.2026). A town holds no two such fairs one morning a few streets apart.
 FAIR = re.compile(r"\b(jarmark|kiermasz|festyn|piknik|dozynk|miasteczk)", re.I)
 FAIR_KM = 1.0
+FAIR_SPOT_KM = 0.2  # one square: the same kind of fair there is the same fair, whatever its two titles
 FAIR_HOURS = 3
 
 
 def same_fair(a: Event, b: Event) -> bool:
-    if a.all_day or b.all_day or not (a.in_main and b.in_main):
+    """Also a fair given only for its day and town, its title another's ("Kiermasz świąteczny w Pilźnie", all day, no
+    place) and one article's whole morning on the square ("Pilzno: kiermasz, wspólna wigilia…", 8-13), 18.12.2026:
+    the same kind of fair is enough then, or on one spot (FAIR_SPOT_KM)."""
+    if not (a.in_main and b.in_main):
         return False
-    if not (FAIR.search(unidecode(a.title)) and FAIR.search(unidecode(b.title))):
+    fa, fb = FAIR.search(unidecode(a.title)), FAIR.search(unidecode(b.title))
+    if not (fa and fb):
         return False
     if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
         return False  # one source's two fairs are two
     ta, tb = norm_town(a.town), norm_town(b.town)
-    if not ta or ta != tb or None in (a.lat, a.lon, b.lat, b.lon) \
-            or haversine_km(a.lat, a.lon, b.lat, b.lon) > FAIR_KM:
+    if not ta or ta != tb:
         return False
-    if abs((a.start - b.start).total_seconds()) > FAIR_HOURS * 3600:
+    aa, ab = addresses(norm_place(a.address)), addresses(norm_place(b.address))
+    if aa and ab and not aa & ab:
+        return False  # two written addresses are two places, wherever the geocoder put them
+    placeless = not (a.location_name or a.address) or not (b.location_name or b.address)
+    pinned = None not in (a.lat, a.lon, b.lat, b.lon)
+    km = haversine_km(a.lat, a.lon, b.lat, b.lon) if pinned else None
+    # A pin at the town's centre is no spot: the geocoder found no address (two kiermasze in Tarnów, 1.12.2026)
+    spot = km is not None and km <= FAIR_SPOT_KM and not _at_town_centre(a.lat, a.lon) \
+        and not _at_town_centre(b.lat, b.lon)
+    if not placeless and (km is None or km > FAIR_KM):
         return False
-    return titles_match(a.title, b.title)
+    if not a.all_day and not b.all_day and abs((a.start - b.start).total_seconds()) > FAIR_HOURS * 3600:
+        return False
+    if titles_match(a.title, b.title):
+        return True
+    return fa[1].lower() == fb[1].lower() and (placeless or spot)
 
 
 def same_venue_day(a: Event, b: Event) -> bool:

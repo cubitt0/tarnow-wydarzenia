@@ -26,3 +26,16 @@ def test_two_fairs_stay_two():
     later = ev("Kiermasz świąteczny", "c", 16, 0, "Rynek", 50.0124, 20.9884, town="Tarnów")  # 6 hours on
     other = ev("Jarmark staroci", "d", 10, 30, "Rynek", 50.0125, 20.9885, town="Tarnów")
     assert len(deduplicate([rynek, school, later, other], {})) == 4
+
+
+def test_a_placeless_all_day_fair_is_the_article_s_morning_on_the_square():
+    day = Event(title="Kiermasz świąteczny w Pilźnie", start=datetime(2026, 12, 19, tzinfo=TZ), all_day=True,
+                town="Pilzno", lat=49.98, lon=21.29, source=SourceRef("p1", "p1", "https://p1.example/k"))
+    whole = Event(title="Pilzno: kiermasz, wspólna wigilia i rejestracja dawców szpiku",
+                  start=datetime(2026, 12, 19, 8, tzinfo=TZ), end=datetime(2026, 12, 19, 13, tzinfo=TZ), town="Pilzno",
+                  location_name="Rynek", address="Rynek w Pilźnie", lat=49.9782628, lon=21.2911516,
+                  source=SourceRef("p2", "p2", "https://p2.example/k"))
+    assert len(deduplicate([day, whole], {})) == 1
+    jumble = ev("Jarmark staroci", "j", 9, 0, "", 49.98, 21.29, town="Pilzno")  # another kind of fair stays apart
+    jumble.location_name = None
+    assert len(deduplicate([jumble, whole], {})) == 2
