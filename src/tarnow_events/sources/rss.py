@@ -18,7 +18,7 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, gemini
 from ..htmltext import html_to_text
 from ..models import TZ
-from ..pictures import feed_picture, logo_like
+from ..pictures import content_images, feed_picture, logo_like
 from ..categorize import is_junk
 from rapidfuzz import fuzz
 from unidecode import unidecode
@@ -368,7 +368,9 @@ def text_matches(pattern: re.Pattern, text: str) -> bool:
 
 def _html_links_feed(pages: list[tuple[str, str]], follow: str):
     """News pages with no feed (format: html_links; `url` and its `pages`, as (address, html)) → feed entries:
-    each link matching `follow`, with its headline. The text is read from the article itself (fetch_full)."""
+    each link matching `follow`, with its headline and the card's picture (as media_content, so feed_picture takes
+    it): diecezjatarnow's cards show the course's photo while its own page answers 404 (18.12.2026). The text is read
+    from the article itself (fetch_full); a page with a bigger picture replaces a thumbnail (images.py: TINY)."""
     from types import SimpleNamespace
 
     pattern = re.compile(follow)
@@ -379,8 +381,12 @@ def _html_links_feed(pages: list[tuple[str, str]], follow: str):
             if not href or not pattern.search(href):
                 continue
             title = " ".join(a.text().split())
+            pics = content_images(a.html, base)
             if href not in entries or (title and not entries[href]["title"]):  # a picture link has no headline
-                entries[href] = {"title": title, "link": href, "summary": ""}
+                entries[href] = {"title": title, "link": href, "summary": "",
+                                 "media_content": entries.get(href, {}).get("media_content", [])}
+            if pics and not entries[href]["media_content"]:
+                entries[href]["media_content"] = [{"url": pics[0], "medium": "image"}]
     return SimpleNamespace(entries=list(entries.values()))
 
 

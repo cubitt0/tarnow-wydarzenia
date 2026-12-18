@@ -1232,6 +1232,26 @@ def test_html_links_feed_takes_article_links():
         ("Recital organowy", "https://www.tarnow.pl/Dla-mieszkancow/Aktualnosci/Kultura/Recital")]
 
 
+def test_html_links_feed_keeps_the_cards_picture():
+    """A list whose cards show the event's photo (lazy-loaded) while the event's own page answers 404: the card's
+    picture is the item's, also when the picture is a link of its own before the headline's."""
+    from tarnow_events.pictures import feed_picture
+    from tarnow_events.sources.rss import _html_links_feed
+
+    page = """<a href="https://k.diecezja.pl/kursy/katechizacja/107" class="single-event">
+        <span><strong>29.12</strong><small>WTOREK 08:00</small></span>
+        <h3>Katechizacja przedmałżeńska z dniem skupienia</h3>
+        <span class="single-event__cover"><img data-lazy-src="/images/15332/25d69d11.webp" alt="x" /></span></a>
+      <a href="https://k.diecezja.pl/kursy/kurs/108"><img src="/images/1/a.jpg"></a>
+      <a href="https://k.diecezja.pl/kursy/kurs/108">Kurs przedmałżeński</a>
+      <a href="https://k.diecezja.pl/kursy/bez/109">Bez zdjęcia</a>"""
+    feed = _html_links_feed([("https://diecezja.pl/wydarzenia", page)], r"diecezja\.pl/kursy/[^/]+/\d+$")
+    pics = [feed_picture(e, e["link"]) for e in feed.entries]
+    # Relative to the list page, where the cards are: the pictures live on the main site.
+    assert pics == ["https://diecezja.pl/images/15332/25d69d11.webp", "https://diecezja.pl/images/1/a.jpg", None]
+    assert feed.entries[1]["title"] == "Kurs przedmałżeński"
+
+
 def test_page_image_passes_over_logo_for_the_posts_picture():
     from tarnow_events.images import page_image
 
