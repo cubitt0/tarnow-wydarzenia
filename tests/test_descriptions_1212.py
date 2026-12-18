@@ -269,3 +269,32 @@ def test_another_sites_page_two_runs_of_one_fair_link(tmp_path, monkeypatch):
                          homes={"city": "https://www.kalendarz.pl"})
     assert second.description == text.strip() and first.description == "Szczegóły wkrótce."
     assert all(f.description == "Szczegóły wkrótce." for f in fronts)
+
+
+def test_a_series_programme_page_goes_to_the_ai_not_on_the_page(tmp_path, monkeypatch):
+    """A mall's "Mikołajkowa Fabryka Elfów": one page for four days, each listed under its own name. Each day's AI
+    description is written from the programme too; the page never shows the whole programme as one day's text."""
+    import json as _json
+
+    page = "https://galeria.example/aktualnosci/mikolajkowa-fabryka-elfow/"
+    text = ("Elfy zakasały rękawy, warsztat pachnie piernikiem! 5 grudnia dekorujemy pierniczki, 19 grudnia tworzymy "
+            "własne mikołajkowe czapki. Fabryka działa w godz. 12:00-17:00, wstęp jest darmowy.")
+    (tmp_path / "images.json").write_text(_json.dumps({page: {
+        "i": None, "t": 9e12, "k": [], "pv": 99, "pl": 99, "n": "Mikołajkowa Fabryka Elfów", "d": text,
+        "dv": images.TEXT_VERSION, "h": []}}))
+    monkeypatch.setattr(images.http, "gone", lambda url: False)
+
+    def day(title, d, own):
+        e = ev(title, "mall", page)
+        e.start = T + timedelta(days=d)
+        e.description, e.source_texts = own, [("mall", "Galeria", own)]
+        e.tickets, e.image, e.price = "https://x.pl/t", "https://x.pl/i.jpg", "Wstęp wolny"
+        return e
+    hats = day("Mikołajkowa Fabryka Elfów - własne mikołajkowe czapki", 0, "Warsztaty tworzenia czapek.")
+    cookies = day("Mikołajkowa Fabryka Elfów - dekorujemy pierniczki", 1, "Dekorowanie pierniczków.")
+    other = day("Stroiki - warsztaty dla przedszkoli", 2, "Stroiki świąteczne.")
+    images.enrich_images([hats, cookies, other], tmp_path, set(), full_text={"mall": "auto"})
+    assert hats.description == "Warsztaty tworzenia czapek." and other.description == "Stroiki świąteczne."
+    assert [n for _, n, _ in hats.source_texts] == ["Galeria", hats.source.source_name + ", cały program"]
+    assert len(cookies.source_texts) == 2 and len(other.source_texts) == 1
+    assert images.named_by(hats, "Mikołajkowa Fabryka Elfów") and not images.named_by(other, '"Brzask" - warsztaty')

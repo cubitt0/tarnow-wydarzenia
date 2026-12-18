@@ -399,7 +399,8 @@ MAX_TEXT_FETCHES = 200    # pages read for their text in one build, besides max_
 # read again (a proxied site's only from the proxy's copy at hand). 2: links kept as [words](address). 3: a
 # portal's related-article box and source line left out. 4: "auto" for every AI-read source and another site's page
 # a source links, "headerOne__text" no longer taken for a header (17.12.2026). 5: emoji pictures kept as emoji.
-TEXT_VERSION = 5
+# 6: Elementor's "elementor-widget" blocks and "sidebar-none" pages read (18.12.2026).
+TEXT_VERSION = 6
 # allevents.in's appended links: "Also check out other …", "You may also like the following events from …:"
 _FOOTER = re.compile(r"\s*((Also )?check out other |You may also like the following\b).*$", re.I | re.S)
 _CUT_MARK = re.compile(r"(\.\.\.|…|\[(…|\.\.\.)\])\s*$")
@@ -424,7 +425,10 @@ def _cf_email(hexed: str) -> str:
 _AUTO_DROP = "script, style, noscript, svg, iframe, form, nav, header, footer, aside, template, button, select"
 # "header" and "footer" as a word of a class ("site-header", "header__inner"), not inside one: an article's text in
 # "headerOne__text" was dropped as the page's header (17.12.2026).
-_AUTO_NOISE = re.compile(r"cookie|consent|gdpr|\brodo|newsletter|share|social|comment|sidebar|breadcrumb|menu|widget|related"
+# Not Elementor's wrappers of every block ("elementor-widget-container") nor a page without a sidebar
+# ("sidebar-none sidebar-divider-off"): a mall's whole article went with them (18.12.2026).
+_AUTO_NOISE = re.compile(r"cookie|consent|gdpr|\brodo|newsletter|share|social|comment|sidebar(?!-none|-divider)|breadcrumb|menu"
+                         r"|(?<!elementor-)widget|related"
                          r"|(?:^|(?<=[\s_-]))(?:footer|header)(?=$|[\s_-])|\bnav|banner|popup|modal|advert|reklam|polecan|zobacz-tez"
                          r"|(?:^|\s)tags?(?:$|\s)|login|stopka"
                          r"|polityk|aghai|accessib|dostepnosc|\bselect", re.I)
@@ -557,6 +561,15 @@ def _stems(title: str) -> set[str]:
 
 def about(ev: Event, heading: str | None) -> bool:
     return bool(heading) and bool(_stems(ev.title) & _stems(heading))
+
+
+def named_by(ev: Event, heading: str | None) -> bool:
+    """The page's heading is the event's series: two of its words or more, and half of them at least, are in the
+    event's title ("Mikołajkowa Fabryka Elfów" in "Mikołajkowa Fabryka Elfów - własne mikołajkowe czapki"; a page
+    titled "Brzask - warsztaty" does not name "Stroiki - warsztaty dla przedszkoli")."""
+    words = _stems(heading or "")
+    common = words & _stems(ev.title)
+    return len(common) >= 2 and 2 * len(common) >= len(words)
 
 
 def drop_dead_links(ev: Event, dead: set[str], homes: dict[str, str]) -> bool:
@@ -883,6 +896,13 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             # linked: the source picked this page for the event (tribe.py course_pages: "Kurs kategoria D" →
             # "Kurs prawo jazdy kat. D"), whatever words its heading uses
             chosen = isinstance(desc_spec.get(ref.url), dict) and desc_spec[ref.url].get("linked")
+            if text and shared and named_by(ev, entry.get("n")) and len(text) > len((ev.description or "").strip()) + 40:
+                # A series' programme, each day under its own name ("Mikołajkowa Fabryka Elfów": pierniczki on the
+                # 5th, czapki on the 19th): never shown as the day's text, but the AI writes the day's description
+                # from it, with the day's own text (18.12.2026).
+                if all(t != text for _, _, t in ev.source_texts):
+                    ev.source_texts = ev.source_texts + [(ref.source_id, f"{ref.source_name}, cały program", text)]
+                continue
             if text and not shared and (chosen or about(ev, entry.get("n") or ev.title)) \
                     and len(text) > len((ev.description or "").strip()) + 40:
                 if ref.source_id in ai_only and ref.source_id != ev.all_sources()[0].source_id:

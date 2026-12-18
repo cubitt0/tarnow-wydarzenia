@@ -243,7 +243,9 @@ z kwotami i hasłem, terminy), podaj wyraźnie, nie zakopane w długich zdaniach
 Jeden tekst o kilku wydarzeniach (post z harmonogramem miesiąca, program dnia, kilka grup zajęć, kilka terminów):
 opisz tylko to wydarzenie, którego tytuł podano, i dodaj to, co tekst mówi o wszystkich naraz (o organizatorze
 i miejscu, zapisy, ceny, limit miejsc, co dalej). Tekst nazwany „…, o tym wydarzeniu” mówi, które to wydarzenie
-i co o nim wiadomo (także z plakatu); o innych wydarzeniach z tekstu nie pisz.
+i co o nim wiadomo (także z plakatu); tekst nazwany „…, cały program” to program całego cyklu, z którego bierzesz
+tylko ten dzień i to, co wspólne (wstęp, godziny, dla kogo, klimat). O innych wydarzeniach z tekstu nie pisz,
+najwyżej jednym zdaniem, że są częścią cyklu.
 
 To nie jest streszczenie. Opowiedz wydarzenie tak, jak opowiada je organizator, tylko czytelniej: zachowaj
 większość jego treści, jego obrazy i mocne zdania, i rozpisz ją na krótkie akapity. Najpierw 2 do 4 krótkich
@@ -357,7 +359,7 @@ DESC_VERSION = hashlib.sha256((DESC_PROMPT + json.dumps(DESC_SCHEMA, sort_keys=T
 # description from one of these stays (describe.py), instead of the source's own text. "ef87bc4c5f": Markdown but
 # matter-of-fact, which kept the facts and lost the hook, the backstory and the organiser's voice (2026-12-12).
 # "d9617ab602": plain text, before the Markdown (2026-12).
-DESC_VERSIONS_BEFORE = ("db878a8e8d", "a424bca909", "ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
+DESC_VERSIONS_BEFORE = ("adcddc8836", "db878a8e8d", "a424bca909", "ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
 # Short texts had a prompt of their own until 17.12.2026 (dry, no emoji, 1 to 3 sentences): its answers, keyed with
 # the event's place and source (describe._facts), stay the same way until the one prompt's answer comes.
 SHORT_VERSIONS_BEFORE = ("s3feda9a57",)
