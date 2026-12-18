@@ -7,7 +7,7 @@ import logging
 import re
 import time
 from urllib.parse import urlparse
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
 import feedparser
@@ -111,6 +111,8 @@ class RssSource(Source):
 
         batch_keys: list[str] = []  # batches whose cached answers cover already-seen items
         fresh: list[tuple[str, str]] = []  # (item key, text) not yet sent to the AI
+        links_of: dict[str, set[str]] = defaultdict(set)  # batch key -> the articles it read, in this feed
+        in_feed = {e.get("link") for e in feed.entries if e.get("link")}
         skipped = 0
         articles = self._remember_articles(feed, ai.cache_dir)
         # When each article came out: the feed's date, else when a build first saw it (articles kept longer).
@@ -156,8 +158,10 @@ class RssSource(Source):
             if item_key in index and ai.load(index[item_key]) is not None:
                 if index[item_key] not in batch_keys:
                     batch_keys.append(index[item_key])
+                links_of[index[item_key]].add(entry.get("link") or "")
             else:
                 fresh.append((item_key, block))
+                links_of["fresh:" + item_key].add(entry.get("link") or "")
 
         # Batch the new items (~15 articles per call).
         batches: list[list[tuple[str, str]]] = [[]]
@@ -192,10 +196,12 @@ class RssSource(Source):
             if ai.load(key) is not None:  # only index items whose batch really got an answer
                 for item_key, _ in batch:
                     index[item_key] = key
+                    links_of[key] |= links_of.pop("fresh:" + item_key, set())
             items += result
         if waiting:  # without this line a source short of budget looks like one with nothing on
             log.info("%s: no AI budget, %d new items wait for the next run", self.cfg.id, waiting)
         index_path.write_text(json.dumps(index))
+        items += self._gone_from_feed(ai, links_of, in_feed, index)
 
         seen: set[tuple] = set()
         for item in items:
@@ -227,6 +233,30 @@ class RssSource(Source):
             if ev:
                 yield ev
 
+
+    def _gone_from_feed(self, ai, links_of: dict[str, set[str]], in_feed: set[str], index: dict[str, str]) -> list[dict]:
+        """The events of articles no longer in the feed, as they were answered, for ARTICLE_DAYS after the feed last
+        listed them: a feed of its ten newest posts dropped a mall's "Fabryka Elfów" (four Saturdays) behind its
+        shops' sales before its last Saturday came (18.12.2026). A batch with an article still in the feed is not
+        taken again: that article's current answer stands for it."""
+        path = ai.cache_dir / f"rss-kept-{self.cfg.id}.json"
+        now = time.time()
+        used = {k for k in links_of if not k.startswith("fresh:")}
+        if path.exists():
+            kept: dict[str, dict] = json.loads(path.read_text())
+        else:  # the first build that keeps them: every answer the source has, of articles the feed no longer lists
+            kept = {k: {"t": now, "links": []} for k in set(index.values()) if k not in used}
+        for key in used:
+            kept[key] = {"t": now, "links": sorted(set(kept.get(key, {}).get("links", [])) | links_of[key])}
+        kept = {k: v for k, v in kept.items() if now - v["t"] < ARTICLE_DAYS * 86400}
+        path.write_text(json.dumps(kept))
+        out: list[dict] = []
+        for key, v in kept.items():
+            if key not in used and not (set(v["links"]) & in_feed):
+                out += ai.load(key) or []
+        if out:
+            log.info("%s: %d events from articles no longer in the feed", self.cfg.id, len(out))
+        return out
 
     def _remember_articles(self, feed, cache_dir) -> list[tuple[str, str, str, float]]:
         """Articles (headline, link, normalised text, first seen) kept for ARTICLE_DAYS: feeds hold

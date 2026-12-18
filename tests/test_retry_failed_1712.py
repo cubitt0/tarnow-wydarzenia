@@ -179,3 +179,50 @@ def test_childrens_event_is_a_meeting_only_with_grown_ups():
                  "Zajęcia dla dzieci z opiekunami.", "Spotkanie dla dzieci i dorosłych.", "Maluchy z mamą lub tatą."):
         assert refine(["dzieci", "spotkania"], e("Warsztaty świąteczne", desc)) == ["dzieci", "spotkania"], desc
     assert refine(["spotkania"], e("Wykład", "O historii miasta.")) == ["spotkania"]  # no children: untouched
+
+
+def test_rss_events_stay_after_their_article_leaves_the_feed(tmp_path, monkeypatch):
+    """A feed of its newest posts dropped a mall's article about four Saturdays behind its shops' sales; the events
+    of the article, as answered, stay until they are over (18.12.2026)."""
+    import httpx
+    from tarnow_events import http as http_mod
+    from tarnow_events.config import Settings, SourceConfig
+    from tarnow_events.sources import rss as rss_mod
+
+    def feed(*items):
+        body = "".join(f"<item><title>{t}</title><link>https://mall.pl/{n}</link><pubDate>Thu, 17 Dec 2026 09:00:00 +0000"
+                       f"</pubDate><description>{d}</description></item>" for n, t, d in items)
+        return f'<?xml version="1.0"?><rss version="2.0"><channel><title>Mall</title>{body}</channel></rss>'
+
+    elves = ("elfy", "Fabryka Elfów", "19 grudnia 2026 tworzymy czapki, godz. 12:00-17:00, wstęp wolny.")
+    sale = ("ccc", "CCC: wyprzedaż", "Do 24 grudnia 2026 rabat -50% na torby.")
+    pages = {"now": feed(elves)}
+    monkeypatch.setattr(http_mod, "get", lambda url, **kw: httpx.Response(200, text=pages["now"]))
+
+    class AI:
+        cache_dir = tmp_path / "ai"
+        store: dict = {}
+        asked = 0
+
+        def budget_left(self):
+            return True
+
+        def load(self, key):
+            return self.store.get(key)
+
+        def extract_events(self, *, text, source, url, default_location, key=None):
+            AI.asked += 1
+            answer = [{"title": "Fabryka Elfów: czapki", "start": "2026-12-19T12:00", "url": "https://mall.pl/elfy"}] \
+                if "Fabryka" in text else []
+            self.store[key] = answer
+            return answer
+
+    AI.cache_dir.mkdir()
+    monkeypatch.setattr(rss_mod, "gemini", lambda settings: AI())
+    settings = Settings(root=tmp_path, out_dir=tmp_path, cache_dir=tmp_path, sources_file=tmp_path / "s",
+                        gemini_api_key="k", gemini_models=["m"], ai_max_calls=9, ai_daily_limit=9, radius_km=50,
+                        days_back=7, days_ahead=365, public_base_url="https://x.pl")
+    src = rss_mod.RssSource(SourceConfig("mall", "Mall", "rss", "https://mall.pl/feed", town="Tarnów"), settings)
+    assert [e.title for e in src.fetch()] == ["Fabryka Elfów: czapki"]
+    pages["now"] = feed(sale)  # the article is gone from the feed
+    assert [e.title for e in src.fetch()] == ["Fabryka Elfów: czapki"]
