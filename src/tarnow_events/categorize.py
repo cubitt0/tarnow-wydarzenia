@@ -227,6 +227,9 @@ CLUB = "imprezy"
 ADULTS = re.compile(r"(?:^|\W)(18\s?\+|(od|powyzej|ukonczon\w*) 18\.? ?(roku|lat|r\b)|pelnolet|studenck|studentow"
                     r"|dla doroslych)")
 KIDS_SAID = re.compile(r"(?:^|\W)(dla dzieci|dzieci|rodzin|malucha|maluchow|przedszkol)")
+# Grown-ups come along: a children's event is a meeting too only then (user, 18.12.2026: a library's "Ale zima" for a
+# kindergarten group was "dzieci" and "spotkania", the library's default).
+GROWNUPS = re.compile(r"(?:^|\W)(rodzic\w*|rodzin\w*|opiekun\w*|mam[aye]|mamami|tat[aye]|tatami|dorosl\w*)(?!\w)")
 
 
 def _head(text: str | None, n: int = 400) -> str:
@@ -253,9 +256,11 @@ def refine(cats: list[str], ev: Event) -> list[str]:
         return ["festiwale"]
     named = strong(ev.title)
     out = [c for c in cats if c in named or not any(c in OUTRANKS.get(n, ()) for n in named)]
-    if "dzieci" in out and not KIDS_SAID.search(title) \
-            and ADULTS.search(f"{title} {unidecode(_head(ev.description)).lower()}"):
+    head = f"{title} {unidecode(_head(ev.description)).lower()}"
+    if "dzieci" in out and not KIDS_SAID.search(title) and ADULTS.search(head):
         out = [c for c in out if c != "dzieci"]
+    if "dzieci" in out and "spotkania" in out and not GROWNUPS.search(head):
+        out = [c for c in out if c != "spotkania"]
     # "Koncert Wiedeński „Operetki Czar!”" at a theatre, the theatre's choir's carol concert: a concert, not a play.
     if "koncerty" in out and CONCERT_WORD.search(title) and not STAGE_WORD.search(title):
         out = [c for c in out if c != "teatr"]

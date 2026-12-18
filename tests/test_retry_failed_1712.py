@@ -165,3 +165,17 @@ def test_emoji_pictures_kept_as_emoji_in_page_text():
             '<li><img alt="Logo sklepu" src="/logo.png"> oliwa z oliwek i suszone pomidory</li></ul></article>')
     text = full_text(html, "article")
     assert "👌🏻" in text and "🧀 dojrzewający parmezan" in text and "Logo sklepu" not in text
+
+
+def test_childrens_event_is_a_meeting_only_with_grown_ups():
+    from tarnow_events.categorize import refine
+    def e(title, desc):
+        x = _ev("lib", title)
+        x.description = desc
+        return x
+    kids = e("Ale zima", "Co robić, gdy świat przykryje śnieg? – zajęcia dla dzieci z Przedszkola Publicznego nr 3.")
+    assert refine(["dzieci", "spotkania"], kids) == ["dzieci"]
+    for desc in ("Warsztaty dla dzieci od 5. roku życia oraz rodziców.", "Zapraszamy całe rodziny!",
+                 "Zajęcia dla dzieci z opiekunami.", "Spotkanie dla dzieci i dorosłych.", "Maluchy z mamą lub tatą."):
+        assert refine(["dzieci", "spotkania"], e("Warsztaty świąteczne", desc)) == ["dzieci", "spotkania"], desc
+    assert refine(["spotkania"], e("Wykład", "O historii miasta.")) == ["spotkania"]  # no children: untouched
