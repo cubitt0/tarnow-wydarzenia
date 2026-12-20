@@ -471,7 +471,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     no_ai = {c.id for c in configs if c.options.get("ai_description") is False}
     new = {e.uid for e in merged if e.uid not in published_before} if published_before else set()
     # Who each event is for, read from the sources' own texts before the AI rewrites them (cached).
-    aud_stats = tag_audiences(merged, ai)
+    aud_stats = tag_audiences(merged, ai, now)
     desc_stats = improve_descriptions(merged, ai, now, no_ai, new, always, secondhand)
     for e in merged:  # a category from the text that came after categorize(): the event's page, the AI's
         recategorize_unknown(e)

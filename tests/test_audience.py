@@ -1,13 +1,14 @@
 """Who an event is for (audience.py): the AI's answer kept, shown as one line naming the group."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from tarnow_events.audience import display, normalize, tag_audiences
 from tarnow_events.models import TZ, Event, SourceRef
 
 
-def ev(title, text, in_main=True):
-    e = Event(title=title, start=datetime(2026, 12, 18, 10, tzinfo=TZ), source=SourceRef("lib", "Biblioteka", "u"),
+def ev(title, text, in_main=True, start=None):
+    start = start or datetime.now(TZ) + timedelta(days=3)  # to come: events over are never asked about
+    e = Event(title=title, start=start, source=SourceRef("lib", "Biblioteka", "u"),
               description=text, in_main=in_main)
     e.source_texts = [("lib", "Biblioteka", text)]
     return e
@@ -78,6 +79,17 @@ def test_tagging_is_cached_and_waits_for_budget(tmp_path):
     stats = tag_audiences(again, ai2)
     assert stats["audiences_new"] == 5 and len(ai2.prompts) == 1  # only the five not answered before
     assert all(e.audience for e in again)
+
+
+def test_events_over_are_not_asked_about_and_the_soonest_go_first(tmp_path):
+    now = datetime.now(TZ)
+    over = ev("Wczorajsze zajęcia", "dla uczniów SP 12", start=now - timedelta(days=1))
+    later = ev("Zajęcia za miesiąc", "dla seniorów", start=now + timedelta(days=30))
+    soon = ev("Zajęcia jutro", "dla przedszkoli", start=now + timedelta(days=1))
+    ai = FakeAI(tmp_path)
+    stats = tag_audiences([over, later, soon], ai, now)
+    assert stats["audiences_new"] == 2 and stats["audiences_waiting"] == 0 and over.audience is None
+    assert ai.prompts[0].index("Zajęcia jutro") < ai.prompts[0].index("Zajęcia za miesiąc")
 
 
 def test_same_texts_one_answer(tmp_path):

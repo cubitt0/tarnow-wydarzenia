@@ -22,11 +22,12 @@ import hashlib
 import json
 import logging
 import re
+from datetime import datetime
 
 from unidecode import unidecode
 
 from .ai import Gemini
-from .models import Event
+from .models import TZ, Event
 
 log = logging.getLogger(__name__)
 
@@ -198,16 +199,19 @@ def _cache_path(ai: Gemini):
     return ai.cache_dir / "audience.json"
 
 
-def tag_audiences(events: list[Event], ai: Gemini) -> dict:
+def tag_audiences(events: list[Event], ai: Gemini, now: datetime | None = None) -> dict:
     """Event.audience for every event of the main calendar (cinema showtimes are left out), from the cache or the
-    AI. Returns the build's stats: audiences_new (asked now), audiences_waiting (for a later build), audiences."""
+    AI, soonest events first. An event under way or over gets its cached answer only, never a new request (as its
+    description: describe.py), so the day's allowance goes to events to come (20.12.2026).
+    Returns the build's stats: audiences_new (asked now), audiences_waiting (for a later build), audiences."""
+    now = now or datetime.now(TZ)
     path = _cache_path(ai)
     try:
         cache: dict[str, dict] = json.loads(path.read_text())
     except (OSError, ValueError):
         cache = {}
     todo: list[tuple[str, Event]] = []
-    for e in events:
+    for e in sorted(events, key=lambda e: e.start):
         if not e.in_main:
             continue
         k = _key(e)
@@ -216,7 +220,8 @@ def tag_audiences(events: list[Event], ai: Gemini) -> dict:
         else:
             # Read before a long text's end was sent too (TAIL_CHARS): that answer stands in until this one comes.
             e.audience = cache.get(_key_head_only(e)) or None
-            todo.append((k, e))
+            if (e.end or e.start) >= now:
+                todo.append((k, e))
     asked = 0
     keys = list(dict.fromkeys(k for k, _ in todo))  # a series' days with the same texts: one answer
     by_key: dict[str, list[Event]] = {}

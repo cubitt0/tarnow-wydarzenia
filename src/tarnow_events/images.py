@@ -188,9 +188,10 @@ def article_pictures(html: str, url: str) -> list[str]:
     Not those in a slider or gallery, linked to another page, thumbnails, logos or a funding notice's banner."""
     tree = HTMLParser(html)
     articles = tree.css("article")
-    if not articles:
+    # No <article>: the block of its text (the Kallyas theme's itemBody), pictures among its paragraphs.
+    article = max(articles, key=lambda n: len(" ".join((n.text() or "").split()))) if articles else auto_block(html)
+    if article is None:
         return []
-    article = max(articles, key=lambda n: len(" ".join((n.text() or "").split())))
     out: list[str] = []
     for node in article.css("img"):
         n, inside = node.parent, False
@@ -231,7 +232,7 @@ def matching_picture(ev: Event, pictures: list[list[str]]) -> str | None:
     return best if score >= min(2, len(want)) else None
 
 
-_NOT_OWN = re.compile(r"sidebar|widget-area|related|polecane|podobne|similar|cookie|breadcrumb|comment|komentarz", re.I)
+_NOT_OWN = re.compile(r"(?<!right_)(?<!left_)sidebar|widget-area|related|polecane|podobne|similar|cookie|breadcrumb|comment|komentarz", re.I)
 _MEDIA_LINK = re.compile(r"\.(?:jpe?g|png|webp|gif|avif|svg)(?:$|\?)", re.I)
 
 
@@ -272,7 +273,7 @@ def _img_src(a: dict) -> str | None:
 
 # Not the page's own content: menus, sidebars with other articles, cookie bars.
 TEXT_DROP = "script, style, noscript, svg, iframe, form, nav, footer, header, aside, template"
-TEXT_CHROME = re.compile(r"sidebar|widget|cookie|breadcrumb|related|polecane|social|menu|comment|komentarz", re.I)
+TEXT_CHROME = re.compile(r"(?<!right_)(?<!left_)sidebar|widget|cookie|breadcrumb|related|polecane|social|menu|comment|komentarz", re.I)
 
 
 def page_text(html: str) -> tuple[str, str]:
@@ -444,7 +445,7 @@ MAX_TEXT_FETCHES = 200    # pages read for their text in one build, besides max_
 # portal's related-article box and source line left out. 4: "auto" for every AI-read source and another site's page
 # a source links, "headerOne__text" no longer taken for a header (17.12.2026). 5: emoji pictures kept as emoji.
 # 6: Elementor's "elementor-widget" blocks and "sidebar-none" pages read (18.12.2026).
-# 7: no spinners or the post's date: debica.pl's articles began "15 grudnia 2026 / Loading..."
+# 7: no spinners or the post's date, Kallyas's "right_sidebar" column read: debica.pl's articles began "15 grudnia 2026 / Loading..."
 #    (a read-aloud button's spinner, 20.12.2026).
 TEXT_VERSION = 7
 # allevents.in's appended links: "Also check out other …", "You may also like the following events from …:"
@@ -473,7 +474,9 @@ _AUTO_DROP = "script, style, noscript, svg, iframe, form, nav, header, footer, a
 # "headerOne__text" was dropped as the page's header (17.12.2026).
 # Not Elementor's wrappers of every block ("elementor-widget-container") nor a page without a sidebar
 # ("sidebar-none sidebar-divider-off"): a mall's whole article went with them (18.12.2026).
-_AUTO_NOISE = re.compile(r"cookie|consent|gdpr|\brodo|newsletter|share|social|comment|sidebar(?!-none|-divider)|breadcrumb|menu"
+# Nor the Kallyas theme's content column "right_sidebar col-sm-8" (the layout: a sidebar to its right): the culture
+# centre of Żegocina's articles had no text (20.12.2026).
+_AUTO_NOISE = re.compile(r"cookie|consent|gdpr|\brodo|newsletter|share|social|comment|(?<!right_)(?<!left_)sidebar(?!-none|-divider)|breadcrumb|menu"
                          r"|(?<!elementor-)widget|related"
                          r"|(?:^|(?<=[\s_-]))(?:footer|header)(?=$|[\s_-])|\bnav|banner|popup|modal|advert|reklam|polecan|zobacz-tez"
                          r"|(?:^|\s)tags?(?:$|\s)|login|stopka"
@@ -954,11 +957,14 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 ev.tickets = choose_ticket(ev, entry["k"])
                 found += bool(ev.tickets)
             if linked[ref.url] == 1 and about(ev, entry.get("n")):
-                if entry.get("x") and not ev.images:
-                    # The article's own pictures besides its poster (a programme below the text); tidy_gallery()
-                    # leaves out the poster itself.
-                    ev.images = list(entry["x"])
-                    pictured += 1
+                # Each page's picture and its article's (a programme below the text), from every page about the event:
+                # the first page's alone left the gmina's programme out. The same poster twice: mirror.distinct.
+                own = entry.get("i") if entry.get("i") and not is_logo(ref.url, entry["i"]) \
+                    and not logo_like(entry["i"], declared=True, pages=[ref.url]) else None
+                added = [p for p in [own, *(entry.get("x") or [])]
+                         if p and not any(same_picture(p, q) for q in [ev.image, *ev.images])]
+                ev.images += added[:max(0, MAX_IMAGES - len(ev.images))]
+                pictured += bool(added)
                 if eligible(ev) and len(entry.get("h") or []) == 1:
                     timed += apply_time(ev, entry["h"][0])
                 elif not ev.all_day and not ev.end and len(entry.get("h") or []) == 1 \

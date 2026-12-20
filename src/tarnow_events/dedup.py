@@ -609,8 +609,10 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
         for c in other.categories:
             if c not in primary.categories and c != "inne":
                 primary.categories.append(c)
-        for img in [] if retold else other.images:
-            if not any(same_picture(img, i) for i in primary.images):
+        # Every source's pictures, its poster too (all of them matter: the gmina's article had the programme, the
+        # organiser's the poster, 20.12.2026); the same poster from two sites is dropped by our copies (mirror.distinct).
+        for img in [] if retold else [other.image, *other.images]:
+            if img and not any(same_picture(img, i) for i in [primary.image, *primary.images]):
                 primary.images.append(img)
     if len(primary.categories) > 1 and "inne" in primary.categories:
         primary.categories.remove("inne")

@@ -24,6 +24,8 @@ USER_AGENT = "tarnow-wydarzenia/0.1 (event aggregator; https://github.com/)"
 
 # Towns that show up most often. Saves geocoder calls and makes the radius check work even
 # for events that only say "Dębica". Values are town centres.
+# Checked against OpenStreetMap 20.12.2026: nine were kilometres off (Żegocina 6 km west put its culture centre 51 km
+# from Tarnów, past the radius: the organiser's own jarmark was dropped; Jodłówka-Wałki was 36 km off).
 KNOWN_TOWNS: dict[str, tuple[float, float]] = {
     "tarnow": (50.0121, 20.9858),
     "debica": (50.0515, 21.4114),
@@ -44,9 +46,9 @@ KNOWN_TOWNS: dict[str, tuple[float, float]] = {
     "szczucin": (50.3090, 21.0750),
     "mielec": (50.2870, 21.4230),
     "zalipie": (50.2330, 20.8640),
-    "skrzyszow": (50.0560, 21.0560),
-    "lisia gora": (50.1050, 21.0010),
-    "wierzchoslawice": (50.0460, 20.8410),
+    "skrzyszow": (49.9927, 21.0646),
+    "lisia gora": (50.0803, 21.0349),
+    "wierzchoslawice": (50.0275, 20.8593),
     "plesna": (49.9230, 20.9450),
     "gromnik": (49.8380, 20.9600),
     "nowy wisnicz": (49.9170, 20.4650),
@@ -55,18 +57,18 @@ KNOWN_TOWNS: dict[str, tuple[float, float]] = {
     "bobowa": (49.7090, 20.9480),
     "szczurowa": (50.1290, 20.6200),
     "brzostek": (49.8800, 21.4100),
-    "zabawa": (50.0630, 20.8940),
-    "jodlowka-walki": (49.9910, 21.6420),
+    "zabawa": (50.1208, 20.8229),
+    "jodlowka-walki": (50.0544, 21.1413),
     "nowy sacz": (49.6175, 20.7153),
     "jaslo": (49.7450, 21.4720),
-    "kasna dolna": (49.8130, 20.8570),
-    "luslawice": (49.8530, 20.7890),
+    "kasna dolna": (49.7819, 20.9441),
+    "luslawice": (49.8621, 20.8233),
     "olesno": (50.2010, 20.9230),
     "luzna": (49.7200, 21.0480),
-    "zegocina": (49.8150, 20.3380),
+    "zegocina": (49.8041, 20.4179),
     "zyrakow": (50.0880, 21.3730),
     "grybow": (49.6240, 20.9480),
-    "wola rzedzinska": (50.0330, 20.9150),
+    "wola rzedzinska": (50.0372, 21.0644),
     "nieciecza": (50.1560, 20.8490),
     "solec-zdroj": (50.3630, 20.8880),
     "dabrowa tarnowska": (50.1747, 20.9866),

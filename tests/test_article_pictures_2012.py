@@ -119,3 +119,16 @@ def test_pictures_named_by_their_size_are_told_apart_by_their_id():
     a = "https://samorzad.gov.pl/photo/format/00025cff-f1d3-4cad-8a02-7cdbbb1c144e/resolution/"
     b = "https://samorzad.gov.pl/photo/format/9f1e0a11-0000-4cad-8a02-7cdbbb1c0000/resolution/"
     assert same_picture(a + "1328x560", a + "1920x810") and not same_picture(a + "1920x810", b + "1920x810")
+
+
+def test_an_ai_read_end_at_the_start_s_hour_is_the_whole_last_day():
+    """The organiser's "19–20 grudnia, Start: godz. 14:00" came back as ending on the 20th at 14:00 (20.12.2026)."""
+    from types import SimpleNamespace
+    from tarnow_events.config import SourceConfig
+    from tarnow_events.sources.base import Source
+    def src(kind):
+        return Source(SourceConfig(id="c", name="CKSiT", type=kind, url="https://c.pl/"), SimpleNamespace())
+    e = src("rss").make_event(title="Jarmark", start="2026-12-19T14:00", end="2026-12-20T14:00")
+    assert e.end == datetime(2026, 12, 21, tzinfo=TZ)
+    assert src("rss").make_event(title="Rajd", start="2026-12-19T14:00", end="2026-12-20T18:00").end.hour == 18
+    assert src("tribe").make_event(title="Obóz", start="2026-12-19T14:00", end="2026-12-20T14:00").end.hour == 14

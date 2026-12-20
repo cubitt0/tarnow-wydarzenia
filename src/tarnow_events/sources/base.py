@@ -14,6 +14,8 @@ from ..config import Settings, SourceConfig
 from ..pictures import content_images
 from ..models import TZ, Event, SourceRef
 
+AI_READ = {"html_ai", "rss", "pdf_ai", "facebook_posts"}  # sources whose events the AI read from a text
+
 log = logging.getLogger(__name__)
 
 
@@ -98,6 +100,11 @@ class Source:
             # midnight after it, as the calendar reads a midnight end. Read as its first minute, the last day was lost
             # (a carousel to 20 December shown "do niedzieli, 00:00", 18.12.2026). Its first day only: no end.
             end_dt = end_dt + timedelta(days=1) if end_dt.date() > start_dt.date() else None
+        if end_dt is not None and not end_day and not start_all_day and self.cfg.type in AI_READ \
+                and end_dt.date() > start_dt.date() and end_dt.time() == start_dt.time():
+            # The AI gave the last day the first day's hour: "19–20 grudnia, Start: godz. 14:00" came back as ending
+            # on the 20th at 14:00, the hour the programme began (20.12.2026). The text names no end: the whole day.
+            end_dt = datetime.combine(end_dt.date() + timedelta(days=1), time(), tzinfo=end_dt.tzinfo)
         if end_dt is not None and end_dt < start_dt:
             end_dt = None
         loc = self.cfg.location or {}
