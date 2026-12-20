@@ -135,6 +135,9 @@ class ZprpSource(Source):
             when = m.get("data_fakt") or m.get("data_prop")
             if not when:
                 continue
+            # 00:00:00 is the federation's "day set, hour not yet": the day alone, not a midnight start.
+            if when.endswith(" 00:00:00"):
+                when = when[:10]
             ev = self.make_event(
                 title=f"{home} – {away} ({comp})",
                 start=when.replace(" ", "T"),

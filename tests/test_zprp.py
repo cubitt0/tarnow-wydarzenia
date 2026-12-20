@@ -34,3 +34,13 @@ def test_home_matches_with_the_clubs_hall(monkeypatch, tmp_path):
     assert [(e.title, e.start.strftime("%d.%m %H:%M"), e.location_name) for e in evs] == [
         ("EMES Handball Pałac Tarnów – Zagłębie Handball Team Sosnowiec (I Liga Mężczyzn Grupa D)", "19.12 16:00",
          "Arena Jaskółka Tarnów")]
+
+
+def test_a_match_without_its_hour_is_a_day_not_midnight(monkeypatch):
+    schedule = {"1": match("Handball Stal Mielec", "NETLAND MKS Kalisz", "LOTTO Superliga", "2027-02-13 00:00:00")}
+    monkeypatch.setattr(sport.http, "get",
+                        lambda url, params=None, **kw: SimpleNamespace(json=lambda: SEASONS if "sezony" in url else schedule))
+    cfg = SourceConfig(id="zprp", name="ZPRP", type="zprp", url="http://rozgrywki.zprp.pl/api/pokaz_terminarz.php",
+                       options={"home_teams": {"Stal Mielec": {"name": "Hala MOSiR Mielec", "town": "Mielec"}}})
+    [ev] = list(ZprpSource(cfg, Settings.from_env()).fetch())
+    assert ev.all_day and ev.start.strftime("%d.%m") == "13.02"
