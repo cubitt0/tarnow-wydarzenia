@@ -111,3 +111,16 @@ def test_a_line_of_hashtags_then_words_is_told_at_once():
         assert _TAGS_LINE.match(yes), yes
     for no in ("#1 #2", "### Program", "#tarnów i okolice", "##", "#_"):
         assert not _TAGS_LINE.match(no), no
+
+
+def test_an_all_day_event_is_on_until_the_midnight_after_its_last_day():
+    from tarnow_events.models import TZ
+    fair = Event(title="Jarmark", start=datetime(2026, 12, 19, tzinfo=TZ), end=datetime(2026, 12, 20, tzinfo=TZ),
+                 all_day=True, source=SourceRef("c", "C", "u"))
+    assert fair.over_at == datetime(2026, 12, 21, tzinfo=TZ)
+    one = Event(title="Kiermasz", start=datetime(2026, 12, 20, tzinfo=TZ), all_day=True, source=SourceRef("c", "C", "u"))
+    assert one.over_at == datetime(2026, 12, 21, tzinfo=TZ)
+    timed = Event(title="Koncert", start=datetime(2026, 12, 20, 18, tzinfo=TZ), source=SourceRef("c", "C", "u"))
+    assert timed.over_at == timed.start
+    fair.image, fair.images, fair.source_texts = "https://z.pl/a.jpg", ["https://z.pl/b.jpg"], []
+    assert wants(fair, datetime(2026, 12, 20, 21, tzinfo=TZ))  # its last evening: still read

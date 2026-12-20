@@ -861,7 +861,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                     and (not http._on_proxied_host(page) or http.proxy_has(page))
                 # No text yet, its event to come: a site may add it days after the page (NO_TEXT_EVERY).
                 empty = entry is not None and "d" in entry and not entry["d"] and now - entry["t"] > NO_TEXT_EVERY \
-                    and ev.start.timestamp() > now and (not http._on_proxied_host(page) or http.proxy_has(page))
+                    and ev.over_at.timestamp() > now and (not http._on_proxied_host(page) or http.proxy_has(page))
                 if (entry is None or now - entry["t"] > TTL or "d" not in entry or older or empty) \
                         and page not in todo and texts_read < MAX_TEXT_FETCHES:
                     todo.append(page)
@@ -884,7 +884,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
 
     # Pages read before their article's pictures were kept ("x"), their events to come: in the room left too.
     for ev in events:
-        if ev.images or (ev.end or ev.start).timestamp() <= now:
+        if ev.over_at.timestamp() <= now:
             continue
         for ref in ev.all_sources():
             entry = cache.get(ref.url)

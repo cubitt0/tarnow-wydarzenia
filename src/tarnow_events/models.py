@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Warsaw")
@@ -84,6 +84,16 @@ class Event:
     @property
     def day(self) -> date:
         return self.start.astimezone(TZ).date()
+
+    @property
+    def over_at(self) -> datetime:
+        """When it is over: an all-day event at the midnight after its last day (an all-day end is that day itself,
+        the 19-20 December fair ends "2026-12-20"), a timed one at its end, else at its start. Counted from its start,
+        a fair was over on its last day: its programme picture was never read (20.12.2026)."""
+        if self.all_day:
+            last = (self.end or self.start).astimezone(TZ).date()
+            return datetime.combine(last + timedelta(days=1), time(), tzinfo=TZ)
+        return self.end or self.start
 
     def all_sources(self) -> list[SourceRef]:
         return self.sources or [self.source]

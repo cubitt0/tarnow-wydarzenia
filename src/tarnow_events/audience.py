@@ -220,7 +220,7 @@ def tag_audiences(events: list[Event], ai: Gemini, now: datetime | None = None) 
         else:
             # Read before a long text's end was sent too (TAIL_CHARS): that answer stands in until this one comes.
             e.audience = cache.get(_key_head_only(e)) or None
-            if (e.end or e.start) >= now:
+            if e.over_at >= now:
                 todo.append((k, e))
     asked = 0
     keys = list(dict.fromkeys(k for k, _ in todo))  # a series' days with the same texts: one answer

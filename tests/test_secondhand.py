@@ -111,12 +111,16 @@ def test_on_its_own_day_the_cached_rewrite_stays_and_nothing_is_asked(tmp_path):
     ai = FakeAI(tmp_path)
     improve_descriptions([portal_only()], ai, T - timedelta(days=1), always=PORTAL, secondhand=PORTAL)
     today, ai2 = portal_only(), FakeAI(tmp_path)
-    improve_descriptions([today], ai2, T + timedelta(hours=10), always=PORTAL, secondhand=PORTAL)  # all-day: "past"
-    assert not ai2.calls and today.description.startswith("Trzeci turniej Pucharu")
-    # Not rewritten before its day: no request now, and not the raw text either.
+    improve_descriptions([today], ai2, T + timedelta(hours=10), always=PORTAL, secondhand=PORTAL)
+    assert not ai2.calls and today.description.startswith("Trzeci turniej Pucharu")  # cached: nothing asked
+    # Not rewritten before its day: an all-day event is on all day (Event.over_at), so it is asked on its day
+    # (20.12.2026; before, it counted as over from midnight), and not the day after, nor shown raw meanwhile.
     fresh, ai3 = portal_only(PAGE + " Wstęp wolny."), FakeAI(tmp_path)
     improve_descriptions([fresh], ai3, T + timedelta(hours=10), always=PORTAL, secondhand=PORTAL)
-    assert not ai3.calls and fresh.description is None
+    assert ai3.calls
+    later, ai4 = portal_only(PAGE + " Wstęp wolny, zapraszamy."), FakeAI(tmp_path)
+    improve_descriptions([later], ai4, T + timedelta(days=1, hours=10), always=PORTAL, secondhand=PORTAL)
+    assert not ai4.calls and later.description is None
 
 
 def test_priority_is_not_published():

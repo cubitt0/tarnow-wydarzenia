@@ -30,7 +30,7 @@ from .models import Event
 
 log = logging.getLogger(__name__)
 
-PER_RUN = 25  # events read in one build
+PER_RUN = 60  # events read in one build (the first build found 250 waiting, 20.12.2026)
 MAX_PICTURES = 4  # of one event, in one request
 TEXT_CHARS = 3000  # of the event's text sent along, so the answer leaves out what it already says
 KEEP_DAYS = 60  # answers not used for this long are dropped
@@ -42,7 +42,7 @@ REFERS = re.compile(r"poniżej|w załącz|na plakacie|na grafice|na obrazku|plak
 
 
 def wants(e: Event, now: datetime) -> bool:
-    if not e.in_main or e.cancelled or (e.end or e.start) < now or not e.image:
+    if not e.in_main or e.cancelled or e.over_at < now or not e.image:
         return False
     text = " ".join(t for _, _, t in e.source_texts) + " " + (e.description or "")
     return bool(e.images) or bool(REFERS.search(text))

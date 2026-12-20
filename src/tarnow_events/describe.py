@@ -15,7 +15,8 @@ event shows the source's lead, never the page's raw text.
 A secondhand source (option secondhand) is stricter: none of its text is shown as it is, not
 even its lead. An event with any of its text is always rewritten, and until it is, the event shows its other source's own text, or no description. From its
 text only bare contacts and links are put back, never its sentences, and never a link to its own site.
-Events already under way (an all-day one from midnight) get their cached answer too, but no new request.
+Events that are over (Event.over_at: an all-day one after the midnight after its last day) get their cached answer
+too, but no new request.
 
 Short texts and long ones have one prompt (ai.DESC_PROMPT, which also knows the event's place and who lists it): a
 short text (SHORT_CHARS: "Warsztaty szydełkowania zatytułowane Brzask", a tournament's "Wpisowe: 20 PLN / Start:
@@ -357,8 +358,9 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
     for e in sorted(events, key=lambda e: e.start):
         if not e.in_main or e.all_sources()[0].source_id in no_ai:
             continue
-        # Under way or over: its answer from the cache if there is one (an all-day event's own day), no new request.
-        past = (e.end or e.start) < now
+        # Over: its answer from the cache if there is one, no new request. An all-day event is on till the midnight
+        # after its last day (Event.over_at): a fair's description and programme matter most on its days (20.12.2026).
+        past = e.over_at < now
         main = e.all_sources()[0].source_id
         if main in secondhand and e.description and not any(s == main and t.strip() for s, _, t in e.source_texts):
             # No lead from the list (the AI's extraction left it out): the text it has now is the page's.
