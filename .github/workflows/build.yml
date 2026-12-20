@@ -130,8 +130,12 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # Max Gemini requests per day (Settings → Secrets and variables → Actions → Variables).
           TE_AI_DAILY_LIMIT: ${{ vars.TE_AI_DAILY_LIMIT || '100' }}
+          # Max Gemini requests for the sources in one build (the daily cap above spans all builds of the day).
+          TE_AI_MAX_CALLS: ${{ vars.TE_AI_MAX_CALLS || '100' }}
           # Separate cap for descriptions of events reported by several sources (src/tarnow_events/describe.py).
           TE_AI_DESC_DAILY_LIMIT: ${{ vars.TE_AI_DESC_DAILY_LIMIT || '75' }}
+          # Separate cap for who an event is for (src/tarnow_events/audience.py), ~25 events a request.
+          TE_AI_AUD_DAILY_LIMIT: ${{ vars.TE_AI_AUD_DAILY_LIMIT || '40' }}
           TE_PUBLIC_BASE_URL: ${{ steps.pages.outputs.base_url }}
           # Sources marked `proxy:` are fetched through the proxy: its copy (the zips above) first, the live
           # proxy (proxy/gcp/) only for a page it has no copy of.
