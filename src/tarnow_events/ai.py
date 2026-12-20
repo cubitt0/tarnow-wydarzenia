@@ -388,6 +388,31 @@ DESC_VERSION = hashlib.sha256((DESC_PROMPT + json.dumps(DESC_SCHEMA, sort_keys=T
 # matter-of-fact, which kept the facts and lost the hook, the backstory and the organiser's voice (2026-12-12).
 # "d9617ab602": plain text, before the Markdown (2026-12).
 DESC_VERSIONS_BEFORE = ("c17be928d6", "adcddc8836", "db878a8e8d", "a424bca909", "ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
+# An event's pictures read for what its text lacks (pictures_read.py): a programme under "program dostępny poniżej",
+# a timetable, the hours or prices printed on a poster (20.12.2026).
+PICTURES_SCHEMA = {
+    "type": "object",
+    "properties": {"info": {"type": "string"}},
+    "required": ["info"],
+}
+PICTURES_PROMPT = """Kalendarz wydarzeń Tarnowa i okolic. Załączone obrazy to plakaty, programy i grafiki wydarzenia
+opisanego niżej. Przepisz z obrazów to, czego jego tekst NIE podaje, a co przyda się odwiedzającemu:
+- program z godzinami, każdy punkt w osobnej linii: "- 14:30–15:15 Występ zespołu „Zagórzańskie Iskry”";
+- godziny rozpoczęcia i zakończenia, ceny i bilety, miejsce, zapisy, kontakt, inne dni tego wydarzenia;
+- wykonawców, prowadzących, atrakcje wypisane na plakacie.
+Pisz po polsku, rzeczowo, tylko to, co jest na obrazach; nic nie zgaduj i nie dopisuj. Nie powtarzaj tego, co tekst
+już mówi, ani tytułu i daty, ani haseł reklamowych ("Zapraszamy!"), logo i nazw sponsorów. Obraz o innym
+wydarzeniu albo o dniu spoza tego wydarzenia pomiń. Gdy wydarzenie trwa kilka dni, a program na obrazie dotyczy
+jednego z nich, zacznij go linią z tym dniem: "Program na niedzielę 20 grudnia:".
+Gdy obrazy nie dodają nic (sam tytuł, data, ozdobna grafika, zdjęcie): info to pusty tekst.
+
+Wydarzenie: {title}
+Kiedy: {when}
+Miejsce: {place}
+Tekst wydarzenia:
+{text}
+"""
+PICTURES_VERSION = hashlib.sha256((PICTURES_PROMPT + json.dumps(PICTURES_SCHEMA, sort_keys=True)).encode()).hexdigest()[:10]
 # Short texts had a prompt of their own until 17.12.2026 (dry, no emoji, 1 to 3 sentences): its answers, keyed with
 # the event's place and source (describe._facts), stay the same way until the one prompt's answer comes.
 SHORT_VERSIONS_BEFORE = ("s3feda9a57",)
@@ -578,6 +603,16 @@ class Gemini:
                 out[pid] = {"needs_image": bool(r.get("needs_image")) and not images,
                             "events": [e for e in r.get("events") or [] if e.get("public_event", True)]}
         return out
+
+    def read_pictures(self, *, title: str, when: str, place: str, text: str,
+                      images: list[tuple[str, bytes]]) -> str | None:
+        """What an event's pictures (mime type, bytes) say that its text does not (pictures_read.py), within the
+        sources' allowance on their models. "" when they add nothing; None when no answer came."""
+        import base64
+        prompt = PICTURES_PROMPT.format(title=title, when=when, place=place or "brak", text=text or "(brak)")
+        parts = [{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}} for mime, data in images]
+        result = self._generate(prompt, parts, schema=PICTURES_SCHEMA)
+        return None if result is None else (result.get("info") or "").strip()
 
     def describe(self, items: list[dict], writers_only: bool = False) -> dict[str, dict] | None:
         """items: {id, title, texts: [(source name, text)], facts: {label: value}}. Returns id -> {d: description, p: price, h: start time "HH:MM"} (both

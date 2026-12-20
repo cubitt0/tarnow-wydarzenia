@@ -15,6 +15,7 @@ from . import archive, fbpages, http, planer, promo, snapshot
 from .address_names import name_address
 from .ai import gemini
 from .audience import display as audience_display, tag_audiences
+from .pictures_read import read_pictures
 from .describe import improve_descriptions
 from .mdtext import unstyle
 from .categorize import COURSES, TRIPS, categorize, is_junk, recategorize_unknown
@@ -472,6 +473,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     new = {e.uid for e in merged if e.uid not in published_before} if published_before else set()
     # Who each event is for, read from the sources' own texts before the AI rewrites them (cached).
     aud_stats = tag_audiences(merged, ai, now)
+    # What a programme or a poster says that the text does not: one more text for the description (cached).
+    pic_stats = read_pictures(merged, ai, settings.cache_dir, now, settings.public_base_url)
     desc_stats = improve_descriptions(merged, ai, now, no_ai, new, always, secondhand)
     for e in merged:  # a category from the text that came after categorize(): the event's page, the AI's
         recategorize_unknown(e)
@@ -481,7 +484,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             e.description = note + ("\n\n" + e.description if e.description else "")
     partial = {
         "raw_events": len(events), "kept": len(kept), "published": len(merged), "at_drawn_venues": venue_events,
-        "dropped": dropped, **desc_stats, **aud_stats, "geocoder_lookups": geo.lookups, **img_stats,
+        "dropped": dropped, **desc_stats, **aud_stats, **pic_stats, "geocoder_lookups": geo.lookups, **img_stats,
     }
     if not only:  # render (below) writes the site again from these, without fetching
         snapshot.save_final(settings.cache_dir, merged, stats, partial)
