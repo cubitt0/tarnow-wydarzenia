@@ -317,7 +317,9 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
     from .pipeline import DESC_CHARS  # pipeline imports this module
 
     path, pending_path = ai.cache_dir / "descriptions.json", ai.cache_dir / "shorten_pending.json"
+    last_path = ai.cache_dir / "descriptions_last.json"
     cache: dict[str, dict] = _load(path)
+    last: dict[str, str] = _load(last_path)  # event uid -> the key of its last description
     pending: dict[str, float] = _load(pending_path)  # uid -> first seen
     stamp = time.time()
 
@@ -348,7 +350,9 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         event's own fields have none (a price only in prose: "Koszt udziału wynosi 65 zł od osoby", 17.12.2026).
         A fallback model's answer shorter than half the longest text is not shown: the text says more (an artist's
         biography cut to "Wernisaż wystawy rzeźby" in one line, 17.12.2026)."""
-        if not (provisional(entry) and len(entry["d"]) < WEAK_SHARE * max(len(t) for _, t in texts)):
+        # Measured against what the page can show (DESC_CHARS): a long article's half was more than any answer may be,
+        # and an event of several long texts kept a source's raw text (20.12.2026).
+        if not (provisional(entry) and len(entry["d"]) < WEAK_SHARE * min(DESC_CHARS, max(len(t) for _, t in texts))):
             e.description = back(entry["d"], e, texts)
         if not e.price and (p := _price(entry.get("p"))):
             e.price = p
@@ -396,13 +400,17 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         befores = [_key(e, texts, v, _facts(e)) for v in SHORT_VERSIONS_BEFORE] if short else \
             [_key(e, texts, v) for v in DESC_VERSIONS_BEFORE]
         old = next((k for k in befores if k in cache), None)
+        # Else the event's last description, written from its texts as they were before one of them changed: a
+        # fair reported by five sources went back to a source's raw text whenever any of them changed (20.12.2026).
+        old = old or (k if (k := last.get(e.uid)) in cache else None)
         if key in cache:
             use(cache[key], e, texts)
             cache[key]["t"] = stamp
+            last[e.uid] = key
             applied += 1
             if provisional(cache[key]) and not past:
                 redo.append((key, e, texts))
-        elif old:  # described with an earlier prompt: that text until the current prompt's answer comes
+        elif old:  # described with an earlier prompt or texts: that text until the current answer comes
             use(cache[old], e, texts)
             cache[old]["t"] = stamp
             if not past:
@@ -459,6 +467,7 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
                 # the answer as it came: with_contacts() is applied on use
                 cache[key] = {"d": text, "t": stamp, **{k: got[k] for k in ("p", "h", "m") if got.get(k)}}
                 use(cache[key], e, sent[key])
+                last[e.uid] = key
                 written.add(key)
     for key, e, _ in todo:  # not rewritten yet: the lead, not the page's raw text (an earlier prompt's answer stays)
         if key not in written and key not in earlier and id(e) in leads:
@@ -471,6 +480,7 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
                if key not in written and len(texts) == 1 and key not in shorts}
     cache = {k: v for k, v in cache.items() if stamp - v["t"] < KEEP_DAYS * 86400}
     path.write_text(json.dumps(cache, ensure_ascii=False))
+    last_path.write_text(json.dumps({u: k for u, k in last.items() if k in cache}))
     pending_path.write_text(json.dumps(pending))
     return {"descriptions_ai": applied + len(written), "descriptions_new": len(written),
             "descriptions_earlier": len(earlier - written),
