@@ -66,7 +66,9 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 120: a build with every AI allowance in use (sources 250 a build, descriptions 15 minutes) and many pages to read
+    # again ran past 60 and was cancelled before publishing (20.12.2026).
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -90,7 +92,9 @@ jobs:
       - run: pytest -q
 
       # AI answers and geocodes are cached by content hash: unchanged pages cost nothing.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restored here and saved right after the build step, whatever its outcome (below): a cancelled or failed
+      # build's AI answers, paid from the day's quota, were lost with it (20.12.2026).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: cache
           key: te-cache-${{ github.run_id }}
@@ -164,6 +168,13 @@ jobs:
               tarnow-events run --sources "$SOURCES" ${FORGET:+--forget "$FORGET"} ;;
             *) tarnow-events run ${FORGET:+--forget "$FORGET"} ;;
           esac
+
+      - name: Save the cache
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cache
+          key: te-cache-${{ github.run_id }}
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
