@@ -118,3 +118,47 @@ def test_an_answer_under_an_earlier_prompt_keyed_with_the_facts_is_found(tmp_pat
 
     describe.improve_descriptions([e], AI(), datetime(2026, 12, 21, tzinfo=TZ))
     assert e.description.startswith("Opis z wcześniejszego promptu")
+
+
+def test_a_page_that_cannot_be_read_keeps_its_own_picture(tmp_path, monkeypatch):
+    """21.12.2026: honorata.pl timed out and its five courses lost their photos (kept in "i2", the site's logo in "i")."""
+    import json as _json
+    import time as _time
+    from tarnow_events import images
+    from tarnow_events.models import Event, SourceRef
+    page = "https://honorata.pl/grupowe-kursy-tanca-tarnow.html"
+    (tmp_path / "images.json").write_text(_json.dumps({page: {"i": "https://honorata.pl/og-honorata.jpg",
+        "i2": "https://honorata.pl/kurs.jpg", "t": 0, "k": [], "pv": 99, "pl": 99, "hv": 99, "h": [], "x": []}}))
+
+    def fail(url, **kw):
+        raise ConnectionError("timed out")
+    monkeypatch.setattr(images.http, "get", fail)
+    monkeypatch.setattr(images.http, "gone", lambda url: False)
+    ev = Event(title="Kurs tańca", start=datetime(2027, 1, 7, 19, tzinfo=TZ), source=SourceRef("honorata", "H", page))
+    ev.tickets = "https://x.pl/t"
+    images.enrich_images([ev], tmp_path, set())
+    assert "i2" in _json.loads((tmp_path / "images.json").read_text())[page]
+
+
+def test_a_link_to_a_script_filled_list_item_becomes_the_item_s_page():
+    from types import SimpleNamespace
+    from tarnow_events.config import SourceConfig
+    from tarnow_events.sources.base import Source
+    cfg = SourceConfig(id="p", name="P", type="html_ai", url="https://penderecki-center.pl/bilety",
+                       options={"link_rewrite": [[r"/news#(\d+)$", r"/news/\1"]]})
+    ev = Source(cfg, SimpleNamespace()).make_event(title="Obietnica ogrodu", start="2026-11-22T16:00",
+                                                   url="https://penderecki-center.pl/news#119860")
+    assert ev.source.url == "https://penderecki-center.pl/news/119860"
+
+
+def test_a_popup_fragment_s_pictures_and_heading():
+    """21.12.2026: penderecki-center.pl/news/ID is the bare content of a popup: no <html>, <title> or <article>."""
+    from tarnow_events.images import article_pictures, page_hints, page_image
+    html = ("<div id=\"szablon\" class=\"news\"><div class=\"main-news-img\"><img alt=\"grafika ozdobna\" "
+            "src='https://penderecki-center.pl/uploads/ogrody-sociale-TV.jpg'/></div><h2>KOSMOGONIA 2026: OBIETNICA OGRODU</h2>"
+            "<p>Wernisaż wystawy czasowej malarstwa Doroty Berger w niedzielę 22 listopada o 16:00.</p>"
+            "<h2>DOROTA BERGER</h2><img src=\"https://penderecki-center.pl/uploads/DB.jpg\" alt=\"Zdjęcie\"/></div>")
+    url = "https://penderecki-center.pl/news/119860"
+    assert page_image(html, url) == "https://penderecki-center.pl/uploads/ogrody-sociale-TV.jpg"
+    assert article_pictures(html, url)[1] == "https://penderecki-center.pl/uploads/DB.jpg"
+    assert page_hints(html)["n"] == "KOSMOGONIA 2026: OBIETNICA OGRODU"

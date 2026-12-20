@@ -143,9 +143,16 @@ def page_image(html: str, url: str) -> str | None:
     featured = [n for n in tree.css("img.wp-post-image") if _own(n, url)]
     if len(featured) == 1 and (src := _img_src(featured[0].attributes)):
         declared.append(src)
-    found = [src for src, _ in _content_pictures(tree, url, limit=1)]
+    found = [src for src, _ in _content_pictures(tree, url, limit=1)] or (article_pictures(html, url)[:1]
+                                                                           if is_fragment(html) else [])
     pictures = [(urljoin(url, c), True) for c in declared] + [(urljoin(url, c), False) for c in found]
     return next((p for p, d in pictures if not logo_like(p, declared=d, pages=[url])), None)
+
+
+def is_fragment(html: str) -> bool:
+    """A piece of a page, not a page: no <html> or <body> (a popup's content, penderecki-center.pl/news/ID)."""
+    head = html[:2000].lower()
+    return "<html" not in head and "<body" not in head
 
 
 def _content_pictures(tree, url: str, limit: int) -> list[tuple[str, str]]:
@@ -188,8 +195,10 @@ def article_pictures(html: str, url: str) -> list[str]:
     Not those in a slider or gallery, linked to another page, thumbnails, logos or a funding notice's banner."""
     tree = HTMLParser(html)
     articles = tree.css("article")
-    # No <article>: the block of its text (the Kallyas theme's itemBody), pictures among its paragraphs.
-    article = max(articles, key=lambda n: len(" ".join((n.text() or "").split()))) if articles else auto_block(html)
+    # No <article>: the block of its text (the Kallyas theme's itemBody), pictures among its paragraphs; a page that is
+    # a fragment (a popup's content, no <html> or <body>) is all article.
+    article = max(articles, key=lambda n: len(" ".join((n.text() or "").split()))) if articles \
+        else tree.body if is_fragment(html) else auto_block(html)
     if article is None:
         return []
     out: list[str] = []
@@ -280,7 +289,8 @@ def page_text(html: str) -> tuple[str, str]:
     """(heading, main text) of an event's page, without menus and sidebars."""
     tree = HTMLParser(html)
     heading = ""
-    for sel, attr in (('meta[property="og:title"]', "content"), ("h1", None), ("title", None)):
+    # h2 last: a page fragment a site fills its popups with has neither <h1> nor <title> (penderecki-center.pl/news/ID)
+    for sel, attr in (('meta[property="og:title"]', "content"), ("h1", None), ("title", None), ("h2", None)):
         node = tree.css_first(sel)
         heading = (node.attributes.get(attr) or "") if (node and attr) else (node.text() if node else "")
         if sel == "title":  # "Wigilia na Radłowskim Rynku - Oficjalna strona Miasta i Gminy Radłów": the site's name off
@@ -939,7 +949,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             log.info("images: cannot read %s: %s", page, e)
             old = cache.get(page, {})
             return page, {"i": old.get("i"), "t": now, "k": old.get("k", []), "pv": PAGE_VERSION, "x": old.get("x", []),
-                          **{k: old[k] for k in ("h", "f", "n", "c", "d", "dv", "p", "pl", "pr") if k in old}}
+                          # i2 too: a site whose own picture is its logo has the course's photo there (honorata.pl's
+                          # five courses lost theirs when the site timed out, 21.12.2026)
+                          **{k: old[k] for k in ("i2", "h", "f", "n", "c", "d", "dv", "p", "pl", "pr") if k in old}}
 
     with ThreadPoolExecutor(8) as pool:
         for page, entry in pool.map(read, todo):

@@ -55,6 +55,10 @@ class Source:
         Order: the event's own link, a link from its description, the configured homepage,
         the source page itself, the site's front page."""
         url = absolutize(url, self.cfg.url)
+        # link_rewrite: [[pattern, replacement], …], a site's link to an item of a list it fills by script made the
+        # item's own page ("…/news#119860" → "…/news/119860": the full text and the pictures, 21.12.2026)
+        for pattern, replacement in self.cfg.options.get("link_rewrite") or []:
+            url = re.sub(pattern, replacement, url) if url else url
         if url and not is_machine_url(url):
             return url
         for found in URL_RE.findall(description or ""):
