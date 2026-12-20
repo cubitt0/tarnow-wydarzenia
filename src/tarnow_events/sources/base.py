@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from dateutil import parser as dtparser
+from unidecode import unidecode
 
 from ..config import Settings, SourceConfig
 from ..pictures import content_images
@@ -133,6 +134,9 @@ class Source:
             priority=self.cfg.priority,
             in_main=bool(self.cfg.options.get("main_feed", True)),
         )
+        if (link := details_link(ev.description, ev.source.url)):
+            host = (urlsplit(link).hostname or "").removeprefix("www.")
+            ev.sources = [ev.source, SourceRef(self.cfg.id, f"Szczegóły ({host})", link)]
         return ev
 
     def default_location_text(self) -> str:
@@ -246,3 +250,51 @@ MACHINE_URL = re.compile(
 def is_machine_url(url: str | None) -> bool:
     """Feeds, calendar files and APIs: useful to us, unreadable for a person."""
     return bool(url and MACHINE_URL.search(url))
+
+
+# The AI must give every event a start; for a text with no date it gave the day it read it: Ryglice's list of yearly
+# events (dożynki, a June festival) and a concert article without its date were all "today" (20.12.2026).
+_MONTHS = ("stycz|styczen", "lut", "marc|marzec", "kwiet", "maj", "czerw", "lip", "sierp", "wrzes", "pazdziern", "listopad",
+           "grud")
+_WEEKDAYS = ("poniedzial", "wtor", "srod", "czwart", "piat", "sobot", "niedziel")
+_RELATIVE = re.compile(r"\bdzis\b|\bdzisiaj|\bdzisiejsz|\bweekend|\bnajblizsz|\btego dnia|\bjuz trwa|\btrwa\b|\bcodziennie")
+
+
+def says_day(text: str | None, day: date) -> bool:
+    """The text names this day: "20 grudnia", "18–20 grudnia", "20.12", "2026-12-20", its weekday ("w niedzielę"), or
+    a relative word ("dziś", "w ten weekend", "codziennie"). Matched loosely, on purpose: only a text with no word
+    of it is doubted."""
+    t = unidecode(text or "").lower()
+    d, m = day.day, day.month
+    near = rf"(?<!\d)0?{d}(?:\s*[-–]\s*\d{{1,2}})?"
+    return bool(re.search(rf"{near}\s*(?:[.\-/ ]\s*0?{m}(?!\d)|(?:{_MONTHS[m - 1]}))", t)
+                or day.isoformat() in t or re.search(rf"\b{_WEEKDAYS[day.weekday()]}", t) or _RELATIVE.search(t))
+
+
+def undated(start: str | None, read_on: date, text: str | None) -> bool:
+    """An AI-read event on the very day its text was read, a day the text never names: the AI's stand-in for a date
+    the text did not give. Such an event is left out."""
+    start_dt, _ = to_datetime(start)
+    return start_dt is not None and start_dt.date() == read_on and not says_day(text, read_on)
+
+
+# A text that sends readers to another page for the details ("Szczegółowy program [TUTAJ](…)"): that page is the
+# event's second link, read like its own page (images.enrich_images: its text, hours and pictures). Bochnianin's
+# calendar entry for the Bochnia fair said three sentences and linked the article with the programme and its
+# pictures as "TUTAJ" (20.12.2026).
+_DETAILS = re.compile(r"szczeg[oó][lł]|program|harmonogram|wi[eę]cej (?:informacji|o\b)|pe[lł]n[ya] (?:opis|informacj)", re.I)
+_MD_LINK = re.compile(r"\[([^\]\n]{1,80})\]\((https?://[^\s()]+)\)")
+_NOT_PAGE = re.compile(r"\.(?:jpe?g|png|webp|gif|svg|docx?|xlsx?|zip)(?:$|\?)|facebook\.com|instagram\.com|youtube\.com|"
+                       r"mailto:|tel:", re.I)
+
+
+def details_link(description: str | None, own: str | None) -> str | None:
+    """The page a sentence of the text links for the event's details (programme, schedule, more information)."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", description or ""):
+        if not _DETAILS.search(_MD_LINK.sub(r"\1", sentence)):
+            continue
+        for m in _MD_LINK.finditer(sentence):
+            url = m[2]
+            if not _NOT_PAGE.search(url) and url.split("#")[0].rstrip("/") != (own or "").split("#")[0].rstrip("/"):
+                return url
+    return None

@@ -8,7 +8,7 @@ import re
 import time
 from urllib.parse import urlparse
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import feedparser
 
@@ -24,7 +24,7 @@ from rapidfuzz import fuzz
 from unidecode import unidecode
 
 from ..dedup import norm_title
-from .base import Source, absolutize, clean_text, is_machine_url, to_datetime
+from .base import Source, absolutize, clean_text, is_machine_url, to_datetime, undated
 
 log = logging.getLogger(__name__)
 
@@ -185,9 +185,15 @@ class RssSource(Source):
             log.info("%s: %d items skipped before AI (junk title or no date)", self.cfg.id, skipped)
         if unmatched:
             log.info("%s: %d items skipped before AI (text does not match only_text)", self.cfg.id, unmatched)
+        def answered(key: str, got: list[dict] | None) -> list[dict]:
+            """The batch's events with the day its answer came ("_read"): a date the AI made up is that day."""
+            path = ai.cache_dir / f"{key}.json"
+            day = date.fromtimestamp(path.stat().st_mtime) if path.exists() else date.today()
+            return [{**it, "_read": day} for it in got or []]
+
         items: list[dict] = []
         for key in batch_keys:
-            items += ai.load(key) or []
+            items += answered(key, ai.load(key))
         waiting = 0
         for batch in batches:
             if not batch:
@@ -197,7 +203,7 @@ class RssSource(Source):
                     if fb := fallback.get(item_key):  # asked again another day; its old answer meanwhile
                         if fb not in batch_keys:
                             batch_keys.append(fb)
-                            items += ai.load(fb) or []
+                            items += answered(fb, ai.load(fb))
                         links_of[fb] |= links_of.pop("fresh:" + item_key, set())
                     else:
                         waiting += 1  # unseen items wait for tomorrow's budget
@@ -212,11 +218,11 @@ class RssSource(Source):
                 for item_key, _ in batch:
                     index[item_key] = key
                     links_of[key] |= links_of.pop("fresh:" + item_key, set())
-            items += result
+            items += answered(key, result)
         if waiting:  # without this line a source short of budget looks like one with nothing on
             log.info("%s: no AI budget, %d new items wait for the next run", self.cfg.id, waiting)
         index_path.write_text(json.dumps(index))
-        items += self._gone_from_feed(ai, links_of, in_feed, index)
+        items += self._gone_from_feed(ai, links_of, in_feed, index, answered)
 
         folded = self._parts_of_whole(items, articles)
         seen: set[tuple] = set()
@@ -227,6 +233,12 @@ class RssSource(Source):
             seen.add(ident)
             url = self._article_url(item, articles)
             article = url
+            said = " ".join([next((a[2] for a in articles if a[1] == article), ""), item.get("title") or "",
+                             item.get("description") or ""])
+            if item.get("_read") and undated(item.get("start"), item["_read"], said):
+                log.info("%s: %s: no date in the text, the AI gave the day it read it: left out",
+                         self.cfg.id, item.get("title"))
+                continue
             url = self._own_page(item, url) or url
             ev = self.make_event(
                 title=item.get("title"),
@@ -286,7 +298,8 @@ class RssSource(Source):
                     break
         return out
 
-    def _gone_from_feed(self, ai, links_of: dict[str, set[str]], in_feed: set[str], index: dict[str, str]) -> list[dict]:
+    def _gone_from_feed(self, ai, links_of: dict[str, set[str]], in_feed: set[str], index: dict[str, str],
+                        answered=lambda key, got: got or []) -> list[dict]:
         """The events of articles no longer in the feed, as they were answered, for ARTICLE_DAYS after the feed last
         listed them: a feed of its ten newest posts dropped a mall's "Fabryka Elfów" (four Saturdays) behind its
         shops' sales before its last Saturday came (18.12.2026). A batch with an article still in the feed is not
@@ -305,7 +318,7 @@ class RssSource(Source):
         out: list[dict] = []
         for key, v in kept.items():
             if key not in used and not (set(v["links"]) & in_feed):
-                out += ai.load(key) or []
+                out += answered(key, ai.load(key))
         if out:
             log.info("%s: %d events from articles no longer in the feed", self.cfg.id, len(out))
         return out

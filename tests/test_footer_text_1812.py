@@ -22,3 +22,14 @@ def test_a_description_with_contacts_is_still_one():
     assert not _directory(text)
     assert full_text(f"<html><body><article><p>{text}</p></article>{PAGE[12:]}", "auto").startswith("Zapraszamy")
     assert _directory("Centrala: 14 645 66 79 Sekretariat: 14 645 66 79 wew. 21 Dyrektor: 14 645 66 79 wew. 25")
+
+
+def test_an_article_s_neighbours_are_not_its_text():
+    """Reported 20.12.2026: gminaradlow.pl's article ends with links to the previous and the next one."""
+    text = "Burmistrz zaprasza mieszkańców gminy na Wigilię na rynku, z żywą szopką i wspólnym śpiewaniem kolęd o 13:30."
+    page = (f'<html><head><title>Wigilia na Rynku - Oficjalna strona Gminy</title></head><body><h1>Aktualności</h1>'
+            f'<article><p>{text}</p><p><a href="/a/1">« poprzedni</a></p><p><a href="/a/1">Zakończono projekt</a></p>'
+            f'<p><a href="/a/2">następny »</a></p></article></body></html>')
+    assert full_text(page, "auto", "https://g.pl/x") == text
+    from tarnow_events.images import page_hints
+    assert page_hints(page)["n"] == "Wigilia na Rynku"  # not the section's "Aktualności"

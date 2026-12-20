@@ -283,7 +283,9 @@ def page_text(html: str) -> tuple[str, str]:
     for sel, attr in (('meta[property="og:title"]', "content"), ("h1", None), ("title", None)):
         node = tree.css_first(sel)
         heading = (node.attributes.get(attr) or "") if (node and attr) else (node.text() if node else "")
-        if heading.strip():
+        if sel == "title":  # "Wigilia na Radłowskim Rynku - Oficjalna strona Miasta i Gminy Radłów": the site's name off
+            heading = re.split(r"\s+[-|–]\s+", heading.strip())[0]
+        if heading.strip() and not _SECTION.match(heading.strip()):
             break
     for n in tree.css(TEXT_DROP):
         n.decompose()
@@ -306,7 +308,12 @@ def page_hints(html: str) -> dict:
 
 
 # 2: the time of the page's one structured event (14.12.2026). 3: English "at 06:30 pm" (17.12.2026).
-HINTS_VERSION = 3
+# 4: a section's name in <h1> ("Aktualności") is no heading: the <title> is (20.12.2026).
+HINTS_VERSION = 4
+# The site's section, not the page's heading: gminaradlow.pl's articles have <h1>Aktualności</h1>, the article's title
+# in <title>; read as "Aktualności", the page was about no event and its text, hour and pictures went unused.
+_SECTION = re.compile(r"^(aktualno[sś]ci|wydarzenia|kalendarz\w*|kalendarium|imprezy|og[lł]oszenia|komunikaty|"
+                      r"wiadomo[sś]ci|news|blog|artyku[lł]y|strona g[lł][oó]wna|informacje)$", re.I)
 _ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}[T ](\d{2}):(\d{2})")
 
 
@@ -445,9 +452,10 @@ MAX_TEXT_FETCHES = 200    # pages read for their text in one build, besides max_
 # portal's related-article box and source line left out. 4: "auto" for every AI-read source and another site's page
 # a source links, "headerOne__text" no longer taken for a header (17.12.2026). 5: emoji pictures kept as emoji.
 # 6: Elementor's "elementor-widget" blocks and "sidebar-none" pages read (18.12.2026).
+# 8: an article's links to the previous and the next one ("« poprzedni", "następny »") left out (20.12.2026).
 # 7: no spinners or the post's date, Kallyas's "right_sidebar" column read: debica.pl's articles began "15 grudnia 2026 / Loading..."
 #    (a read-aloud button's spinner, 20.12.2026).
-TEXT_VERSION = 7
+TEXT_VERSION = 8
 # allevents.in's appended links: "Also check out other …", "You may also like the following events from …:"
 _FOOTER = re.compile(r"\s*((Also )?check out other |You may also like the following\b).*$", re.I | re.S)
 _CUT_MARK = re.compile(r"(\.\.\.|…|\[(…|\.\.\.)\])\s*$")
@@ -487,6 +495,9 @@ _AUTO_NOISE = re.compile(r"cookie|consent|gdpr|\brodo|newsletter|share|social|co
 AUTO_MIN = 80  # a shorter block is no description
 # An article's own furniture: "Data publikacji: 28.09.2026 r.", "opublikowano: 10.12.2026", "oprac. WTZ w Kupieninie".
 _AUTO_SKIP = re.compile(r"^(data publikacji|opublikowano|data dodania|dodano|autor|oprac\.|fot\.|źródło:)", re.I)
+# The article's end: its links to the previous and the next article, each with its title as a link of its own
+# ("[« poprzedni](…)", "[Zakończono realizację projektu…](…)", "[następny »](…)", "[« Wróć do kategorii](…)").
+_AUTO_END = re.compile(r"^\[?(«|‹|poprzedni\b|następny\b|wróć\b|powrót\b)", re.I)
 
 
 def _remove(nodes: list) -> None:
@@ -613,6 +624,10 @@ def full_text(html: str, spec, base: str | None = None) -> str | None:
         if skip:
             text = "\n\n".join(p for p in text.split("\n\n") if not skip.search(words(p.strip())))
     text = _FOOTER.sub("", text).strip()
+    if spec["selector"] == "auto":
+        paragraphs = text.split("\n\n")
+        end = next((i for i, p in enumerate(paragraphs) if i and _AUTO_END.match(p.strip())), len(paragraphs))
+        text = "\n\n".join(paragraphs[:end]).strip()
     if spec["selector"] == "auto" and not any(len(_WORD.findall(line)) >= SENTENCE_WORDS for line in text.split("\n")):
         # Only short lines: the site's address, account number or contacts, not a description (a cultural centre's
         # event page with none gave its footer's phone list, then its address and NIP, 18.12.2026)

@@ -3,12 +3,13 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
+from datetime import date
 
 from .. import http
 from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, gemini
 from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
-from .base import Source, absolutize
+from .base import Source, absolutize, undated
 from .jsonld import JsonLdSource, extract_jsonld_events
 
 log = logging.getLogger(__name__)
@@ -82,12 +83,15 @@ class HtmlAiSource(Source):
             previous = ai.load(state["result"]) if state else None
             stale = version in STALE_PROMPT_VERSIONS
 
+            read_on = date.today()  # the day the answer came: a date the AI made up is that day (base.undated)
             if state and state["text"] == text_hash and previous is not None and not (stale and ai.budget_left()):
                 items = previous  # unchanged page: free
+                read_on = date.fromtimestamp(state["ts"])
                 ai.cache_hits += 1
             elif state and previous is not None and (
                     (not stale and time.time() - state["ts"] < refresh) or not ai.budget_left()):
                 items = previous  # changed, but too soon to re-read or out of budget: reuse
+                read_on = date.fromtimestamp(state["ts"])
                 ai.stale_reuses += 1
             elif ai.budget_left():
                 items = []
@@ -110,6 +114,10 @@ class HtmlAiSource(Source):
             # Else the picture over its section of the page (a banner over each kind of course)
             under = section_pictures([item.get("title") for item in items], section_images(html, page, opts.get("selector")))
             for item in items:
+                if undated(item.get("start"), read_on, text):
+                    log.info("%s: %s: no date in the text, the AI gave the day it read it: left out",
+                             self.cfg.id, item.get("title"))
+                    continue
                 ev = self.make_event(
                     title=item.get("title"),
                     start=item.get("start"),
