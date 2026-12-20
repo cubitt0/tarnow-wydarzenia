@@ -62,6 +62,34 @@ jobs:
             *) echo run=true ;;  # manual run
           esac >> "$GITHUB_OUTPUT"
 
+  # The tests in a job of their own, beside the build (they took the build's first 1.5 minutes): the site is deployed
+  # only when both pass.
+  test:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -e '.[dev]'
+
+      - name: Source configuration
+        env:
+          TE_SOURCES_GZ: ${{ secrets.TE_SOURCES_GZ }}
+          TE_CATALOGUE_GZ: ${{ secrets.TE_CATALOGUE_GZ }}
+        run: |
+          printf '%s' "$TE_SOURCES_GZ" | base64 -d | gunzip > sources.yaml
+          mkdir -p docs
+          printf '%s' "$TE_CATALOGUE_GZ" | base64 -d | gunzip > docs/sources-catalogue.json
+
+      - run: pytest -q
+
   build:
     needs: gate
     if: needs.gate.outputs.run == 'true'
@@ -88,8 +116,6 @@ jobs:
           printf '%s' "$TE_SOURCES_GZ" | base64 -d | gunzip > sources.yaml
           mkdir -p docs
           printf '%s' "$TE_CATALOGUE_GZ" | base64 -d | gunzip > docs/sources-catalogue.json
-
-      - run: pytest -q
 
       # AI answers and geocodes are cached by content hash: unchanged pages cost nothing.
       # Restored here and saved right after the build step, whatever its outcome (below): a cancelled or failed
@@ -181,7 +207,7 @@ jobs:
           path: public
 
   deploy:
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

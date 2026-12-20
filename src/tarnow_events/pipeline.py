@@ -314,10 +314,18 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     for sid, rec in reused.items():
         events += [snapshot.restore(d) for d in rec["events"]]
         stats[sid] = {**rec.get("stats", {}), "reused_from": rec.get("t")}
-    # AI sources one by one, most important first: if the daily budget runs out, it is the
-    # news portals that wait for tomorrow, not the theatre.
-    for src in sorted(ai_sources, key=lambda s: -s.cfg.priority):
-        events += fetch(src)
+    # Facebook's Pages, walls and search need nothing from the other sources: they are read meanwhile, one after
+    # another in a thread of their own (Facebook sees the same pace as before; their AI requests queue with the
+    # others'). They used to wait for the AI sources: 12 of the build's minutes after 16 (20.12.2026).
+    # Only the permalinks source (type "facebook") follows up the links the other sources found, so it comes after.
+    fb_alone = [s for s in fb_sources if s.cfg.type != FacebookSource.type]
+    with ThreadPoolExecutor(max_workers=1) as fb_pool:
+        fb_done = fb_pool.submit(lambda: [fetch(fb) for fb in fb_alone])
+        # AI sources one by one, most important first: if the daily budget runs out, it is the
+        # news portals that wait for tomorrow, not the theatre.
+        for src in sorted(ai_sources, key=lambda s: -s.cfg.priority):
+            events += fetch(src)
+        fb_done.result()
 
     # Facebook permalinks found in any other source's events are followed up.
     fb_ids: set[str] = set()
@@ -325,9 +333,11 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         for r in e.all_sources():
             fb_ids |= find_event_ids(r.url)
         fb_ids |= find_event_ids(e.description)
-    for fb in fb_sources:
-        fb.discovered = fb_ids
-        events += fetch(fb)
+    for fb in fb_sources:  # in their order, as before
+        if fb.cfg.type == FacebookSource.type:
+            fb.discovered = fb_ids
+            fetch(fb)
+        events += by_source[fb.cfg.id]
     events += retry_failed(fetching, stats, by_source, previous, reused)
     # Every source's events as it returned them, for the next partial build: before anything below changes them.
     # A build with --only is a test of a few sources: it keeps the last full snapshot as it is.

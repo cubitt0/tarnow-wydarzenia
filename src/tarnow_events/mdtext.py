@@ -44,8 +44,10 @@ LINK = re.compile(r'\[([^\[\]\n]{1,200})\]\((https?://[^\s()<>"]+)\)|https?://[^
 # "#TarnówGra", "#weekendwtarnowie": a word after "#" with a letter in it; not "#1", "&#39;", "##" or "/#/" in an address
 _TAG = r"#\w*[^\W\d_]\w*"
 HASHTAG = re.compile(rf"(?<![\w&#/])({_TAG})")
-# a line of hashtags only, maybe with commas or dots between them
-_TAGS_LINE = re.compile(rf"^(?:{_TAG}[\s,.;·|]*)+$")
+# a line of hashtags only, maybe with commas or dots between them. Possessive (a hashtag is its whole word, checked to
+# have a letter by a lookahead): with _TAG's overlapping \w* the engine tried every split of every tag before failing,
+# and ten hashtags before "Wyświetl mniej" took 119 s, twice a build (20.12.2026: 4 of the build's minutes).
+_TAGS_LINE = re.compile(r"^(?:#(?=\w*[^\W\d_])\w++[\s,.;·|]*+)+$")
 _MD_LINK = re.compile(r'\[([^\[\]\n]{1,200})\]\((https?://[^\s()<>"]+)\)')
 
 

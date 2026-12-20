@@ -96,3 +96,18 @@ def test_the_description_is_written_from_the_programme_too(tmp_path, monkeypatch
     improve_descriptions([e], Writer(), NOW)
     assert any(name.endswith(", z plakatu") and "16:00" in text for name, text in sent[0]["texts"])
     assert "16:00" in e.description and (e.start.hour, e.all_day) == (14, False)
+
+
+def test_a_line_of_hashtags_then_words_is_told_at_once():
+    """Ten hashtags before "Wyświetl mniej" took 119 s to tell from a line of hashtags (20.12.2026)."""
+    import time
+    from tarnow_events.mdtext import _TAGS_LINE
+    line = ("#TSAMNKWL #TSA #HeavyMetal #PolskiRock #Koncert #LiveMusic #Rock #Metal #KoncertNaŻywo #MuzykaNaŻywo "
+            "Wyświetl mniej")
+    t = time.perf_counter()
+    assert not _TAGS_LINE.match(line)
+    assert time.perf_counter() - t < 0.1
+    for yes in ("#tarnów #koncert", "#A1, #b. #Ż|#x", "#weekendwtarnowie"):
+        assert _TAGS_LINE.match(yes), yes
+    for no in ("#1 #2", "### Program", "#tarnów i okolice", "##", "#_"):
+        assert not _TAGS_LINE.match(no), no
