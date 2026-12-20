@@ -708,7 +708,8 @@ def forget_pages(cache_dir: Path, pages: set[str] | None) -> int:
 def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], max_fetches: int = 250,
                   max_checks: int = 400, full_text: dict | None = None, homes: dict[str, str] | None = None,
                   ai_only: set[str] | frozenset[str] = frozenset(),
-                  articles: set[str] | frozenset[str] = frozenset()) -> dict:
+                  articles: set[str] | frozenset[str] = frozenset(),
+                  resellers: set[str] | frozenset[str] = frozenset()) -> dict:
     """Fill ev.image and ev.tickets from the events' pages, and complete cut descriptions of the sources in
     full_text ({source id: spec of full_text()}). Links to pages that are gone are replaced (drop_dead_links;
     homes: {source id: its listing page}). ai_only: sources whose page text is never shown as it is
@@ -984,7 +985,14 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 # the first page's alone left the gmina's programme out. The same poster twice: mirror.distinct.
                 own = entry.get("i") if entry.get("i") and not is_logo(ref.url, entry["i"]) \
                     and not logo_like(entry["i"], declared=True, pages=[ref.url]) else None
-                added = [p for p in [own, *(entry.get("x") or [])]
+                # A ticket shop's page adds nothing, a portal's its article's pictures but not its cover: theirs are
+                # the organiser's poster in their own crops (21.12.2026).
+                if ref.source_id in resellers or is_ticket_url(ref.url):
+                    own = None
+                article = [] if is_ticket_url(ref.url) else entry.get("x") or []
+                if ref.source_id in resellers and own is None and article:
+                    article = [p for p in article if not same_picture(p, entry.get("i"))]
+                added = [p for p in [own, *article]
                          if p and not any(same_picture(p, q) for q in [ev.image, *ev.images])]
                 ev.images += added[:max(0, MAX_IMAGES - len(ev.images))]
                 pictured += bool(added)

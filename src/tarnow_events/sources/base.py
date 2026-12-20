@@ -256,19 +256,38 @@ def is_machine_url(url: str | None) -> bool:
 # events (dożynki, a June festival) and a concert article without its date were all "today" (20.12.2026).
 _MONTHS = ("stycz|styczen", "lut", "marc|marzec", "kwiet", "maj", "czerw", "lip", "sierp", "wrzes", "pazdziern", "listopad",
            "grud")
-_WEEKDAYS = ("poniedzial", "wtor", "srod", "czwart", "piat", "sobot", "niedziel")
+_ROMAN = ("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii")
+# A weekday's own forms, whole words: "Sobótkowe" is no Saturday, "Śródmieście" no Wednesday (21.12.2026).
+_WEEKDAYS = ("poniedzialek|poniedzialku|poniedzialki", "wtorek|wtorku|wtorki", "sroda|srode|srody|srodzie",
+             "czwartek|czwartku|czwartki", "piatek|piatku|piatki", "sobota|sobote|soboty|sobocie",
+             "niedziela|niedziele|niedzieli")
 _RELATIVE = re.compile(r"\bdzis\b|\bdzisiaj|\bdzisiejsz|\bweekend|\bnajblizsz|\btego dnia|\bjuz trwa|\btrwa\b|\bcodziennie")
+AROUND = 700  # characters of a listing's text around the event's title that may name its day
 
 
 def says_day(text: str | None, day: date) -> bool:
-    """The text names this day: "20 grudnia", "18–20 grudnia", "20.12", "2026-12-20", its weekday ("w niedzielę"), or
-    a relative word ("dziś", "w ten weekend", "codziennie"). Matched loosely, on purpose: only a text with no word
-    of it is doubted."""
+    """The text names this day: "20 grudnia", "18–20 grudnia", "20.12", "20.XII", "2026-12-20", its weekday ("w
+    niedzielę"), or a relative word ("dziś", "w ten weekend", "codziennie"). Matched loosely, on purpose: only a text
+    with no word of it is doubted."""
     t = unidecode(text or "").lower()
     d, m = day.day, day.month
     near = rf"(?<!\d)0?{d}(?:\s*[-–]\s*\d{{1,2}})?"
-    return bool(re.search(rf"{near}\s*(?:[.\-/ ]\s*0?{m}(?!\d)|(?:{_MONTHS[m - 1]}))", t)
-                or day.isoformat() in t or re.search(rf"\b{_WEEKDAYS[day.weekday()]}", t) or _RELATIVE.search(t))
+    return bool(re.search(rf"{near}\s*(?:[.\-/ ]\s*0?{m}(?!\d)|(?:{_MONTHS[m - 1]})|[.\-/ ]\s*{_ROMAN[m - 1]}\b)", t)
+                or day.isoformat() in t or re.search(rf"\b(?:{_WEEKDAYS[day.weekday()]})\b", t)
+                or _RELATIVE.search(t))
+
+
+def around_title(text: str | None, title: str | None, chars: int = AROUND) -> str:
+    """The parts of a listing's text near the event's title (two of its words), where the listing gives its day: a page
+    of several events names other days elsewhere, and its "dziś" may be another event's. The whole text when the
+    title is not found in it."""
+    t = text or ""
+    words = [w for w in re.findall(r"\w{4,}", title or "") if not w.isdigit()][:2]
+    if not words:
+        return t
+    pattern = re.compile(r"\W+".join(re.escape(w) for w in words) if len(words) > 1 else re.escape(words[0]), re.I)
+    spans = [t[max(0, m.start() - chars):m.end() + chars] for m in pattern.finditer(t)]
+    return "\n".join(spans) if spans else t
 
 
 def undated(start: str | None, read_on: date, text: str | None) -> bool:

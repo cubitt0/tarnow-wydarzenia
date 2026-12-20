@@ -22,7 +22,7 @@ import re
 from collections import defaultdict
 from collections.abc import Set
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from rapidfuzz import fuzz
 from unidecode import unidecode
@@ -30,7 +30,7 @@ from unidecode import unidecode
 from .categorize import exclusive
 from .geo import KNOWN_TOWNS, clean_address, haversine_km, norm_town
 from .models import TZ, Event, SourceRef
-from .pictures import same_picture
+from .pictures import MAX_IMAGES, same_picture
 from .venues import addresses, norm as norm_place
 
 log = logging.getLogger(__name__)
@@ -411,7 +411,8 @@ def _rank(e: Event, secondhand: Set[str]) -> tuple:
     return (e.source.source_id not in secondhand, e.priority, _richness(e))
 
 
-def merge_spans(events: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset()) -> list[Event]:
+def merge_spans(events: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset(),
+        resellers: Set[str] = frozenset()) -> list[Event]:
     spans = [e for e in events if is_span(e)]
     parent = list(range(len(spans)))
 
@@ -436,7 +437,7 @@ def merge_spans(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
         last = max(_first_last(m)[1] for m in members)
         all_day = all(m.all_day for m in members)
         log.info("merged multi-day: %s", " + ".join(f"{m.title[:40]!r} ({m.source.source_id})" for m in members))
-        merged = merge(members, secondhand, ai_titled)  # primary keeps its UID, gains the others' links and details
+        merged = merge(members, secondhand, ai_titled, resellers)  # primary keeps its UID, gains the others' links and details
         if all_day:  # the sources disagree on the dates: the event covers all of them
             merged.all_day = True
             merged.start = merged.start.astimezone(TZ).replace(year=first.year, month=first.month, day=first.day,
@@ -467,7 +468,8 @@ def _near(a: Event, b: Event) -> bool:
     return None not in (a.lat, a.lon, b.lat, b.lon) and haversine_km(a.lat, a.lon, b.lat, b.lon) <= PLACE_TOLERANCE_KM
 
 
-def absorb_days(events: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset()) -> list[Event]:
+def absorb_days(events: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset(),
+        resellers: Set[str] = frozenset()) -> list[Event]:
     """A one-day entry that is only one day of a longer event joins it: a portal's "Dębickie Miasteczko
     Bożonarodzeniowe - sobota" (19.12) is a day of the town's 18–20.12 fair, not a second fair on the 19th. Only
     when the day is within the longer event, in its town, and its title says nothing the longer one does not, but
@@ -486,7 +488,7 @@ def absorb_days(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
             sf, sl = _first_last(s)
             if sf <= first <= sl and _near(e, s) and words <= _title_words(s.title):
                 start, end, all_day, uid = s.start, s.end, s.all_day, s.uid
-                merged = merge([s, e], secondhand, ai_titled)
+                merged = merge([s, e], secondhand, ai_titled, resellers)
                 merged.start, merged.end, merged.all_day, merged.uid = start, end, all_day, uid
                 if merged is not s:  # the day outranked the whole: it takes the whole's place
                     spans[spans.index(s)] = merged
@@ -577,7 +579,8 @@ def endings_from(title: str, verbatim: list[str]) -> str:
     return title
 
 
-def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset()) -> Event:
+def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset(),
+        resellers: Set[str] = frozenset()) -> Event:
     cluster = sorted(cluster, key=lambda e: _rank(e, secondhand), reverse=True)
     primary = cluster[0]
     primary.title = fuller_title(primary, cluster, secondhand)
@@ -594,6 +597,7 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
     for other in cluster[1:]:
         # A secondhand source's text is never shown as it is: the AI writes from it (describe.py).
         retold = other.source.source_id in secondhand and primary.source.source_id not in secondhand
+        all_day_end = primary.end if primary.all_day else None  # its own last day, before another's end fills in
         for f in ("description", "location_name", "address", "town", "lat", "lon", "image", "listing_image",
                   "price", "tickets", "end"):
             if f == "description" and retold:
@@ -601,7 +605,12 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
             if getattr(primary, f) in (None, "") and getattr(other, f) not in (None, ""):
                 setattr(primary, f, getattr(other, f))
         if primary.all_day and not other.all_day:
-            # Keep the primary's identity but adopt a real start time from a richer source.
+            # Keep the primary's identity but adopt a real start time from a richer source. An all-day end is the last
+            # day itself; timed, the event runs to the midnight after it (a fair of 18-20 December ended on the 20th
+            # at 00:00, its Sunday lost, 21.12.2026), or to the timed source's own later end.
+            if all_day_end is not None:
+                after = datetime.combine(all_day_end.astimezone(TZ).date() + timedelta(days=1), time(), tzinfo=TZ)
+                primary.end = max(after, other.end) if other.end else after
             primary.start, primary.all_day = other.start, False
         if (other.description and primary.description and len(other.description) > 2 * len(primary.description)
                 and primary.priority < OWN_PRIORITY and not retold):
@@ -611,8 +620,12 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
                 primary.categories.append(c)
         # Every source's pictures, its poster too (all of them matter: the gmina's article had the programme, the
         # organiser's the poster, 20.12.2026); the same poster from two sites is dropped by our copies (mirror.distinct).
-        for img in [] if retold else [other.image, *other.images]:
-            if img and not any(same_picture(img, i) for i in [primary.image, *primary.images]):
+        # Not a ticket shop's or a portal's poster (resellers): their crops of the organiser's poster passed as other
+        # pictures, ten of one concert's (21.12.2026). It is the event's poster only when it has none (above).
+        own = [] if other.source.source_id in resellers else [other.image]
+        for img in [] if retold else [*own, *other.images]:
+            if img and len(primary.images) < MAX_IMAGES \
+                    and not any(same_picture(img, i) for i in [primary.image, *primary.images]):
                 primary.images.append(img)
     if len(primary.categories) > 1 and "inne" in primary.categories:
         primary.categories.remove("inne")
@@ -658,7 +671,8 @@ SAME_PAGE_DAYS = 7
 
 
 def merge_same_page(events: list[Event], secondhand: Set[str] = frozenset(),
-                    ai_titled: Set[str] = frozenset()) -> list[Event]:
+                    ai_titled: Set[str] = frozenset(),
+        resellers: Set[str] = frozenset()) -> list[Event]:
     """Events from different sources whose own link is one event page are one event, even when their days
     differ: a weekly round-up ("Halo tu weekend") files the GKPS match under "Sobota (6 grudnia)", the event's
     own page (which the round-up links and the portal's event feed reads) says 5.12, 18:00. The higher
@@ -683,7 +697,7 @@ def merge_same_page(events: list[Event], secondhand: Set[str] = frozenset(),
         if len(members) < 2:
             continue
         log.info("merged by event page: %s", " + ".join(f"{m.title[:40]!r} ({m.source.source_id})" for m in members))
-        merge(members, secondhand, ai_titled)
+        merge(members, secondhand, ai_titled, resellers)
         gone.update(id(m) for m in members[1:])
     return [e for e in events if id(e) not in gone]
 
@@ -700,11 +714,12 @@ def _two_showings(xs: list[Event], ys: list[Event]) -> bool:
 
 
 def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[str] = frozenset(),
-                ai_titled: Set[str] = frozenset()) -> list[Event]:
+                ai_titled: Set[str] = frozenset(),
+        resellers: Set[str] = frozenset()) -> list[Event]:
     """Returns merged events with stable UIDs. `uid_state` (member key → uid) is updated in place. secondhand: ids
     of sources that retell others' announcements (sources.yaml: secondhand), last in every merge. ai_titled: ids of
     sources whose titles the AI wrote from a text (their words' endings are corrected from a source's own title)."""
-    events = merge_same_page(events, secondhand, ai_titled)
+    events = merge_same_page(events, secondhand, ai_titled, resellers)
     by_day: dict = defaultdict(list)
     for e in events:
         by_day[e.day].append(e)
@@ -735,7 +750,7 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
 
         for members in clusters.values():
             keys = sorted(member_key(m) for m in members)
-            merged = merge(members, secondhand, ai_titled)
+            merged = merge(members, secondhand, ai_titled, resellers)
             # Reuse a UID any member had before, so calendar apps update instead of duplicating.
             uid = next((uid_state[k] for k in keys if k in uid_state), None) or f"{keys[0][:24]}@tarnow-wydarzenia"
             for k in keys:
@@ -743,8 +758,8 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
             merged.uid = uid
             out.append(merged)
 
-    out = merge_spans(out, secondhand, ai_titled)
-    out = absorb_days(out, secondhand, ai_titled)
+    out = merge_spans(out, secondhand, ai_titled, resellers)
+    out = absorb_days(out, secondhand, ai_titled, resellers)
     # Two clusters can claim the same old UID after a split; keep UIDs unique.
     seen: set[str] = set()
     for e in sorted(out, key=lambda e: (-e.priority, e.start)):

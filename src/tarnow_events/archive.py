@@ -109,7 +109,7 @@ def update(archive: dict[str, dict], events: list[Event], paths: dict[str, str],
         if (e.end or e.start).astimezone(TZ).date() < cutoff or rec["path"] in taken:
             del archive[uid]  # a year old, or its address belongs to an event listed today (the same one, re-identified)
             continue
-        if uid not in current and (e.end or e.start) >= now and (fetched is None or _source_ids(rec) <= fetched):
+        if uid not in current and e.over_at >= now and (fetched is None or _source_ids(rec) <= fetched):
             rec["gone"] = True
         taken.add(rec["path"])
         out.append((e, rec))

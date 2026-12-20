@@ -45,7 +45,8 @@ from .sources.facebook import FacebookSource, find_event_ids
 log = logging.getLogger(__name__)
 
 TARNOW_CITY_KM = 6.0
-AI_TYPES = {"html_ai", "rss", "pdf_ai"}  # radius treated as "Tarnów itself" for tarnow.ics
+AI_TYPES = {"html_ai", "rss", "pdf_ai"}
+RESELLER_GROUPS = ("bilety", "media")  # sources.yaml groups whose pictures are others' (dedup.merge, images.py)  # radius treated as "Tarnów itself" for tarnow.ics
 
 
 def run_source(src, stats: dict) -> list[Event]:
@@ -430,7 +431,9 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     secondhand = {c.id for c in configs if c.options.get("secondhand")}
     # Titles the AI wrote from a text (pages, feeds, PDFs, wall posts), not copied from a field of the source.
     ai_titled = {c.id for c in configs if c.type in AI_TYPES or c.type == "facebook_posts"}
-    merged = deduplicate(kept, uid_state, secondhand, ai_titled)
+    # Ticket shops and portals: their posters are the organiser's, cropped their way; never an extra picture.
+    resellers = {c.id for c in configs if c.group in RESELLER_GROUPS} | secondhand
+    merged = deduplicate(kept, uid_state, secondhand, ai_titled, resellers)
     venue_events = assign_venues(merged)
     # Pictures and ticket links from the events' own pages (cinema has posters already; skip it).
     # Also the full description where a source sends only its start (sources.yaml: full_text).
@@ -442,7 +445,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
                               homes={c.id: c.options.get("homepage") or c.url for c in configs
                                      if c.options.get("homepage") or not is_machine_url(c.url)},
                               ai_only=always,
-                              articles={c.id for c in configs if c.type == "rss"})
+                              articles={c.id for c in configs if c.type == "rss"}, resellers=resellers)
     # A course's timetable ("Środa 20:00 - 21:00, Piątek 19:00 - 20:00") often comes with its page's full text only.
     for e in merged:
         if eligible(e) and (scheduled := weekday_time(e.description or "", e.start.weekday())):

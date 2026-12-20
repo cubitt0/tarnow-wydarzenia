@@ -1012,7 +1012,7 @@ def home_list(events: list[Event], paths: dict[str, str], now: datetime, days: i
     last = now.astimezone(TZ).date().toordinal() + days
     by_day: dict = {}
     for e in sorted((e for e in events if e.uid in paths and e.in_main and not is_long(e)), key=lambda e: (e.start, e.title)):
-        if (e.end or e.start) >= now and e.day.toordinal() < last:
+        if e.over_at >= now and e.day.toordinal() < last:
             by_day.setdefault(e.day, []).append(e)
     sections = "".join(
         f'<h3>{escape(long_date(d)).capitalize()}</h3><ul>'
@@ -1038,7 +1038,7 @@ def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived
     from .archive import update
 
     archived = {} if archived is None else archived
-    upcoming = sorted((e for e in events if e.in_main and (e.end or e.start) >= now),
+    upcoming = sorted((e for e in events if e.in_main and e.over_at >= now),
                       key=lambda e: (e.start, e.title))
     paths = page_paths(upcoming, {uid: r["path"] for uid, r in archived.items()})
     kept = update(archived, events, paths, now, fetched)
@@ -1066,7 +1066,7 @@ def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived
         write(paths[e.uid], event_page(base, e, paths[e.uid], [(o, paths[o.uid]) for o in by_day[e.day] if o.uid != e.uid],
                                        venue_counts=venue_counts), e)
     for e, rec in kept:
-        if rec["gone"] or (e.end or e.start) < now:
+        if rec["gone"] or e.over_at < now:
             write(rec["path"], event_page(base, e, rec["path"], related(e, upcoming, paths),
                                           status=GONE if rec["gone"] else PAST, venue_counts=venue_counts))
         else:  # not listed today, but its source could not be read: the page stays as it was

@@ -397,8 +397,11 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
             leads[id(e)] = e.description  # the main source's own text (dedup never fills it from a secondhand one)
         key = _key(e, texts, DESC_VERSION, _facts(e))
         # An earlier prompt's answer meanwhile: short texts had their own prompt, keyed with the place and source too
+        # Each earlier prompt's answer under both forms of its key: with the event's facts (place, source: keys since
+        # 17.12.2026) and without them (before). Without the first form, every prompt change since 17.12 lost all
+        # earlier answers and the queue started from nothing (676 waiting on 18.12; review 21.12.2026).
         befores = [_key(e, texts, v, _facts(e)) for v in SHORT_VERSIONS_BEFORE] if short else \
-            [_key(e, texts, v) for v in DESC_VERSIONS_BEFORE]
+            [k for v in DESC_VERSIONS_BEFORE for k in (_key(e, texts, v, _facts(e)), _key(e, texts, v))]
         old = next((k for k in befores if k in cache), None)
         # Else the event's last description, written from its texts as they were before one of them changed: a
         # fair reported by five sources went back to a source's raw text whenever any of them changed (20.12.2026).

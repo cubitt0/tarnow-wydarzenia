@@ -9,7 +9,7 @@ from .. import http
 from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, gemini
 from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
-from .base import Source, absolutize, undated
+from .base import Source, absolutize, around_title, undated
 from .jsonld import JsonLdSource, extract_jsonld_events
 
 log = logging.getLogger(__name__)
@@ -114,7 +114,7 @@ class HtmlAiSource(Source):
             # Else the picture over its section of the page (a banner over each kind of course)
             under = section_pictures([item.get("title") for item in items], section_images(html, page, opts.get("selector")))
             for item in items:
-                if undated(item.get("start"), read_on, text):
+                if undated(item.get("start"), read_on, around_title(text, item.get("title"))):
                     log.info("%s: %s: no date in the text, the AI gave the day it read it: left out",
                              self.cfg.id, item.get("title"))
                     continue

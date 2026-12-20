@@ -44,3 +44,17 @@ def test_a_text_pointing_to_its_programme_gets_that_page_as_a_second_link():
     assert details_link("Zapisy: [formularz](https://forms.gle/x).", None) is None  # not a details page
     assert details_link("Plakat z programem: [plakat](https://x.pl/plakat.jpg).", None) is None  # a picture
     assert details_link("Więcej informacji [na stronie](https://ck.pl/a).", "https://ck.pl/a") is None  # itself
+
+
+def test_word_forms_roman_months_and_the_text_around_a_listing_s_title():
+    """Review 21.12.2026: "Sobótkowe" read as Saturday, "20.XII" not read as a date, one "dziś" on a page let all through."""
+    from tarnow_events.sources.base import around_title
+    sat = date(2026, 12, 19)
+    assert not says_day("Sobótkowe Święto Młodości", sat) and says_day("w sobotę wieczorem", sat)
+    assert not says_day("Koncert w Śródmieściu", date(2026, 12, 23)) and says_day("w środę", date(2026, 12, 23))
+    assert says_day("Koncert 20.XII.2026", DAY) and says_day("20 XII", DAY) and not says_day("20.XI", DAY)
+    page = ("Dożynki Gminne. Impreza cykliczna, coroczne święto plonów w Ryglicach. " + "x " * 600 +
+            "Jarmark dziś na rynku od 10:00.")
+    assert not says_day(around_title(page, "Dożynki Gminne"), DAY)  # the other event's "dziś" is far away
+    assert says_day(around_title(page, "Jarmark na rynku"), DAY)
+    assert around_title("tekst", "Nieobecny Tytuł") == "tekst"

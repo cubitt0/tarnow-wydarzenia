@@ -14,6 +14,10 @@ def ts(*a):
 
 
 def test_article_after_the_event_is_a_report():
+    from tarnow_events.models import Event, SourceRef
+
+    def SimpleNamespace(**kw):  # a real event: is_report reads Event.over_at
+        return Event(title="Wydarzenie", source=SourceRef("s", "S", "u"), **kw)
     day = SimpleNamespace(start=datetime(2026, 12, 9, tzinfo=TZ), end=None, all_day=True)
     assert is_report(day, ts(2026, 12, 9, 19, 13))       # "zapalono świece [zdjęcia]", that evening
     assert not is_report(day, ts(2026, 12, 8, 10, 0))    # announced the day before

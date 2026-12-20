@@ -49,7 +49,7 @@ def is_report(ev, published: float | None) -> bool:
         return False
     start = ev.start.timestamp()
     if ev.end and ev.end.date() > ev.start.date():
-        return published > ev.end.timestamp()
+        return published > ev.over_at.timestamp()  # an all-day fair's last day is still news (Event.over_at)
     return published > start + (12 * 3600 if ev.all_day else 3600)
 
 
@@ -131,6 +131,7 @@ class RssSource(Source):
         needs = re.compile(opts["only_text"]) if opts.get("only_text") else None
         note = f"Uwaga do tego źródła: {opts['ai_note']}\n\n" if opts.get("ai_note") else ""
         unmatched = 0
+        blocks: dict[str, str] = {}  # article -> what the AI was given of it (its full text when fetched), base.undated
         for entry in feed.entries[: int(opts.get("max_items", 40))]:
             if is_junk(entry.get("title") or ""):
                 skipped += 1
@@ -150,7 +151,7 @@ class RssSource(Source):
                                         opts.get("article_selector"))[:6000]
                 except Exception as e:
                     log.info("%s: full text %s failed: %s", self.cfg.id, entry.get("link"), e)
-            block = (
+            block = blocks[entry.get("link") or ""] = (
                 f"## [{clean_text(entry.get('title'))}]({entry.get('link')})\n"
                 f"Opublikowano: {entry.get('published', '')}\n{(clean_text(body, keep_newlines=True) or '')[:8000]}"
             )
@@ -233,8 +234,8 @@ class RssSource(Source):
             seen.add(ident)
             url = self._article_url(item, articles)
             article = url
-            said = " ".join([next((a[2] for a in articles if a[1] == article), ""), item.get("title") or "",
-                             item.get("description") or ""])
+            said = " ".join([blocks.get(article or "", ""), next((a[2] for a in articles if a[1] == article), ""),
+                             item.get("title") or "", item.get("description") or ""])
             if item.get("_read") and undated(item.get("start"), item["_read"], said):
                 log.info("%s: %s: no date in the text, the AI gave the day it read it: left out",
                          self.cfg.id, item.get("title"))
