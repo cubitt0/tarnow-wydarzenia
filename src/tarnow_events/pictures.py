@@ -6,7 +6,7 @@ import hashlib
 import html
 import re
 from collections.abc import Iterable
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from unidecode import unidecode
@@ -72,6 +72,34 @@ def named_after(img: str, page: str) -> bool:
     return len(words) >= 2 and sum(w in plain for w in words) >= 2
 
 
+# Where lazy-loading themes keep an <img>'s picture, with a placeholder (or nothing) in src. zegocina.pl's CMS uses
+# data-lazyimage: its articles' programmes went unseen (20.12.2026).
+LAZY_ATTRS = ("data-src", "data-lazy-src", "data-lazyimage", "data-original")
+
+
+def img_attr(a: dict) -> str:
+    """An <img>'s picture as written in its attributes (`a`): a lazy-loading attribute first, then src."""
+    return next((s for k in (*LAZY_ATTRS, "src") if (s := (a.get(k) or "").strip())), "")
+
+
+# A site's script serving its uploads resized: zegocina.pl's thumbmaker.php?src=…&w=1448 and joinimage.php?images=….
+_RESIZER = re.compile(r"/[\w-]*(?:thumb|image|img|resize)[\w-]*\.php$", re.I)
+
+
+def unwrap_resizer(url: str) -> str:
+    """The upload itself for a resizer script's address (absolute): one picture under one name, whatever size the page
+    asked for (the article's cover in its text is og:image's picture, not a second one)."""
+    parts = urlsplit(url)
+    if not _RESIZER.search(parts.path):
+        return url
+    query = parse_qs(parts.query)
+    for key in ("src", "images", "image", "img", "file"):
+        inner = (query.get(key) or [""])[0].strip()
+        if inner and "," not in inner and _IMG_EXT.search(inner):  # joinimage.php joins several: no single upload
+            return quote(urljoin(url, inner), safe=":/?&=%#+~@!$'()*,;")
+    return url
+
+
 def is_svg(img: str | None) -> bool:
     return bool(img) and urlsplit(img).path.lower().endswith(".svg")
 
@@ -89,6 +117,7 @@ _EVENT_LOGO_FOLDER = re.compile(r"/events?/\d+/logo$")
 # plakat-scaled-e1792482722451.jpg (edited in the media library).
 _WP_VARIANT = re.compile(r"(?:-\d+x\d+|-scaled|-e\d{9,})+(?=\.\w+$)")
 _REUPLOAD = re.compile(r"-\d{1,2}(?=\.\w+$)")
+_SIZE_NAME = re.compile(r"\d{2,5}x\d{2,5}(?:\.\w+)?")
 
 
 def _key(url: str, loose: bool) -> str:
@@ -96,6 +125,10 @@ def _key(url: str, loose: bool) -> str:
     # of the poster the calendar keeps a copy of (kultura.tarnow.pl/wp-content/uploads/x.jpg).
     parts = urlsplit(url)
     name = _WP_VARIANT.sub("", parts.path.rsplit("/", 1)[-1].lower())
+    if _SIZE_NAME.fullmatch(name):
+        # Named by its size only (samorzad.gov.pl's /photo/format/<id>/resolution/1920x810): the picture's id is the
+        # longest part of its path; every size of one photo shares it, no two photos do.
+        name = max(parts.path.lower().split("/")[:-1], key=len) or name
     if loose:  # the same file uploaded again: plakat-1.jpg
         name = _REUPLOAD.sub("", name)
     if is_embedded(url):  # pictures pasted into one page share its address
@@ -147,7 +180,7 @@ def _img_url(a: dict, base: str) -> str | None:
     if any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height")) \
             or any(c in (a.get("class") or "") for c in ("emoji", "wp-smiley")):
         return None
-    best, best_w = a.get("data-src") or a.get("data-lazy-src") or a.get("src") or "", 0
+    best, best_w = img_attr(a), 0
     for cand in (a.get("data-srcset") or a.get("srcset") or "").split(","):
         parts = cand.split()
         if len(parts) == 2 and parts[1][:-1].isdigit() and parts[1].endswith("w") and int(parts[1][:-1]) > best_w:
@@ -157,7 +190,7 @@ def _img_url(a: dict, base: str) -> str | None:
         best = embedded_ref(best) or ""
     if not best:
         return None
-    url = urljoin(base, best)
+    url = unwrap_resizer(urljoin(base, best))
     return None if logo_like(url) else url
 
 

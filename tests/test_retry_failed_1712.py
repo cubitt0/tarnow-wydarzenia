@@ -189,13 +189,17 @@ def test_rss_events_stay_after_their_article_leaves_the_feed(tmp_path, monkeypat
     from tarnow_events.config import Settings, SourceConfig
     from tarnow_events.sources import rss as rss_mod
 
+    from email.utils import format_datetime
+    from datetime import datetime, timezone
+    published = format_datetime(datetime.now(timezone.utc))  # never old: the test is about the feed, not the date
+
     def feed(*items):
-        body = "".join(f"<item><title>{t}</title><link>https://mall.pl/{n}</link><pubDate>Thu, 17 Dec 2026 09:00:00 +0000"
+        body = "".join(f"<item><title>{t}</title><link>https://mall.pl/{n}</link><pubDate>{published}"
                        f"</pubDate><description>{d}</description></item>" for n, t, d in items)
         return f'<?xml version="1.0"?><rss version="2.0"><channel><title>Mall</title>{body}</channel></rss>'
 
-    elves = ("elfy", "Fabryka Elfów", "19 grudnia 2026 tworzymy czapki, godz. 12:00-17:00, wstęp wolny.")
-    sale = ("ccc", "CCC: wyprzedaż", "Do 24 grudnia 2026 rabat -50% na torby.")
+    elves = ("elfy", "Fabryka Elfów", "19 grudnia 2030 tworzymy czapki, godz. 12:00-17:00, wstęp wolny.")
+    sale = ("ccc", "CCC: wyprzedaż", "Do 24 grudnia 2030 rabat -50% na torby.")
     pages = {"now": feed(elves)}
     monkeypatch.setattr(http_mod, "get", lambda url, **kw: httpx.Response(200, text=pages["now"]))
 
@@ -212,7 +216,7 @@ def test_rss_events_stay_after_their_article_leaves_the_feed(tmp_path, monkeypat
 
         def extract_events(self, *, text, source, url, default_location, key=None):
             AI.asked += 1
-            answer = [{"title": "Fabryka Elfów: czapki", "start": "2026-12-19T12:00", "url": "https://mall.pl/elfy"}] \
+            answer = [{"title": "Fabryka Elfów: czapki", "start": "2030-12-19T12:00", "url": "https://mall.pl/elfy"}] \
                 if "Fabryka" in text else []
             self.store[key] = answer
             return answer

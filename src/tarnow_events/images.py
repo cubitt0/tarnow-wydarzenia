@@ -33,7 +33,7 @@ from .dedup import link_key
 from .mdtext import CONTACT
 from .geo import FAR_CITIES, canonical_town, known_place, norm_town, place_named, town_in_text, town_named
 from .models import Event
-from .pictures import embedded_ref, is_svg, logo_like, named_after, same_picture
+from .pictures import MAX_IMAGES, embedded_ref, img_attr, is_svg, logo_like, named_after, same_picture, unwrap_resizer
 from .sources.base import is_machine_url
 from .sources.jsonld import extract_jsonld_events
 from .tickets import STOP, choose_ticket, free_ticket, is_ticket_url, page_ticket_candidates, says_free
@@ -66,6 +66,10 @@ PLACE_VERSION = 2
 # A page read without a picture, its event to come, is read again after this (a site may add an article's graphic
 # hours after the text: a daily wait left an event without one).
 NO_PICTURE_EVERY = 3 * 3600
+# A page read without a description, its event to come, is read again after this: Centrum Sztuki Mościce puts up an
+# event's page with its date and poster first and its text days later; read on its first day, seven of its events kept
+# only their titles for the cache's 30 days (20.12.2026).
+NO_TEXT_EVERY = 20 * 3600
 # 5: a page that answers 404/410 is marked gone ("g") and the event links its source's listing instead.
 # 6: a lightbox's thumbnail gives the full-size file it links to (UPGRADED_IN: their pictures are read again too).
 UPGRADED_IN = 6
@@ -151,12 +155,9 @@ def _content_pictures(tree, url: str, limit: int) -> list[tuple[str, str]]:
     for node in tree.css("article img, main img, .entry-content img, .post img, .main-content img"):
         a = node.attributes
         src = _lightbox_target(node) or _img_src(a)
-        # A thumbnail by its attributes or by the size the page shows it at (a cast list's 100 px headshots
-        # of a full-size file: style="width:100px;height:auto" on teatr.tarnow.pl).
-        small = any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height")) \
-            or any(int(px) < 150 for px in _STYLE_PX.findall(a.get("style") or ""))
+        src = unwrap_resizer(urljoin(url, src)) if src and not src.startswith("#") else src
         # Elementor themes put SVG decorations before the post's picture (kultura.ciezkowice.pl).
-        if src and not small and not logo_like(src) and _own(node, url) and src not in (s for s, _ in out):
+        if src and not _small(a) and not logo_like(src) and _own(node, url) and src not in (s for s, _ in out):
             out.append((src, (a.get("alt") or "").strip()))
             if len(out) >= limit:
                 break
@@ -164,6 +165,48 @@ def _content_pictures(tree, url: str, limit: int) -> list[tuple[str, str]]:
 
 
 _STYLE_PX = re.compile(r"(?:^|;)\s*(?:max-)?(?:width|height)\s*:\s*(\d+)px", re.I)
+
+
+def _small(a: dict) -> bool:
+    """A thumbnail by its attributes or by the size the page shows it at (a cast list's 100 px headshots
+    of a full-size file: style="width:100px;height:auto" on teatr.tarnow.pl)."""
+    return any((a.get(d) or "").isdigit() and int(a[d]) < 150 for d in ("width", "height")) \
+        or any(int(px) < 150 for px in _STYLE_PX.findall(a.get("style") or ""))
+
+
+# Pictures in these are not the article's own: a slider of the venue's other events or of last year's photos
+# (csm.tarnow.pl's "swiper"), a gallery.
+_NOT_ARTICLE = re.compile(r"swiper|slider|carousel|gallery|galeria|owl-", re.I)
+# A funding notice's banner under every article of a site ("stopka na stronę o dofinansowaniu2.jpg"), EU logos.
+_FUNDING = re.compile(r"stopka|dofinans|fundusz|belka|logotyp", re.I)
+
+
+def article_pictures(html: str, url: str) -> list[str]:
+    """The pictures inside the page's article (of its <article>s, the one with the most text) in page order: the
+    programme under the text, a second poster. Żegocina's jarmark article (20.12.2026): its cover was the 19th's
+    fair, the 20th's programme was the picture below "Szczegółowy program … dostępny poniżej", never shown.
+    Not those in a slider or gallery, linked to another page, thumbnails, logos or a funding notice's banner."""
+    tree = HTMLParser(html)
+    articles = tree.css("article")
+    if not articles:
+        return []
+    article = max(articles, key=lambda n: len(" ".join((n.text() or "").split())))
+    out: list[str] = []
+    for node in article.css("img"):
+        n, inside = node.parent, False
+        while n is not None and n.mem_id != article.mem_id:
+            if _NOT_ARTICLE.search(f'{n.attributes.get("class") or ""} {n.attributes.get("id") or ""}'):
+                inside = True
+                break
+            n = n.parent
+        src = _lightbox_target(node) or _img_src(node.attributes)
+        if inside or not src or src.startswith("#") or _small(node.attributes) or not _own(node, url):
+            continue
+        pic = unwrap_resizer(urljoin(url, src))
+        if logo_like(pic) or _FUNDING.search(unquote(pic.rsplit("/", 1)[-1])) or any(same_picture(pic, p) for p in out):
+            continue
+        out.append(pic)
+    return out[:MAX_IMAGES]
 
 
 def page_pictures(html: str, url: str, limit: int = 15) -> list[list[str]]:
@@ -223,7 +266,7 @@ def _lightbox_target(node) -> str | None:
 def _img_src(a: dict) -> str | None:
     """An <img>'s picture; lazy-loading themes keep it in data-src and a data: placeholder in src. A poster
     pasted in as inline data is "#obraz-<hash>" (pictures.embedded_ref), joined to the page's address by the caller."""
-    src = next((s for k in ("data-src", "data-lazy-src", "src") if (s := (a.get(k) or "").strip())), None)
+    src = img_attr(a) or None
     return embedded_ref(src) if src and src.startswith("data:") else src
 
 
@@ -401,7 +444,9 @@ MAX_TEXT_FETCHES = 200    # pages read for their text in one build, besides max_
 # portal's related-article box and source line left out. 4: "auto" for every AI-read source and another site's page
 # a source links, "headerOne__text" no longer taken for a header (17.12.2026). 5: emoji pictures kept as emoji.
 # 6: Elementor's "elementor-widget" blocks and "sidebar-none" pages read (18.12.2026).
-TEXT_VERSION = 6
+# 7: no spinners or the post's date: debica.pl's articles began "15 grudnia 2026 / Loading..."
+#    (a read-aloud button's spinner, 20.12.2026).
+TEXT_VERSION = 7
 # allevents.in's appended links: "Also check out other …", "You may also like the following events from …:"
 _FOOTER = re.compile(r"\s*((Also )?check out other |You may also like the following\b).*$", re.I | re.S)
 _CUT_MARK = re.compile(r"(\.\.\.|…|\[(…|\.\.\.)\])\s*$")
@@ -433,7 +478,9 @@ _AUTO_NOISE = re.compile(r"cookie|consent|gdpr|\brodo|newsletter|share|social|co
                          r"|(?:^|(?<=[\s_-]))(?:footer|header)(?=$|[\s_-])|\bnav|banner|popup|modal|advert|reklam|polecan|zobacz-tez"
                          r"|(?:^|\s)tags?(?:$|\s)|login|stopka"
                          r"|polityk|aghai|accessib|dostepnosc|\bselect"
-                         r"|unsupported|outdated|browser", re.I)  # "Sorry, this website uses features that your browser…"
+                         r"|unsupported|outdated|browser"  # "Sorry, this website uses features that your browser…"
+                         r"|spinner"  # its "Loading..." for screen readers
+                         r"|post__data|post-date|entry-date|posted-on|(?:^|\s)data(?:$|\s)", re.I)  # the post's date
 AUTO_MIN = 80  # a shorter block is no description
 # An article's own furniture: "Data publikacji: 28.09.2026 r.", "opublikowano: 10.12.2026", "oprac. WTZ w Kupieninie".
 _AUTO_SKIP = re.compile(r"^(data publikacji|opublikowano|data dodania|dodano|autor|oprac\.|fot\.|źródło:)", re.I)
@@ -524,6 +571,11 @@ def _keep_emoji(node) -> None:
             img.replace_with(alt)
 
 
+# A loading spinner's text for screen readers ("Loading..."), whatever selector the source gives. Not all text for screen
+# readers: kino.tarnow.pl's labels ("Gatunek:", "Czas trwania:") are.
+_HIDDEN = "[class*=spinner]"
+
+
 def full_text(html: str, spec, base: str | None = None) -> str | None:
     """The description block of an event page (base: its address, for its links). spec: a CSS selector, or
     {selector, drop: CSS of blocks to remove (reviews), min_paragraph: shorter <p> are labels ("Czas trwania:
@@ -539,7 +591,7 @@ def full_text(html: str, spec, base: str | None = None) -> str | None:
     node = auto_block(html) if spec["selector"] == "auto" else HTMLParser(html).css_first(spec["selector"])
     if node is None:
         return None
-    for n in node.css(", ".join(filter(None, ["script, style, noscript, svg, iframe, form", spec.get("drop")]))):
+    for n in node.css(", ".join(filter(None, ["script, style, noscript, svg, iframe, form", _HIDDEN, spec.get("drop")]))):
         n.decompose()
     _keep_links(node, base)
     _keep_emoji(node)
@@ -640,7 +692,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
     carousel in an article about a Christmas fair) is never this event's text, it goes to the AI as context
     ("…, cały artykuł", ARTICLE).
     Cache entry: {i: image, t: fetched at, k: ticket links, v: image last seen alive, d: full description,
-    g: the page answered 404/410}."""
+    g: the page answered 404/410, x: the pictures in its article (article_pictures)}."""
     full_text = full_text or {}
     path = cache_dir / "images.json"
     try:
@@ -804,7 +856,10 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 # rest waits for the TTL there).
                 older = entry is not None and entry.get("dv", 1) < TEXT_VERSION \
                     and (not http._on_proxied_host(page) or http.proxy_has(page))
-                if (entry is None or now - entry["t"] > TTL or "d" not in entry or older) \
+                # No text yet, its event to come: a site may add it days after the page (NO_TEXT_EVERY).
+                empty = entry is not None and "d" in entry and not entry["d"] and now - entry["t"] > NO_TEXT_EVERY \
+                    and ev.start.timestamp() > now and (not http._on_proxied_host(page) or http.proxy_has(page))
+                if (entry is None or now - entry["t"] > TTL or "d" not in entry or older or empty) \
                         and page not in todo and texts_read < MAX_TEXT_FETCHES:
                     todo.append(page)
                     texts_read += 1
@@ -824,6 +879,17 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
         if per_site[host] > FULL_TEXT_PROXY_NEW:
             todo.remove(page)
 
+    # Pages read before their article's pictures were kept ("x"), their events to come: in the room left too.
+    for ev in events:
+        if ev.images or (ev.end or ev.start).timestamp() <= now:
+            continue
+        for ref in ev.all_sources():
+            entry = cache.get(ref.url)
+            if entry is not None and "x" not in entry and not entry.get("g") and linked[ref.url] == 1 \
+                    and readable(ref.url) and ref.url not in upgrade \
+                    and (not http._on_proxied_host(ref.url) or http.proxy_has(ref.url)):
+                upgrade.append(ref.url)
+
     todo += [page for page in upgrade if page not in todo][:max(0, max_fetches - len(todo))]
 
     def read(page: str) -> tuple[str, dict]:
@@ -834,7 +900,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             # The first picture of the page's own content: used when "i" turns out to be the site's (is_logo)
             own = next((p for p, _ in several if p != main), None)
             desc = {"d": full_text_of(html, desc_spec[page], page), "dv": TEXT_VERSION} if page in desc_spec else {}
-            return page, {"i": main, **({"i2": own} if own else {}), "t": now, "k": page_ticket_candidates(html, page),
+            return page, {"i": main, **({"i2": own} if own else {}), "x": article_pictures(html, page), "t": now,
+                          "k": page_ticket_candidates(html, page),
                           "pv": PAGE_VERSION, "pl": PLACE_VERSION, **page_hints(html), **desc, **({"c": several} if len(several) > 1 else {})}
         except Exception as e:
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (404, 410) \
@@ -844,7 +911,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             # Proxied sources' pages that cannot be read land here: their pictures must come from the feed.
             log.info("images: cannot read %s: %s", page, e)
             old = cache.get(page, {})
-            return page, {"i": old.get("i"), "t": now, "k": old.get("k", []), "pv": PAGE_VERSION,
+            return page, {"i": old.get("i"), "t": now, "k": old.get("k", []), "pv": PAGE_VERSION, "x": old.get("x", []),
                           **{k: old[k] for k in ("h", "f", "n", "c", "d", "dv", "p", "pl", "pr") if k in old}}
 
     with ThreadPoolExecutor(8) as pool:
@@ -858,7 +925,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
     dead = {page for page, entry in cache.items() if entry.get("g")}
     dead_links = sum(drop_dead_links(ev, dead, homes or {}) for ev in events)
 
-    filled = found = timed = free_entry = placed = priced = 0
+    filled = found = timed = free_entry = placed = priced = pictured = 0
     for ev in events:
         need_img, need_tk = wants(ev)
         need_place = wants_place(ev)
@@ -887,6 +954,11 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 ev.tickets = choose_ticket(ev, entry["k"])
                 found += bool(ev.tickets)
             if linked[ref.url] == 1 and about(ev, entry.get("n")):
+                if entry.get("x") and not ev.images:
+                    # The article's own pictures besides its poster (a programme below the text); tidy_gallery()
+                    # leaves out the poster itself.
+                    ev.images = list(entry["x"])
+                    pictured += 1
                 if eligible(ev) and len(entry.get("h") or []) == 1:
                     timed += apply_time(ev, entry["h"][0])
                 elif not ev.all_day and not ev.end and len(entry.get("h") or []) == 1 \
@@ -966,7 +1038,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
     return {"image_pages_fetched": len(todo), "images_filled": filled, "dead_images": dead_images,
             "descriptions_from_pages": completed, "dead_links": dead_links,
             "tickets_from_sources": free, "tickets_from_pages": found, "times_from_pages": timed,
-            "free_from_pages": free_entry, "places_from_pages": placed, "prices_from_pages": priced}
+            "free_from_pages": free_entry, "places_from_pages": placed, "prices_from_pages": priced,
+            "pictures_from_articles": pictured}
 
 
 full_text_of = full_text  # enrich_images() has a parameter of that name
