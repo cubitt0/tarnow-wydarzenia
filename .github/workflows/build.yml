@@ -26,6 +26,10 @@ on:
         description: "Read again (pages, ai): the events' own pages, the AI's answers; for those sources (pages in mode full: all)"
         type: string
         default: ""
+      accept_changes:
+        description: "Deploy even if the build lost many upcoming events against the live site (a change made on purpose)"
+        type: boolean
+        default: false
   # A push builds only when its (last) commit message says "[build]": every build fetches all sources
   # and spends the day's AI and proxy budget, so code changes wait for noon unless asked otherwise.
   push:
@@ -140,6 +144,8 @@ jobs:
           curl -fsSL "${{ steps.pages.outputs.base_url }}/archive.json.gz" -o public/archive.json.gz || rm -f public/archive.json.gz
           # Facebook events sent in through the form: which were handled (src/tarnow_events/submissions.py).
           curl -fsSL "${{ steps.pages.outputs.base_url }}/submissions.json" -o public/submissions.json || rm -f public/submissions.json
+          # The live events, for the comparison after the build (src/tarnow_events/compare.py).
+          curl -fsSL "${{ steps.pages.outputs.base_url }}/events.json" -o live-events.json || rm -f live-events.json
 
       # Pages fetched by the proxy (it reads proxy-wanted.json from the site): zips in a private repository's
       # release, each signed with TE_PROXY_KEY and checked before use (src/tarnow_events/http.py).
@@ -201,6 +207,25 @@ jobs:
         with:
           path: cache
           key: te-cache-${{ github.run_id }}
+
+      # The build's events without the owner's private ones, to check a change against real events before pushing
+      # it (`gh run download`). The repository is public: so is the artifact (src/tarnow_events/snapshot.py).
+      - name: Snapshot of the events
+        if: always()
+        run: tarnow-events export-snapshot snapshot-export || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: snapshot
+          path: snapshot-export
+          retention-days: 14
+          if-no-files-found: ignore
+
+      # What upcoming events lost against the live site; too much holds the deploy (src/tarnow_events/compare.py).
+      - name: Compare with the live site
+        env:
+          TE_ACCEPT_CHANGES: ${{ inputs.accept_changes }}
+        run: tarnow-events compare live-events.json public/events.json --out public/build-diff.json
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

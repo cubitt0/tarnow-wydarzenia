@@ -113,3 +113,34 @@ def select(configs, wanted: set[str]) -> set[str]:
     for w in sorted(unknown):
         log.warning("snapshot: no source %r", w)
     return out
+
+
+def export_public(cache_dir: Path, out_dir: Path) -> str:
+    """The snapshots without what is not public: the owner's own events (their form's rows, OWN_PRIORITY) and their
+    Drive picture addresses. For the build's artifact, which anyone signed in to GitHub can download (the repository
+    is public): the rest is on the site already, or the public pages' own texts."""
+    from .dedup import OWN_PRIORITY
+    from .mirror import is_private
+
+    def public(d: dict) -> dict | None:
+        if (d.get("priority") or 0) >= OWN_PRIORITY:
+            return None
+        if is_private(d.get("image")):
+            d["image"] = None
+        d["images"] = [i for i in d.get("images") or [] if not is_private(i)]
+        return d
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    kept = 0
+    final = _read(cache_dir / DIR / FINAL)
+    if final:
+        final["events"] = [d for d in (public(x) for x in final["events"]) if d]
+        kept = len(final["events"])
+        _write(out_dir / FINAL, final)
+    sources = _read(cache_dir / DIR / SOURCES)
+    if sources:
+        for rec in sources.values():
+            if isinstance(rec, dict) and isinstance(rec.get("events"), list):
+                rec["events"] = [d for d in (public(x) for x in rec["events"]) if d]
+        _write(out_dir / SOURCES, sources)
+    return f"snapshot exported: {kept} finished events"

@@ -45,7 +45,7 @@ def promo_check(settings: Settings, site: str) -> None:
         events = []
         for rec in arch.values():
             e = archive.restore(rec["event"])
-            if not rec.get("gone") and (e.end or e.start) >= now - timedelta(days=1):
+            if not rec.get("gone") and e.over_at >= now - timedelta(days=1):
                 events.append(e)
         promos, problems = promo.read(settings, arch, events)
         cfgs = {c.id: c for c in load_sources(settings.sources_file)}
@@ -112,6 +112,14 @@ def main() -> None:
     pc = sub.add_parser("promo-check", help="check the owner's promotion rows against the published site "
                                            "(nothing is written to public/)")
     pc.add_argument("--site", default=LIVE_SITE, help=f"the site whose archive the links are checked against ({LIVE_SITE})")
+    cmp = sub.add_parser("compare", help="the new events.json against the live one: what upcoming events lost; exit 1 "
+                                         "when too much (TE_ACCEPT_CHANGES=1 lets it through)")
+    cmp.add_argument("old")
+    cmp.add_argument("new")
+    cmp.add_argument("--out", help="write the full comparison here (JSON)")
+    ex = sub.add_parser("export-snapshot", help="the last build's snapshot without the owner's private events, "
+                                                "for the build's artifact")
+    ex.add_argument("out_dir")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
 
@@ -122,6 +130,25 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = Settings.from_env()
 
+    if args.cmd == "compare":
+        import os
+        import sys
+        from pathlib import Path
+
+        from . import compare
+        diff = compare.run(Path(args.old), Path(args.new), Path(args.out) if args.out else None)
+        for line in compare.summary(diff):
+            print(line)
+        if diff["held"] and os.environ.get("TE_ACCEPT_CHANGES") not in ("1", "true"):
+            print("::error::the build lost too much against the live site; deploy held (accept_changes lets it through)")
+            sys.exit(1)
+        return
+    if args.cmd == "export-snapshot":
+        from pathlib import Path
+
+        from . import snapshot
+        print(snapshot.export_public(settings.cache_dir, Path(args.out_dir)))
+        return
     if args.cmd == "list":
         for s in load_sources(settings.sources_file):
             print(f"{'+' if s.enabled else '-'} {s.id:34} {s.type:8} {s.group:12} {s.url}")
