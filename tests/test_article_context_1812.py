@@ -70,3 +70,19 @@ def test_the_article_goes_to_the_ai_as_context(tmp_path, monkeypatch):
     improve_descriptions([carousel], AI(), datetime(2026, 12, 15, tzinfo=TZ))
     assert [n for n, _ in sent[0]["texts"]][-1].endswith(", cały artykuł")
     assert "688" not in carousel.description and "Miasteczku" in carousel.description
+
+
+def test_an_article_sharing_one_word_with_the_event_is_still_context(tmp_path, monkeypatch):
+    """Reported 20.12.2026: the carousel alone linked the fair's article, and "rynku" in both headings made the whole
+    article its text, shown raw."""
+    (tmp_path / "images.json").write_text(json.dumps({ARTICLE: {
+        "i": None, "t": 9e12, "k": [], "pv": 99, "pl": 99, "n": "Kiermasz świąteczny na rynku", "d": TEXT,
+        "dv": images.TEXT_VERSION, "h": [], "x": []}}))
+    monkeypatch.setattr(images.http, "gone", lambda url: False)
+    carousel = _ev("Karuzela wenecka na rynku", ARTICLE, "Karuzela wenecka dla dzieci do 12. roku życia.")
+    images.enrich_images([carousel], tmp_path, set(), full_text={"news": "auto"}, articles={"news"})
+    assert carousel.description == "Karuzela wenecka dla dzieci do 12. roku życia."
+    assert carousel.source_texts[-1][1] == "Miasto - Aktualności, cały artykuł"
+    fair = _ev("Kiermasz świąteczny na rynku", ARTICLE, "Kiermasz na rynku.")
+    images.enrich_images([fair], tmp_path, set(), full_text={"news": "auto"}, articles={"news"})
+    assert fair.description == TEXT  # an article about the event itself is its text

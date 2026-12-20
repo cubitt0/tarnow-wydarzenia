@@ -641,6 +641,14 @@ def about(ev: Event, heading: str | None) -> bool:
     return bool(heading) and bool(_stems(ev.title) & _stems(heading))
 
 
+def mostly_about(ev: Event, heading: str | None) -> bool:
+    """The heading names most of the event's title, not one word of it: "Kiermasz świąteczny na rynku" shares only
+    "rynku" with "Karuzela wenecka na rynku", and that article about the whole fair was shown raw as the carousel's
+    text (20.12.2026). For an article the AI read events from: unless it is mostly about this one, it is context."""
+    want = _stems(ev.title)
+    return bool(want) and 2 * len(want & _stems(heading or "")) >= len(want)
+
+
 def named_by(ev: Event, heading: str | None) -> bool:
     """The page's heading is the event's series: two of its words or more, and half of them at least, are in the
     event's title ("Mikołajkowa Fabryka Elfów" in "Mikołajkowa Fabryka Elfów - własne mikołajkowe czapki"; a page
@@ -1015,7 +1023,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                     ev.source_texts = ev.source_texts + [(ref.source_id, f"{ref.source_name}, cały program", text)]
                 continue
             if text and ref.source_id in articles and not elsewhere \
-                    and (shared or not about(ev, entry.get("n") or ev.title)) \
+                    and (shared or not mostly_about(ev, entry.get("n") or ev.title)) \
                     and len(text) > len((ev.description or "").strip()) + 40:
                 # The article it was read from, about more than this event: the AI gets it for the event's own
                 # facts the extraction left out and a sentence of context (a carousel "do 22 grudnia, codziennie
