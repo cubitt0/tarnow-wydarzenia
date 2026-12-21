@@ -15,7 +15,7 @@ from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
 from ..dedup import norm_title, norm_url
 from .articles import read_articles
-from .base import (CONTEST_HINT, Source, absolutize, around_title, is_machine_url, month_only, says_day, to_datetime,
+from .base import (CONTEST_HINT, Source, absolutize, apply_stated_end, around_title, is_machine_url, month_only, says_day, to_datetime,
                    undated)
 from .jsonld import JsonLdSource, extract_jsonld_events
 
@@ -214,6 +214,7 @@ class HtmlAiSource(Source):
                 )
                 if ev:
                     ev.contest = contest.read(item.get("konkurs"), page)
+                    apply_stated_end(ev, said)
                     shown = item.get("_listed") or item.get("title")  # its title on the listing, by its poster
                     ev.listing_image = listing_picture(shown, posters) or under.get(shown)
                     yield ev

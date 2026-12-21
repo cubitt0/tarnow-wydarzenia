@@ -299,3 +299,52 @@ def test_non_events_by_their_titles():
               "Konsultacje online programu Galerii Sztuki", "Przygotuj się na śnieg", "Voucher koncertowy 2027",
               "Promocja na koncert -20%", "Dyżur radnego", "Wybory do Młodzieżowej Rady Gminy"]:
         assert is_junk(t), t
+
+
+# --- 10. "aż do <day>" is the end of something running ---------------------------------------------------------------
+
+from tarnow_events.sources.base import apply_stated_end, stated_end  # noqa: E402
+
+XMAS = datetime(2026, 12, 24, tzinfo=TZ)
+
+
+def test_until_a_day_is_the_end():
+    text = ("Rozświetloną posesję w Łęgu Tarnowskim będzie można podziwiać od wigilijnego wieczoru aż do 2 lutego. "
+            "To już dziesiąta edycja.")
+    assert stated_end(text, XMAS) == datetime(2027, 2, 2, tzinfo=TZ)
+    assert stated_end("Wystawę można oglądać do 6 stycznia.", XMAS) == datetime(2027, 1, 6, tzinfo=TZ)
+    ev = Event(title="Świąteczna iluminacja", start=XMAS, all_day=True, description=text,
+               source=SourceRef("radio", "Radio", "https://radio.example/1"))
+    assert apply_stated_end(ev, text) and ev.end == datetime(2027, 2, 2, tzinfo=TZ)
+
+
+def test_a_deadline_or_a_far_day_is_no_end():
+    assert stated_end("Zapisy do 21 grudnia 2026, warsztaty potrwają dwa dni.", datetime(2026, 12, 10, tzinfo=TZ)) is None
+    assert stated_end("Bilety do kupienia do 20 grudnia.", datetime(2026, 12, 10, tzinfo=TZ)) is None
+    assert stated_end("Koncert w sobotę, do 2 lutego trwa zbiórka.", XMAS) is not None  # a sentence about running
+    assert stated_end("Wystawa czynna do 30 listopada.", XMAS) is None  # before the start: another year's
+    timed = Event(title="Jarmark", start=datetime(2026, 12, 18, 10, tzinfo=TZ), end=datetime(2026, 12, 18, 18, tzinfo=TZ),
+                  source=SourceRef("x", "X", "https://x.example/"))
+    assert not apply_stated_end(timed, "Jarmark czynny aż do 20 grudnia.")  # an end of its own stays
+
+
+def test_an_occasion_with_an_hour_keeps_no_end():
+    vernissage = Event(title="Wernisaż", start=datetime(2026, 12, 18, 18, tzinfo=TZ), all_day=False,
+                       source=SourceRef("x", "X", "https://x.example/"))
+    assert not apply_stated_end(vernissage, "Wystawę można oglądać aż do 6 stycznia.") and vernissage.end is None
+
+
+# --- 11. a place with a name and no town: the town its title names --------------------------------------------------
+
+from tarnow_events.pipeline import town_from_text  # noqa: E402
+
+
+def test_a_named_place_without_a_town_takes_the_titles_town():
+    ev = Event(title="Kurs kategoria A i B w Bochni", start=datetime(2027, 1, 5, 15, tzinfo=TZ), location_name="Szkoła jazdy Bochnia",
+               source=SourceRef("school", "School", "https://school.example/"))
+    town_from_text(ev)
+    assert ev.town == "Bochnia"
+    kept = Event(title="Kurs w Bochni", start=datetime(2027, 1, 5, tzinfo=TZ), town="Tarnów",
+                 source=SourceRef("school", "School", "https://school.example/"))
+    town_from_text(kept)
+    assert kept.town == "Tarnów"

@@ -325,6 +325,50 @@ def undated(start: str | None, read_on: date, text: str | None, item: dict | Non
     return start_dt is not None and start_dt.date() == read_on and not says_day(text, read_on)
 
 
+# "od wigilijnego wieczoru aż do 2 lutego", "wystawę można oglądać do 6 stycznia": the last day of something running.
+# "do" alone only in a sentence about it running or being open, never a deadline ("zapisy do 21 grudnia").
+_UNTIL = re.compile(r"\b(az\s+)?do\s+(\d{1,2})(?:\.|\s+)(stycz\w*|lut\w*|marc\w*|kwiet\w*|maj\w*|czerw\w*|lip\w*|sierp\w*"
+                    r"|wrzes\w*|pazdzier\w*|listopad\w*|grud\w*|\d{1,2}\b)")
+_RUNS = re.compile(r"trwa|potrwa|czynn|otwart|podziwia|oglada|ogladac|zwiedza|prezentowan|wystaw|ekspozycj|iluminac"
+                   r"|rozswietl|dekorac|ozdob|kiermasz|jarmark|lodowisk|karuzel")
+_DEADLINE = re.compile(r"zapis|zglosz|zglasza|rejestrac|nabor|bilet|przedsprzedaz|termin|wniosk|formularz|nadsyla|przyjmuj")
+UNTIL_DAYS = 150
+
+
+def stated_end(text: str | None, start: datetime) -> datetime | None:
+    """The last day a text gives for something running from `start` ("aż do 2 lutego"): a single-day event with no end
+    whose text says how long it runs. An illumination open "od wigilijnego wieczoru aż do 2 lutego" was shown on
+    24.12 alone (21.12.2026). The nearest such day after the start, within UNTIL_DAYS."""
+    t = unidecode(text or "").lower()
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", t):
+        for m in _UNTIL.finditer(sentence):
+            if not m.group(1) and (not _RUNS.search(sentence) or _DEADLINE.search(sentence)):
+                continue
+            word = m.group(3)
+            month = int(word) if word.isdigit() else next((i + 1 for i, rx in enumerate(_MONTHS)
+                                                           if re.match(rf"(?:{rx})", word)), 0)
+            if not 1 <= month <= 12:
+                continue
+            first = start.astimezone(TZ).date()
+            for year in (first.year, first.year + 1):
+                try:
+                    last = date(year, month, int(m.group(2)))
+                except ValueError:
+                    break
+                if 0 < (last - first).days <= UNTIL_DAYS:
+                    return datetime.combine(last, time(), TZ)
+    return None
+
+
+def apply_stated_end(ev: Event, text: str | None) -> bool:
+    """An all-day event with no end gets the last day its text states (stated_end). Not one with an hour: that is one
+    occasion (a vernissage at 18:00 whose text says the exhibition runs to 6 January)."""
+    if ev.end is not None or not ev.all_day or not (last := stated_end(text, ev.start)):
+        return False
+    ev.end = last
+    return True
+
+
 def month_only(start: str | None, text: str | None, item: dict | None = None) -> bool:
     """An AI-read event on the first of a month its text never names: the AI's day for a month or a part of the year
     alone. A driving school's "Zakliczyn – styczeń 2027 r. – Godzina 15:30" and a village's "Warsztaty ruszą

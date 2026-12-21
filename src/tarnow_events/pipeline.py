@@ -40,7 +40,7 @@ from .places import place
 from .prices import price_parts
 from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
 from .sources import REGISTRY
-from .sources.base import is_machine_url
+from .sources.base import apply_stated_end, is_machine_url
 from .sources.facebook import FacebookSource, find_event_ids
 
 log = logging.getLogger(__name__)
@@ -98,6 +98,15 @@ def retry_failed(fetched, stats: dict, by_source: dict, previous: dict, reused: 
             log.info("%s: failed twice, its %d events from %s kept", sid, len(kept),
                      datetime.fromtimestamp(rec["t"], TZ).strftime("%d.%m %H:%M"))
     return out
+
+
+def town_from_text(ev: Event) -> None:
+    """Events with a poster, a title and a date, the place only on the poster: the town named in the title or text
+    ("Jarmark Bożonarodzeniowy – Rynek Brzeski"), else nothing and the event is dropped. Also when the place has a
+    name and no town: a driving school's venue named "<school> Bochnia" with no city, for "Kurs kategoria A i B w Bochni",
+    left its two Bochnia courses placed nowhere (21.12.2026)."""
+    if not ev.town:
+        ev.town = town_named(ev.title) or town_named(ev.location_name) or town_named(ev.description)
 
 
 def depart_from(ev: Event, loc: dict) -> None:
@@ -402,13 +411,13 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             if not ev.price:  # "Bilet: 40 zł" in the text of a source without a price field (Facebook)
                 ev.price = price_in_text(ev.description)
         infer_free(ev)
+        if not own:  # "aż do 2 lutego": the end its text gives, when the source gave none
+            apply_stated_end(ev, f"{ev.title}\n{ev.description or ''}")
         if (ev.end or ev.start) < lo or ev.start > hi:
             dropped["window"] += 1
             continue
-        if cfg.options.get("town_from_text") and not (ev.town or ev.location_name or ev.address):
-            # Events with a poster, a title and a date, the place only on the poster: the town named in the
-            # title or text ("Jarmark Bożonarodzeniowy – Rynek Brzeski"), else nothing and the event is dropped.
-            ev.town = town_named(ev.title) or town_named(ev.description)
+        if cfg.options.get("town_from_text"):
+            town_from_text(ev)
         if cfg.options.get("trips") and cfg.location:
             # A week touring Romania with a club is a holiday, not a day out from Tarnów.
             if ev.end and (ev.end.date() - ev.start.date()).days + 1 > int(cfg.options.get("max_days", 3)):

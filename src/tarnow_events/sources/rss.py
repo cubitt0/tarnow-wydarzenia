@@ -25,7 +25,8 @@ from unidecode import unidecode
 
 from ..dedup import norm_title, norm_url
 from .articles import read_articles
-from .base import CONTEST_HINT, Source, absolutize, clean_text, is_machine_url, month_only, to_datetime, undated
+from .base import (CONTEST_HINT, Source, absolutize, apply_stated_end, around_title, clean_text, is_machine_url,
+                   month_only, to_datetime, undated)
 
 log = logging.getLogger(__name__)
 
@@ -288,6 +289,7 @@ class RssSource(Source):
             )
             if ev:
                 ev.contest = contest.read(item.get("konkurs"), url)
+                apply_stated_end(ev, around_title(said, ev.title))
             if ev and is_report(ev, self._published.get(article or "")):
                 # An article about an event that had already happened ("zapalono świece [zdjęcia]"): only events
                 # to come are taken from news; the event itself comes from its organiser.
