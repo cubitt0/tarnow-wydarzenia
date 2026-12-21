@@ -221,6 +221,60 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      # The owner's quality report (src/tarnow_events/quality.py): kept in the owner's private repository, never in
+      # public/ and never in this log (it is public): the log gets counts only. Every mode writes events.json, so
+      # every mode reports. It never fails the build: a missing secret or a refused push is a warning.
+      - name: Quality report
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.TE_REPORT_TOKEN || secrets.TE_PROXY_CACHE_TOKEN }}
+          REPO: ${{ secrets.TE_REPORT_REPO }}
+        run: |
+          if [ -z "$GH_TOKEN" ] || [ -z "$REPO" ]; then
+            echo "::warning::quality report skipped (no repository or token configured)"; exit 0
+          fi
+          [ -f public/events.json ] || { echo "::warning::quality report skipped (no events)"; exit 0; }
+          rm -rf quality-repo quality-out
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          # Only the report's folder of the repository is checked out.
+          if ! git -c http.extraheader="$auth" clone -q --depth 1 --filter=blob:none --sparse \
+              "https://github.com/$REPO.git" quality-repo >/dev/null 2>&1; then
+            echo "::warning::quality report skipped (the repository could not be read)"; exit 0
+          fi
+          git -C quality-repo sparse-checkout set jakosc >/dev/null 2>&1 || true
+          mkdir -p quality-repo/jakosc/historia
+          # Its errors are not shown: a message could quote an event.
+          if ! tarnow-events quality public/events.json quality-out --previous quality-repo/jakosc 2>/dev/null; then
+            echo "::warning::quality report failed"; exit 0
+          fi
+          cp quality-out/quality.md quality-repo/jakosc/README.md
+          cp quality-out/quality.md "quality-repo/jakosc/historia/$(TZ=Europe/Warsaw date +%Y-%m-%d-%H%M).md"
+          cp quality-out/quality.json quality-out/first_seen.json.gz quality-repo/jakosc/
+          cd quality-repo
+          git add jakosc
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "quality report $(TZ=Europe/Warsaw date '+%Y-%m-%d %H:%M')" >/dev/null 2>&1 || true
+          pushed=false
+          for attempt in 1 2; do  # once more after taking in a change pushed meanwhile
+            if git -c http.extraheader="$auth" push -q origin HEAD >/dev/null 2>&1; then pushed=true; break; fi
+            git -c http.extraheader="$auth" pull -q --rebase origin HEAD >/dev/null 2>&1 || break
+          done
+          $pushed || echo "::warning::quality report not stored (the push was refused)"
+          cd ..
+          # Something got worse: one open issue collects the changes, a comment each build. Skipped if not allowed.
+          if [ -s quality-out/changes.md ]; then
+            title="Jakość – zmiany"
+            n=$(gh issue list -R "$REPO" --state open --search "in:title \"$title\"" --json number,title \
+                  --jq ".[] | select(.title == \"$title\") | .number" 2>/dev/null | head -n 1)
+            if [ -n "$n" ]; then
+              gh issue comment "$n" -R "$REPO" -F quality-out/changes.md >/dev/null 2>&1 || true
+            else
+              gh issue create -R "$REPO" -t "$title" -F quality-out/changes.md >/dev/null 2>&1 || true
+            fi
+          fi
+          rm -rf quality-repo quality-out
+
       # What upcoming events lost against the live site; too much holds the deploy (src/tarnow_events/compare.py).
       - name: Compare with the live site
         env:
