@@ -249,6 +249,26 @@ def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> flo
 PIN_IS_CENTRE_KM = 0.05
 
 
+def place_from_description(events: list[Event], before: dict, cfg_by_id: dict, geo: Geocoder, radius_km: float) -> int:
+    """Events the description's answer gave a place their sources did not (describe.vague_place: the town at most):
+    on the map there, unless a source's own pin away from the town's centre says better, and at a drawn venue if it
+    is one. A place that cannot be found nearby leaves the event as it was."""
+    placed = 0
+    for e in events:
+        name, address, lat, lon, town = before[id(e)]
+        centre = geo.town(e.town) if e.town else None
+        if lat is None or centre is None or abs(lat - centre[0]) + abs(lon - centre[1]) < 0.001:
+            e.lat = e.lon = None
+            cfg = cfg_by_id.get(e.source.source_id) or SourceConfig(e.source.source_id, e.source.source_name, "", "")
+            dist = locate(e, cfg, geo, radius_km)
+            if dist is None or dist > radius_km:
+                e.location_name, e.address, e.lat, e.lon, e.town = name, address, lat, lon, town
+                continue
+        assign_venues([e])
+        placed += 1
+    return placed
+
+
 def placeless_in_tarnow(ev: Event) -> bool:
     """No source and no page named a place, and the event is in "Tarnów" only because a source lists Tarnów: a
     nationwide ticket shop's Tarnów list also carries a forum in Warsaw or a workshop online (user, 18.12.2026).
@@ -493,7 +513,10 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     aud_stats = tag_audiences(merged, ai, now)
     # What a programme or a poster says that the text does not: one more text for the description (cached).
     pic_stats = read_pictures(merged, ai, settings.cache_dir, now, settings.public_base_url)
+    places = {id(e): (e.location_name, e.address, e.lat, e.lon, e.town) for e in merged}
     desc_stats = improve_descriptions(merged, ai, now, no_ai, new, always, secondhand)
+    desc_stats["places_from_descriptions"] = place_from_description(
+        [e for e in merged if (e.location_name, e.address) != places[id(e)][:2]], places, cfg_by_id, geo, settings.radius_km)
     for e in merged:  # a category from the text that came after categorize(): the event's page, the AI's
         recategorize_unknown(e)
     for e in merged:  # "zwykle 10:00 i 11:00" in "Kiedy" (seo.USUAL), as for a collapsed exhibition (series.py)

@@ -50,6 +50,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 
 from .ai import DESC_VERSION, DESC_VERSIONS_BEFORE, SHORT_VERSIONS_BEFORE, Gemini
+from .geo import norm_town
 from .images import ARTICLE
 from .mdtext import CONTACT, LINK
 from .models import Event
@@ -298,6 +299,23 @@ def _facts(e: Event) -> dict[str, str]:
     return {k: v for k, v in (("Miejsce", place), ("Źródło", source)) if v}
 
 
+def vague_place(e: Event) -> bool:
+    """The event's place is its town at most: no venue, no address, no name but the town's. The description's answer
+    may name the hall (GCKiB Skrzyszów's concert "w hali sportowej przy Szkole Podstawowej nr 1", 21.12.2026)."""
+    return not e.venue and not e.address and (not e.location_name or norm_town(e.location_name) == norm_town(e.town))
+
+
+PLACE_MAX = 120
+
+
+def _place(value, e: Event) -> str | None:
+    """A place or address from the answer: a short line, not the town again."""
+    if not isinstance(value, str):
+        return None
+    value = " ".join(value.split()).strip(" .,;")
+    return value if 3 <= len(value) <= PLACE_MAX and norm_town(value) != norm_town(e.town) else None
+
+
 def _own_links(e: Event) -> set[str]:
     """The event's source pages and ticket link: shown as buttons, never put back into the text."""
     return {_link_id(u) for u in [r.url for r in e.all_sources()] + [e.tickets] if u}
@@ -358,6 +376,8 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
             e.price = p
         if eligible(e) and isinstance(entry.get("h"), str) and _HHMM.match(entry["h"]):
             apply_time(e, entry["h"].strip())
+        if vague_place(e) and (place := _place(entry.get("pl"), e)):
+            e.location_name, e.address = place, _place(entry.get("ad"), e) or e.address
 
     for e in sorted(events, key=lambda e: e.start):
         if not e.in_main or e.all_sources()[0].source_id in no_ai:
@@ -472,7 +492,7 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
             text = clean(got.get("d") or "", emoji)
             if text:
                 # the answer as it came: with_contacts() is applied on use
-                cache[key] = {"d": text, "t": stamp, **{k: got[k] for k in ("p", "h", "m") if got.get(k)}}
+                cache[key] = {"d": text, "t": stamp, **{k: got[k] for k in ("p", "h", "pl", "ad", "m") if got.get(k)}}
                 use(cache[key], e, sent[key])
                 last[e.uid] = key
                 written.add(key)

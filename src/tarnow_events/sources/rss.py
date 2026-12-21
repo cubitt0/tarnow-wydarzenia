@@ -8,6 +8,7 @@ import re
 import time
 from urllib.parse import urlparse
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
 import feedparser
@@ -39,6 +40,8 @@ DATE_HINT = re.compile(
 
 
 ARTICLE_DAYS = 45
+FULL_AGAIN_DAYS = 3  # an item's article read again (rss._full_articles)
+MAX_FULL_READS = 60  # articles read in one build per source; the rest in the next ones
 LOGO_REPEATS = 3
 
 
@@ -62,7 +65,9 @@ class RssSource(Source):
 
     Options:
       max_age_days: ignore items published longer ago than this (default 30)
-      fetch_full: also fetch each item's page for the full text (default false)
+      fetch_full: fetch each item's page for the full text in every build. Without it, an item that brings only a
+        summary (no content: WordPress's excerpt ending "[…]") is read from its page anyway, cached (full_articles);
+        false: never
       max_items: newest N items considered per run (default 40)
       format: "wp_json" when `url` is a WordPress /wp-json/wp/v2/posts endpoint instead of a feed;
         "html_links" when `url` is a news page with no feed: its links matching `follow` (regex) are the
@@ -133,6 +138,13 @@ class RssSource(Source):
         note = f"Uwaga do tego źródła: {opts['ai_note']}\n\n" if opts.get("ai_note") else ""
         unmatched = 0
         blocks: dict[str, str] = {}  # article -> what the AI was given of it (its full text when fetched), base.undated
+        texts = self._full_articles([
+            e for e in feed.entries[: int(opts.get("max_items", 40))]
+            if e.get("link") and not e.get("content") and opts.get("fetch_full") is None
+            and opts.get("format") != "html_links" and not is_junk(e.get("title") or "")
+            and not (only and not only.search(unidecode(clean_text(e.get("title")) or "").lower()))
+            and not ((pub := e.get("published_parsed") or e.get("updated_parsed")) and datetime(*pub[:6], tzinfo=TZ) < cutoff)],
+            ai.cache_dir)
         for entry in feed.entries[: int(opts.get("max_items", 40))]:
             if is_junk(entry.get("title") or ""):
                 skipped += 1
@@ -152,10 +164,15 @@ class RssSource(Source):
                                         opts.get("article_selector"))[:6000]
                 except Exception as e:
                     log.info("%s: full text %s failed: %s", self.cfg.id, entry.get("link"), e)
-            block = blocks[entry.get("link") or ""] = (
-                f"## [{clean_text(entry.get('title'))}]({entry.get('link')})\n"
-                f"Opublikowano: {entry.get('published', '')}\n{(clean_text(body, keep_newlines=True) or '')[:8000]}"
-            )
+
+            def block_of(text):
+                return (f"## [{clean_text(entry.get('title'))}]({entry.get('link')})\n"
+                        f"Opublikowano: {entry.get('published', '')}\n{(clean_text(text, keep_newlines=True) or '')[:8000]}")
+            teaser = block_of(body)
+            # The article, not the feed's teaser: the AI read GCKiB Skrzyszów's two lines and gave its concert no hall,
+            # hour or price, all three in the article (21.12.2026)
+            full = texts.get(entry.get("link") or "")
+            block = blocks[entry.get("link") or ""] = block_of(full) if full else teaser
             if not DATE_HINT.search(block):
                 skipped += 1
                 continue
@@ -175,6 +192,9 @@ class RssSource(Source):
                     fallback[item_key] = index[item_key]
                 elif item_key in stale_index and ai.load(stale_index[item_key]) is not None:
                     fallback[item_key] = stale_index[item_key]
+                elif block != teaser and (was := hashlib.sha256((note + teaser).encode()).hexdigest()[:32]) in index \
+                        and ai.load(index[was]) is not None:
+                    fallback[item_key] = index[was]  # its answer from the teaser, until the article is read
 
         # Batch the new items (~15 articles per call).
         batches: list[list[tuple[str, str]]] = [[]]
@@ -271,6 +291,52 @@ class RssSource(Source):
                 yield ev
 
 
+    def _full_articles(self, entries, cache_dir) -> dict[str, str]:
+        """{link: the article's own text} for feed items that bring only a summary: read from each page
+        (images.full_text "auto", or article_selector) and kept for ARTICLE_DAYS, read again after FULL_AGAIN_DAYS
+        (an organiser adds the hall or the hours later), a proxied site's never (the proxy's requests are counted)."""
+        from ..images import full_text  # images imports this package
+
+        path = cache_dir / f"rss-full-{self.cfg.id}.json"
+        try:
+            store: dict[str, list] = json.loads(path.read_text())
+        except (OSError, ValueError):
+            store = {}
+        now = time.time()
+        opts = self.cfg.options
+        todo = [e["link"] for e in entries
+                if e["link"] not in store or (now - store[e["link"]][1] > FULL_AGAIN_DAYS * 86400
+                                              and not http._on_proxied_host(e["link"]))]
+
+        def read(link: str) -> tuple[str, str | None]:
+            try:
+                if http._on_proxied_host(link):  # the proxy's copy, or on its next list: nothing asked live
+                    resp = http.from_proxy(link, render=False)
+                    if resp is None:
+                        return link, None
+                    html = resp.text
+                else:
+                    html = http.get(link, insecure=bool(opts.get("insecure_tls"))).text
+            except Exception as e:  # noqa: BLE001
+                log.info("%s: full text %s failed: %s", self.cfg.id, link, e)
+                return link, None
+            text = html_to_text(html, link, opts["article_selector"]) if opts.get("article_selector") \
+                else full_text(html, "auto", link) or html_to_text(html, link)
+            return link, (text or "")[:6000]
+
+        with ThreadPoolExecutor(4) as pool:
+            for link, text in pool.map(read, todo[:MAX_FULL_READS]):
+                if text is not None:
+                    store[link] = [text, now]
+                elif link in store:
+                    store[link][1] = now  # unreadable today: the text read before, asked again later
+        store = {k: v for k, v in store.items() if now - v[1] < ARTICLE_DAYS * 86400}
+        path.write_text(json.dumps(store, ensure_ascii=False))
+        summaries = {e["link"]: clean_text(e.get("summary") or "") or "" for e in entries}
+        # Not a page shorter than the summary (a page that would not render, a cookie wall)
+        return {link: v[0] for link, v in store.items()
+                if link in summaries and len(v[0].strip()) > len(summaries[link].strip())}
+
     def _parts_of_whole(self, items: list[dict], articles: list[tuple[str, str, str, float]]) -> set[int]:
         """ids of the items that are parts of their article's whole event: the AI gives the day under the article's
         own headline ("Pilzno: kiermasz, wspólna wigilia i rejestracja dawców szpiku", 8 to 13) and also its
@@ -358,6 +424,8 @@ class RssSource(Source):
         self._links = {link: v[4] for link, v in store.items() if len(v) > 4 and v[4]}
         return [(v[0], link, v[1], v[2]) for link, v in store.items()]
 
+    _told: set = set()  # items whose missing article was logged (the lookup runs twice per item)
+
     def _article_url(self, item: dict, articles: list[tuple[str, str, str, float]]) -> str | None:
         """The AI sometimes answers with the feed URL or the site's front page instead of the article's (also
         in answers already cached). Find the article: by headline, else the newest one whose text names
@@ -394,7 +462,20 @@ class RssSource(Source):
                             reverse=True)
             if scored and scored[0][0] >= 2 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
                 return scored[0][1]
-        if batch:  # why an event still has no article (the list's address): the batch's articles and their scores
+        elif (read := item.get("_read")) and urlparse(url or "").path.rstrip("/") == urlparse(self.cfg.url).path.rstrip("/"):
+            # The news list's address, its batch unknown (an answer kept from before batches were recorded): the article
+            # naming three of the title's words or more; of several, the newest one seen by the day the answer came.
+            words = {w for w in _stem_run(want).split() if len(w) == 4}
+            until = datetime.combine(read, datetime.max.time()).timestamp()
+            hits = [(seen, link) for _, link, text, seen in articles
+                    if seen <= until and len(words & set(_stem_run(text).split())) >= max(3, len(words) - 1)]
+            if hits:
+                hits.sort(reverse=True)
+                if len(hits) == 1 or hits[1][0] < hits[0][0]:
+                    return hits[0][1]
+        told = (self.cfg.id, item.get("title"), item.get("start"))
+        if batch and told not in self._told:  # why an event still has no article: the batch's articles and scores
+            self._told.add(told)
             log.info("%s: %s: no article among the %d its batch read (%d stored): %s", self.cfg.id, item.get("title"),
                      len(batch), len(articles), "; ".join(f"{n} {link}" for n, link in scored[:3]) if want else "")
         return url

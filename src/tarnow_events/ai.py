@@ -294,6 +294,10 @@ DESC_SCHEMA = {
                               "description": "ticket, entry or participation price the texts state, else null"},
                     "time": {"type": "string", "nullable": True,
                              "description": "HH:MM the event starts, when the texts state one start, else null"},
+                    "place": {"type": "string", "nullable": True,
+                              "description": "the hall, building or site the texts name, when Miejsce gives only the town, else null"},
+                    "address": {"type": "string", "nullable": True,
+                                "description": "that place's street and number, when the texts state them, else null"},
                 },
                 "required": ["id", "description"],
             },
@@ -443,6 +447,11 @@ Wydarzenia:
 FIELDS_RULES = """- price: cena biletu, wstępu albo udziału, jeśli teksty ją podają ("65 zł", "normalny 40 zł, ulgowy 30 zł",
   "Wstęp wolny"); cena jedzenia, napojów, towaru albo karnetu na później to nie cena wydarzenia. Inaczej null.
 - time: godzina rozpoczęcia tego wydarzenia (HH:MM), jeśli teksty podają jedną; kilka godzin albo żadna: null.
+- place: gdy pole Miejsce podaje tylko miejscowość albo go nie ma, a teksty mówią dokładniej, gdzie się odbywa: nazwa
+  tego miejsca, tak jak w tekście ("hala sportowa przy Szkole Podstawowej nr 1 im. Jana Pawła II", "Dom Ludowy w
+  Woli Rzędzińskiej", "Rynek"). Bez daty, godziny i ceny. Pole Miejsce podaje już miejsce, teksty nie mówią więcej
+  albo podają kilka miejsc: null.
+- address: ulica i numer tego miejsca, jeśli teksty je podają ("ul. Szkolna 5"); inaczej null.
 - Pole id przepisz dokładnie z nagłówka wydarzenia.
 """
 DESC_PROMPT = DESC_PROMPT.replace("{fields}", FIELDS_RULES)
@@ -451,8 +460,8 @@ DESC_VERSION = hashlib.sha256((DESC_PROMPT + json.dumps(DESC_SCHEMA, sort_keys=T
 # Earlier prompts' versions, newest first: while an event waits to be described again with the current prompt, its
 # description from one of these stays (describe.py), instead of the source's own text. "ef87bc4c5f": Markdown but
 # matter-of-fact, which kept the facts and lost the hook, the backstory and the organiser's voice (2026-12-12).
-# "d9617ab602": plain text, before the Markdown (2026-12).
-DESC_VERSIONS_BEFORE = ("c17be928d6", "adcddc8836", "db878a8e8d", "a424bca909", "ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
+# "d9617ab602": plain text, before the Markdown (2026-12). "dbc87d9d42": before the answer gave the place (21.12.2026).
+DESC_VERSIONS_BEFORE = ("dbc87d9d42", "c17be928d6", "adcddc8836", "db878a8e8d", "a424bca909", "ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
 # An event's pictures read for what its text lacks (pictures_read.py): a programme under "program dostępny poniżej",
 # a timetable, the hours or prices printed on a poster (20.12.2026).
 PICTURES_SCHEMA = {
@@ -680,8 +689,8 @@ class Gemini:
         return None if result is None else (result.get("info") or "").strip()
 
     def describe(self, items: list[dict], writers_only: bool = False) -> dict[str, dict] | None:
-        """items: {id, title, texts: [(source name, text)], facts: {label: value}}. Returns id -> {d: description, p: price, h: start time "HH:MM"} (both
-        only when the texts state them, else None), m: the model that wrote it; or None when no answer came (no key,
+        """items: {id, title, texts: [(source name, text)], facts: {label: value}}. Returns id -> {d: description, p: price, h: start time "HH:MM",
+        pl: place, ad: its address (each only when the texts state it, else None), m: the model that wrote it; or None when no answer came (no key,
         budget used up, quota or network error): the caller keeps what it has."""
         blocks = []
         for it in items:
@@ -693,7 +702,7 @@ class Gemini:
         if result is None:
             return None
         return {str(r.get("id", "")).strip(): {"d": r.get("description") or "", "p": r.get("price"), "h": r.get("time"),
-                                                "m": result.get("model")}
+                                                "pl": r.get("place"), "ad": r.get("address"), "m": result.get("model")}
                 for r in result.get("items", [])}
 
     def _post(self, model: str, prompt: str, extra_parts: list[dict] | None, schema: dict,
