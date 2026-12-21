@@ -110,8 +110,11 @@ def page_url(key: str) -> str:
 
 
 def label(name: str) -> str:
-    """How the site names a Facebook source: its Page alone ("Gold Angels"; "facebook.com" stands under it)."""
-    return FB_PREFIX.sub("", name)
+    """How the site names a Facebook source: its Page alone ("Gold Angels"; "facebook.com" stands under it).
+    A lowercase word after the prefix is no Page but what the source searches ("Facebook - konkursy", "Facebook -
+    wyszukiwarka wydarzeń"): that name stays whole (user, 21.12.2026)."""
+    rest = FB_PREFIX.sub("", name)
+    return name if rest[:1].islower() else rest
 
 
 def _dir(settings) -> Path:

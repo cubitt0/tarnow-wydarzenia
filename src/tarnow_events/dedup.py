@@ -161,7 +161,17 @@ def same_event(a: Event, b: Event) -> bool:
         # A screening and a show of the same name at the same hour: Multikino's cartoon "Ebenezer Scrooge.
         # Opowieść wigilijna" and Teatr Solskiego's play, which a ticket shop pinned to the town centre.
         return False
+    if same_source and not a.all_day and not b.all_day and a.start == b.start and (_placeless(a) or _placeless(b)):
+        # One organiser's entry naming no place got its office's town, the other its venue's village: Gmina Dębica's
+        # "Nadzwyczajna Sesja Rady Gminy Dębica" (21.12, 13:00, Pustków-Osiedle) and the live stream's post "XLVI
+        # Sesja Rady Gminy Dębica" (13:00, no place, Dębica's centre, 10 km off). One source, one minute, one title.
+        return True
     return same_place(a, b)
+
+
+def _placeless(e: Event) -> bool:
+    """No place written and no pin of its own: the town's centre or nothing."""
+    return not (e.location_name or e.address) and (None in (e.lat, e.lon) or _at_town_centre(e.lat, e.lon))
 
 
 SCREENING_VENUE_KM = 0.5

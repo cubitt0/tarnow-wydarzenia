@@ -36,6 +36,8 @@ def event_page(owner: bool) -> str:
 def test_bare_name_and_picture_size():
     assert fbpages.label("Facebook - Gold Angels") == "Gold Angels"
     assert fbpages.label("Facebook") == "Facebook"  # a photo link: no Page named
+    assert fbpages.label("Facebook - konkursy") == "Facebook - konkursy"  # a search, not a Page: the name stays whole
+    assert fbpages.label("Facebook - „Mościce” Klub") == "„Mościce” Klub"
     assert fbpages.label("Kultura Tarnów (kultura.tarnow.pl)") == "Kultura Tarnów (kultura.tarnow.pl)"
     assert fbpages.picture_size(PIC40) == 40
     assert fbpages.picture_size(OG720.replace("&amp;", "&")) == 720
