@@ -1,15 +1,21 @@
-# Daily build around 12:00 Polish time (11:47 + queue): fetch every source, write the .ics feeds, publish on GitHub Pages.
-# Also by hand (Run workflow / `gh workflow run build.yml`) and on a push whose commit message has "[build]".
+# Builds around 10:30, 12:00 and 18:00 Polish time (each cron a quarter of an hour early, for the queue): fetch every
+# source, write the .ics feeds, publish on GitHub Pages. Also by hand (Run workflow / `gh workflow run build.yml`), on a
+# push whose commit message has "[build]", and by the proxy after it uploaded new copies (input after_upload).
 # Free for public repos. Feeds end up at https://<user>.github.io/<repo>/wszystkie.ics
 name: build-feeds
 
 on:
   schedule:
     # Cron is UTC-only. 12:00 in Warsaw is 10:00 UTC in summer (CEST) and 11:00 UTC in winter (CET):
-    # both fire, and the gate job below lets through only the one that is noon in Warsaw.
-    # Minute 47, not :00: GitHub queues schedules at the top of the hour longest (runs came ~9 h late).
-    - cron: "47 9 * * *"
-    - cron: "47 10 * * *"
+    # both fire, and the gate job below lets through only the one that is noon in Warsaw. The same for 10:30 and 18:00.
+    # Minutes 17 and 47, not :00: GitHub queues schedules at the top of the hour longest (runs came ~9 h late).
+    # A day's late posts are not left for tomorrow: answers are cached, so these builds ask the AI only about new items.
+    - cron: "17 8 * * *"    # 10:30 (CEST)
+    - cron: "17 9 * * *"    # 10:30 (CET)
+    - cron: "47 9 * * *"    # 12:00 (CEST)
+    - cron: "47 10 * * *"   # 12:00 (CET)
+    - cron: "47 15 * * *"   # 18:00 (CEST)
+    - cron: "47 16 * * *"   # 18:00 (CET)
   # By hand: Actions → build-feeds → Run workflow, or `gh workflow run build.yml` (-f mode=… -f sources=… -f forget=…).
   workflow_dispatch:
     inputs:
@@ -19,7 +25,7 @@ on:
         options: [full, sources, frontend]
         default: full
       sources:
-        description: "For mode sources: source ids, type:<type> or group:<group>, comma-separated"
+        description: "For mode sources: source ids, type:<type>, group:<group> or via:proxy (every source the proxy fetches for), comma-separated"
         type: string
         default: ""
       forget:
@@ -28,6 +34,10 @@ on:
         default: ""
       accept_changes:
         description: "Deploy even if the build lost many upcoming events against the live site (a change made on purpose)"
+        type: boolean
+        default: false
+      after_upload:
+        description: "Started by the proxy after it uploaded new copies: the sources it fetches for only (mode sources, via:proxy; mode and sources are ignored)"
         type: boolean
         default: false
   # A push builds only when its (last) commit message says "[build]": every build fetches all sources
@@ -42,8 +52,11 @@ permissions:
   pages: write
   id-token: write
 
+# One build at a time, a running one never cancelled: the next waits. GitHub keeps one waiting run per group, a newer one
+# taking its place, so a push without "[build]" (the gate stops it at once) gets a group of its own and never replaces
+# a waiting build. The proxy starts a build only when none is waiting (that one reads its copies when it starts).
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'push' && !contains(github.event.head_commit.message, '[build]') && format('push-{0}', github.run_id) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
@@ -60,10 +73,12 @@ jobs:
         run: |
           offset=$(TZ=Europe/Warsaw date +%z)
           case "${{ github.event_name }}/${{ github.event.schedule }}/$offset" in
-            schedule/"47 9 * * *"/+0200|schedule/"47 10 * * *"/+0100) echo run=true ;;
+            schedule/"17 8 * * *"/+0200|schedule/"17 9 * * *"/+0100) echo run=true ;;   # 10:30
+            schedule/"47 9 * * *"/+0200|schedule/"47 10 * * *"/+0100) echo run=true ;;  # 12:00
+            schedule/"47 15 * * *"/+0200|schedule/"47 16 * * *"/+0100) echo run=true ;; # 18:00
             schedule/*) echo run=false ;;
             push/*) case "$MESSAGE" in *"[build]"*) echo run=true ;; *) echo run=false ;; esac ;;
-            *) echo run=true ;;  # manual run
+            *) echo run=true ;;  # manual run, or the proxy's after an upload
           esac >> "$GITHUB_OUTPUT"
 
   # The tests in a job of their own, beside the build (they took the build's first 1.5 minutes): the site is deployed
@@ -189,8 +204,9 @@ jobs:
           TE_PROMO_CSV: ${{ secrets.TE_PROMO_CSV }}
           TE_OWNER_EMAIL: ${{ secrets.TE_OWNER_EMAIL }}
           # A manual run's choices (workflow_dispatch inputs), passed via env, never pasted into the script.
-          MODE: ${{ inputs.mode || 'full' }}
-          SOURCES: ${{ inputs.sources }}
+          # The proxy's run after an upload: the sources it fetches for, the rest from the last build.
+          MODE: ${{ inputs.after_upload && 'sources' || inputs.mode || 'full' }}
+          SOURCES: ${{ inputs.after_upload && 'via:proxy' || inputs.sources }}
           FORGET: ${{ inputs.forget }}
         run: |
           case "$MODE" in
