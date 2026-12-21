@@ -23,6 +23,7 @@ CATEGORIES = {
     "uroczystosci": "Uroczystości religijne i patriotyczne",
     "wycieczki": "Wycieczki, rajdy i pielgrzymki",
     "kursy": "Kursy i szkolenia",
+    "konkursy": "Konkursy i rozdania",
     "inne": "Inne",
 }
 
@@ -80,6 +81,8 @@ class Event:
     size: float | None = None
     # Who it is for, when its organiser says so (audience.py): {"a": access, "g": [[key, words]], "dla", "age", "q"}.
     audience: dict | None = None
+    # A contest one enters (contest.py): its prize, how to enter, facts and dates, as the AI read them.
+    contest: dict | None = None
 
     @property
     def day(self) -> date:

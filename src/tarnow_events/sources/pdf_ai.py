@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import re
 
-from .. import http
+from .. import contest, http
 from ..ai import gemini
 from .base import Source, absolutize
 
@@ -59,4 +59,5 @@ class PdfAiSource(Source):
                 categories=[item.get("category")] if item.get("category") else None,
             )
             if ev:
+                ev.contest = contest.read(item.get("konkurs"), pdf_url)
                 yield ev

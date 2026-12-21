@@ -27,7 +27,7 @@ from datetime import datetime, time, timedelta
 from rapidfuzz import fuzz
 from unidecode import unidecode
 
-from .categorize import exclusive
+from .categorize import CONTESTS, exclusive
 from .geo import KNOWN_TOWNS, clean_address, haversine_km, norm_town
 from .models import TZ, Event, SourceRef
 from .pictures import MAX_IMAGES, same_picture
@@ -115,8 +115,17 @@ def branches(e: Event) -> set[str]:
     return set(BRANCH.findall(" ".join(x for x in (e.location_name, e.address) if x)))
 
 
+def ident_day(e: Event):
+    """The day an event is known by: its first, but a contest's last day of entries. A contest's first day is the
+    day it was announced, or the day a page about it was read when the text does not say (ai.PROMPT): it moves, its
+    deadline does not, and the event's UID and page must not move with it (21.12.2026)."""
+    if CONTESTS in e.categories and e.end:
+        return e.end.astimezone(TZ).date()
+    return e.day
+
+
 def same_event(a: Event, b: Event) -> bool:
-    if a.day != b.day:
+    if ident_day(a) != ident_day(b):
         return False
     # Two library branches are two places: the knitting club at Filia nr 12 (15:00) is not the literary club's
     # Hillar evening at Filia nr 13 (16:00), whatever the loose titles ("Spotkanie Klubu") say. 10.12.2026.
@@ -599,7 +608,7 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
         retold = other.source.source_id in secondhand and primary.source.source_id not in secondhand
         all_day_end = primary.end if primary.all_day else None  # its own last day, before another's end fills in
         for f in ("description", "location_name", "address", "town", "lat", "lon", "image", "listing_image",
-                  "price", "tickets", "end"):
+                  "price", "tickets", "end", "contest"):
             if f == "description" and retold:
                 continue
             if getattr(primary, f) in (None, "") and getattr(other, f) not in (None, ""):
@@ -661,7 +670,7 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
 
 
 def member_key(e: Event) -> str:
-    raw = f"{e.source.source_id}|{norm_url(e.source.url)}|{e.day.isoformat()}|{norm_title(e.title)}"
+    raw = f"{e.source.source_id}|{norm_url(e.source.url)}|{ident_day(e).isoformat()}|{norm_title(e.title)}"
     if not e.in_main:
         raw += f"|{e.start.astimezone(TZ):%H:%M}"  # a film's screenings on one day share title, page and day
     return hashlib.sha1(raw.encode()).hexdigest()
@@ -722,7 +731,7 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
     events = merge_same_page(events, secondhand, ai_titled, resellers)
     by_day: dict = defaultdict(list)
     for e in events:
-        by_day[e.day].append(e)
+        by_day[ident_day(e)].append(e)
 
     out: list[Event] = []
     for day_events in by_day.values():

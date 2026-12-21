@@ -13,17 +13,18 @@ import json
 import re
 import shutil
 import unicodedata
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from functools import cache
 from html import escape
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from .addcal import google_url, outlook_url
+from .contest import deadline as contest_deadline
 from .audience import ICONS as AUD_ICONS, display as audience_display
 from .howto import app_icon
 from .ical_out import event_ics
-from .mdtext import LINK, desc_html as md_desc, plain as md_plain
+from .mdtext import LINK, _contacts as md_contacts, desc_html as md_desc, plain as md_plain
 from . import fbpages
 from .models import CATEGORIES, TZ, Event
 from .places import place
@@ -48,20 +49,38 @@ def slugify(text: str, max_len: int = 70) -> str:
     return slug or "wydarzenie"
 
 
+CONTESTS = "konkursy"  # categorize.CONTESTS
+_YEAR = re.compile(r"(?:^|-)(19|20)\d{2}(?:-|$)")
+
+
+def contest_base(e: Event) -> str:
+    """A contest's address: "konkurs/tarnow-pelen-blasku-2026", "konkurs/rdn-rozdaje-choinki-2026". No day in it (its
+    first day is when it was announced, and moves); the year of its last day of entries when the name has none, so
+    next December's "RDN rozdaje choinki" gets a page of its own. "Konkurs:" leading the title is the folder already, a subtitle after a dash is left out."""
+    name = re.sub(r"^\W*konkurs\w*\W+", "", e.title, flags=re.I) or e.title
+    # The name before a dash's subtitle: "Tarnów Pełen Blasku 2026 – konkurs na najpiękniej przystrojony dom".
+    head = re.split(r"\s[–—-]\s", name, maxsplit=1)[0]
+    slug = slugify(head if len(head.split()) >= 2 else name, 64)
+    year = (e.end or e.start).astimezone(TZ).year
+    return f"konkurs/{slug if _YEAR.search(slug) else f'{slug}-{year}'}"
+
+
 def page_paths(events: list[Event], keep: dict[str, str] | None = None) -> dict[str, str]:
-    """uid -> site path ("wydarzenie/2026-11-28/koncert-kult/"). Same-day namesakes get a uid suffix.
-    keep: uid -> earlier path; an event keeps its address while its date stays, even if its title is corrected."""
+    """uid -> site path ("wydarzenie/2026-11-28/koncert-kult/", a contest's "konkurs/tarnow-pelen-blasku-2026/").
+    Same-day namesakes get a uid suffix. keep: uid -> earlier path; an event keeps its address while its date stays
+    (a contest: while it is a contest), even if its title is corrected."""
     keep = keep or {}
     paths: dict[str, str] = {}
     for e in events:
         p = keep.get(e.uid)
-        if p and p.startswith(f"wydarzenie/{e.day.isoformat()}/") and p not in paths.values():
+        prefix = "konkurs/" if CONTESTS in e.categories else f"wydarzenie/{e.day.isoformat()}/"
+        if p and p.startswith(prefix) and p not in paths.values():
             paths[e.uid] = p
     taken = set(paths.values())
     for e in events:
         if e.uid in paths:
             continue
-        base = f"wydarzenie/{e.day.isoformat()}/{slugify(e.title)}"
+        base = contest_base(e) if CONTESTS in e.categories else f"wydarzenie/{e.day.isoformat()}/{slugify(e.title)}"
         path = base + "/" if base + "/" not in taken else f"{base}-{re.sub(r'[^a-z0-9]', '', e.uid.lower())[:6]}/"
         taken.add(path)
         paths[e.uid] = path
@@ -143,16 +162,20 @@ WEB = Path(__file__).parent / "web"
 # Category icons and short names, as on the calendar (kalendarz.html: ICONS, SHORT).
 ICONS = {"koncerty": "music_note", "teatr": "theater_comedy", "kino": "movie", "sport": "sports_soccer", "wystawy": "palette",
          "dzieci": "child_care", "spotkania": "forum", "imprezy": "nightlife", "festiwale": "festival",
-         "uroczystosci": "church", "wycieczki": "hiking", "kursy": "school", "inne": "event"}
+         "uroczystosci": "church", "wycieczki": "hiking", "kursy": "school", "konkursy": "emoji_events",
+         "inne": "event"}
 SHORT = {"koncerty": "Koncerty", "teatr": "Teatr i stand-up", "kino": "Kino", "sport": "Sport", "wystawy": "Wystawy",
          "dzieci": "Dzieci", "spotkania": "Spotkania", "imprezy": "Imprezy", "festiwale": "Festiwale",
-         "uroczystosci": "Uroczystości", "wycieczki": "Wycieczki", "kursy": "Kursy", "inne": "Inne"}
+         "uroczystosci": "Uroczystości", "wycieczki": "Wycieczki", "kursy": "Kursy", "konkursy": "Konkursy",
+         "inne": "Inne"}
 DAYS_SHORT = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"]
 # Google Fonts wants the icon names sorted.
 _ICON_NAMES = ",".join(sorted({*ICONS.values(), *AUD_ICONS, "calendar_month", "call", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "download", "event_available", "event_busy",
                                "arrow_forward", "history", "location_city", "location_on", "mail", "museum",
                                "zoom_in", "zoom_out", "open_in_new", "redeem", "schedule",
-                               "share"}))
+                               "share", "featured_seasonal_and_gifts", "edit_note", "sms", "chat", "thumb_up",
+                               "photo_camera", "storefront", "radio", "link", "assignment", "description", "savings",
+                               "inventory_2", "how_to_vote", "category", "rule", "handshake"}))
 # Logo: bilet z Leliwą (herb Tarnowa), znak z favicon.svg bez kafelka; kafelek to .logo (design/logo/make.py).
 LOGO_SVG = '<svg viewBox="0 0 48 48"><path fill-rule="evenodd" d="M41.9 14.3 41.5 13.6 40.9 13 40.2 12.5 39.4 12.3 8.9 12.3 8.3 12.4 7.5 12.6 7.1 13 6.5 13.6 6.2 14.1 6.1 14.6 6 15.2 6 20.4 6.7 20.5 7.4 20.7 8.1 21.1 8.6 21.5 9 22.1 9.4 22.7 9.6 23.5 9.6 24.2 9.5 24.8 9.3 25.5 8.9 26.1 8.5 26.6 7.9 27 7.3 27.4 6.6 27.5 6 27.6 6 33.1 6.1 33.7 6.3 34.2 6.8 34.9 7.3 35.2 8 35.6 8.9 35.7 39.1 35.7 39.7 35.6 40.5 35.4 40.9 35 41.3 34.6 41.8 33.9 41.9 33.4 42 32.8 42 27.6 41.2 27.5 40.5 27.3 39.9 26.9 39.3 26.4 38.9 25.9 38.6 25.2 38.4 24.4 38.4 23.7 38.5 23.1 38.7 22.5 39.1 21.9 39.6 21.3 40.1 20.9 40.7 20.6 41.3 20.5 42 20.4 42 15.2ZM21.6 19.8 20.1 17.8 20 17.6 20.1 17.5 20.2 17.4 20.3 17.4 22.8 17.7 23.8 15.4 23.9 15.2 24.1 15.2 24.3 15.4 25.2 17.7 27.7 17.4 27.8 17.4 27.9 17.5 28 17.6 27.9 17.8 26.4 19.8 27.9 21.7 28 22 27.9 22.1 27.7 22.2 25.2 21.9 24.2 24.2 24.1 24.3 23.9 24.3 23.7 24.1 22.8 21.9 20.3 22.2 20.2 22.1 20.1 22 20 21.9 20.1 21.8ZM16.3 23.3 16.7 24.6 17.3 25.6 18 26.5 18.8 27.4 19.7 28.1 20.8 28.6 21.9 29 23 29.2 24.4 29.3 25.2 29.2 25.9 29.1 27.2 28.6 27.9 28.3 28.6 27.9 29.6 27 30.5 25.9 30.9 25.3 31.3 24.6 31.7 23.2 31.8 23.1 32 23 32.2 23.1 32.4 23.3 32.4 24.3 32.4 25.4 32.2 26.2 32 27 31.7 27.8 31.3 28.5 30.9 29.2 30.4 29.9 29.8 30.5 29.2 31 28.5 31.5 27.8 31.9 27 32.2 26.2 32.5 25.4 32.7 24.6 32.8 23.8 32.8 23 32.7 22.1 32.6 21.2 32.3 20.4 32 19.7 31.6 19 31.1 18.2 30.5 17.6 29.9 17.1 29.2 16.7 28.5 16.2 27.6 15.9 26.6 15.6 25.6 15.6 24.3 15.6 23.3 15.8 23.1 16 23 16.2 23.1Z"/></svg>'
 FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
@@ -514,6 +537,13 @@ document.querySelectorAll(".wbox[data-s]").forEach(b => {{
   const r = b.querySelector(".wrel");
   if (t && r) {{ r.textContent = t; r.className = "wrel " + c; r.hidden = false; }}
 }});
+// "Terminy" of a contest: how long entries stay open, at the visitor's time.
+document.querySelectorAll(".tbox[data-ek]").forEach(b => {{
+  const today = new Intl.DateTimeFormat("sv-SE", {{timeZone: "Europe/Warsaw"}}).format(new Date());
+  const [t, c] = contestLabel({{sk: b.dataset.sk, ek: b.dataset.ek, today}});
+  const r = b.querySelector(".wrel");
+  if (r) {{ r.textContent = t; r.className = "wrel " + c; r.hidden = false; }}
+}});
 document.querySelectorAll(".fi[data-site]").forEach(t => t.insertAdjacentHTML("afterbegin", favHTML(t.dataset.site, t.dataset.name, "fav", t.dataset.pic)));
 // Udostępnij: the system share sheet (phones, Windows, macOS, ChromeOS); where the browser has none, our panel.
 const share = document.getElementById("share");
@@ -700,6 +730,87 @@ def when_box(e: Event, cat: str) -> str:
             '<span class="wrel" hidden></span></section>')
 
 
+_MON3 = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]
+
+
+def timeline_box(e: Event, links: dict[str, str] | None = None, today: date | None = None) -> str:
+    """A contest's "Terminy", as in the calendar's timelineHTML(): one tile per day of its dates (contest.finish), the
+    last day of entries filled, a final of its own linked to its page (links: uid -> path); the label (jeszcze 9 dni…)
+    is filled in by the page's script, at the visitor's time."""
+    links = links or {}
+    today = today or datetime.now(TZ).date()
+    last = contest_deadline(e)
+    first = e.start.astimezone(TZ).date()
+    days: list[dict] = []
+    for d, what, uid, dl in (e.contest or {}).get("tl") or [[last.isoformat(), "koniec zgłoszeń", None, 1]]:
+        month = len(d) == 7
+        k = d + "-28" if month else d[:10]
+        item = {"what": what, "uid": uid, "dl": bool(dl), "hm": d[11:16] if len(d) > 10 else ""}
+        same = next((x for x in days if x["k"] == k and x["month"] == month), None)
+        if same:
+            same["items"].append(item)
+            same["dl"] = same["dl"] or item["dl"]
+        else:
+            days.append({"k": k, "month": month, "dl": item["dl"], "items": [item]})
+
+    def tile(x: dict) -> str:
+        day = date.fromisoformat(x["k"])
+        if x["month"]:
+            return f'<div class="ttile m"><b>{_MON3[day.month - 1]}</b><span>{day.year}</span></div>'
+        return f'<div class="ttile"><span>{DAYS_SHORT[day.weekday()]}</span><b>{day.day}</b><span>{MON_SHORT[day.month - 1]}</span></div>'
+
+    def line(i: dict) -> str:
+        what = escape(i["what"])
+        if i["uid"] and i["uid"] in links:
+            what = f'<a href="/{escape(links[i["uid"]])}">{what}<span class="ms">arrow_forward</span></a>'
+        hm = f'<small>{i["hm"]}</small>' if i["hm"] else ""
+        return f'<span class="tw{" dlw" if i["dl"] else ""}">{hm}{what}</span>'
+
+    lis = "".join(
+        f'<li class="{"dl" if x["dl"] else ""}{" past" if x["k"] < today.isoformat() and not x["month"] else ""}">{tile(x)}'
+        f'<div class="tws">{"".join(line(i) for i in sorted(x["items"], key=lambda i: i["hm"]))}</div></li>' for x in days)
+    return (f'<section class="tbox" style="{cat_vars("konkursy")}" data-sk="{first.isoformat()}" data-ek="{last.isoformat()}">'
+            '<div class="thead"><span class="plab">Terminy</span><span class="wrel" hidden></span></div>'
+            f'<ol class="tline">{lis}</ol></section>')
+
+
+def prize_box(e: Event) -> str:
+    """A contest's prize box, as in the calendar's prizeHTML(): what there is to win, how to enter (an e-mail or phone
+    becomes the description's link, mdtext), facts."""
+    k = e.contest or {}
+    if not k.get("pr"):
+        return ""
+    places = ('<div class="kw3-pl">' + "".join(f'<span><b>{escape(m)}</b>{escape(v)}</span>' for m, v in k["pl"]) + "</div>"
+              if k.get("pl") else "")
+    tiles = []
+    for icon, words in k.get("how") or []:
+        found: list[tuple[str, str, str]] = []
+        md_contacts(escape(words), found)
+        if found:
+            kind, link, label = found[0]
+            tiles.append(f'<a class="khtile link" href="{escape(link)}"><span class="ms">{kind}</span>'
+                         f'<small>{"Zadzwoń" if kind == "call" else "Napisz"}</small><b>{escape(label)}</b></a>')
+        else:
+            tiles.append(f'<span class="khtile"><span class="ms">{escape(icon)}</span>{escape(words)}</span>')
+    how = ""
+    if tiles or k.get("task") or k.get("rules"):
+        how = ('<div class="khlab">Jak się zgłosić</div>'
+               + (f'<div class="ktask"><span class="ms">assignment</span><span>{escape(k["task"])}</span></div>' if k.get("task") else "")
+               + (f'<div class="khow2">{"".join(tiles)}</div>' if tiles else "")
+               + (f'<a class="krules" href="{escape(k["rules"][1])}" rel="noopener nofollow"><span class="ms">description</span>'
+                  f'{escape(k["rules"][0])}<span class="ms">open_in_new</span></a>' if k.get("rules") else ""))
+    f = k.get("fa") or {}
+    rows = [(i, label, f[key]) for i, label, key in (
+        ("savings", "Pula nagród", "value"), ("inventory_2", "Liczba nagród", "count"), ("how_to_vote", "Wybór zwycięzcy", "pick"),
+        ("category", "Kategorie", "cats"), ("rule", "Limit zgłoszeń", "limit"), ("handshake", "Fundator", "fund")) if f.get(key)]
+    facts = ('<dl class="kfacts">' + "".join(f'<div><dt><span class="ms">{i}</span>{label}</dt><dd>{escape(v)}</dd></div>'
+                                              for i, label, v in rows) + "</dl>") if rows else ""
+    return (f'<section class="kw3" style="{cat_vars("konkursy")}"><span class="kstamp">Do wygrania</span>'
+            f'<div class="kw3-row"><div class="kw3-pr">{escape(k["pr"])}</div><span class="ms f kw3-ico">featured_seasonal_and_gifts</span></div>'
+            + (f'<div class="kprd">{escape(k["prd"])}</div>' if k.get("prd") else "") + places
+            + (f'<div class="ksep"></div>{how}{facts}' if how or facts else "") + "</section>")
+
+
 def ticket_box(p: Price | None, tickets: str | None) -> str:
     """"Bilety", as in the calendar's ticketHTML(): the tidy amount (prices.py) and the shop's button on a stub."""
     if p is None:
@@ -784,7 +895,8 @@ def _card(o: Event, p: str, dated: bool) -> str:
 
 
 def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]], *, screening: bool = False,
-               status: str | None = None, venue_counts: dict[str, int] | None = None) -> str:
+               status: str | None = None, venue_counts: dict[str, int] | None = None,
+               links: dict[str, str] | None = None) -> str:
     """status PAST or GONE: an archived page; siblings are then upcoming events to go to instead."""
     from .pipeline import read_more, short_desc  # one cut-off rule for the calendar and these pages
 
@@ -827,16 +939,17 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     main_cat = e.categories[0] if e.categories else "inne"
     chips = "".join(f'<span class="cat" style="{cat_vars(c)}"><span class="ms f">{ICONS.get(c, "event")}</span>'
                     f'{escape(CATEGORIES.get(c, c))}</span>' for c in e.categories)
-    if is_long(e):
+    if is_long(e) and CONTESTS not in e.categories:  # a contest's weeks of entries are no long event
         chips += f'<span class="cat" style="{cat_vars("wystawy")}"><span class="ms">museum</span>trwa długo</span>'
     if e.cancelled:
         chips += '<span class="cat xb">Odwołane</span>'
 
     # "Kiedy", "Miejsce" and "Bilety" right under the title, as in the calendar's event sheet. The ticket shop's
     # button is in "Bilety"; an archived or cancelled event's tickets are not for sale.
-    boxes = (when_box(e, main_cat)
+    contest = CONTESTS in e.categories  # "Terminy" for "Kiedy", the prize box for "Bilety" (contest.py)
+    boxes = ((timeline_box(e, links) if contest else when_box(e, main_cat))
              + (place_box(e, v, (venue_counts or {}).get(v.key, 0) if v else 0) if v or e.location_name or e.address or e.town else "")
-             + ticket_box(price_parts(e.price, e.tickets, can_buy=not (status or e.cancelled)), e.tickets)
+             + (prize_box(e) if contest else ticket_box(price_parts(e.price, e.tickets, can_buy=not (status or e.cancelled)), e.tickets))
              + aud_box(e))
 
     desc_html = ""
@@ -915,12 +1028,15 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
         img += pics_controls(len(pics))
     poster = (f'<div class="poster{"" if e.image else " noimg"}" style="{cat_vars(main_cat)}"{zoom}>{img}'
               f'<span class="ms glyph" aria-hidden="true">{ICONS.get(main_cat, "event")}</span>'
-              f'<div class="pdate"><span>{DAYS[s.weekday()]}</span><b>{s.day}</b><span>{MONTHS[s.month - 1]} {s.year}</span></div></div>')
+              + (f'<div class="pdate"><span>zgłoszenia do</span><b>{dl.day}</b><span>{MONTHS[dl.month - 1]} {dl.year}</span></div></div>'
+                 if (dl := contest_deadline(e) if CONTESTS in e.categories else None)  # its first day is when it was announced
+                 else f'<div class="pdate"><span>{DAYS[s.weekday()]}</span><b>{s.day}</b><span>{MONTHS[s.month - 1]} {s.year}</span></div></div>'))
 
     # The date opens that day in the calendar; a long exhibition is on today's page anyway, and an
     # archived event's day has left the calendar.
-    day = "/" if is_long(e) or status else f"/#dzien={s.date().isoformat()}"
-    body = f"""<nav class="crumbs" aria-label="Okruszki"><a href="/">Kalendarz</a><span class="ms" aria-hidden="true">chevron_right</span><a href="{day}">{"Wydarzenia wielodniowe" if is_long(e) else escape(long_date(s.date()))}</a></nav>
+    day = "/" if is_long(e) or status or CONTESTS in e.categories else f"/#dzien={s.date().isoformat()}"
+    crumb = "Konkursy" if CONTESTS in e.categories else "Wydarzenia wielodniowe" if is_long(e) else escape(long_date(s.date()))
+    body = f"""<nav class="crumbs" aria-label="Okruszki"><a href="/">Kalendarz</a><span class="ms" aria-hidden="true">chevron_right</span><a href="{day}">{crumb}</a></nav>
 <article class="ev{" x" if e.cancelled else ""}">
 {poster}
 <div class="main">
@@ -1064,7 +1180,7 @@ def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived
 
     for e in upcoming:
         write(paths[e.uid], event_page(base, e, paths[e.uid], [(o, paths[o.uid]) for o in by_day[e.day] if o.uid != e.uid],
-                                       venue_counts=venue_counts), e)
+                                       venue_counts=venue_counts, links=paths), e)
     for e, rec in kept:
         if rec["gone"] or e.over_at < now:
             write(rec["path"], event_page(base, e, rec["path"], related(e, upcoming, paths),

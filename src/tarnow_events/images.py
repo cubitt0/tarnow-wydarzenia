@@ -143,10 +143,33 @@ def page_image(html: str, url: str) -> str | None:
     featured = [n for n in tree.css("img.wp-post-image") if _own(n, url)]
     if len(featured) == 1 and (src := _img_src(featured[0].attributes)):
         declared.append(src)
-    found = [src for src, _ in _content_pictures(tree, url, limit=1)] or (article_pictures(html, url)[:1]
-                                                                           if is_fragment(html) else [])
+    content = [urljoin(url, src) for src, _ in _content_pictures(tree, url, limit=8)]
+    found = content[:1] or (article_pictures(html, url)[:1] if is_fragment(html) else [])
+    declared = [_uncropped(urljoin(url, d), content) for d in declared]
     pictures = [(urljoin(url, c), True) for c in declared] + [(urljoin(url, c), False) for c in found]
     return next((p for p, d in pictures if not logo_like(p, declared=d, pages=[url])), None)
+
+
+# A resized copy's suffix (WordPress: plakat-1024x683.jpg, plakat-1200x630.jpg).
+_SIZED = re.compile(r"-\d{2,4}x\d{2,4}$")
+
+
+def _stem(url: str) -> str:
+    name = unquote(urlparse(url).path.rsplit("/", 1)[-1]).lower()
+    return name.rsplit(".", 1)[0] if "." in name else name
+
+
+def _uncropped(declared: str, content: list[str]) -> str:
+    """The article's own copy of the page's declared picture, when the declared one is a social crop of it: a gmina's
+    og:image was its carol contest's poster cut to 1200×630, the poster whole in the article (ugdebica.pl,
+    21.12.2026). The same file name, but the article's copy is no resized one (WordPress's og:image "x.jpg" stays
+    itself beside the text's "x-1024x683.jpg"; its "x-1200x630.jpg" gives way to the text's "x.jpg")."""
+    base = _SIZED.sub("", _stem(declared))
+    for c in content:
+        stem = _stem(c)
+        if c != declared and stem == base and not _SIZED.search(stem) and len(base) >= 6:
+            return c
+    return declared
 
 
 def is_fragment(html: str) -> bool:

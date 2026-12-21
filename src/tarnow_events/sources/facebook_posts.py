@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from .. import http
+from .. import contest, http
 from ..models import SourceRef
 from .facebook import FacebookPagesSource, fb_label, page_key
 
@@ -582,6 +582,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                 categories=[item.get("category")] if item.get("category") else None,
             )
             if ev:
+                ev.contest = contest.read(item.get("konkurs"), p.get("link"))
                 ev.title = unicodedata.normalize("NFKC", ev.title)
                 ev.source = SourceRef(src.cfg.id, fb_label(page), ev.source.url, page=key)
                 ev.source_texts = post_texts(p["text"], item.get("description"), src.cfg.id, fb_label(page))

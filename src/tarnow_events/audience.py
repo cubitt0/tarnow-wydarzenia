@@ -156,8 +156,19 @@ def _texts(e: Event) -> str:
     return text[:TEXT_CHARS] + "\n[…]\n" + text[-TAIL_CHARS:]  # the start says what it is, the end who may come
 
 
+# A contest one enters (categorize.CONTESTS): who may take part is who it is for ("Konkurs dla przedszkolaków,
+# uczniów, rodzin i seniorów"), where the prompt's rule for a contest's performers says "brak" (it is about one to
+# watch). Said beside that event alone, not in PROMPT: a new PROMPT would ask again about every event (21.12.2026).
+CONTEST = "konkursy"
+CONTEST_NOTE = ("Rodzaj: konkurs, do którego się zgłasza (nie wydarzenie do oglądania). Tu access i groups mówią, "
+                "KTO MOŻE WZIĄĆ UDZIAŁ, a zasada o wykonawcach i uczestnikach konkursu tego wydarzenia nie dotyczy: "
+                "„konkurs dla przedszkolaków, uczniów, rodzin i seniorów” → z-mysla, grupy przedszkola, szkoly, "
+                "rodziny, seniorzy; „tylko dla mieszkańców Bochni” → tylko, mieszkancy; konkurs bez warunków → brak.")
+
+
 def _key(e: Event) -> str:
-    return hashlib.sha256(f"{VERSION}|{e.title}|{_texts(e)}".encode()).hexdigest()[:20]
+    contest = "|konkurs" if CONTEST in e.categories else ""  # its own answer, not the one from before the note
+    return hashlib.sha256(f"{VERSION}{contest}|{e.title}|{_texts(e)}".encode()).hexdigest()[:20]
 
 
 def _key_head_only(e: Event) -> str:
@@ -236,7 +247,8 @@ def tag_audiences(events: list[Event], ai: Gemini, now: datetime | None = None) 
         for n, k in enumerate(batch):
             e = by_key[k][0]
             place = ", ".join(p for p in (e.location_name, e.town) if p)
-            blocks.append(f"### id: {n}\nTytuł: {e.title}\nMiejsce: {place}\n{_texts(e)}")
+            note = f"{CONTEST_NOTE}\n" if CONTEST in e.categories else ""
+            blocks.append(f"### id: {n}\nTytuł: {e.title}\nMiejsce: {place}\n{note}{_texts(e)}")
         result = ai.classify(PROMPT.replace("{keys}", keys_list).replace("{events}", "\n\n".join(blocks)), SCHEMA)
         if result is None:
             break

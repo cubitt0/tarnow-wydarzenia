@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 
 import feedparser
 
-from .. import http
+from .. import contest, http
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, gemini
@@ -236,7 +236,7 @@ class RssSource(Source):
             article = url
             said = " ".join([blocks.get(article or "", ""), next((a[2] for a in articles if a[1] == article), ""),
                              item.get("title") or "", item.get("description") or ""])
-            if item.get("_read") and undated(item.get("start"), item["_read"], said):
+            if item.get("_read") and undated(item.get("start"), item["_read"], said, item):
                 log.info("%s: %s: no date in the text, the AI gave the day it read it: left out",
                          self.cfg.id, item.get("title"))
                 continue
@@ -254,6 +254,8 @@ class RssSource(Source):
                 price=item.get("price"),
                 categories=[item.get("category")] if item.get("category") else None,
             )
+            if ev:
+                ev.contest = contest.read(item.get("konkurs"), url)
             if ev and is_report(ev, self._published.get(article or "")):
                 # An article about an event that had already happened ("zapalono świece [zdjęcia]"): only events
                 # to come are taken from news; the event itself comes from its organiser.

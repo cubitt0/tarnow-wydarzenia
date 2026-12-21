@@ -1,0 +1,115 @@
+"""Contests one enters (categorize.CONTESTS) as the calendar and the event pages show them (user's design, 21.12.2026):
+the timeline in place of "Kiedy" (its dates, the last day of entries among them, a final or gala of its own linked),
+and the prize box: what there is to win, how to enter (an e-mail or phone becomes a link, as in descriptions) and a
+few facts. From what the AI read (ai.EVENT_SCHEMA "konkurs"), only what the text says.
+
+Event.contest: {"pr": prize, "prd": one line about it, "pl": [[place, prize]], "tl": [[day, what, uid, deadline]],
+"task", "how": [[icon, words]], "rules": [label, url], "fa": {"value", "count", "pick", "cats", "limit", "fund"}}.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from datetime import date
+from urllib.parse import urljoin
+
+from .categorize import CONTESTS
+from .models import TZ, Event
+
+# How one enters → its tile's icon (Material Symbols; also in the pages' icon font, kalendarz.html and seo.py).
+HOW_ICONS = {"formularz": "edit_note", "email": "mail", "telefon": "call", "sms": "sms", "komentarz": "chat",
+             "facebook": "thumb_up", "instagram": "photo_camera", "osobiscie": "storefront", "antena": "radio",
+             "poczta": "mail", "strona": "link", "inne": "assignment"}
+_DAY = re.compile(r"^\d{4}-\d{2}(?:-\d{2}(?:T\d{2}:\d{2})?)?$")
+MAX_DATES, MAX_HOW, MAX_PLACES = 6, 4, 6
+
+
+def _s(value, n: int) -> str | None:
+    """One line of the AI's words, cut between words at n characters; None when empty."""
+    if not isinstance(value, str):
+        return None
+    t = re.sub(r"\s+", " ", value).strip(" .;,")
+    if not t or t.lower() in ("null", "brak", "none", "-"):
+        return None
+    return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
+
+
+def _rules(url, page: str | None) -> list[str] | None:
+    if not isinstance(url, str) or not url.strip():
+        return None
+    u = urljoin(page or "", url.strip())
+    if not u.startswith(("http://", "https://")):
+        return None
+    ext = re.search(r"\.(pdf|docx?|odt)(?:$|\?)", u, re.I)
+    return [f"Regulamin ({ext[1].upper() if ext[1].lower() == 'pdf' else '.' + ext[1].lower()})" if ext else "Regulamin", u]
+
+
+def read(k: dict | None, page: str | None = None) -> dict | None:
+    """The AI's "konkurs" object as Event.contest (without the timeline's deadline and links: finish()). None without
+    a prize: the box would have nothing to say."""
+    if not isinstance(k, dict) or not (pr := _s(k.get("prize"), 80)):
+        return None
+    out: dict = {"pr": pr}
+    if prd := _s(k.get("prize_detail"), 120):
+        out["prd"] = prd
+    pl = [[a, b] for p in (k.get("places") or [])[:MAX_PLACES] if isinstance(p, dict)
+          and (a := _s(p.get("place"), 16)) and (b := _s(p.get("prize"), 40))]
+    if pl:
+        out["pl"] = pl
+    tl = [[d, w] for x in (k.get("dates") or [])[:MAX_DATES * 2] if isinstance(x, dict)
+          and isinstance(d := x.get("date"), str) and _DAY.match(d.strip()) and (w := _s(x.get("what"), 60))]
+    if tl:
+        out["tl"] = [[d.strip(), w] for d, w in tl]
+    if task := _s(k.get("task"), 160):
+        out["task"] = task
+    how = [[HOW_ICONS.get(str(h.get("kind")), "assignment"), t] for h in (k.get("how") or [])[:MAX_HOW]
+           if isinstance(h, dict) and (t := _s(h.get("text"), 90))]
+    if how:
+        out["how"] = how
+    if rules := _rules(k.get("rules_url"), page):
+        out["rules"] = rules
+    fa = {key: v for key, src, n in (("value", "value", 60), ("count", "count", 60), ("pick", "winner", 60),
+                                     ("cats", "categories", 120), ("limit", "limit", 80), ("fund", "sponsor", 80))
+          if (v := _s(k.get(src), n))}
+    if fa:
+        out["fa"] = fa
+    return out
+
+
+def _sort_key(d: str) -> str:
+    return d if len(d) > 7 else d + "-32"  # a month ("2027-01") after its days
+
+
+def deadline(e: Event) -> date:
+    """A contest's last day of entries: its end (an all-day end is the last day itself), else its only day."""
+    return (e.end or e.start).astimezone(TZ).date()
+
+
+def finish(events: list[Event]) -> None:
+    """Every contest's timeline as both pages draw it: its dates in order, the last day of entries marked (added when
+    the text named none), at most MAX_DATES; a date of its own on which the same source reports an event (the final in
+    the radio's courtyard, the laureates' gala) links that event by its UID."""
+    by_day: dict[date, list[Event]] = defaultdict(list)
+    for o in events:
+        if CONTESTS not in o.categories:
+            by_day[o.day].append(o)
+    for e in events:
+        if CONTESTS not in e.categories:
+            continue
+        c = dict(e.contest or {})
+        last = deadline(e).isoformat()
+        points = [list(p[:2]) for p in c.get("tl") or []]
+        if not any(d == last for d, _ in points):  # a final at 16:00 that day is no deadline
+            points.append([last, "koniec zgłoszeń"])
+        mine = {r.source_id for r in e.all_sources()}
+        out = []
+        for d, what in sorted(points, key=lambda p: _sort_key(p[0]))[:MAX_DATES]:
+            uid = None
+            if len(d) >= 10 and d != last:  # the last day of entries is no event of its own
+                day = date.fromisoformat(d[:10])
+                hits = [o for o in by_day.get(day, []) if mine & {r.source_id for r in o.all_sources()} and o.uid]
+                uid = hits[0].uid if len(hits) == 1 else None
+            out.append([d, what, uid, int(d == last)])
+        c["tl"] = out
+        e.contest = c

@@ -11,14 +11,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from html import escape
 
-from . import archive, fbpages, http, planer, promo, snapshot
+from . import archive, contest, fbpages, http, planer, promo, snapshot
 from .address_names import name_address
 from .ai import gemini
 from .audience import display as audience_display, tag_audiences
 from .pictures_read import read_pictures
 from .describe import improve_descriptions
 from .mdtext import unstyle
-from .categorize import COURSES, TRIPS, categorize, is_junk, recategorize_unknown
+from .categorize import CONTESTS, COURSES, TRIPS, categorize, contest_out_of_area, is_junk, recategorize_unknown
 from .config import Settings, SourceConfig, load_sources
 from .dedup import OWN_PRIORITY, deduplicate
 from .howto import APPS, app_icon, howto_html
@@ -358,7 +358,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     lo, hi = now - timedelta(days=settings.days_back), now + timedelta(days=settings.days_ahead)
     geo = Geocoder(settings.cache_dir)
     kept: list[Event] = []
-    dropped = {"window": 0, "junk": 0, "no_location": 0, "too_far": 0}
+    dropped = {"window": 0, "junk": 0, "no_location": 0, "too_far": 0, "contest_area": 0}
     borrow_home_halls(events)
     for ev in events:
         cfg = cfg_by_id[ev.source.source_id]
@@ -413,6 +413,9 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         categorize(ev, cfg.category, from_source=ev.categories != [cfg.category], venue=venue, club=club, kids=kids)
         if COURSES in ev.categories and not course_start(ev):
             dropped["window"] += 1
+            continue
+        if CONTESTS in ev.categories and contest_out_of_area(ev.title):  # for all of Poland or the voivodeship
+            dropped["contest_area"] += 1
             continue
         kept.append(ev)
     # Drawn venues (venues.py): one pin per building before dedup, so its reports by several sources merge.
@@ -711,6 +714,7 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     promotions (promo.py), their corrections already on the events; here their pictures and the banner data."""
     out: Path = settings.out_dir
     plain_dashes(events, configs)
+    contest.finish(events)  # contests' timelines: their dates, the last day of entries, a final of their own linked
     assign_sizes(events, configs)  # X-WIELKOSC in every feed, "size" in events.json
     (out / "kategoria").mkdir(parents=True, exist_ok=True)
     (out / "zrodlo").mkdir(parents=True, exist_ok=True)
@@ -758,10 +762,10 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # Multi-week exhibitions would sit as all-day banners on every day of the main feeds;
     # they get their own feed (and stay in the category feeds).
     # Trips are opt-in on the calendar too (kalendarz.html: off by default): only in their own feeds.
-    # Courses too (kalendarz.html: off by default).
+    # Courses and contests too (kalendarz.html: off by default); a contest's weeks of entries are no long event.
     short = [e for e in events if not is_long(e) and e.in_main and TRIPS not in e.categories
-             and COURSES not in e.categories]
-    long_ = [e for e in events if is_long(e)]
+             and COURSES not in e.categories and CONTESTS not in e.categories]
+    long_ = [e for e in events if is_long(e) and CONTESTS not in e.categories]
     feed("wszystkie.ics", "Tarnów i okolice – wszystko", f"Wszystkie wydarzenia: Tarnów + {radius} km", short, "main",
          region="all")
     feed("tarnow.ics", "Tarnów – miasto", "Wydarzenia w granicach Tarnowa", [e for e in short if is_tarnow(e)], "main",
@@ -939,6 +943,7 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
             "town": e.town,
             "v": e.venue,  # a drawn venue's key (venues.py): its building on the card and the map
             "au": planner_audience(e),  # the line "Dla kogo" (audience.py), or None
+            "kn": e.contest,  # a contest's prize box and timeline (contest.py), or None
             "z": round(e.size or 0, 1),  # how big it is (size.py): the planner's "Duże czy kameralnie?"
         })
     return {

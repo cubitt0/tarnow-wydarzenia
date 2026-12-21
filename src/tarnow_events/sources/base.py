@@ -294,9 +294,12 @@ def around_title(text: str | None, title: str | None, chars: int = AROUND) -> st
     return "\n".join(spans) if spans else t
 
 
-def undated(start: str | None, read_on: date, text: str | None) -> bool:
+def undated(start: str | None, read_on: date, text: str | None, item: dict | None = None) -> bool:
     """An AI-read event on the very day its text was read, a day the text never names: the AI's stand-in for a date
-    the text did not give. Such an event is left out."""
+    the text did not give. Such an event is left out. Not a contest (item: the AI's answer): its first day is the day
+    it was read when the text does not say (ai.PROMPT), and it is known by its last day of entries (dedup.ident_day)."""
+    if item and item.get("category") == "konkursy":
+        return False
     start_dt, _ = to_datetime(start)
     return start_dt is not None and start_dt.date() == read_on and not says_day(text, read_on)
 

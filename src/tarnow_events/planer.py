@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta
 from html import escape
 from pathlib import Path
 
+from .categorize import CONTESTS
 from .models import CATEGORIES, TZ, Event
 from .series import is_long
 
@@ -253,7 +254,8 @@ def write_pages(out: Path, base: str, events: list[Event], paths: dict[str, str]
     shutil.rmtree(out / ROOT, ignore_errors=True)
     now = now.astimezone(TZ)
     today = now.date().isoformat()
-    live = [e for e in events if not e.cancelled and _end(e) > now and e.uid in paths]
+    # A contest is entered, not gone to at a time: no plan lists it.
+    live = [e for e in events if not e.cancelled and _end(e) > now and e.uid in paths and CONTESTS not in e.categories]
     times = {k: (WHEN[k], a, b) for k, (a, b) in windows(now).items()}
     times |= {k: (label, a, b) for k, (label, a, b) in occasions(now).items()}
     urls: list[tuple[str, str, str, str]] = []

@@ -50,9 +50,52 @@ EVENT_SCHEMA = {
                                        "potańcówki, sylwester (NIE jarmarki, kiermasze, festyny ani koncerty); "
                                        "festiwale: festiwale, jarmarki, kiermasze, festyny, pikniki, targi, plenery; "
                                        "uroczystosci: msze, nabożeństwa, uroczystości religijne i patriotyczne; "
+                                       "konkursy: konkurs, do którego się zgłasza albo wysyła coś do terminu "
+                                       "(rozdanie biletów, \"wygraj\", konkurs fotograficzny, plastyczny, na "
+                                       "dekoracje; NIE przesłuchania, finał ani gala, na które się przychodzi); "
                                        "inne: wszystko inne (np. akcje krwiodawstwa, badania)",
                         "enum": ["koncerty", "teatr", "kino", "wystawy", "sport", "dzieci", "spotkania",
-                                 "imprezy", "festiwale", "uroczystosci", "inne"],
+                                 "imprezy", "festiwale", "uroczystosci", "konkursy", "inne"],
+                    },
+                    "konkurs": {
+                        "type": "object", "nullable": True,
+                        "description": "tylko przy category konkursy (inaczej null); tylko to, co tekst mówi",
+                        "properties": {
+                            "prize": {"type": "string", "description": "co do wygrania, krótko: 'Żywa choinka', "
+                                      "'Podwójne zaproszenie na spektakl', '1000 zł', 'Nagrody rzeczowe'"},
+                            "prize_detail": {"type": "string", "nullable": True,
+                                             "description": "jedna linijka o nagrodzie: 'z dostawą do domu'"},
+                            "places": {"type": "array", "nullable": True, "description": "nagrody za miejsca",
+                                       "items": {"type": "object", "properties": {
+                                           "place": {"type": "string", "description": "I, II, III, wyróżnienie"},
+                                           "prize": {"type": "string"}}, "required": ["place", "prize"]}},
+                            "dates": {"type": "array", "nullable": True,
+                                      "description": "daty z tekstu: koniec zgłoszeń, przesłuchania, losowanie, "
+                                                     "wyniki, gala, wręczenie nagród",
+                                      "items": {"type": "object", "properties": {
+                                          "date": {"type": "string", "description": "YYYY-MM-DD, YYYY-MM-DDTHH:MM "
+                                                   "albo sam miesiąc YYYY-MM"},
+                                          "what": {"type": "string", "description": "krótko: 'koniec zgłoszeń', "
+                                                   "'przesłuchania', 'gala laureatów'"}}, "required": ["date", "what"]}},
+                            "task": {"type": "string", "nullable": True,
+                                     "description": "co trzeba zrobić albo przysłać, jednym zdaniem"},
+                            "how": {"type": "array", "nullable": True, "description": "jak się zgłosić, krok po kroku",
+                                    "items": {"type": "object", "properties": {
+                                        "kind": {"type": "string", "enum": ["formularz", "email", "telefon", "sms",
+                                                 "komentarz", "facebook", "instagram", "osobiscie", "antena",
+                                                 "poczta", "strona", "inne"]},
+                                        "text": {"type": "string", "description": "krótko; adres e-mail albo numer "
+                                                 "telefonu dosłownie, gdy tekst go podaje"}}, "required": ["kind", "text"]}},
+                            "rules_url": {"type": "string", "nullable": True, "description": "link do regulaminu"},
+                            "value": {"type": "string", "nullable": True, "description": "łączna wartość nagród"},
+                            "count": {"type": "string", "nullable": True, "description": "ile nagród: '6 nagród'"},
+                            "winner": {"type": "string", "nullable": True, "description": "jak jest wybierany "
+                                       "zwycięzca: 'ocena jury', 'losowanie', 'głosowanie', 'zabawy na antenie'"},
+                            "categories": {"type": "string", "nullable": True, "description": "kategorie konkursu"},
+                            "limit": {"type": "string", "nullable": True, "description": "limit zgłoszeń"},
+                            "sponsor": {"type": "string", "nullable": True, "description": "fundator nagród"},
+                        },
+                        "required": ["prize"],
                     },
                 },
                 "required": ["title", "start", "category", "public_event"],
@@ -73,9 +116,20 @@ klubu i jego członków, sesje rad i komisji, uroczystości dla zaproszonych, sz
 pokazuje je z dopiskiem, dla kogo są: public_event=true, a w description napisz wyraźnie, dla kogo jest wydarzenie
 (słowami tekstu, np. "dla dzieci z Przedszkola nr 3", "dla członków klubu").
 
+Wypisz też konkursy dla mieszkańców, do których można się zgłosić (category "konkursy"): rozdania biletów i nagród
+("wygraj", "do wygrania"), konkursy fotograficzne, plastyczne, literackie, na najpiękniejsze dekoracje, szopkę,
+stroik. start = dzień ogłoszenia konkursu albo początku zgłoszeń (gdy go nie znasz: dzień publikacji tekstu, a gdy
+i tego nie znasz: {today}), end = ostatni dzień zgłoszeń (sama data). town: miejscowość organizatora. W description:
+nagroda, kto może wziąć udział i jak się zgłosić. Pomiń konkurs ogólnopolski, wojewódzki, małopolski, podkarpacki
+albo międzynarodowy (kalendarz pokazuje tylko konkursy dla ludzi z okolicy), konkurs, którego termin zgłoszeń
+minął, i konkurs tylko dla uczniów jednej szkoły. Przesłuchania, finał, gala albo wręczenie nagród konkursu to
+osobne wydarzenie, na które się przychodzi: wypisz je z jego własną datą i kategorią (np. koncerty), nie "konkursy".
+Przy konkursie wypełnij też pole konkurs (nagroda, daty, jak się zgłosić, fakty): tylko to, co tekst mówi wprost.
+
 NIE są wydarzeniami (pomiń je albo ustaw public_event=false):
 - wypadki, kolizje, przestępstwa, rozprawy sądowe, interwencje służb, pogoda,
-- wyłączenia prądu/wody, utrudnienia drogowe, remonty, przetargi, nabory, rekrutacje, konkursy z terminem zgłoszeń,
+- wyłączenia prądu/wody, utrudnienia drogowe, remonty, przetargi, nabory, rekrutacje, otwarte konkursy ofert
+  (dotacje dla organizacji), konkursy na stanowisko, wyniki konkursów,
 - dyżury i godziny przyjęć urzędników, wewnętrzna organizacja (przyjazdy, wyjazdy, początek zajęć, sesja egzaminacyjna),
 - promocje sklepów, wyprzedaże, black week, godziny otwarcia, oferty stałe,
 - relacje z wydarzeń, które już się odbyły (przed {today}).
@@ -123,7 +177,7 @@ PROMPT_VERSION = hashlib.sha256((PROMPT + json.dumps(EVENT_SCHEMA, sort_keys=Tru
 # prompt edit would drop every saved answer at once, and the daily budget (60) cannot re-read ~90 AI sources
 # in a day: their events would vanish until it did. Add the old PROMPT_VERSION here when editing the prompt.
 LEGACY_PROMPT_VERSIONS = ("ff8925466e", "c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f",
-                          "2b5b5dfb5f")
+                          "2b5b5dfb5f", "d58ec9647a")
 # Earlier versions whose answers are only a stand-in: a source with any left of the day's budget asks again, unchanged
 # page or not (18.12.2026: events for one group were left out before "c0c74427f3"; all sources are read again over
 # a few days, the most important first, and keep their old answers meanwhile). "ff8925466e": an attraction named
@@ -173,9 +227,16 @@ mecze, zajęcia otwarte z konkretnym terminem.
 Post NIE zapowiada wydarzenia (events = []), gdy jest:
 - menu, danie dnia, lunch, promocja, rabat, zamówienia, dowóz, nowa karta, godziny otwarcia, zamknięcie lokalu,
 - oferta stała bez konkretnego terminu (wynajem sali, organizacja przyjęć, urodziny na zamówienie, vouchery),
-- ogłoszenie o pracy, życzenia świąteczne, podziękowania, konkurs w komentarzach,
+- ogłoszenie o pracy, życzenia świąteczne, podziękowania, wyniki konkursu,
 - relacja albo zdjęcia z wydarzenia, które już się odbyło (przed dniem publikacji albo przed {today}),
 - stałe zajęcia ("w każdy wtorek") bez daty konkretnego spotkania.
+
+Konkurs ogłoszony w poście ("wygraj", "do wygrania", "rozdajemy bilety", konkurs w komentarzach, fotograficzny,
+plastyczny) to wydarzenie z category "konkursy": start = dzień publikacji posta, end = ostatni dzień zgłoszeń, gdy
+post go podaje (inaczej null). title: "Konkurs: " i nagroda albo nazwa konkursu ("Konkurs: podwójne zaproszenie na
+spektakl „Terapia dla par”"). description: nagroda, jak wziąć udział, do kiedy. Pomiń konkurs ogólnopolski albo
+ogłoszony przez firmę spoza okolicy, i ten, którego termin już minął. Wypełnij pole konkurs (nagroda, daty, jak się
+zgłosić): tylko to, co post mówi wprost. Przy innych wydarzeniach konkurs = null.
 
 Zasady:
 - Data wydarzenia musi wynikać z posta. Dzień publikacji NIE jest datą wydarzenia, chyba że post mówi "dziś".

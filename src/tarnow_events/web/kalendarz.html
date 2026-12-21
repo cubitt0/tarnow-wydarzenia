@@ -34,7 +34,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=accessible,account_balance,add,all_inclusive,arrow_forward,assignment_ind,bedtime,bloodtype,brightness_auto,cake,calendar_add_on,calendar_month,call,campaign,card_membership,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,diamond,download,east,elderly,emoji_events,escalator_warning,event,event_available,event_busy,event_upcoming,expand_more,family_restroom,favorite,festival,forest,forum,groups,hiking,history,home_pin,hourglass_bottom,light_mode,link,local_fire_department,local_hospital,location_city,location_on,mail,man,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,pause,person,person_heart,play_arrow,public,radar,redeem,schedule,school,search,skateboarding,sports,sports_soccer,stroller,theater_comedy,today,toys,visibility,volunteer_activism,weekend,west,woman,work,zoom_in,zoom_out&amp;display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=accessible,account_balance,add,all_inclusive,arrow_forward,assignment,assignment_ind,bedtime,bloodtype,brightness_auto,cake,calendar_add_on,calendar_month,call,campaign,card_membership,category,chat,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,description,diamond,download,east,edit_note,elderly,emoji_events,escalator_warning,event,event_available,event_busy,event_upcoming,expand_more,family_restroom,favorite,featured_seasonal_and_gifts,festival,forest,forum,groups,handshake,hiking,history,home_pin,hourglass_bottom,how_to_vote,inventory_2,light_mode,link,local_fire_department,local_hospital,location_city,location_on,mail,man,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,pause,person,person_heart,photo_camera,play_arrow,public,radar,radio,redeem,rule,savings,schedule,school,search,skateboarding,sms,sports,sports_soccer,storefront,stroller,theater_comedy,thumb_up,today,toys,visibility,volunteer_activism,weekend,west,woman,work,zoom_in,zoom_out&amp;display=block">
 <link rel="stylesheet" href="planer.css">
 <style>
 /* ============================================================
@@ -45,7 +45,8 @@
    Hue wheel: imprezy 22°, kino 52°, wystawy 82°, festiwale 118°,
    sport 150°, dzieci 188°, uroczystości 222°, spotkania 262°,
    teatr 298°, koncerty 340°, inne = neutral slate; wycieczki = trail brown (62°, ~60% chroma, apart from kino's orange);
-   kursy = plum (318°, ~70% chroma, between teatr's violet and koncerty's magenta).
+   kursy = plum (318°, ~70% chroma, between teatr's violet and koncerty's magenta);
+   konkursy = trophy gold (85°, darker than wystawy's yellow so white text reads on it).
    ============================================================ */
 /* TOKENS-START (event pages reuse everything up to TOKENS-END, see seo.py) */
 :root{
@@ -68,6 +69,7 @@
   --k-uroczystosci:#c2efff;--ko-uroczystosci:#023441;--ka-uroczystosci:#026e89;--koa-uroczystosci:#ffffff;
   --k-wycieczki:#f8e2cf;--ko-wycieczki:#41270d;--ka-wycieczki:#845830;--koa-wycieczki:#ffffff;
   --k-kursy:#f3e0fa;--ko-kursy:#3e1f47;--ka-kursy:#804991;--koa-kursy:#ffffff;
+  --k-konkursy:#fbeac0;--ko-konkursy:#3a2a00;--ka-konkursy:#7a5900;--koa-konkursy:#ffffff;
   --k-spotkania:#dae7fe;--ko-spotkania:#0f2a5f;--ka-spotkania:#285cc2;--koa-spotkania:#ffffff;
   --k-teatr:#e9e1ff;--ko-teatr:#351f58;--ka-teatr:#7145b5;--koa-teatr:#ffffff;
   --k-koncerty:#ffdaf1;--ko-koncerty:#4c133d;--ka-koncerty:#9e3081;--koa-koncerty:#ffffff;
@@ -75,7 +77,7 @@
   /* --kas-… and --koas-…: the light theme's accents, which the dark theme does not override: the date tiles and the
      sheet's main button stay saturated in the dark (its own accents are pastel, a red there reads as pink) */
   --kas-imprezy:#af2934;--koas-imprezy:#ffffff;--kas-kino:#9a4901;--koas-kino:#ffffff;--kas-wystawy:#f0b400;--koas-wystawy:#2e2300;--kas-festiwale:#5e6b01;--koas-festiwale:#ffffff;
-  --kas-sport:#057836;--koas-sport:#ffffff;--kas-dzieci:#04736c;--koas-dzieci:#ffffff;--kas-uroczystosci:#026e89;--koas-uroczystosci:#ffffff;--kas-wycieczki:#845830;--koas-wycieczki:#ffffff;--kas-kursy:#804991;--koas-kursy:#ffffff;
+  --kas-sport:#057836;--koas-sport:#ffffff;--kas-dzieci:#04736c;--koas-dzieci:#ffffff;--kas-uroczystosci:#026e89;--koas-uroczystosci:#ffffff;--kas-wycieczki:#845830;--koas-wycieczki:#ffffff;--kas-kursy:#804991;--koas-kursy:#ffffff;--kas-konkursy:#7a5900;--koas-konkursy:#ffffff;
   --kas-spotkania:#285cc2;--koas-spotkania:#ffffff;--kas-teatr:#7145b5;--koas-teatr:#ffffff;--kas-koncerty:#9e3081;--koas-koncerty:#ffffff;--kas-inne:#51657b;--koas-inne:#ffffff;
   --font:"Roboto Flex",Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;
   --ease:cubic-bezier(.2,0,0,1); --ease-dec:cubic-bezier(.05,.7,.1,1); --ease-acc:cubic-bezier(.3,0,.8,.15);
@@ -100,6 +102,7 @@
   --k-uroczystosci:#033f4e;--ko-uroczystosci:#beedff;--ka-uroczystosci:#43d0f9;--koa-uroczystosci:#00242e;
   --k-wycieczki:#4d3118;--ko-wycieczki:#f6e0cd;--ka-wycieczki:#e4b389;--koa-wycieczki:#2d1b0a;
   --k-kursy:#3f2847;--ko-kursy:#f0ddf6;--ka-kursy:#d9a9e8;--koa-kursy:#241229;
+  --k-konkursy:#4a3800;--ko-konkursy:#fbe6b0;--ka-konkursy:#e9c25c;--koa-konkursy:#2a1f00;
   --k-spotkania:#1e3663;--ko-spotkania:#d7e5ff;--ka-spotkania:#9bbeff;--koa-spotkania:#0c1d40;
   --k-teatr:#3e2c5e;--ko-teatr:#e8dfff;--ka-teatr:#c7adff;--koa-teatr:#24163c;
   --k-koncerty:#542446;--ko-koncerty:#fed7f0;--ka-koncerty:#f59cd8;--koa-koncerty:#340f29;
@@ -123,6 +126,7 @@
   --k-uroczystosci:#033f4e;--ko-uroczystosci:#beedff;--ka-uroczystosci:#43d0f9;--koa-uroczystosci:#00242e;
   --k-wycieczki:#4d3118;--ko-wycieczki:#f6e0cd;--ka-wycieczki:#e4b389;--koa-wycieczki:#2d1b0a;
   --k-kursy:#3f2847;--ko-kursy:#f0ddf6;--ka-kursy:#d9a9e8;--koa-kursy:#241229;
+  --k-konkursy:#4a3800;--ko-konkursy:#fbe6b0;--ka-konkursy:#e9c25c;--koa-konkursy:#2a1f00;
   --k-spotkania:#1e3663;--ko-spotkania:#d7e5ff;--ka-spotkania:#9bbeff;--koa-spotkania:#0c1d40;
   --k-teatr:#3e2c5e;--ko-teatr:#e8dfff;--ka-teatr:#c7adff;--koa-teatr:#24163c;
   --k-koncerty:#542446;--ko-koncerty:#fed7f0;--ka-koncerty:#f59cd8;--koa-koncerty:#340f29;
@@ -609,7 +613,75 @@ summary.aud-sum::-webkit-details-marker{display:none}
 @media (max-width:600px){  /* the tag may wrap; the organiser's words on a row of their own, whole */
   .aud-sum{flex-wrap:wrap;row-gap:4px}.aud-tag{max-width:calc(100% - 80px);white-space:normal}
   .aud-line{order:3;flex-basis:100%;padding-left:42px;white-space:normal}.aud-line:empty{display:none}}
+/* Konkursy (contest.py), as in the sheet and on the event pages. "Terminy" in place of "Kiedy": the contest's dates as
+   small tiles on one line, the last day of entries filled, days gone faded, one tile per day; four or more dates on a
+   phone go one under another. The prize box ("Plakat": ink outline, hard shadow, the stamp) in place of "Bilety":
+   what there is to win, how to enter (an e-mail or phone as the description's buttons), facts. design/konkursy. */
+.tbox{margin:0 0 18px;padding:12px 14px 14px;border-radius:22px;background:var(--surface-c);color:var(--on-surface)}
+.thead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.thead .wrel{position:static}
+.tline{display:flex;margin:0;padding:0;list-style:none;position:relative}
+.tline::before{content:"";position:absolute;left:24px;right:24px;top:25px;height:2px;background:color-mix(in srgb,var(--on-surface) 25%,transparent)}
+.tline li{flex:1;min-width:0;position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding-right:6px}
+.tline li:last-child{flex:0 1 auto;max-width:45%;align-items:flex-end;text-align:right;padding-right:0}
+.tline li:only-child{max-width:none;align-items:flex-start;text-align:left}
+.tline:has(li:only-child)::before{display:none}
+.tline li:only-child .tws{align-items:flex-start}
+.ttile{position:relative;width:48px;height:52px;margin-bottom:3px;border-radius:12px;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;background:var(--surface-c-lowest);border:2px solid var(--ka);color:var(--ko);line-height:1.05}
+.ttile span{font:700 10px/1.1 var(--font);text-transform:uppercase}.ttile b{font:850 20px/1 var(--font)}
+.ttile.m b{font-size:14px;text-transform:uppercase}
+.tline li.dl .ttile{background:var(--ka);color:var(--koa)}
+.tline li.past .ttile{opacity:.45;border-style:dashed}.tline li.past .tw{opacity:.6}
+.tws{display:flex;flex-direction:column;gap:3px;min-width:0}
+.tline li:last-child .tws{align-items:flex-end}
+.tw{display:block;font:650 13px/1.25 var(--font)}.tw small{font-weight:700;color:var(--on-surface-var);margin-right:5px}
+.tw a{color:var(--ka);text-decoration:none;font-weight:800}.tw a .ms{font-size:14px;vertical-align:-2px}
+.tw.dlw{font-weight:850}
+.kw3{position:relative;margin:4px 4px 22px 0;padding:14px 16px 16px;border:2px solid var(--on-surface);border-radius:16px;
+  background:var(--surface-c-lowest);color:var(--on-surface);box-shadow:4px 4px 0 var(--on-surface)}
+.kstamp{display:inline-block;padding:4px 9px 3px;background:var(--ka-konkursy);color:var(--koa-konkursy);font:900 12px/1.2 var(--font);
+  font-stretch:85%;letter-spacing:2px;text-transform:uppercase;transform:rotate(-3deg);border:1.5px solid var(--on-surface)}
+.kw3-row{display:flex;align-items:center;gap:12px;margin-top:10px}
+.kw3-pr{flex:1;min-width:0;font:950 32px/1 var(--font);font-stretch:66%;text-transform:uppercase;overflow-wrap:anywhere}
+.kw3-ico{flex:none;font-size:44px;color:var(--ka-konkursy)}
+.kprd{font-size:13.5px;opacity:.85;margin-top:4px}
+.kw3-pl{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.kw3-pl span{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border:1.5px solid var(--on-surface);border-radius:999px;
+  font:750 13.5px/1 var(--font)}
+.kw3-pl b{display:grid;place-items:center;min-width:24px;height:24px;padding:0 4px;border-radius:999px;background:var(--ka-konkursy);
+  color:var(--koa-konkursy);font:900 11px/1 var(--font)}
+.ksep{height:0;border-top:1.5px dashed var(--outline-var);margin:14px 0 0}
+.khlab{margin:14px 0 6px;font:800 10.5px/1.2 var(--font);letter-spacing:.8px;text-transform:uppercase;color:var(--on-surface-var)}
+.ktask{display:flex;gap:8px;align-items:flex-start;margin:2px 0 0;font-size:14px}.ktask .ms{font-size:20px;color:var(--ka-konkursy)}
+.khow2{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:12px}
+.khlab + .khow2{margin-top:0}
+.khtile{display:flex;flex-direction:column;gap:6px;padding:9px 10px;border:1.5px solid var(--on-surface);border-radius:12px;font:650 13px/1.2 var(--font)}
+.khtile .ms{font-size:22px;color:var(--ka-konkursy)}
+.khtile.link{grid-column:span 2;text-decoration:none;background:var(--k-konkursy);color:var(--ko-konkursy);box-shadow:2px 2px 0 var(--on-surface)}
+.khtile.link small{font:800 10px/1 var(--font);letter-spacing:.6px;text-transform:uppercase;opacity:.8}
+.khtile.link b{font:750 13.5px/1.2 var(--font);overflow-wrap:anywhere}
+.krules{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:7px 12px;border:1.5px solid var(--on-surface);border-radius:999px;
+  color:inherit;text-decoration:none;font:700 13px/1 var(--font);box-shadow:2px 2px 0 var(--on-surface)}.krules .ms{font-size:17px}
+.kfacts{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin:14px 0 0;padding:12px 0 0;border-top:1.5px dashed var(--outline-var)}
+.kfacts div{min-width:0}
+.kfacts dt{display:flex;align-items:center;gap:5px;font:800 10.5px/1.2 var(--font);letter-spacing:.8px;text-transform:uppercase;color:var(--on-surface-var)}
+.kfacts dt .ms{font-size:16px;color:var(--ka-konkursy)}.kfacts dd{margin:3px 0 0;font:650 14px/1.25 var(--font)}
+@media (max-width:600px){
+  .ttile{width:42px;height:46px}.ttile b{font-size:17px}.tline::before{left:21px;right:21px;top:22px}.tw{font-size:12px}
+  .tline:has(li:nth-child(4)){flex-direction:column;gap:10px}
+  .tline:has(li:nth-child(4))::before{left:21px;right:auto;top:20px;bottom:20px;width:2px;height:auto}
+  .tline:has(li:nth-child(4)) li{flex-direction:row;align-items:center;gap:12px;max-width:none;text-align:left;padding:0}
+  .tline:has(li:nth-child(4)) li .ttile{flex:none;margin:0}
+  .tline:has(li:nth-child(4)) li:last-child .tws{align-items:flex-start}
+  .kw3-pr{font-size:28px}
+}
 /* BOXES-CSS-END */
+/* A contest's prize on its card: a small pill on a line of its own (not a ticket's chip). */
+.kprow{display:flex;margin:8px 0 2px;min-width:0}
+.kprize{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 9px 3px 6px;border-radius:999px;background:var(--k-konkursy);
+  color:var(--ko-konkursy);font:700 12.5px/1.2 var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kprize .ms{font-size:17px;color:var(--ka-konkursy)}
 /* DESC-CSS-START: the description ("Afisz"), in the event sheet and on the event pages (seo.py). A sheet of paper
    taped on, slightly tilted (only the paper: the text stays straight). The paper is light in both themes (in the dark
    dimmed, like a lit poster on a dark wall), so its ink is dark and its accents are the light theme's category colours
@@ -658,7 +730,7 @@ summary.aud-sum::-webkit-details-marker{display:none}
 .desc .hts{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:14px}
 .desc[data-c="imprezy"]{--pa:#af2934}.desc[data-c="kino"]{--pa:#9a4901}.desc[data-c="wystawy"]{--pa:#f0b400;--poa:#2e2300;--pt:#7a5900}
 .desc[data-c="festiwale"]{--pa:#5e6b01}.desc[data-c="sport"]{--pa:#057836}.desc[data-c="dzieci"]{--pa:#04736c}
-.desc[data-c="uroczystosci"]{--pa:#026e89}.desc[data-c="wycieczki"]{--pa:#845830}.desc[data-c="kursy"]{--pa:#804991}.desc[data-c="spotkania"]{--pa:#285cc2}
+.desc[data-c="uroczystosci"]{--pa:#026e89}.desc[data-c="wycieczki"]{--pa:#845830}.desc[data-c="kursy"]{--pa:#804991}.desc[data-c="konkursy"]{--pa:#7a5900}.desc[data-c="spotkania"]{--pa:#285cc2}
 .desc[data-c="teatr"]{--pa:#7145b5}.desc[data-c="koncerty"]{--pa:#9e3081}
 :root[data-theme="dark"] .desc{--paper:#e3dbca;--ink:#22201c;--tape:rgb(214 196 140 / .72);--psh:0 16px 32px -8px rgb(0 0 0 / .9)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .desc{--paper:#e3dbca;--ink:#22201c;--tape:rgb(214 196 140 / .72);
@@ -1177,9 +1249,9 @@ const MONTHS = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "l
 const MONTHS_GEN = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"];
 const MON_SHORT = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
 const ICONS = {koncerty: "music_note", teatr: "theater_comedy", kino: "movie", sport: "sports_soccer", wystawy: "palette", dzieci: "child_care",
-  spotkania: "forum", imprezy: "nightlife", festiwale: "festival", uroczystosci: "church", wycieczki: "hiking", kursy: "school", inne: "event", dlugie: "museum"};
+  spotkania: "forum", imprezy: "nightlife", festiwale: "festival", uroczystosci: "church", wycieczki: "hiking", kursy: "school", konkursy: "emoji_events", inne: "event", dlugie: "museum"};
 const SHORT = {koncerty: "Koncerty", teatr: "Teatr i stand-up", kino: "Kino", sport: "Sport", wystawy: "Wystawy", dzieci: "Dzieci",
-  spotkania: "Spotkania", imprezy: "Imprezy", festiwale: "Festiwale", uroczystosci: "Uroczystości", wycieczki: "Wycieczki", kursy: "Kursy", inne: "Inne"};
+  spotkania: "Spotkania", imprezy: "Imprezy", festiwale: "Festiwale", uroczystosci: "Uroczystości", wycieczki: "Wycieczki", kursy: "Kursy", konkursy: "Konkursy", inne: "Inne"};
 
 const fmtParts = new Intl.DateTimeFormat("sv-SE", {timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false});
 function local(d) { const s = fmtParts.format(d); return {key: s.slice(0, 10), min: (+s.slice(11, 13) % 24) * 60 + +s.slice(14, 16)}; }
@@ -1259,7 +1331,7 @@ const T0 = todayKey();
 const state = {
   view: store.get("view", "day"),
   from: T0, to: T0,
-  off: new Set(store.get("off", ["kino", "wycieczki", "kursy"])),
+  off: new Set(store.get("off", ["kino", "wycieczki", "kursy", "konkursy"])),
   q: "",
   theme: store.get("theme", "system"),
   pastOpen: false,
@@ -1271,6 +1343,8 @@ if (state.off.delete("dlugie")) store.set("off", [...state.off]);
 if (!store.get("wyc-default", false)) { state.off.add("wycieczki"); store.set("off", [...state.off]); store.set("wyc-default", true); }
 // Courses (12.2026) too.
 if (!store.get("kursy-default", false)) { state.off.add("kursy"); store.set("off", [...state.off]); store.set("kursy-default", true); }
+// Contests (12.2026) too.
+if (!store.get("konkursy-default", false)) { state.off.add("konkursy"); store.set("off", [...state.off]); store.set("konkursy-default", true); }
 
 function matchQ(e) { return !state.q || e.hay.includes(state.q); }
 function catOK(e) { return e.c.some(c => !state.off.has(c)); }
@@ -1280,7 +1354,10 @@ function whereOK(e) { return state.where === "all" || (state.where === "tarnow")
 function baseOK(e) { return whereOK(e) && matchQ(e); }
 // The "Wydarzenia wielodniowe" box: everything running over a week, and exhibitions of any length.
 // The "Wystawy" chip switches the whole box together with exhibitions in the day's programme.
-function inBox(e) { return e.long || (e.span && e.c0[0] === "wystawy"); }
+// A contest is out of the day's programme: in its own section ("Konkursy – trwają zgłoszenia", contestBox), never in
+// "Wydarzenia wielodniowe", shown only with its own chip on (not with "Wystawy", visible()).
+const isContest = e => e.c0[0] === "konkursy";
+function inBox(e) { return isContest(e) || e.long || (e.span && e.c0[0] === "wystawy"); }
 // A tile shows its first category that is switched on; switched-off ones move to the end.
 function orderCats() {
   for (const e of EVENTS) {
@@ -1290,7 +1367,7 @@ function orderCats() {
   }
 }
 // Shown when any of its categories is on; a box item (long-running) also when "wystawy" is, which switches the box.
-function visible(e) { return baseOK(e) && (catOK(e) || (inBox(e) && !state.off.has("wystawy"))); }
+function visible(e) { return baseOK(e) && (catOK(e) || (!isContest(e) && inBox(e) && !state.off.has("wystawy"))); }
 function overlaps(e, a, b) { return e.sk <= b && e.ek >= a; }
 // "What's on this day": what the day's view lists. An all-day or multi-day item counts on every day it runs, as the
 // day shows it (a party of 25–27.12 made the 26th's tile say 2 over a day of 3, 17.12.2026).
@@ -1415,6 +1492,92 @@ function miniHTML(e, k, i) {
     <b>${esc(e.t)}</b><small>${favHTML(e.src[0][1], e.src[0][0], "fav", e.src[0][2])}${esc(e.loc || e.src[0][0])}</small></span></button>`;
 }
 
+// ----- contests (contest.py): "Konkursy – trwają zgłoszenia", a box of cards under the day's programme, soonest
+// deadline first; on the card the prize as a small pill (not a ticket's chip). design/konkursy, variant A.
+function contestsFor(a, b) {
+  return EVENTS.filter(e => isContest(e) && overlaps(e, a, b) && visible(e))
+    .sort((x, y) => (x.ek < y.ek ? -1 : x.ek > y.ek ? 1 : x.t.localeCompare(y.t)));
+}
+function deadlineText(e, a) {
+  const left = diffDays(a, e.ek);
+  if (e.sk > a) return `zgłoszenia od ${shortDate(e.sk)}`;
+  if (left <= 0) return "ostatni dzień zgłoszeń";
+  if (left === 1) return "zgłoszenia do jutra";
+  if (left <= 7) return `zgłoszenia: jeszcze ${left} dni`;
+  return `zgłoszenia do ${shortDate(e.ek)}`;
+}
+function prizeChip(e) {
+  const pr = e.kn && e.kn.pr;
+  return pr ? `<div class="kprow"><span class="kprize" title="Nagroda: ${esc(pr)}"><span class="ms f">featured_seasonal_and_gifts</span>${esc(pr)}</span></div>` : "";
+}
+function contestCard(e, a, i) {
+  const soon = diffDays(a, e.ek) <= 3, fresh = e.sk > addDays(todayKey(), -4) && e.sk <= a, poster = !!e.img;
+  const lbl = fresh ? `<span class="lbl new"><span class="ms f">new_releases</span><span class="t">Nowy</span></span>`
+    : `<span class="lbl"><span class="ms f">${ICONS.konkursy}</span><span class="t">Konkurs</span></span>`;
+  return `<button class="card lcard sl stag ${poster ? "poster" : "txt"}${soon ? " soon" : ""}${e.x ? " x" : ""}" data-id="${esc(e.id)}" style="${catVars("konkursy")};--i:${Math.min(i, 14)}">
+    <div class="media">
+      ${poster ? `<img src="${esc(e.img)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ""}
+      <span class="ms glyph" aria-hidden="true">${ICONS.konkursy}</span>${lbl}${e.x ? `<span class="xbadge">ODWOŁANE</span>` : ""}
+      <span class="until"><span class="ms">${soon ? "hourglass_bottom" : "event"}</span>${esc(deadlineText(e, a))}</span>
+    </div>
+    <div class="body">
+      <h3>${esc(e.t)}</h3>
+      ${e.loc ? `<div class="place"><span class="ms">location_on</span><span>${esc(e.loc)}</span></div>` : ""}
+      ${prizeChip(e)}
+      <div class="foot">${srcFoot(e)}</div>
+    </div></button>`;
+}
+function contestBox(a, b) {
+  const list = contestsFor(a, b);
+  if (!list.length) return "";
+  const T = todayKey(), r = a <= T && T <= b ? T : a;
+  return `<div class="sec"><span class="ms">${ICONS.konkursy}</span>Konkursy – trwają zgłoszenia<span class="cnt">${list.length}</span><span class="line"></span></div>
+    <div class="grid">${list.map((e, i) => contestCard(e, r, i)).join("")}</div>`;
+}
+// The sheet's "Terminy" (in place of "Kiedy"): the contest's dates (contest.finish: [day, what, uid, deadline]), one
+// tile per day, a final or gala of its own linked; without them the last day of entries alone.
+const MON_NOM = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+function timelineHTML(e) {
+  const T = todayKey(), days = [];
+  for (const [d, what, uid, dl] of (e.kn && e.kn.tl) || [[e.ek, "koniec zgłoszeń", null, 1]]) {
+    const month = d.length === 7, k = month ? d + "-28" : d.slice(0, 10), p = {what, uid, dl: !!dl, hm: d.length > 10 ? d.slice(11, 16) : ""};
+    const same = days.find(x => x.k === k && x.month === month);
+    if (same) { same.items.push(p); same.dl = same.dl || p.dl; } else days.push({k, month, dl: p.dl, items: [p]});
+  }
+  const tile = d => d.month ? `<div class="ttile m"><b>${MON_NOM[mon(d.k)]}</b><span>${d.k.slice(0, 4)}</span></div>`
+    : `<div class="ttile"><span>${DOW[dow(d.k)]}</span><b>${dayNum(d.k)}</b><span>${MON_SHORT[mon(d.k)]}</span></div>`;
+  const line = p => `<span class="tw${p.dl ? " dlw" : ""}">${p.hm ? `<small>${p.hm}</small>` : ""}${p.uid && BY_ID.has(p.uid)
+    ? `<a href="#e=${encodeURIComponent(p.uid)}" data-open="${esc(p.uid)}">${esc(p.what)}<span class="ms">arrow_forward</span></a>` : esc(p.what)}</span>`;
+  const [rel, cls] = contestLabel({sk: e.sk, ek: e.ek, today: T});
+  return `<section class="tbox" style="${catVars("konkursy")}"><div class="thead"><span class="plab">Terminy</span><span class="wrel ${cls}">${rel}</span></div>
+    <ol class="tline">${days.map(d => `<li class="${d.dl ? "dl" : ""}${d.k < T && !d.month ? " past" : ""}">${tile(d)}<div class="tws">${d.items
+      .sort((x, y) => (x.hm || "") < (y.hm || "") ? -1 : 1).map(line).join("")}</div></li>`).join("")}</ol></section>`;
+}
+// The prize box (in place of "Bilety"): what there is to win, how to enter, facts. An e-mail or phone in a way to
+// enter is found as in the description (mdContacts) and becomes the same link ("Napisz", "Zadzwoń").
+function prizeHTML(e) {
+  const k = e.kn;
+  if (!k || !k.pr) return "";
+  const places = k.pl ? `<div class="kw3-pl">${k.pl.map(([m, v]) => `<span><b>${esc(m)}</b>${esc(v)}</span>`).join("")}</div>` : "";
+  const tiles = (k.how || []).map(([icon, words]) => {
+    const found = []; mdContacts(esc(words), found);
+    const c = found[0];
+    return c ? `<a class="khtile link" href="${esc(c.link)}"><span class="ms">${c.kind}</span><small>${c.kind === "call" ? "Zadzwoń" : "Napisz"}</small><b>${esc(c.label)}</b></a>`
+      : `<span class="khtile"><span class="ms">${esc(icon)}</span>${esc(words)}</span>`;
+  }).join("");
+  const how = tiles || k.task || k.rules ? `<div class="khlab">Jak się zgłosić</div>
+    ${k.task ? `<div class="ktask"><span class="ms">assignment</span><span>${esc(k.task)}</span></div>` : ""}
+    ${tiles ? `<div class="khow2">${tiles}</div>` : ""}
+    ${k.rules ? `<a class="krules" href="${esc(k.rules[1])}" target="_blank" rel="noopener nofollow"><span class="ms">description</span>${esc(k.rules[0])}<span class="ms">open_in_new</span></a>` : ""}` : "";
+  const f = k.fa || {};
+  const rows = [["savings", "Pula nagród", f.value], ["inventory_2", "Liczba nagród", f.count], ["how_to_vote", "Wybór zwycięzcy", f.pick],
+                ["category", "Kategorie", f.cats], ["rule", "Limit zgłoszeń", f.limit], ["handshake", "Fundator", f.fund]].filter(r => r[2]);
+  const facts = rows.length ? `<dl class="kfacts">${rows.map(([i, l, v]) => `<div><dt><span class="ms">${i}</span>${l}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : "";
+  return `<section class="kw3" style="${catVars("konkursy")}"><span class="kstamp">Do wygrania</span>
+    <div class="kw3-row"><div class="kw3-pr">${esc(k.pr)}</div><span class="ms f kw3-ico">featured_seasonal_and_gifts</span></div>
+    ${k.prd ? `<div class="kprd">${esc(k.prd)}</div>` : ""}${places}${how || facts ? `<div class="ksep"></div>${how}${facts}` : ""}</section>`;
+}
+
 // ================= views =================
 function el(html) { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 
@@ -1425,7 +1588,7 @@ function spanRail(a, b) {
 }
 // ----- ongoing exhibitions ("Wydarzenia wielodniowe"): a box of full cards below the day's programme
 function longsFor(a, b) {
-  return EVENTS.filter(e => inBox(e) && overlaps(e, a, b) && visible(e))
+  return EVENTS.filter(e => inBox(e) && !isContest(e) && overlaps(e, a, b) && visible(e))
     .sort((x, y) => (x.ek < y.ek ? -1 : x.ek > y.ek ? 1 : x.t.localeCompare(y.t)));
 }
 function longInfo(e, a) {
@@ -1464,7 +1627,7 @@ function longBox(a, b) {
   // With "wystawy" off the box still holds the long-running items one of whose own categories is on
   // (a play running for weeks under "Teatr"); the rest are counted in the hint.
   const hidden = state.off.has("wystawy")
-    ? EVENTS.filter(e => inBox(e) && overlaps(e, a, b) && baseOK(e) && !visible(e)).length : 0;
+    ? EVENTS.filter(e => inBox(e) && !isContest(e) && overlaps(e, a, b) && baseOK(e) && !visible(e)).length : 0;
   const hint = hidden ? `<div class="hint"><span class="ms">museum</span><span><b>${hidden}</b> wystaw i wydarzeń trwających tygodniami jest ukrytych.</span>
       <button class="btn tonal sl" data-act="showlong"><span class="ms">visibility</span>Pokaż wystawy</button></div>` : "";
   const longs = longsFor(a, b);
@@ -1485,7 +1648,7 @@ function dayView() {
     // All-day and multi-day events open the day (on the first day of the range they are visible in).
     const spans = EVENTS.filter(e => e.span && !inBox(e) && visible(e) && overlaps(e, k, k) && (e.sk < a ? a : e.sk) === k)
       .sort((x, y) => (x.multi - y.multi) || (x.ek < y.ek ? -1 : x.ek > y.ek ? 1 : 0));
-    const list = [...spans, ...EVENTS.filter(e => !e.span && e.sk === k && visible(e))];
+    const list = [...spans, ...EVENTS.filter(e => !e.span && !inBox(e) && e.sk === k && visible(e))];
     total += list.length;
     if (!list.length) continue;
     shownDays++;
@@ -1512,7 +1675,7 @@ function dayView() {
     h += `<div class="empty"><span class="ms">event_busy</span><div>${searching ? `Nic nie pasuje do „${esc(state.q)}”.` : "Brak wydarzeń dla wybranego miejsca i kategorii."}</div>
       ${nextK && !searching ? `<button class="btn tonal sl" data-day="${nextK}"><span class="ms">arrow_forward</span>Najbliższe: ${esc(longDate(nextK))}</button>` : ""}</div>`;
   }
-  h += longBox(a, b);
+  h += contestBox(a, b) + longBox(a, b);
   return {node: el(h + `</section>`), total};
 }
 function plural(n) { return n === 1 ? "wydarzenie" : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? "wydarzenia" : "wydarzeń"; }
@@ -1524,7 +1687,7 @@ function weekView() {
   let head = "", cols = "", list = "";
   let total = 0;
   days.forEach((k, di) => {
-    const evs = EVENTS.filter(e => !e.span && !e.long && e.sk === k && visible(e));
+    const evs = EVENTS.filter(e => !e.span && !inBox(e) && e.sk === k && visible(e));
     total += evs.length;
     const cls = `${k === T ? " today" : ""}${di >= 5 ? " we" : ""}`;
     head += `<button class="wd sl${cls}" data-day="${k}"><span class="dw">${DOW[di]}</span><span class="dn">${dayNum(k)}</span><span class="dc">${evs.length || ""}</span></button>`;
@@ -1548,7 +1711,7 @@ function weekView() {
   const node = el(`<section class="view">
     <div class="week">${head}${band}${cols}</div>
     <div class="wlist">${spanRail(ws, we)}${list || `<div class="empty"><span class="ms">event_busy</span>Brak wydarzeń w tym tygodniu.</div>`}</div>
-    ${longBox(ws, we)}
+    ${contestBox(ws, we)}${longBox(ws, we)}
   </section>`);
   return {node, total};
 }
@@ -1707,7 +1870,7 @@ function renderChips(first) {
   const inP = EVENTS.filter(e => overlaps(e, a, b) && baseOK(e));
   const counts = {};
   // Box items (long-running) count under "wystawy", which switches the box, as well as under their own categories.
-  for (const e of inP) for (const c of new Set(inBox(e) ? [...e.c, "wystawy"] : e.c)) counts[c] = (counts[c] || 0) + 1;
+  for (const e of inP) for (const c of new Set(inBox(e) && !isContest(e) ? [...e.c, "wystawy"] : e.c)) counts[c] = (counts[c] || 0) + 1;
   const list = CATS.map(c => [c, SHORT[c] || c, counts[c] || 0, c]);
   if (first) {
     box.innerHTML = list.map(([c, n, , col]) => `<button class="chip sl" data-c="${c}" style="${catVars(col)}" title="${esc(c === "wystawy" ? "Wystawy oraz wydarzenia trwające ponad tydzień" : CAL.categories[c] || n)}">
@@ -1862,6 +2025,11 @@ function mdContacts(html, found) {  // in escaped text, outside its links
 }
 const contactButtons = found => found.length ? `<div class="cbtns">${found.map(c => `<a class="cbtn" href="${esc(c.link)}">`
   + `<span class="ms">${c.kind}</span><span><small>${c.kind === "call" ? "Zadzwoń" : "Napisz"}</small>${esc(c.label)}</span></a>`).join("")}</div>` : "";
+// A contest's timeline links its final or gala (contest.finish): that event's sheet opens in place.
+document.addEventListener("click", ev => {
+  const a = ev.target.closest("[data-open]"); if (!a || !BY_ID.has(a.dataset.open)) return;
+  ev.preventDefault(); openEvent(a.dataset.open);
+});
 document.addEventListener("click", ev => {
   const b = ev.target.closest(".desc .ct"); if (!b) return;
   copyText(b.dataset.copy, `Skopiowano ${b.dataset.ct === "call" ? "numer" : "adres"} ${b.dataset.copy}`);
@@ -1916,12 +2084,12 @@ function openEvent(id, fromHash) {
     <button class="closex sl" data-act="close" aria-label="Zamknij"><span class="ms">close</span></button>
     <div class="sbody${e.x ? " x" : ""}">
       <div class="catrow">${e.c.map(c => `<span class="cat" style="${catVars(c)}"><span class="ms f">${ICONS[c]}</span>${esc(cats[c] || SHORT[c])}</span>`).join("")}
-        ${e.long ? `<span class="cat" style="${catVars("wystawy")}"><span class="ms">museum</span>trwa długo</span>` : ""}
+        ${e.long && !isContest(e) ? `<span class="cat" style="${catVars("wystawy")}"><span class="ms">museum</span>trwa długo</span>` : ""}
         ${e.x ? `<span class="cat" style="background:var(--live);color:var(--on-live)">Odwołane</span>` : ""}</div>
       <h2>${esc(e.t)}</h2>
-      ${whenHTML(e)}
+      ${isContest(e) ? timelineHTML(e) : whenHTML(e)}
       ${placeHTML(e)}
-      ${ticketHTML(e)}
+      ${isContest(e) ? prizeHTML(e) : ticketHTML(e)}
       ${audHTML(e)}
       ${e.d ? descHTML(e) : ""}
       <div class="h4">Źródła · ${e.src.length}</div>
@@ -1961,6 +2129,15 @@ function whenLabel(o) {
     return ["dziś", ""];
   }
   return n === 1 ? ["jutro", ""] : n <= 30 ? [`za ${n} dni`, ""] : ["", ""];
+}
+// A contest's "Terminy" label (contest.py): how long entries stay open. o: sk/ek first and last day of entries, today.
+function contestLabel(o) {
+  const day = k => Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) / 864e5;
+  const left = day(o.ek) - day(o.today);
+  if (left < 0) return ["zakończony", ""];
+  if (left === 0) return ["ostatni dzień zgłoszeń", "soon"];
+  if (left === 1) return ["zgłoszenia do jutra", "soon"];
+  return [`jeszcze ${left} dni na zgłoszenie`, left <= 7 ? "soon" : ""];
 }
 // WHEN-JS-END
 // Kiedy: the day as tiles in the category's colour (two for several days), the hours big beside them.

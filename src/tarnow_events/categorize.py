@@ -83,11 +83,56 @@ COURSE_TITLE = re.compile(r"(?:^|\W)(kurs|kursy|kursu|kursow|kursie|kursach|kurs
                           r"|szkola rodzenia|szkoly rodzenia|katechez\w* przedmalzensk|nauka jazdy|nauki jazdy)(?!\w)")
 
 
+# Contests one enters before a deadline (user, 21.12.2026): a giveaway on a Page or on the radio ("Wygraj bilety",
+# "do wygrania choinka"), a photo, drawing or Christmas-decorations contest. Off on the calendar until switched on, and
+# only this category; shown from the day it is announced to its last day of entries. Only contests for people from
+# here: one for all of Poland or the whole voivodeship is dropped (OUT_OF_AREA). A contest one goes to (auditions, a
+# final, a gala, the prize-giving, an exhibition of the entries) is an event in its own category (CONTEST_ATTEND).
+# From the title alone only words that leave no doubt, and only for something that runs a whole day or longer: "Konkurs
+# plastyczny" at 12:00 during a picnic is a children's game there. The AI tells the rest ("konkurs na szopkę").
+CONTESTS = "konkursy"
+# "Wygraj bilety na koncert": a giveaway whatever it is for. "rozdanie" alone is also "rozdanie nagród".
+GIVEAWAY = re.compile(r"(?:^|\W)(wygraj\w*|wygrac|do wygrania|rozdajemy|giveaway)(?!\w)")
+CONTEST_KIND = re.compile(
+    r"(?:^|\W)(konkurs\w* (fotograficzn|plastyczn|literack|na facebooku|na fb|na instagramie|z nagrodami"
+    r"|na (najpiekniej|najladniej|najlepsz|najciekawsz|najoryginalniejsz))"
+    r"|(fotograficzn|plastyczn|literack|swiateczn|mikolajkow|andrzejkow|walentynkow)\w* konkurs)"
+)
+CONTEST_ATTEND = re.compile(
+    r"(?:^|\W)(przesluchani|eliminacj|final|gala|galowy|wreczeni|rozstrzygnieci|rozdanie nagrod|wynik|laureat"
+    r"|koncert|wernisaz|wystaw|turniej|zawody|mecz|bieg)"
+)
+OUT_OF_AREA = re.compile(r"(?:^|\W)(ogolnopolsk|miedzynarodow|miedzyszkoln\w* ogolnopolsk|wojewodzk|malopolsk"
+                         r"|podkarpack|krajow|swiatow|europejsk)")
+# A city's grants for organisations and a competition for a post: no contest for residents, no event.
+NOT_A_CONTEST = re.compile(r"(?:^|\W)(konkurs\w* ofert|konkurs\w* na (stanowisk|dyrektor|kandydat|wolne stanowisk)"
+                           r"|naborow\w* konkurs|konkurs\w* grantow|zapytani\w* ofertow)")
+
+
+def is_contest_title(title: str) -> bool:
+    t = " " + unidecode(title).lower() + " "
+    if NOT_A_CONTEST.search(t):
+        return False
+    return bool(GIVEAWAY.search(t)) or (bool(CONTEST_KIND.search(t)) and not CONTEST_ATTEND.search(t))
+
+
+def contest_to_attend(title: str) -> bool:
+    """A contest's auditions, final, gala or prize-giving: an event one goes to, not a contest to enter."""
+    t = " " + unidecode(title).lower() + " "
+    return bool(CONTEST_ATTEND.search(t)) and not GIVEAWAY.search(t)
+
+
+def contest_out_of_area(title: str) -> bool:
+    """A contest for all of Poland, Małopolska or Podkarpacie, not for people from here (user, 21.12.2026)."""
+    return bool(OUT_OF_AREA.search(" " + unidecode(title).lower()))
+
+
 def exclusive(cats: list[str]) -> list[str]:
-    """A trip is only a trip (see TRIPS), a course only a course (see COURSES)."""
-    if TRIPS in cats:
-        return [TRIPS]
-    return [COURSES] if COURSES in cats else cats
+    """A contest is only a contest (see CONTESTS), a trip only a trip (TRIPS), a course only a course (COURSES)."""
+    for only in (CONTESTS, TRIPS, COURSES):
+        if only in cats:
+            return [only]
+    return cats
 
 
 def is_trip_title(title: str) -> bool:
@@ -161,7 +206,11 @@ HOLIDAY = re.compile(
 
 def is_junk(title: str) -> bool:
     t = unidecode(title).lower()
+    if NOT_A_CONTEST.search(" " + t + " "):  # "Otwarty konkurs ofert", "Konkurs na stanowisko dyrektora"
+        return True
     if COURSE_TITLE.search(" " + t + " "):  # "Rekrutacja na kurs fryzjerski", "Nabór do grupy – kurs tańca"
+        return False
+    if is_contest_title(title):  # "Wygraj voucher do restauracji", "Rozdajemy bony na zakupy"
         return False
     return bool(JUNK.search(" " + t) or HOLIDAY.search(t))
 
@@ -252,7 +301,7 @@ def refine(cats: list[str], ev: Event) -> list[str]:
     title = " " + unidecode(ev.title).lower() + " "
     if HEALTH.search(title):
         return ["inne"]
-    if COURSES in cats:  # exclusive() keeps only it: a dance course's "imprezy" or a course's weeks are no matter
+    if COURSES in cats or CONTESTS in cats:  # exclusive() keeps only it: a dance course's "imprezy" are no matter
         return cats
     place = unidecode(" ".join(p for p in (ev.location_name, ev.address) if p)).lower()
     if SQUARE_EVE.search(title) and (SQUARE.search(title) or SQUARE.search(place) or "festiwale" in cats):
@@ -290,7 +339,9 @@ def categorize(ev: Event, source_default: str, from_source: bool,
     kids: the Page is a children's place (a playroom), and every event there is for children too, after what its
     title says: a Christmas concert there is koncerty and dzieci (user, 18.12.2026)."""
     title_cats = detect(ev.title)
-    if is_trip_title(ev.title):
+    if is_contest_title(ev.title) and (ev.all_day or _days(ev) > 1):  # "Wygraj wycieczkę" is a contest
+        title_cats.insert(0, CONTESTS)
+    elif is_trip_title(ev.title):
         title_cats.insert(0, TRIPS)
     elif is_course_title(ev.title):
         title_cats.insert(0, COURSES)
@@ -315,10 +366,14 @@ def categorize(ev: Event, source_default: str, from_source: bool,
             seen.append(c)
     seen = resolve_pairs(seen, f"{ev.title} {_head(ev.description)}", trusted)
     # Keep "inne" only when nothing else matched.
+    # The AI's "konkursy" for a contest one goes to: its final, auditions or gala stay events of their own kind.
+    if CONTESTS in seen and contest_to_attend(ev.title):
+        seen = [c for c in seen if c != CONTESTS] or ["inne"]
     seen = refine([c for c in seen if c != "inne"] or ["inne"], ev)
-    if club and TRIPS not in seen and COURSES not in seen:
+    only = {TRIPS, COURSES, CONTESTS}
+    if club and not only & set(seen):
         seen = [CLUB] + [c for c in seen if c not in (CLUB, "inne")]
-    if kids and TRIPS not in seen and COURSES not in seen and "dzieci" not in seen:
+    if kids and not only & set(seen) and "dzieci" not in seen:
         seen = [c for c in seen if c != "inne"] + ["dzieci"]
     ev.categories = exclusive(seen)
 
