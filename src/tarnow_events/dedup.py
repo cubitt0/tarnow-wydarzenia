@@ -311,13 +311,34 @@ def same_fair(a: Event, b: Event) -> bool:
 def same_venue_day(a: Event, b: Event) -> bool:
     """A drawn venue's (venues.py) event given without a time by one source and with it by another, their titles
     sharing a name: wrotatarnowa's "Koncert Sylwestrowy 2026 - De Mono" (31.12, no hour) is TCK's "Sylwester na
-    tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!" at 22:00 (14.12.2026)."""
-    if a.all_day == b.all_day or not (a.in_main and b.in_main) or not a.venue or a.venue != b.venue:
+    tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!" at 22:00 (14.12.2026).
+    Without a time is also a bare midnight (_midnight): the portal's list gives 00:00 for the day it has no hour for
+    (21.12.2026). One source on both sides keeps them apart (an exhibition all day and its opening at 17:00), but not
+    for a midnight: wrotatarnowa wrote the concert up twice, once at 22:00 (merged into TCK's) and once at 00:00."""
+    if not (a.in_main and b.in_main) or not a.venue or a.venue != b.venue:
         return False
-    if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
+    hourless = [e for e in (a, b) if e.all_day or _midnight(e)]
+    if len(hourless) != 1:
+        return False
+    if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()} and hourless[0].all_day:
         return False
     shared = (_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS - SLOT_GENERIC
     return bool(shared or _short_words(a.title) & _short_words(b.title))
+
+
+NIGHT_FROM = 18  # a timed start from this hour on an all-day span of two days: one night out, not two days
+
+
+def _one_night(first, last, timed) -> bool:
+    """An all-day span (first … last day) that is one evening and the night after it: two days, the timed source's
+    start on the first one, in the evening."""
+    f, la, t = first.astimezone(TZ), last.astimezone(TZ), timed.astimezone(TZ)
+    return (la.date() - f.date()).days == 1 and t.date() == f.date() and t.hour >= NIGHT_FROM
+
+
+def _midnight(e: Event) -> bool:
+    """A timed event at 00:00 with no end: a list's placeholder for "no hour", not a party starting at midnight."""
+    return not e.all_day and e.end is None and e.start.astimezone(TZ).time() == time()
 
 
 # Words of a show's title that say what kind of show, not which one.
@@ -617,10 +638,19 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
             # Keep the primary's identity but adopt a real start time from a richer source. An all-day end is the last
             # day itself; timed, the event runs to the midnight after it (a fair of 18-20 December ended on the 20th
             # at 00:00, its Sunday lost, 21.12.2026), or to the timed source's own later end.
-            if all_day_end is not None:
+            # Not for one night: all day 31.12 to 1.01 and 22:00 is New Year's Eve, to 0:30 as the timed sources say, not
+            # to the midnight after 1 January (21.12.2026).
+            if all_day_end is not None and _one_night(primary.start, all_day_end, other.start):
+                last = all_day_end.astimezone(TZ).date()
+                ends = [o.end for o in cluster if not o.all_day and o.end and o.end > o.start
+                        and o.day == other.day and o.end.astimezone(TZ).date() <= last]
+                primary.end = max(ends) if ends else None
+            elif all_day_end is not None:
                 after = datetime.combine(all_day_end.astimezone(TZ).date() + timedelta(days=1), time(), tzinfo=TZ)
                 primary.end = max(after, other.end) if other.end else after
             primary.start, primary.all_day = other.start, False
+        elif _midnight(primary) and not other.all_day and not _midnight(other) and other.day == primary.day:
+            primary.start = other.start  # a list's 00:00 for "no hour" (same_venue_day): the other source's hour
         if (other.description and primary.description and len(other.description) > 2 * len(primary.description)
                 and primary.priority < OWN_PRIORITY and not retold):
             primary.description = other.description
@@ -714,9 +744,10 @@ def merge_same_page(events: list[Event], secondhand: Set[str] = frozenset(),
 def _two_showings(xs: list[Event], ys: list[Event]) -> bool:
     """Would joining these clusters put two of one source's entries at different times in one event? kupbilecik
     sells "Kłam, kręć i klękaj" on 23.01 at 15:30 and at 18:30: two shows, even though an allevents entry with
-    only the date matches both."""
+    only the date matches both. A bare midnight (_midnight) is no showing: the list's "no hour"."""
     return any(
         x.source.source_id == y.source.source_id and not x.all_day and not y.all_day
+        and not _midnight(x) and not _midnight(y)
         and abs((x.start - y.start).total_seconds()) > SLOT_TOLERANCE_MIN * 60
         for x in xs for y in ys
     )

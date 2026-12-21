@@ -56,6 +56,45 @@ def test_timeless_copy_joins_the_concert_at_the_same_venue():
     assert {r.source_id for r in out[0].all_sources()} == {"tck", "wrotatarnowa"}
 
 
+def test_midnight_copy_from_a_source_already_in_the_concert_joins_it():
+    # 21.12.2026: wrotatarnowa's list gave the De Mono write-up 00:00 (no hour) and its other write-up 22:00, merged
+    # into TCK's; the 00:00 one stood apart.
+    day = datetime(2026, 12, 31, 0, 0, tzinfo=TZ)
+    copy = ev("Koncert Sylwestrowy 2026 – De Mono", day, "wrotatarnowa", *RYNEK, venue="rynek", prio=90)
+    show = ev("Sylwester na tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!", day.replace(hour=22), "tck", *RYNEK,
+              venue="rynek", prio=80)
+    other = ev("Sylwester 2026 na tarnowskim rynku", day.replace(hour=22), "wrotatarnowa", *RYNEK, venue="rynek",
+               prio=30)
+    out = deduplicate([copy, show, other], {})
+    assert len(out) == 1
+    assert out[0].start.hour == 22
+
+
+def test_new_years_eve_all_day_to_new_year_ends_with_the_night():
+    # 21.12.2026: TCK's all-day 31.12–1.01 and the timed 22:00–0:30 ran to 2 January 00:00.
+    day = datetime(2026, 12, 31, 0, 0, tzinfo=TZ)
+    tck = ev("Sylwester na tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!", day, "tck", *RYNEK, all_day=True,
+             venue="rynek", prio=80)
+    tck.end = datetime(2027, 1, 1, 0, 0, tzinfo=TZ)
+    city = ev("Sylwester na tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!", day.replace(hour=22), "it-tarnow",
+              *RYNEK, venue="rynek", prio=60)
+    city.end = datetime(2027, 1, 1, 0, 30, tzinfo=TZ)
+    culture = ev("De Mono – Sylwester na tarnowskim Rynku.", day.replace(hour=22), "kultura-tarnow", *RYNEK,
+                 venue="rynek", prio=70)
+    culture.end = datetime(2026, 12, 31, 23, 59, tzinfo=TZ)
+    out = deduplicate([tck, city, culture], {})
+    assert len(out) == 1
+    assert out[0].start == day.replace(hour=22) and not out[0].all_day
+    assert out[0].end == datetime(2027, 1, 1, 0, 30, tzinfo=TZ)
+
+
+def test_same_source_all_day_and_timed_at_one_venue_stay_apart():
+    day = datetime(2026, 12, 20, 0, 0, tzinfo=TZ)
+    show = ev("Wystawa Anny Kowalskiej", day, "bwa", *RYNEK, all_day=True, venue="rynek")
+    opening = ev("Wernisaż: Anna Kowalska", day.replace(hour=17), "bwa", *RYNEK, venue="rynek")
+    assert len(deduplicate([show, opening], {})) == 2
+
+
 def test_timeless_entry_with_nothing_in_common_stays_apart():
     day = datetime(2026, 12, 20, 0, 0, tzinfo=TZ)
     fair = ev("Jarmark Bożonarodzeniowy", day, "it", *RYNEK, all_day=True, venue="rynek")
