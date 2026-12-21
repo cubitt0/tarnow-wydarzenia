@@ -410,6 +410,7 @@ def _named_in_description(a: Event, b: Event) -> set[str]:
 SHORT_NOISE = {
     "that", "this", "with", "from", "your", "what", "live", "show", "przy", "jest", "jako", "albo",
     "dnia", "roku", "nowy", "nowa", "nowe", "czas", "nasz", "wasz", "jego", "jaki", "jaka",
+    "kurs",  # one training centre's car-painting and medical-registrar courses on one day are two (21.12.2026)
 }
 
 
@@ -657,6 +658,32 @@ def endings_from(title: str, verbatim: list[str]) -> str:
     return title
 
 
+MAJORITY_MIN = 3
+
+
+def majority_hour(primary: Event, cluster: list[Event]) -> None:
+    """The hour most sources agree on, when the first source stands alone: a venue's page that says 18:00 (its time
+    zone set wrong) against three ticket shops' 19:00 (21.12.2026). Counted by source, one vote each, on the event's own
+    day; it needs three sources at least (two ticket shops against the organiser's own hour are no proof: a concert's
+    doors and its start), and more than the first source's hour has. The end moves with the start."""
+    if primary.all_day:
+        return
+    votes: dict[time, set[str]] = {}
+    for e in cluster:
+        if not e.all_day and not _midnight(e) and e.day == primary.day:
+            votes.setdefault(e.start.astimezone(TZ).time(), set()).add(e.source.source_id)
+    own = primary.start.astimezone(TZ).time()
+    best = max(votes, key=lambda t: (len(votes[t]), t == own), default=own)
+    if best == own or len(votes[best]) < MAJORITY_MIN or len(votes[best]) <= len(votes.get(own, ())):
+        return
+    moved = primary.start.astimezone(TZ).replace(hour=best.hour, minute=best.minute) - primary.start
+    log.info("%s: %s at %s, as %d sources say (not %s)", primary.title, primary.day, best.strftime("%H:%M"),
+             len(votes[best]), own.strftime("%H:%M"))
+    primary.start += moved
+    if primary.end:
+        primary.end += moved
+
+
 def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset(),
         resellers: Set[str] = frozenset()) -> Event:
     cluster = sorted(cluster, key=lambda e: _rank(e, secondhand), reverse=True)
@@ -714,6 +741,7 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
             if img and len(primary.images) < MAX_IMAGES \
                     and not any(same_picture(img, i) for i in [primary.image, *primary.images]):
                 primary.images.append(img)
+    majority_hour(primary, cluster)
     if len(primary.categories) > 1 and "inne" in primary.categories:
         primary.categories.remove("inne")
     primary.categories = exclusive(primary.categories)  # a trip reported by a source that called it sport stays a trip

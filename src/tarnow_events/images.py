@@ -839,6 +839,11 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
         raw = {}
     # Entries written before ticket links were read are [image, time]: their pages get one more look.
     cache: dict[str, dict] = {k: (v if isinstance(v, dict) else {"i": v[0], "t": v[1]}) for k, v in raw.items()}
+    # Pages read under a tracked address (a feed's "?utm_source=rss…") are the events' untracked links now
+    # (pipeline: untrack): kept under the new address, or what they gave (a trip's poster, its text) waits for a re-read.
+    for page in [p for p in cache if untrack(p) != p]:
+        cache.setdefault(untrack(page), cache[page])
+        del cache[page]
     now = time.time()
 
     # Which image does each site hand out for many different pages? That one is the logo.
