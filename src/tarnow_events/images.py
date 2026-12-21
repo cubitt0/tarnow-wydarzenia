@@ -522,10 +522,15 @@ MAX_TEXT_FETCHES = 200    # pages read for their text in one build, besides max_
 # 8: an article's links to the previous and the next one ("« poprzedni", "następny »") left out (20.12.2026).
 # 7: no spinners or the post's date, Kallyas's "right_sidebar" column read: debica.pl's articles began "15 grudnia 2026 / Loading..."
 #    (a read-aloud button's spinner, 20.12.2026).
-TEXT_VERSION = 8
+# 9: a shop's furniture (asterisks, safe-shopping note, "czytaj więcej") left out, a <p> starts a paragraph (21.12.2026).
+TEXT_VERSION = 9
 # allevents.in's appended links: "Also check out other …", "You may also like the following events from …:"
 _FOOTER = re.compile(r"\s*((Also )?check out other |You may also like the following\b).*$", re.I | re.S)
 _CUT_MARK = re.compile(r"(\.\.\.|…|\[(…|\.\.\.)\])\s*$")
+# A shop's furniture in an event's text, all of it or its end: a row of asterisks, its safe-shopping note, its
+# "czytaj więcej o wydarzeniu" toggle (a ticket shop's pages whose description is only these, 21.12.2026).
+_BOILERPLATE = re.compile(r"^(?:[*=~_•·.\-–—\s]{3,}|(?:czytaj|zobacz|pokaż) więcej(?: o wydarzeniu)?(?:\s*/\s*zwiń)?|zwiń"
+                          r"|bezpieczne zakupy\b.*|gwarantujemy (?:automatyczny )?zwrot\b.*)$", re.I | re.S)
 # Pages read for their text on a proxied site: at most this many the proxy has no copy of are asked for per site
 # and build, the soonest events first.
 FULL_TEXT_PROXY_NEW = 15
@@ -685,12 +690,14 @@ def full_text(html: str, spec, base: str | None = None) -> str | None:
                            if len(words(t)) >= min_len and not (skip and skip.search(words(t))))
     else:  # the whole block (text may sit outside <p>, split by <br>), with its paragraph and line breaks
         raw = re.sub(r"(?i)<br\s*/?>", "\n", node.html or "")
-        raw = re.sub(r"(?i)</(p|div|li|h[1-6]|tr)>", "\n\n", raw)
+        # A paragraph starts a paragraph too: text outside any <p> ran into the next one ("…center.pl*******")
+        raw = re.sub(r"(?i)</(p|div|li|h[1-6]|tr)>|<p\b", lambda m: "\n\n" + (m[0] if m[0][1] != "/" else ""), raw)
         lines = [tidy(line) for line in (HTMLParser(raw).body or HTMLParser(raw).root).text(separator="").split("\n")]
         text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
         if skip:
             text = "\n\n".join(p for p in text.split("\n\n") if not skip.search(words(p.strip())))
     text = _FOOTER.sub("", text).strip()
+    text = "\n\n".join(p for p in text.split("\n\n") if not _BOILERPLATE.match(words(p).strip())).strip()
     if spec["selector"] == "auto":
         paragraphs = text.split("\n\n")
         end = next((i for i, p in enumerate(paragraphs) if i and _AUTO_END.match(p.strip())), len(paragraphs))
