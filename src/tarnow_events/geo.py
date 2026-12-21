@@ -255,18 +255,25 @@ def norm_town(town: str | None) -> str | None:
     return unidecode(town).lower().strip()
 
 
-NEAR = "near|"  # cache key prefix of an answer chosen as the nearest of many (Geocoder.query)
+NEAR = "near2|"  # cache key prefix of an answer chosen as the nearest of the likely ones (Geocoder.query)
+NEAR_BEFORE = "near|"  # the first such answers (21.12.2026 evening): the nearest of all, a capital lost to a hamlet
+LIKELY = 0.6  # of the most important answer's importance: a namesake village is as likely, a hamlet "Warszawa" not
 RECHECK_KM = 50  # an earlier single answer farther than this is asked again
 # Around Tarnów, past the radius: Nominatim ranks places in it first (bounded=0: others still come).
 VIEWBOX = "19.9,50.6,22.1,49.4"
 TOWN_KM = 15  # an answer this far from the known town the query names is a namesake elsewhere
 
 
-def nearest_hit(q: str, hits: list[tuple[float, float]]) -> tuple[float, float] | None:
-    """Of Nominatim's answers, the nearest to Tarnów; when the query ends with a town we know ("…, Tarnów") and the
-    answer is far from it, the town itself: "ul. Józefa Bema, Tarnów" is in Tarnów, whatever else shares the name."""
+def nearest_hit(q: str, hits: list[tuple[float, float]], importance: list[float] | None = None) -> tuple[float, float] | None:
+    """Of Nominatim's likely answers (importance at least LIKELY of the top one's), the nearest to Tarnów: of the
+    villages called Olszyny the one by Tarnów, of "Warszawa" the capital, not a hamlet of that name 32 km away
+    (21.12.2026). When the query ends with a town we know ("…, Tarnów") and the answer is far from it, the town
+    itself: "ul. Józefa Bema, Tarnów" is in Tarnów, whatever else shares the name."""
     if not hits:
         return None
+    if importance and len(importance) == len(hits):
+        top = max(importance)
+        hits = [h for h, i in zip(hits, importance) if i >= LIKELY * top] or hits
     best = min(hits, key=lambda p: distance_from_tarnow(*p))
     for part in reversed([p.strip() for p in q.split(",") if p.strip()]):
         centre = KNOWN_TOWNS.get(norm_town(part) or "")
@@ -310,7 +317,8 @@ class Geocoder:
                 return tuple(res) if res else None
             row = self.db.execute("SELECT result FROM geo WHERE q = ?", (q,)).fetchone()
             old = (tuple(json.loads(row[0])) if json.loads(row[0]) else None) if row is not None else None
-            if row is not None and (old is None or distance_from_tarnow(*old) <= RECHECK_KM):
+            chosen_before = self.db.execute("SELECT 1 FROM geo WHERE q = ?", (NEAR_BEFORE + q,)).fetchone()
+            if row is not None and not chosen_before and (old is None or distance_from_tarnow(*old) <= RECHECK_KM):
                 return old
             if not self.online:
                 return old
@@ -332,7 +340,8 @@ class Geocoder:
             except (httpx.HTTPError, ValueError) as e:
                 log.info("geocode failed for %r: %s", q, e)
                 return old  # not cached: retry on the next run
-            res = nearest_hit(q, [(float(h["lat"]), float(h["lon"])) for h in hits])
+            res = nearest_hit(q, [(float(h["lat"]), float(h["lon"])) for h in hits],
+                              [float(h.get("importance") or 0) for h in hits])
             if old is not None and res != old:
                 log.info("geocode %r: %.0f km from Tarnów, not %.0f", q, distance_from_tarnow(*res) if res else -1,
                          distance_from_tarnow(*old))

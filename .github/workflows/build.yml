@@ -261,6 +261,8 @@ jobs:
           # removed with the clone below): passed to the clone alone, the files never came and the second build's
           # report found an empty folder and stopped (21.12.2026).
           git -C quality-repo config http.extraheader "$auth"
+          git -C quality-repo config user.name "github-actions[bot]"  # also for a retry's rebase
+          git -C quality-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if ! git -C quality-repo sparse-checkout set jakosc >/dev/null 2>&1; then
             echo "::warning::quality report skipped (the report's folder could not be read)"; rm -rf quality-repo; exit 0
           fi
@@ -279,8 +281,9 @@ jobs:
           branch=$(git rev-parse --abbrev-ref HEAD)
           pushed=false
           for attempt in 1 2; do  # once more after taking in a change pushed meanwhile
-            if git -c http.extraheader="$auth" push -q origin "HEAD:$branch" >/dev/null 2>&1; then pushed=true; break; fi
-            git -c http.extraheader="$auth" pull -q --rebase origin "$branch" >/dev/null 2>&1 || break
+            # The token is in this clone's settings (above): given here again, two Authorization headers go, refused.
+            if git push -q origin "HEAD:$branch" >/dev/null 2>&1; then pushed=true; break; fi
+            git fetch -q --deepen=50 origin "$branch" >/dev/null 2>&1 && git rebase -q "origin/$branch" >/dev/null 2>&1 || break
           done
           $pushed || echo "::warning::quality report not stored (the push was refused)"
           cd ..

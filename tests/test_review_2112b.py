@@ -106,6 +106,14 @@ def test_the_geocoder_takes_the_nearest_namesake_and_asks_an_old_far_answer_once
     assert g.query("Rynek, Bochnia") == (49.969, 20.430) and len(calls) == 1  # a near answer is not asked again
 
 
+def test_a_capital_is_not_its_hamlet_namesake():
+    from tarnow_events.geo import nearest_hit
+    hamlet, capital = (49.72, 21.05), (52.23, 21.01)
+    assert nearest_hit("Warszawa, Polska", [hamlet, capital], [0.133, 0.8]) == capital
+    villages = [(49.6, 20.4), (49.93, 20.93)]  # two villages of one name, as likely: the nearer
+    assert nearest_hit("Jurków, Polska", villages, [0.319, 0.286]) == (49.93, 20.93)
+
+
 def test_an_answer_far_from_the_town_the_query_names_is_that_town():
     from tarnow_events.geo import KNOWN_TOWNS, nearest_hit
     assert nearest_hit("ul. Józefa Bema, Tarnów", [(50.6, 21.9)]) == KNOWN_TOWNS["tarnow"]
