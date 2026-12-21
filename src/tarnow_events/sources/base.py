@@ -143,6 +143,16 @@ class Source:
             ev.sources = [ev.source, SourceRef(self.cfg.id, f"Szczegóły ({host})", link)]
         return ev
 
+    def uncertain(self, item: dict) -> bool:
+        """skip_uncertain: true: the source marks a row it is not sure of with a "?" ("Ognisko Noworoczne?" in a club's
+        yearly plan) and such rows are no events yet. The source's note asked the AI to skip them; it wrote the title
+        without the mark instead and the club's tentative bonfire was published (21.12.2026). The AI keeps the mark
+        (ai.PROMPT), this leaves the row out."""
+        if self.cfg.options.get("skip_uncertain") and (item.get("title") or "").rstrip().endswith("?"):
+            log.info("%s: %s: marked uncertain by the source: left out", self.cfg.id, item.get("title"))
+            return True
+        return False
+
     def default_location_text(self) -> str:
         loc = self.cfg.location or {}
         parts = [loc.get("name"), loc.get("address"), loc.get("town") or self.cfg.town]

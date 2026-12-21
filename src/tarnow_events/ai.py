@@ -134,10 +134,21 @@ NIE są wydarzeniami (pomiń je albo ustaw public_event=false):
   (dotacje dla organizacji), konkursy na stanowisko, wyniki konkursów,
 - dyżury i godziny przyjęć urzędników, wewnętrzna organizacja (przyjazdy, wyjazdy, początek zajęć, sesja egzaminacyjna),
 - promocje sklepów, wyprzedaże, black week, godziny otwarcia, oferty stałe,
+- godziny otwarcia i harmonogramy pływalni, lodowisk, bibliotek, muzeów i urzędów, także na święta i ferie
+  (wydarzeniem jest tylko nazwana impreza z własnym terminem, np. "Lododisco 29 grudnia, 18:00–21:00"),
+- oferta dostępna codziennie albo przez cały sezon (zwiedzanie z audioprzewodnikiem, wstęp do muzeum, seanse w
+  stałych godzinach) bez jednego konkretnego wydarzenia,
+- usługi i zapisy dla mieszkańców: bezpłatne badania, pomiary albo porady w domach, dopłaty, wnioski, ankiety
+  i konsultacje społeczne online; wydarzeniem jest tylko spotkanie albo postój z dniem, godziną i miejscem (np.
+  mammobus 7 grudnia 9:00–17:00 przy hali sportowej),
+- zapisy drużyn albo uczestników do ligi, turnieju czy zajęć, gdy tekst nie podaje dnia i miejsca rozgrywek lub
+  spotkania; wybory, imieniny, rocznice bez uroczystości,
 - relacje z wydarzeń, które już się odbyły (przed {today}).
 
 Zasady:
 - Data wydarzenia musi wynikać z treści. Data publikacji artykułu NIE jest datą wydarzenia.
+- Sam miesiąc albo część roku ("styczeń 2027", "w pierwszej połowie 2027 roku", "od stycznia", "wiosną") to NIE
+  jest data: pomiń takie wydarzenie, nie wpisuj pierwszego dnia miesiąca.
 - Jeśli rok nie jest podany, przyjmij najbliższą przyszłą datę.
 - Wydarzenie wielodniowe: start = pierwszy dzień, end = ostatni dzień. Także gdy już trwa: targi "od 10 do 20
   grudnia" mają start = 10 grudnia, nawet jeśli dziś jest 13 grudnia (nie zamieniaj startu na dzisiejszą datę).
@@ -145,6 +156,8 @@ Zasady:
   otwarcia, end = ostatni dzień z godziną zamknięcia (np. start 2026-12-10T12:00, end 2026-12-22T20:00).
 - Coś, co już trwa, a tekst podaje tylko koniec ("do 22 grudnia na rynku dostępna jest karuzela"): start = dzień
   publikacji tekstu (a gdy go nie znasz, {today}), end = ten ostatni dzień.
+- Gdy tekst mówi, do kiedy coś będzie trwało albo czynne ("od Wigilii aż do 2 lutego", "wystawę można oglądać do
+  6 stycznia"), end = ten dzień, także gdy start to inny dzień.
 - Atrakcja wspomniana przy innym wydarzeniu (karuzela, lodowisko, wystawa przy jarmarku): osobne wydarzenie
   z JEJ datami i godzinami, z jej własnego zdania, nigdy z dat i godzin wydarzenia, przy którym ją wspomniano.
 - Jeden tekst może zapowiadać kilka wydarzeń (np. kilka meczów, koncertów albo spotkań w różnych dniach lub
@@ -156,6 +169,8 @@ Zasady:
 - title: nazwa wydarzenia w mianowniku. Gdy tekst podaje ją tylko w zdaniu, w innym przypadku ("zaprasza do udziału
   w Dębickim Miasteczku Bożonarodzeniowym"), przepisz w mianowniku całą nazwę, każde słowo ("Dębickie Miasteczko
   Bożonarodzeniowe", nie "Dębickie Miasteczko Bożonarodzeniowy").
+- Pozycję, którą źródło samo oznacza jako niepewną znakiem zapytania przy nazwie ("Ognisko Noworoczne?",
+  "Narty?"), wypisz z tym znakiem zapytania na końcu title.
 - url: link do strony tego wydarzenia, jeśli występuje w tekście (linki są w formacie [tekst](adres)).
 - description: po polsku, wszystko, co tekst mówi o tym jednym wydarzeniu: co to jest, kto występuje (z
   nazwiskami), program, historia i powód wydarzenia, klimat, dla kogo, co w cenie, zapisy i warunki. Zachowaj
@@ -179,16 +194,19 @@ PROMPT_VERSION = hashlib.sha256((PROMPT + json.dumps(EVENT_SCHEMA, sort_keys=Tru
 # prompt edit would drop every saved answer at once, and the daily budget (60) cannot re-read ~90 AI sources
 # in a day: their events would vanish until it did. Add the old PROMPT_VERSION here when editing the prompt.
 LEGACY_PROMPT_VERSIONS = ("ff8925466e", "c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f",
-                          "2b5b5dfb5f", "d58ec9647a", "a1fe5a9c03")
+                          "2b5b5dfb5f", "d58ec9647a", "a1fe5a9c03", "a9d894be26")
 # Earlier versions whose answers are only a stand-in: a source with any left of the day's budget asks again, unchanged
 # page or not (18.12.2026: events for one group were left out before "c0c74427f3"; all sources are read again over
 # a few days, the most important first, and keep their old answers meanwhile). "ff8925466e": an attraction named
 # beside a bigger event took that event's days, and a daily "12 to 20" was lost (a carousel "do 22 grudnia" shown
 # 16 to 20 December, 18.12.2026).
 STALE_PROMPT_VERSIONS = ("ff8925466e", "c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f",
-                         "2b5b5dfb5f", "d58ec9647a", "a1fe5a9c03")
+                         "2b5b5dfb5f", "d58ec9647a", "a1fe5a9c03", "a9d894be26")
 # d58ec9647a: contests were skipped (user, 21.12.2026: every page read again now, whatever the budget costs);
 # a1fe5a9c03: a contest's prize could be missing.
+# a9d894be26: opening hours, daily offers, residents' services and sign-ups, team registrations read as events; a month
+# or a part of the year made the 1st; an end "aż do 2 lutego" missed; a row marked "?" lost its mark (21.12.2026, afternoon
+# audit). Asked again as the day's budget allows; the old answers stand in meanwhile.
 
 # Posts from a Facebook Page's wall (facebook_posts.py): several in one request, each with the day it was
 # published (its "w piątek" is the Friday after that day). For each post: its events, or none; needs_image when the

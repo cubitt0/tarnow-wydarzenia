@@ -266,6 +266,8 @@ class RssSource(Source):
                 log.info("%s: %s: no date in the text, the AI gave the day it read it: left out",
                          self.cfg.id, item.get("title"))
                 continue
+            if self.uncertain(item):
+                continue
             if item.get("_read") and month_only(item.get("start"), said, item):
                 log.info("%s: %s: the text gives a month or a part of the year, no day: left out",
                          self.cfg.id, item.get("title"))
