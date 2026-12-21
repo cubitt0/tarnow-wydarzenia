@@ -64,6 +64,7 @@ class HaloEventsSource(Source):
             address = ""
         place, description = _place_and_text(tree.css_first(".event-content"), title)
         og = tree.css_first('meta[property="og:image"]')
+        image = _poster(tree, og.attributes.get("content") if og else None)
         category = text(".event-categories")
         return self.make_event(
             title=title,
@@ -75,9 +76,29 @@ class HaloEventsSource(Source):
             location_name=place,
             address=address or None,
             town=town or None,
-            image=og.attributes.get("content") if og else None,
+            image=image,
             categories=detect(f"{category} {title}")[:2] or None,
         )
+
+
+# The portal's sizes of one picture: "xl-<name>.jpg" is the poster as uploaded (1140×1708), og:image the 16:9 crop
+# "xga-16x9-<name>.jpg" (cut a portrait poster's top and bottom off, 20.12.2026), "lg-"/"md-"/"sm-" smaller copies.
+_SIZE = re.compile(r"^(?:xga-\d+x\d+|xl|lg|md|sm)-")
+
+
+def _poster(tree, og: str | None) -> str | None:
+    """The page's own <img> of the og:image's picture, whole and full size; the og:image when the page has none.
+    Matched by folder and name, not by place: the page's other <picture>s are ad banners."""
+    if not og or not _SIZE.match(og.rpartition("/")[2]):
+        return og
+    folder, _, name = og.rpartition("/")
+    stem = _SIZE.sub("", name).rpartition(".")[0]
+    for img in tree.css("img"):
+        src = (img.attributes.get("src") or "").strip()
+        f, _, n = src.rpartition("/")
+        if f == folder and n.startswith("xl-") and _SIZE.sub("", n).rpartition(".")[0] == stem:
+            return src
+    return og
 
 
 def _when(text: str):

@@ -97,6 +97,21 @@ def test_portal_event_page_is_read_without_ai():
     assert e.location_name is None
 
 
+def test_portal_event_takes_the_whole_poster_not_the_og_crop():
+    # og:image is the portal's 16:9 crop: Bobowa's portrait poster lost its top and bottom (20.12.2026).
+    src = HaloEventsSource(SourceConfig(id="hw", name="HW", type="halo_events", url="https://www.halogorlice.info/rss/events/pl"),
+                           Settings.from_env())
+    d = "https://static2.halogorlice.info/data/events/"
+    page = (HALO_PAGE.replace(f"{d}mecz.jpg", f"{d}xga-16x9-mecz-halogorlice-info-17.jpg")
+            .replace("<body>", f'<body><picture><img src="https://sc.4media.com/data/x/xl-baner.png"></picture>'
+                               f'<picture><source srcset="{d}lg-mecz-halogorlice-info-17.webp">'
+                               f'<img src="{d}xl-mecz-halogorlice-info-17.jpg" width="1140" height="1708"></picture>'))
+    assert src.parse(page, "https://www.halogorlice.info/wydarzenie/5487,mecz").image == f"{d}xl-mecz-halogorlice-info-17.jpg"
+    # No such <img>: the og:image after all.
+    page = HALO_PAGE.replace(f"{d}mecz.jpg", f"{d}xga-16x9-mecz-halogorlice-info-17.jpg")
+    assert src.parse(page, "https://www.halogorlice.info/wydarzenie/5487,mecz").image == f"{d}xga-16x9-mecz-halogorlice-info-17.jpg"
+
+
 def test_gone_event_page_is_replaced_by_the_sources_listing():
     dead = {"https://k.pl/kursy/150", "https://k.pl/kursy/155"}
     homes = {"diecezja": "https://diecezjatarnow.pl/wydarzenia"}

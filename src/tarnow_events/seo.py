@@ -863,11 +863,11 @@ def aud_box(e: Event) -> str:
 def map_pills(q: str, lat: float | None, lon: float | None) -> str:
     """Google Maps finds a venue by name, OpenStreetMap opens at the pin. Pill buttons with the apps' icons
     (web/mapy: Google Maps icon, public domain; OpenStreetMap logo, Ken Vermette, CC BY-SA 3.0)."""
-    links = [f'<a class="mpill" href="https://www.google.com/maps/search/?api=1&amp;query={quote(q)}" rel="noopener">'
+    links = [f'<a class="mpill" href="https://www.google.com/maps/search/?api=1&amp;query={quote(q)}" target="_blank" rel="noopener">'
              '<img src="/mapy/google.svg" alt="" width="14" height="20">Mapy Google</a>']
     if lat is not None and lon is not None:
         links.append(f'<a class="mpill" href="https://www.openstreetmap.org/?mlat={lat:.5f}&amp;mlon={lon:.5f}#map=17/{lat:.5f}/{lon:.5f}" '
-                     'rel="noopener"><img src="/mapy/openstreetmap.svg" alt="" width="20" height="20">OpenStreetMap</a>')
+                     'target="_blank" rel="noopener"><img src="/mapy/openstreetmap.svg" alt="" width="20" height="20">OpenStreetMap</a>')
     return f'<span class="mpills">{"".join(links)}</span>'
 
 
