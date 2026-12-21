@@ -34,7 +34,7 @@ def test_without_naive_local_the_offset_is_kept(monkeypatch):
 
 # --- 2. a ticket shop: the place of every event from its page; an end hour is no town; its furniture --------------
 
-SHOP = "https://www.bilety24.pl"
+SHOP = "https://ticket-shop.example"
 
 
 def _card(title, href, kind="Wydarzenie", cat="Muzea"):
@@ -137,7 +137,7 @@ def test_another_number_or_another_town_is_another_place():
 def test_a_ticket_shops_tour_with_its_place_joins_the_organisers():
     shop = _course("DWÓR W LUSŁAWICACH - Zwiedzanie", "ticket-shop", datetime(2027, 1, 16, 10, tzinfo=TZ),
                    address="Lusławice 250", town="Lusławice", place="Centrum Muzyki w Lusławicach")
-    own = _course("Zwiedzanie Dworu Elżbiety i Krzysztofa Pendereckich", "venue", datetime(2027, 1, 16, 10, tzinfo=TZ),
+    own = _course("Zwiedzanie Dworu kompozytora", "venue", datetime(2027, 1, 16, 10, tzinfo=TZ),
                   address="Lusławice 250", town="Lusławice", place="Europejskie Centrum Muzyki")
     assert dedup.same_event(shop, own)
 
