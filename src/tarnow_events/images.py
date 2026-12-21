@@ -46,6 +46,7 @@ CHECK_EVERY = 20 * 3600  # a little under a day, so the daily build always re-ch
 SKIP_HOSTS = {"www.facebook.com", "facebook.com", "api.lu.ma", "calendar.google.com"}
 LOGO_REPEATS = 3
 TINY = 500  # px, the longer side: a thumbnail, not a poster
+CROPPED_THUMB = re.compile(r"/thumb_\d+_\d+_\d+_\d+_\d+_crop\.\w+$", re.I)
 _OCCURRENCE = re.compile(r"(?:-\d+)?(?:/\d{4}-\d{2}-\d{2})?/?$")
 
 
@@ -78,8 +79,8 @@ UPGRADED_IN = 6
 def tidy_gallery(ev: Event) -> None:
     """After the poster is settled: it is not repeated among the extra pictures, and an event with no
     poster of its own gets its listing's thumbnail, else the first of them."""
-    if not ev.image:
-        ev.image = ev.listing_image
+    if not ev.image and not (ev.listing_image and logo_like(ev.listing_image, declared=True)):
+        ev.image = ev.listing_image  # not a site's stand-in for "no picture" (a listing card's placeholder.webp)
     ev.images = [i for i in ev.images if not same_picture(i, ev.image, loose=True) and not logo_like(i)]
     if not ev.image and ev.images:
         ev.image = ev.images.pop(0)
@@ -843,7 +844,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
 
     def tiny(img: str | None) -> bool:
         size = (copied.get(img or "") or {}).get("size")
-        return bool(size) and max(size) < TINY
+        # A listing's cropped card (an October CMS resizer's thumb_<id>_450_300_0_0_crop.png):
+        # the event's page shows the picture whole (thumb_<id>_800_0_0_0_auto.png, 21.12.2026).
+        return bool(size) and max(size) < TINY or bool(img and CROPPED_THUMB.search(img))
 
     def wants(ev: Event) -> tuple[bool, bool]:
         # A source's own picture can be the organiser's logo too (Bilety24: sokol-kino-mck-logotyp.png).
@@ -865,6 +868,11 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
         for page in {ref.url for ref in ev.all_sources()}:
             linked[page] += 1
             titles[page].add(" ".join(unidecode(ev.title).lower().split()))
+
+    def pictured_by(page: str) -> bool:
+        """The page's pictures are its events': one event links it, or every event linking it has one title (a play's
+        performances all link the play's page: its poster never reached any of them, 21.12.2026). Not its hour."""
+        return linked[page] == 1 or len(titles[page]) == 1
 
     # Sites rename re-uploaded pictures (BWA adds a new hash), so a cached URL can start to 404
     # within the 30 days. Check the pictures in use once a day; a dead one sends its page to be re-read.
@@ -984,7 +992,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             continue
         for ref in ev.all_sources():
             entry = cache.get(ref.url)
-            if entry is not None and "x" not in entry and not entry.get("g") and linked[ref.url] == 1 \
+            if entry is not None and "x" not in entry and not entry.get("g") and pictured_by(ref.url) \
                     and readable(ref.url) and ref.url not in upgrade \
                     and (not http._on_proxied_host(ref.url) or http.proxy_has(ref.url)):
                 upgrade.append(ref.url)
@@ -1055,7 +1063,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             if need_tk and not ev.tickets and entry.get("k"):
                 ev.tickets = choose_ticket(ev, entry["k"])
                 found += bool(ev.tickets)
-            if linked[ref.url] == 1 and about(ev, entry.get("n")):
+            if pictured_by(ref.url) and about(ev, entry.get("n")):
                 # Each page's picture and its article's (a programme below the text), from every page about the event:
                 # the first page's alone left the gmina's programme out. The same poster twice: mirror.distinct.
                 own = entry.get("i") if entry.get("i") and not is_logo(ref.url, entry["i"]) \
@@ -1071,6 +1079,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                          if p and not any(same_picture(p, q) for q in [ev.image, *ev.images])]
                 ev.images += added[:max(0, MAX_IMAGES - len(ev.images))]
                 pictured += bool(added)
+                if linked[ref.url] > 1:  # a play's page, its performances' hours and prices of their own
+                    continue
                 if eligible(ev) and len(entry.get("h") or []) == 1:
                     timed += apply_time(ev, entry["h"][0])
                 elif not ev.all_day and not ev.end and len(entry.get("h") or []) == 1 \
