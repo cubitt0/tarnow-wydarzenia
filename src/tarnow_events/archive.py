@@ -82,6 +82,21 @@ def _source_ids(rec: dict) -> set[str]:
     return {r["source_id"] for r in ev.get("sources") or [ev["source"]]}
 
 
+def _merged_into(e: Event, by_url: dict[str, set[str]], current: dict[str, Event]) -> str | None:
+    """The one event listed today that every source page of `e` is part of, on e's day: e was merged into it. Each page
+    must belong to that event alone: a listing several events point at (a theatre's repertoire) proves nothing; and the
+    titles must name the same thing: one article's programme items ("Pokaz filatelistyczny" of "Przegląd jesienny")
+    are not each other's."""
+    owners = {frozenset(by_url.get(r.url, ())) for r in e.all_sources()}
+    if len(owners) != 1 or len(only := next(iter(owners))) != 1:
+        return None
+    uid = next(iter(only))
+    if current[uid].start.astimezone(TZ).date() != e.start.astimezone(TZ).date():
+        return None
+    from .dedup import named_alike  # here: dedup is the heavier import
+    return uid if named_alike(e.title, current[uid].title) else None
+
+
 def update(archive: dict[str, dict], events: list[Event], paths: dict[str, str], now: datetime,
            fetched: set[str] | None = None) -> list[tuple[Event, dict]]:
     """Record today's pages (paths: uid -> path) in the archive and judge the events that have none today.
@@ -99,6 +114,11 @@ def update(archive: dict[str, dict], events: list[Event], paths: dict[str, str],
 
     cutoff = now.astimezone(TZ).date() - timedelta(days=KEEP_DAYS)
     taken = set(paths.values())
+    # Each source page of today's events: the event it is part of now (merged away, below).
+    by_url: dict[str, set[str]] = {}
+    for uid in paths:
+        for r in current[uid].all_sources():
+            by_url.setdefault(r.url, set()).add(uid)
     out: list[tuple[Event, dict]] = []
     for uid, rec in sorted(archive.items(), key=lambda kv: kv[1].get("seen", ""), reverse=True):
         if uid in paths:
@@ -106,6 +126,15 @@ def update(archive: dict[str, dict], events: list[Event], paths: dict[str, str],
         if uid in current:  # still listed, already over: keep what the source says now (e.g. cancelled late)
             rec.update(event=dump(current[uid]), gone=False, seen=stamp)
         e = restore(rec["event"])
+        if uid not in current and (into := _merged_into(e, by_url, current)) and rec["path"] not in taken:
+            # Merged into another event (21.12.2026: Wrota Tarnowa's De Mono into the town's New Year's Eve, whose
+            # page then said "may have been cancelled"): its address redirects there, as a moved event's does.
+            target = archive[into]
+            target["old"] = [p for p in target.get("old", []) + [rec["path"], *rec.get("old", [])]
+                             if p != target["path"]][-MAX_OLD_PATHS:]
+            log.info("archive: %s merged into %s", rec["path"], target["path"])
+            del archive[uid]
+            continue
         if (e.end or e.start).astimezone(TZ).date() < cutoff or rec["path"] in taken:
             del archive[uid]  # a year old, or its address belongs to an event listed today (the same one, re-identified)
             continue

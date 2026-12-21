@@ -299,3 +299,26 @@ def test_a_description_writer_that_does_not_answer_is_left_for_the_next(tmp_path
     asked.clear()
     assert g.describe(item) in (None, {})
     assert asked == []
+
+
+def test_merged_away_event_page_redirects_to_the_event_it_joined(tmp_path):
+    # 21.12.2026: after Wrota Tarnowa's De Mono joined the town's New Year's Eve, its page said "may have been cancelled".
+    from tarnow_events.seo import write_seo
+    day = datetime(2026, 12, 31, 0, 0, tzinfo=TZ)
+    show = ev("Sylwester na tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!", day.replace(hour=22), "tck", *RYNEK,
+              venue="rynek", prio=80)
+    copy = ev("Koncert Sylwestrowy 2026 – De Mono", day, "wrotatarnowa", *RYNEK, venue="rynek", prio=30)
+    show.uid, copy.uid = "show@x", "copy@x"
+    for e in (show, copy):
+        e.categories = ["koncerty"]
+    before = datetime(2026, 12, 20, 12, 0, tzinfo=TZ)
+    arch: dict = {}
+    write_seo(tmp_path, "https://example.pl", [show, copy], before, arch)
+    copy_path = arch["copy@x"]["path"]
+
+    show.sources = [show.source, copy.source]  # merged
+    write_seo(tmp_path, "https://example.pl", [show], before, arch)
+    assert "copy@x" not in arch
+    assert copy_path in arch["show@x"]["old"]
+    page = (tmp_path / copy_path / "index.html").read_text()
+    assert "refresh" in page and arch["show@x"]["path"] in page

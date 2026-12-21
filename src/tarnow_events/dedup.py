@@ -336,6 +336,16 @@ def _one_night(first, last, timed) -> bool:
     return (la.date() - f.date()).days == 1 and t.date() == f.date() and t.hour >= NIGHT_FROM
 
 
+def named_alike(a: str, b: str) -> bool:
+    """Two titles of one event as the sources word it: a near match, or a name word in common beyond the season and
+    the kind of show ("Koncert Sylwestrowy 2026 – De Mono" / "Sylwester na tarnowskim Rynku…", "Chorwacja zaprasza" /
+    "Wycieczka do Chorwacji"). Not "Pokaz filatelistyczny" / "Przegląd jesienny", two items of one article."""
+    if titles_match(a, b):
+        return True
+    shared = {w for w in (_stems(a) & _stems(b)) - SEASONAL_STEMS - SLOT_GENERIC if not _town_stem(w)}  # "Gorlic…"
+    return bool(shared or _short_words(a) & _short_words(b))
+
+
 def _midnight(e: Event) -> bool:
     """A timed event at 00:00 with no end: a list's placeholder for "no hour", not a party starting at midnight."""
     return not e.all_day and e.end is None and e.start.astimezone(TZ).time() == time()
