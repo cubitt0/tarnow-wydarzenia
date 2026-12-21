@@ -159,11 +159,31 @@ def _unescape(text: str) -> str:
     return re.sub(r"(?:\\r)?\\n", "\n", text).replace("\\t", " ")
 
 
+_INLINE_HEADING = re.compile(r"(?<=\S)[ \t]+(?=#{2,6}[ \t]+\S)")
+_INLINE_ITEM = re.compile(r"[ \t]+-[ \t]+(?=[A-ZĄĆĘŁŃÓŚŹŻ0-9])")
+_ITEMS_AFTER_COLON = re.compile(r":[ \t]+-[ \t]+\S.*[ \t]-[ \t]+\S")
+
+
+def _unflatten(text: str) -> str:
+    """An answer the model wrote on one line: "…do 31 stycznia. ### Warto wiedzieć - Wstęp wolny" (38 events showed
+    "###" inside their text, 21.12.2026). A heading goes on a line of its own, and the " - " items after it, or after
+    a colon ("W programie: - Powitanie - Kolędy"), each on theirs."""
+    text = _INLINE_HEADING.sub("\n\n", text)
+    lines = []
+    for line in text.split("\n"):
+        if re.match(r"^[ \t]*#{1,6}[ \t]", line):
+            line = _INLINE_ITEM.sub("\n- ", line)
+        elif m := _ITEMS_AFTER_COLON.search(line):
+            line = line[:m.start() + 1] + _INLINE_ITEM.sub("\n- ", line[m.start() + 1:])
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def clean(text: str, emoji: int = 0) -> str | None:
     """The model's answer as published: no dashes as punctuation, no links; of Markdown only what mdtext.py shows
     (one heading level "### ", "- " lists, **bold**, *italic*); emoji: at most this many (_few_emoji), else none.
     None when nothing usable is left."""
-    t = _unescape(text or "")
+    t = _unflatten(_unescape(text or ""))
     t = _MD_LINK.sub(r"\1", t)  # a link's words stay (with_contacts() puts links back)
     t = _few_emoji(t, emoji) if emoji else _EMOJI.sub("", t)
     t = re.sub(r"\s*[—―]\s*", ", ", t)  # em dash
@@ -502,6 +522,10 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
     rewrite = [t for t in todo if t[0] in earlier]
     batches, again, later = batched(fresh), batched(redo), batched(rewrite)
     redoing = {id(b) for b in again}
+    # Those that show a description already take only what the reserve leaves of the day (ai.desc_rewrite_left): a
+    # prompt change sent ~500 back and the day's allowance went on them, the day's new events waiting for the next.
+    shown = redoing | {id(b) for b in later}
+    held: set[str] = set()
     batches += again + later
     written: set[str] = set()
     deadline = time.monotonic() + DESC_MINUTES * 60
@@ -509,6 +533,9 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
 
     def ask(batch) -> dict[str, str] | None:
         if blocked.is_set() or time.monotonic() > deadline:
+            return None
+        if id(batch) in shown and not getattr(ai, "desc_rewrite_left", lambda: True)():
+            held.update(key for key, _, _ in batch)
             return None
         items = [{"id": str(i), "title": e.title, "texts": texts, "facts": _facts(e)} for i, (_, e, texts) in enumerate(batch)]
         if id(batch) in redoing:
@@ -552,16 +579,21 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
     return {"descriptions_ai": applied + len(written), "descriptions_new": len(written),
             "descriptions_earlier": len(earlier - written),
             "descriptions_waiting": len(todo) - len({k for k, _, _ in todo} & written),
+            # waiting with no description at all, and with an earlier one shown meanwhile
+            "descriptions_waiting_new": len({k for k, _, _ in todo if k not in earlier} - written),
+            "descriptions_waiting_earlier": len(earlier - written),
+            "descriptions_reserve_held": len(held - written),
             "descriptions_to_redo": len({k for k, _, _ in redo} - written), "descriptions_long_kept": kept_long}
 
 
 def _load(path) -> dict:
-    """The cached answers; one written before clean() undid escaped line breaks is repaired, not asked for again."""
+    """The cached answers; one written before clean() undid escaped line breaks or split a one-line answer's heading
+    and items is repaired, not asked for again."""
     try:
         cache = json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
     for entry in cache.values():
         if isinstance(entry, dict) and isinstance(entry.get("d"), str):
-            entry["d"] = _unescape(entry["d"])
+            entry["d"] = _unflatten(_unescape(entry["d"]))  # and one on a single line (21.12.2026)
     return cache

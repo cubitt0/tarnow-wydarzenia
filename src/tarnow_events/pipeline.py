@@ -34,7 +34,7 @@ from .tickets import drop_promo_price, free_ticket, infer_free
 from .seo import USUAL, home_list, write_seo
 from .ads import apply_ads
 from .site import render_index
-from .timeinfer import apply_time, eligible, infer_time, session_hours, weekday_time
+from .timeinfer import apply_time, departure_time, eligible, infer_time, session_hours, weekday_time
 from .places import place
 from .prices import price_parts
 from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
@@ -405,6 +405,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         ev.town = correct_tarnow(canonical_town(ev.town), " ".join(p for p in (ev.location_name, ev.address) if p))
         if not own:
             infer_time(ev)
+            if cfg.options.get("trips") and eligible(ev) and (leaves := departure_time(ev.description)):
+                apply_time(ev, leaves)  # a trip's programme of hours: the one it leaves at
             drop_promo_price(ev)
             if not ev.price:  # "Bilet: 40 zł" in the text of a source without a price field (Facebook)
                 ev.price = price_in_text(ev.description)
@@ -520,7 +522,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     # Who each event is for, read from the sources' own texts before the AI rewrites them (cached).
     aud_stats = tag_audiences(merged, ai, now)
     # What a programme or a poster says that the text does not: one more text for the description (cached).
-    pic_stats = read_pictures(merged, ai, settings.cache_dir, now, settings.public_base_url)
+    pic_stats = read_pictures(merged, ai, settings.cache_dir, now, settings.public_base_url,
+                              posters_per_run=getattr(settings, "ai_poster_per_build", 40))
     places = {id(e): (e.location_name, e.address, e.lat, e.lon, e.town) for e in merged}
     desc_stats = improve_descriptions(merged, ai, now, no_ai, new, always, secondhand)
     desc_stats["places_from_descriptions"] = place_from_description(

@@ -17,6 +17,7 @@ dependencies = [
     "pillow-heif>=0.18",  # iPhone photos (HEIC) uploaded through the owner's forms
     "tzdata",
     "cryptography>=42",  # proxy-wanted.json is encrypted (http.encrypt_list)
+    "pypdf>=4.2",  # the text of a PDF an event links (documents.py)
 ]
 
 [project.optional-dependencies]

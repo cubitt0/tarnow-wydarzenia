@@ -6,11 +6,12 @@ import re
 from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from dateutil import parser as dtparser
 from unidecode import unidecode
 
+from .. import documents
 from ..config import Settings, SourceConfig
 from ..pictures import content_images
 from ..models import TZ, Event, SourceRef
@@ -142,7 +143,11 @@ class Source:
         )
         if (link := details_link(ev.description, ev.source.url)):
             host = (urlsplit(link).hostname or "").removeprefix("www.")
-            ev.sources = [ev.source, SourceRef(self.cfg.id, f"Szczegóły ({host})", link)]
+            name = documents.label(link) if documents.is_document(link) else f"Szczegóły ({host})"
+            ev.sources = [ev.source, SourceRef(self.cfg.id, name, link)]
+        if (page := event_page(title, self.cfg.options.get("event_pages"))) and all(r.url != page for r in ev.all_sources()):
+            host = (urlsplit(page).hostname or "").removeprefix("www.")
+            ev.sources = [*ev.all_sources(), SourceRef(self.cfg.id, f"Szczegóły ({host})", page)]
         return ev
 
     def default_location_text(self) -> str:
@@ -321,13 +326,48 @@ _NOT_PAGE = re.compile(r"\.(?:jpe?g|png|webp|gif|svg|docx?|xlsx?|zip)(?:$|\?)|fa
                        r"mailto:|tel:", re.I)
 
 
-def details_link(description: str | None, own: str | None) -> str | None:
-    """The page a sentence of the text links for the event's details (programme, schedule, more information)."""
-    for sentence in re.split(r"(?<=[.!?])\s+|\n+", description or ""):
-        if not _DETAILS.search(_MD_LINK.sub(r"\1", sentence)):
-            continue
+# A document a text links is read like a page (documents.py): a PDF the sentence or the link calls the programme, the
+# offer, the details ("Szczegółowy harmonogram (PDF)"), and a sign-up form, whose description gives the hours and the
+# price. Not the rules, a consent, an application or a price list for everything: nothing of the event's own.
+_DOC_WORDS = re.compile(r"ofert|plakat|ulotk|zaproszeni|informacj", re.I)
+_NOT_DETAILS = re.compile(r"regulamin|rodo|klauzul|zgod[ayę]\b|o[sś]wiadcze|wniosek|deklaracj|karta zg[lł]osze|statut|"
+                          r"sprawozdani|zarz[aą]dzeni|uchwa[lł]|cennik|polityk", re.I)
+
+
+def details_links(text: str | None, own: str | None) -> list[str]:
+    """The pages and documents sentences of the text link for the event's details (programme, schedule, more
+    information, a sign-up form), in the text's order."""
+    out: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        words = _MD_LINK.sub(r"\1", sentence)
         for m in _MD_LINK.finditer(sentence):
             url = m[2]
-            if not _NOT_PAGE.search(url) and url.split("#")[0].rstrip("/") != (own or "").split("#")[0].rstrip("/"):
-                return url
+            if _NOT_PAGE.search(url) or url in out \
+                    or url.split("#")[0].rstrip("/") == (own or "").split("#")[0].rstrip("/"):
+                continue
+            doc = documents.kind(url)
+            if doc and _NOT_DETAILS.search(f"{m[1]} {unquote(url.rsplit('/', 1)[-1])}"):
+                continue
+            if doc == "form" or _DETAILS.search(words) or (doc == "pdf" and _DOC_WORDS.search(words)):
+                out.append(url)
+    return out
+
+
+def event_page(title: str | None, pages: dict[str, str] | None) -> str | None:
+    """sources.yaml event_pages {regex on the title: page}, the first that matches: the page of an event its listing
+    does not link (a school's timetable links two of its seven courses; the others have pages of their own, with the
+    course's text and photo). That page becomes the event's second link, read like its own page (images.py)."""
+    for rx, page in (pages or {}).items():
+        if title and re.search(rx, title, re.I):
+            return page
     return None
+
+
+def details_link(description: str | None, own: str | None) -> str | None:
+    """The page (or document) a sentence of the text links for the event's details."""
+    return next(iter(details_links(description, own)), None)
+
+
+def document_links(text: str | None, own: str | None) -> list[str]:
+    """The documents (PDFs, sign-up forms) a page's text links for the event's details."""
+    return [url for url in details_links(text, own) if documents.is_document(url)]

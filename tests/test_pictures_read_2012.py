@@ -36,7 +36,8 @@ class FakeAI:
 def test_which_events_have_their_pictures_read():
     assert wants(ev("Jarmark", "Program poniżej."), NOW)  # pictures besides the poster
     assert wants(ev("Koncert", "Szczegółowy program na plakacie.", images=()), NOW)  # the text points to it
-    assert not wants(ev("Koncert", "Koncert kolęd w kościele.", images=()), NOW)  # a poster alone, a full text
+    full = "Koncert kolęd w kościele parafialnym. " * 6  # a poster alone with a text that says it (since 21.12.2026
+    assert not wants(ev("Koncert", full, images=()), NOW)  # a thin text has its poster read: test_posters_2112b)
     assert not wants(ev("Jarmark", "Program poniżej.", start=NOW - timedelta(days=2)), NOW)  # over
     assert not wants(ev("Jarmark", "Program poniżej.", image=None, images=()), NOW)  # no pictures
 

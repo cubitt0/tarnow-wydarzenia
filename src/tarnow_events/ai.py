@@ -516,6 +516,8 @@ class Gemini:
         self.daily_limit = settings.ai_daily_limit
         # Descriptions (describe.py) have their own, smaller allowance: they must not take the sources' calls.
         self.desc_daily_limit = settings.ai_desc_daily_limit
+        # Of it, this share is kept for events with no description yet (describe.py: desc_rewrite_left)
+        self.desc_reserve = getattr(settings, "ai_desc_reserve", 0.3)
         self.desc_calls = 0
         # Audiences (audience.py): an allowance of their own on the sources' models.
         self.aud_daily_limit = settings.ai_aud_daily_limit
@@ -551,6 +553,11 @@ class Gemini:
 
     def desc_budget_left(self) -> bool:
         return self.enabled and self._usage().get("desc", 0) < self.desc_daily_limit
+
+    def desc_rewrite_left(self) -> bool:
+        """Room for rewriting a description an event shows already (an earlier prompt's, earlier texts', a fallback
+        model's): the day's allowance less the share kept for events with none (desc_reserve)."""
+        return self.enabled and self._usage().get("desc", 0) < self.desc_daily_limit * (1 - self.desc_reserve)
 
     def aud_budget_left(self) -> bool:
         return self.enabled and self._usage().get("aud", 0) < self.aud_daily_limit
