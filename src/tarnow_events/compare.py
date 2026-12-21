@@ -60,6 +60,10 @@ def compare(old: list[dict], new: list[dict], now: datetime) -> dict:
         for s in e.get("sources") or []:
             by_link.setdefault(link_key(s["url"]), []).append(e)
     by_day = {_day_key(e): e for e in new}
+    by_minute: dict[tuple[str, str], list[dict]] = {}
+    for e in new:
+        for sid in _sources(e):
+            by_minute.setdefault((sid, e["start"]), []).append(e)
 
     def match(e: dict) -> dict | None:
         if e["uid"] in by_uid:
@@ -71,7 +75,16 @@ def compare(old: list[dict], new: list[dict], now: datetime) -> dict:
             same = [m for m in linked if m["start"][:10] == e["start"][:10]]
             if same or len(linked) == 1:
                 return (same or linked)[0]
-        return by_day.get(_day_key(e))
+        if found := by_day.get(_day_key(e)):
+            return found
+        # Its source's one event at the very minute, whatever its title now: a dance school's courses read again by
+        # the AI came back as "Weekendowy dla dorosłych - I stopień" for "Weekendowy kurs tańca dla dorosłych
+        # (I stopień)", with new links, and were reported gone (21.12.2026). Not for a midnight (a day, no hour).
+        if not e["start"][11:16] == "00:00":
+            for sid in _sources(e):
+                if len(same := by_minute.get((sid, e["start"])) or []) == 1:
+                    return same[0]
+        return None
 
     lost, moved, shorter, unstyled, fewer, recategorised = [], [], [], [], [], []
     for e in upcoming:

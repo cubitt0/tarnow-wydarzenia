@@ -124,6 +124,11 @@ class RssSource(Source):
                 else:
                     index = {**json.loads(old_path.read_text()), **index}
         fallback: dict[str, str] = {}  # item key -> the stale answer it keeps until it is asked again
+        # An article's last answer by its link, whatever text it was read from: when the text we make of it changes
+        # (table cells kept apart, a linked PDF appended) and no budget is left, it stands in meanwhile. Without it
+        # a town centre's five articles gave no events for a day (21.12.2026).
+        by_link_path = ai.cache_dir / f"rss-links-{self.cfg.id}.json"
+        by_link: dict[str, str] = json.loads(by_link_path.read_text()) if by_link_path.exists() else {}
 
         batch_keys: list[str] = []  # batches whose cached answers cover already-seen items
         fresh: list[tuple[str, str]] = []  # (item key, text) not yet sent to the AI
@@ -192,6 +197,8 @@ class RssSource(Source):
                 if index[item_key] not in batch_keys:
                     batch_keys.append(index[item_key])
                 links_of[index[item_key]].add(entry.get("link") or "")
+                if entry.get("link"):
+                    by_link[entry["link"]] = index[item_key]
             else:
                 fresh.append((item_key, block))
                 links_of["fresh:" + item_key].add(entry.get("link") or "")
@@ -202,6 +209,8 @@ class RssSource(Source):
                 elif block != teaser and (was := hashlib.sha256((note + teaser).encode()).hexdigest()[:32]) in index \
                         and ai.load(index[was]) is not None:
                     fallback[item_key] = index[was]  # its answer from the teaser, until the article is read
+                elif (prior := by_link.get(entry.get("link") or "")) and ai.load(prior) is not None:
+                    fallback[item_key] = prior  # its text changed since: the last answer until it is read again
 
         # Batch the new items (~15 articles per call).
         batches: list[list[tuple[str, str]]] = [[]]
@@ -251,11 +260,14 @@ class RssSource(Source):
             if ai.load(key) is not None:  # only index items whose batch really got an answer
                 for item_key, _ in batch:
                     index[item_key] = key
+                    for link in links_of.get("fresh:" + item_key, ()):
+                        by_link[link] = key
                     links_of[key] |= links_of.pop("fresh:" + item_key, set())
             items += answered(key, result)
         if waiting:  # without this line a source short of budget looks like one with nothing on
             log.info("%s: no AI budget, %d new items wait for the next run", self.cfg.id, waiting)
         index_path.write_text(json.dumps(index))
+        by_link_path.write_text(json.dumps({k: v for k, v in by_link.items() if ai.load(v) is not None}))
         items += self._gone_from_feed(ai, links_of, in_feed, index, answered)
 
         folded = self._parts_of_whole(items, articles)

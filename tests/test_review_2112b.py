@@ -260,3 +260,29 @@ def test_one_article_read_twice_is_one_event():
     assert not same_event(final("Finał konkursu plastycznego", listing), final("Finał turnieju szachowego", listing))
     from tarnow_events.dedup import same_article_twice
     assert not same_article_twice(final("Finał WOŚP w galerii"), final("Finał turnieju w hali", venue="hall"))
+
+
+def test_a_course_retitled_by_the_ai_is_not_reported_gone():
+    from tarnow_events.compare import compare
+    now = datetime(2026, 12, 21, 22, tzinfo=TZ)
+
+    def course(uid, title, url):
+        return {"uid": uid, "title": title, "start": "2027-01-02T17:30:00+01:00", "end": None, "in_main": True,
+                "description": "", "categories": ["kursy"], "sources": [{"source_id": "school", "url": url}]}
+    old = [course("a", "Weekendowy kurs tańca dla dorosłych (I stopień)", "https://school.example/")]
+    new = [course("b", "Weekendowy dla dorosłych - I stopień", "https://school.example/kurs-weekendowy.html")]
+    assert compare(old, new, now)["lost"] == []
+
+
+def test_a_source_that_leads_fewer_events_but_stays_is_not_worse():
+    from tarnow_events import quality
+    now = datetime(2026, 12, 21, 22, tzinfo=TZ)
+
+    def concert(n, first):
+        others = [s for s in ("shop-a", "shop-b") if s != first]
+        return {"uid": f"u{n}", "title": f"Koncert {n}", "start": f"2027-01-{n:02d}T19:00:00+01:00", "end": None,
+                "all_day": False, "categories": ["koncerty"], "description": "x" * 300, "image": None, "images": [],
+                "sources": [{"source_id": s, "url": f"https://{s}.example/{n}"} for s in (first, *others)]}
+    before, _ = quality.build([concert(n, "shop-a") for n in range(1, 13)], now, quality.Pictures(None))
+    after, _ = quality.build([concert(n, "shop-b") for n in range(1, 13)], now, quality.Pictures(None), previous=before)
+    assert "shop-a" not in (after["changes"].get("sources_worse") or {})

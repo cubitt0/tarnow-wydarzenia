@@ -154,3 +154,15 @@ def test_an_answer_from_the_teaser_stands_in_until_the_article_is_read(tmp_path,
     [e] = list(src2.fetch())
     assert e.title == "XV Koncert Skrzyszowskich Serc" and e.location_name == "Skrzyszów"
     assert json.loads((tmp_path / "ai" / "rss-full-gckib.json").read_text())["https://gckib.pl/koncert/"][0]
+
+
+def test_an_articles_last_answer_stands_in_when_its_text_changed_and_no_budget_is_left(tmp_path, monkeypatch):
+    src, AI, _ = _source(tmp_path, monkeypatch)
+    [e] = list(src.fetch())
+    assert e.location_name == HALL
+    # next build: the text made of the article differs (here: the source's note), and the day's budget is spent
+    src2, AI2, _ = _source(tmp_path, monkeypatch, budget=False)
+    AI2.store = AI.store
+    src2.cfg.options["ai_note"] = "to gminne centrum kultury."
+    events = list(src2.fetch())
+    assert [x.title for x in events] == ["XV Koncert Skrzyszowskich Serc"] and events[0].location_name == HALL

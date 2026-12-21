@@ -337,11 +337,17 @@ def build(events: list[dict], now: datetime, pics: Pictures, previous: dict | No
     by_source: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
         by_source[r["source"]].append(r)
+    # Every upcoming event a source is among the sources of, first or not: a source that stays and leads fewer
+    # (another ticket shop now first in eleven concerts) did not shrink (21.12.2026).
+    listed: dict[str, int] = defaultdict(int)
+    for e in upcoming:
+        for sid in {s.get("source_id") for s in e.get("sources") or []}:
+            listed[sid] += 1
     sources = {}
     for sid, rs in by_source.items():
         recs = [new_ledger["events"][r["uid"]] for r in rs]
         sources[sid] = {
-            "events": len(rs), "average": round(sum(r["score"] for r in rs) / len(rs), 1),
+            "events": len(rs), "listed": listed[sid], "average": round(sum(r["score"] for r in rs) / len(rs), 1),
             "poor": sum(r["score"] >= POOR for r in rs),
             "new": sum(r["uid"] in new_uids for r in rs) if measured else None,
             "late": sum(found_late(rec, started) for rec in recs) if measured else None,
@@ -382,11 +388,16 @@ def changes(previous: dict, rows: list[dict], sources: dict, events: list[dict],
     before = {e["uid"]: e.get("score", 0) for e in previous["events"]}
     new_poor = [r for r in rows if r["score"] >= POOR and before.get(r["uid"], 0) < POOR]
     worse = {}
+    listed_now: dict[str, int] = defaultdict(int)
+    for e in scored_events(events, now):
+        for sid in {s.get("source_id") for s in e.get("sources") or []}:
+            listed_now[sid] += 1
     for sid, old in (previous.get("sources") or {}).items():
         now_ = sources.get(sid)
         n = now_["events"] if now_ else 0
-        if old["events"] >= SHRUNK_MIN and n < SHRUNK_SHARE * old["events"]:
-            worse[sid] = {"events": [old["events"], n], "average": [old["average"], now_ and now_["average"]],
+        was, still = old.get("listed", old["events"]), listed_now[sid]  # among an event's sources, first or not
+        if was >= SHRUNK_MIN and still < SHRUNK_SHARE * was:
+            worse[sid] = {"events": [was, still], "average": [old["average"], now_ and now_["average"]],
                           "why": "fewer upcoming events"}
         elif now_ and min(old["events"], n) >= WORSE_MIN and now_["average"] - old["average"] >= WORSE_BY:
             worse[sid] = {"events": [old["events"], n], "average": [old["average"], now_["average"]],
