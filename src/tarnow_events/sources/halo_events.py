@@ -57,6 +57,12 @@ class HaloEventsSource(Source):
         if start is None:
             return None
         end, _ = _when(text(".event-date-end"))
+        if posted_clock(start, end):
+            # The form's own "now" in both fields, not the event's hours: a clothing drive "03.09.2026 10:40" to
+            # "03.09.2029 10:44", an exhibition "15.11.2026 09:38" to "15.01.2027 09:41" (21.12.2026). The days, all
+            # day; an end whole years later is the form's "some day", no end at all (the text's own end may fill in).
+            whole_years = end[4:10] == start[4:10] and end[:4] > start[:4]
+            start, end, start_all_day = start[:10], None if whole_years else end[:10], True
         title = (entry.get("title") or text(".event-title") or text("h1")).split(" | ")[0]
         town = (text(".event-city") or "").split(",")[0].strip()
         address = (text(".event-address") or "").split(",")[0].strip()
@@ -109,6 +115,19 @@ def _when(text: str):
     if h is None:
         return f"{y}-{int(mo):02d}-{int(d):02d}", True
     return f"{y}-{int(mo):02d}-{int(d):02d}T{int(h):02d}:{mi}:00", False
+
+
+POSTED_CLOCK_MIN = 5  # minutes between the two fields of one posting's "now"
+
+
+def posted_clock(start: str | None, end: str | None) -> bool:
+    """A start and an end on different days at nearly the same minute, one of them off the round ones ("10:40" /
+    "10:44"): the form's clock at the moment of posting, left in both fields. Event hours are round: an exhibition
+    11:00 to 15:00."""
+    if not start or not end or len(start) < 16 or len(end) < 16 or start[:10] == end[:10]:
+        return False
+    s, e = int(start[11:13]) * 60 + int(start[14:16]), int(end[11:13]) * 60 + int(end[14:16])
+    return 0 <= e - s <= POSTED_CLOCK_MIN and bool(s % 5 or e % 5)
 
 
 def _place_and_text(node, title: str) -> tuple[str | None, str | None]:

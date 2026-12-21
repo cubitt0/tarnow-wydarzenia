@@ -112,6 +112,35 @@ def test_portal_event_takes_the_whole_poster_not_the_og_crop():
     assert src.parse(page, "https://www.halogorlice.info/wydarzenie/5487,mecz").image == f"{d}xga-16x9-mecz-halogorlice-info-17.jpg"
 
 
+def _dated(start: str, end: str) -> str:
+    return HALO_PAGE.replace("05.12.2026 18:00 </div></div>",
+                             f"{start} </div></div>\n<div class=\"event-date-end\"><div><small>Zakończenie:</small> {end} </div></div>")
+
+
+def test_portal_event_posted_with_the_forms_own_clock_has_no_hours():
+    # The portal's form fills both fields with the moment of posting: "03.09.2026 10:40" to "03.09.2029 10:44" for a
+    # clothing drive, "15.11.2026 09:38" to "15.01.2027 09:41" for an exhibition (its text: "czynna do 15 stycznia").
+    src = HaloEventsSource(SourceConfig(id="hw", name="HW", type="halo_events", url="https://www.halogorlice.info/rss/events/pl"),
+                           Settings.from_env())
+    link = "https://www.halogorlice.info/wydarzenie/1,x"
+    e = src.parse(_dated("15.11.2026 09:38", "15.01.2027 09:41"), link)
+    assert e.all_day and e.start == datetime(2026, 11, 15, tzinfo=TZ) and e.end.date() == datetime(2027, 1, 15).date()
+    # An end whole years after the posting is the form's "some day": no end at all.
+    e = src.parse(_dated("03.09.2026 10:40", "03.09.2029 10:44"), link)
+    assert e.all_day and e.start == datetime(2026, 9, 3, tzinfo=TZ) and e.end is None
+    e = src.parse(_dated("24.08.2026 22:26", "24.08.2027 22:27"), link)
+    assert e.all_day and e.end is None
+    e = src.parse(_dated("03.02.2026 09:53", "31.12.2026 09:55"), link)  # a season of contests: its days stay
+    assert e.all_day and e.end.date() == datetime(2026, 12, 31).date()
+    # An exhibition's own hours stay, however long it runs.
+    e = src.parse(_dated("05.12.2026 11:00", "26.02.2027 15:00"), link)
+    assert not e.all_day and e.start.hour == 11 and e.end == datetime(2027, 2, 26, 15, tzinfo=TZ)
+    e = src.parse(_dated("10.12.2026 18:00", "27.01.2027 18:00"), link)  # round and the same: the event's own hour
+    assert not e.all_day and e.start.hour == 18
+    e = src.parse(_dated("31.12.2026 11:00", "31.12.2026 11:04"), link)  # one day: its own hours, however close
+    assert not e.all_day and e.end.minute == 4
+
+
 def test_gone_event_page_is_replaced_by_the_sources_listing():
     dead = {"https://k.pl/kursy/150", "https://k.pl/kursy/155"}
     homes = {"diecezja": "https://diecezjatarnow.pl/wydarzenia"}
