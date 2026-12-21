@@ -171,11 +171,14 @@ SIZED = re.compile(r"-\d{2,4}x\d{2,4}(?=\.(?:jpe?g|png|webp|gif)(?:$|\?))", re.I
 # 272×175 thumbnail in its RSS, of /mfiles/271/3/3093/i/plakat.png. A crop is not "the same picture" to the pixel
 # comparison below, so the thumbnail stood as the poster beside the organiser's full one (21.12.2026).
 SIZE_FOLDER = re.compile(r"(/mfiles/(?:\d+/)+i)/\d{1,4}-\d{1,4}(?=/[^/]+$)")
+# eZ Publish (tarnow.pl) names a resized copy by a folder: /storage/images/_aliases/heighten_200_filter/8/5/3/2/… is a
+# 133×200 px copy of /storage/images/8/5/3/2/… (1024×1536); a news list's thumbnail stood as the poster (21.12.2026).
+EZ_ALIAS = re.compile(r"(/storage/images)/_aliases/[\w-]+(?=/)")
 
 
 def unsized(url: str) -> str | None:
     parts = urlsplit(url)
-    path = SIZE_FOLDER.sub(r"\1", SIZED.sub("", parts.path))
+    path = EZ_ALIAS.sub(r"\1", SIZE_FOLDER.sub(r"\1", SIZED.sub("", parts.path)))
     return parts._replace(path=path).geturl() if path != parts.path else None
 
 

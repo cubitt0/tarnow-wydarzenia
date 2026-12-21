@@ -77,6 +77,11 @@ def test_resized_upload_gives_the_original():
     assert unsized("https://skrzyszow.pl/mfiles/510/44/54/i/500-0/sip-1665126923.jpg") \
         == "https://skrzyszow.pl/mfiles/510/44/54/i/sip-1665126923.jpg"
     assert unsized("https://x.pl/wp-content/uploads/2026-11/plakat.jpg") is None
+    # eZ Publish's resized copies (tarnow.pl)
+    assert unsized("https://www.tarnow.pl/var/ezwebin_site/storage/images/_aliases/heighten_200_filter/8/5/3/2/"
+                   "2042358-1-pol-PL/koncert.jpg") \
+        == "https://www.tarnow.pl/var/ezwebin_site/storage/images/8/5/3/2/2042358-1-pol-PL/koncert.jpg"
+    assert unsized("https://www.tarnow.pl/var/ezwebin_site/storage/images/8/5/3/2/2042358-1-pol-PL/koncert.jpg") is None
 
 
 def test_tiny_picture_replaced_by_the_pages_kept_without_one(tmp_path, monkeypatch):
