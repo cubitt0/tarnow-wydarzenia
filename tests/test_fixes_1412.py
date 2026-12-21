@@ -88,6 +88,32 @@ def test_new_years_eve_all_day_to_new_year_ends_with_the_night():
     assert out[0].end == datetime(2027, 1, 1, 0, 30, tzinfo=TZ)
 
 
+def test_midnight_copy_placed_by_its_own_page_joins_after_the_merge():
+    # 21.12.2026 build: the copy had no place at merge time; its page (enrich_images) put it on the Rynek.
+    from tarnow_events.dedup import join_placed
+    day = datetime(2026, 12, 31, 0, 0, tzinfo=TZ)
+    show = ev("Sylwester na tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!", day.replace(hour=22), "tck", *RYNEK,
+              venue="rynek", prio=80)
+    other = ev("Sylwester 2026 na tarnowskim rynku", day.replace(hour=22), "wrotatarnowa", *RYNEK, prio=30)
+    copy = ev("Koncert Sylwestrowy 2026 – De Mono", day, "wrotatarnowa", prio=30)
+    town = deduplicate([show, other], {})[0]
+    [copy] = deduplicate([copy], {})
+    copy.lat, copy.lon, copy.venue = *RYNEK, "rynek"
+    uid = town.uid
+    out = join_placed([town, copy])
+    assert len(out) == 1 and out[0].uid == uid and out[0].start.hour == 22
+    assert len(out[0].all_sources()) == 3
+
+
+def test_midnight_entry_matching_two_shows_joins_neither():
+    from tarnow_events.dedup import join_placed
+    day = datetime(2027, 1, 23, 0, 0, tzinfo=TZ)
+    early = ev("Kłam, kręć i klękaj", day.replace(hour=15, minute=30), "kupbilecik", *RYNEK, venue="rynek")
+    late = ev("Kłam, kręć i klękaj", day.replace(hour=18, minute=30), "kupbilecik", *RYNEK, venue="rynek")
+    dated = ev("Kłam, kręć i klękaj", day, "allevents", *RYNEK, venue="rynek")
+    assert len(join_placed([early, late, dated])) == 3
+
+
 def test_same_source_all_day_and_timed_at_one_venue_stay_apart():
     day = datetime(2026, 12, 20, 0, 0, tzinfo=TZ)
     show = ev("Wystawa Anny Kowalskiej", day, "bwa", *RYNEK, all_day=True, venue="rynek")

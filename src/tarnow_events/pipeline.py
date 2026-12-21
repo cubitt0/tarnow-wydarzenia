@@ -20,7 +20,7 @@ from .describe import improve_descriptions
 from .mdtext import unstyle
 from .categorize import CONTESTS, COURSES, TRIPS, categorize, contest_out_of_area, is_junk, recategorize_unknown
 from .config import Settings, SourceConfig, load_sources
-from .dedup import OWN_PRIORITY, deduplicate
+from .dedup import OWN_PRIORITY, deduplicate, join_placed
 from .howto import APPS, app_icon, howto_html
 from .images import enrich_images, forget_pages, parse_place, price_in_text, tidy_gallery
 from .mirror import mirror_pictures
@@ -472,6 +472,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             dropped["no_location"] += 1
     merged = [e for e in merged if id(e) not in gone]
     venue_events += assign_venues([e for e in relocated if id(e) not in gone])
+    assign_venues([e for e in merged if not e.venue])  # a place from the event's own page (enrich_images)
+    merged = join_placed(merged, secondhand, ai_titled, resellers)
     for e in merged:
         tidy_gallery(e)
     # Cinema: no page reading, but a screening listed by a ticket shop is its own ticket link.

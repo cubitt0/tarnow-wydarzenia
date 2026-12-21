@@ -699,6 +699,33 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
     return primary
 
 
+def join_placed(events: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset(),
+                resellers: Set[str] = frozenset()) -> list[Event]:
+    """same_venue_day once more, after the events' own pages were read (pipeline: enrich_images, assign_venues): an entry
+    without an hour whose drawn venue came only from its page joins the one event there that day that shares its name.
+    wrotatarnowa's "Koncert Sylwestrowy 2026 – De Mono" (its list: 31.12 00:00, no place; its page: the Rynek) stood
+    beside the town's New Year's Eve (21.12.2026). Matching two events (two shows of one play), it joins neither.
+    The event it joins keeps its UID and page."""
+    by_day: dict = defaultdict(list)
+    for e in events:
+        by_day[ident_day(e)].append(e)
+    gone: set[int] = set()
+    for day_events in by_day.values():
+        for e in day_events:
+            if id(e) in gone or not e.venue or not (e.all_day or _midnight(e)):
+                continue
+            hosts = [h for h in day_events if h is not e and id(h) not in gone and same_venue_day(e, h)]
+            if len(hosts) != 1:
+                continue
+            host = hosts[0]
+            uid = host.uid
+            log.info("joined at its venue: %r (%s) into %r", e.title[:40], e.source.source_id, host.title[:40])
+            merged = merge([host, e], secondhand, ai_titled, resellers)
+            merged.uid = uid
+            gone.add(id(e) if merged is host else id(host))
+    return [e for e in events if id(e) not in gone]
+
+
 def member_key(e: Event) -> str:
     raw = f"{e.source.source_id}|{norm_url(e.source.url)}|{ident_day(e).isoformat()}|{norm_title(e.title)}"
     if not e.in_main:
