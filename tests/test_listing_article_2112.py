@@ -42,3 +42,10 @@ def test_an_article_seen_after_the_answer_is_not_its_source():
 def test_two_title_words_are_not_enough_without_the_batch():
     item = {"title": "Karuzela przy choince", "url": LISTING, "_read": date(2026, 12, 16)}
     assert src()._article_url(item, ARTS) == LISTING
+
+
+def test_kept_answer_with_no_address_is_the_lists_too():
+    """The live carousel (21.12.2026): the AI gave no address, the event fell back to the source's page, the list."""
+    item = {"title": "Karuzela wenecka na rynku", "_read": date(2026, 12, 16)}
+    assert src()._article_url(item, ARTS) == FAIR
+    assert src()._article_url({"title": "Karuzela przy choince", "_read": date(2026, 12, 16)}, ARTS) is None

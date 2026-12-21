@@ -421,9 +421,12 @@ class RssSource(Source):
                             reverse=True)
             if scored and scored[0][0] >= 2 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
                 return scored[0][1]
-        elif (read := item.get("_read")) and urlparse(url or "").path.rstrip("/") == urlparse(self.cfg.url).path.rstrip("/"):
+        elif (read := item.get("_read")) and (
+                not url or urlparse(url).path.rstrip("/") == urlparse(self.cfg.url).path.rstrip("/")):
             # The news list's address, its batch unknown (an answer kept from before batches were recorded): the article
             # naming three of the title's words or more; of several, the newest one seen by the day the answer came.
+            # No address at all is the list's too: the event's link falls back to the source's page (readable_url),
+            # and tarnow.pl's "Karuzela wenecka na rynku" kept pointing at the list after dcf98fa (21.12.2026).
             words = {w for w in _stem_run(want).split() if len(w) == 4}
             until = datetime.combine(read, datetime.max.time()).timestamp()
             hits = [(seen, link) for _, link, text, seen in articles
@@ -432,6 +435,12 @@ class RssSource(Source):
                 hits.sort(reverse=True)
                 if len(hits) == 1 or hits[1][0] < hits[0][0]:
                     return hits[0][1]
+            told = (self.cfg.id, item.get("title"), item.get("start"))
+            if told not in self._told:  # why: the articles naming the title's words, and when each was first seen
+                self._told.add(told)
+                log.info("%s: %s: no article names %d of its title's words by %s (%d stored): %s", self.cfg.id,
+                         item.get("title"), max(3, len(words) - 1), read, len(articles),
+                         "; ".join(f"{datetime.fromtimestamp(s):%d.%m} {link}" for s, link in hits[:3]) or "none")
         told = (self.cfg.id, item.get("title"), item.get("start"))
         if batch and told not in self._told:  # why an event still has no article: the batch's articles and scores
             self._told.add(told)

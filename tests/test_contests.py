@@ -40,6 +40,20 @@ def test_giveaway_for_a_concert_is_a_contest_not_a_concert():
     assert e.categories == ["konkursy"]
 
 
+def test_contest_saying_how_to_enter_stays_one_whatever_its_title_names():
+    # 21.12.2026: no "wygraj" in the title, "koncert" in it, but the AI read how to enter (like, share, comment).
+    e = ev("Konkurs: Podwójny bilet na koncert Golec uOrkiestra", cats=["konkursy"])
+    e.contest = {"pr": "Podwójny bilet na koncert Golec uOrkiestra", "task": "Polub post, udostępnij go i skomentuj",
+                 "how": [["chat", "W komentarzu napisz, z kim wybierzesz się na koncert"]]}
+    categorize(e, "inne", from_source=True)
+    assert e.categories == ["konkursy"]
+    gala = ev("Koncert laureatów konkursu kolęd", cats=["konkursy"], start=datetime(2027, 1, 10, 18, tzinfo=TZ),
+              end=None, all_day=False)
+    gala.contest = {"pr": "Statuetka"}  # a prize, but no way to enter: one goes there
+    categorize(gala, "koncerty", from_source=True)
+    assert "konkursy" not in gala.categories
+
+
 def test_title_alone_needs_a_whole_day():
     # "Konkurs plastyczny" at 12:00 during a picnic: a children's game there, not a contest to send work to.
     e = ev("Konkurs plastyczny dla dzieci", start=datetime(2026, 12, 20, 12, tzinfo=TZ), end=None, all_day=False)

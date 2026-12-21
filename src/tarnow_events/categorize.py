@@ -367,7 +367,10 @@ def categorize(ev: Event, source_default: str, from_source: bool,
     seen = resolve_pairs(seen, f"{ev.title} {_head(ev.description)}", trusted)
     # Keep "inne" only when nothing else matched.
     # The AI's "konkursy" for a contest one goes to: its final, auditions or gala stay events of their own kind.
-    if CONTESTS in seen and contest_to_attend(ev.title):
+    # One that says how to enter is still one to enter: "Konkurs: Podwójny bilet na koncert Golec uOrkiestra" (a
+    # giveaway of tickets, "like, share, comment") lost "konkursy" to its "koncert" (21.12.2026).
+    entering = bool(ev.contest and (ev.contest.get("task") or ev.contest.get("how")))
+    if CONTESTS in seen and contest_to_attend(ev.title) and not entering:
         seen = [c for c in seen if c != CONTESTS] or ["inne"]
     seen = refine([c for c in seen if c != "inne"] or ["inne"], ev)
     only = {TRIPS, COURSES, CONTESTS}
