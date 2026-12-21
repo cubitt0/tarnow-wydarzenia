@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from datetime import timedelta
 
+from .categorize import TRIPS, is_trip_title
 from .models import Event
 
 H, M = r"([01]?\d|2[0-3])", r"([0-5]\d)"
@@ -88,6 +89,10 @@ def session_hours(ev: Event) -> str | None:
     day, 15–17.12: a Christmas wreath workshop for kindergartens, 15.12.2026) or one range "10:00–18:00" (a fair's
     opening hours). None for one day (infer_time handles it), longer runs, or no stated hours."""
     if not ev.all_day or not ev.end:
+        return None
+    if TRIPS in ev.categories or is_trip_title(ev.title):
+        # A trip's hours are its departure and return, not a daily timetable: "Trwa 01.05–02.05.2027, zwykle 03:00."
+        # on a coach trip, "zwykle 21:00" on a 12-day pilgrimage (21.12.2026).
         return None
     days = (ev.end.date() - ev.start.date()).days
     if not 1 <= days < SESSION_SPAN_DAYS:
