@@ -72,12 +72,14 @@ def _render(node: Node, base_url: str, card_links: bool = False) -> str:
             child = child.next
         if tag in BLOCK:
             out.append("\n")
+        if tag in ("td", "th"):  # a table's cells apart: "Czchów7 grudnia9.00–17.00" read as one word
+            out.append(" | ")
 
     walk(node)
     text = "".join(out)
     text = re.sub(r"[ \t ]+", " ", text)
     text = re.sub(r"\n\s*\n\s*(\n\s*)+", "\n\n", text)
-    return "\n".join(line.strip() for line in text.splitlines()).strip()
+    return "\n".join(line.strip(" |") for line in text.splitlines()).strip()  # no cell mark at a row's ends
 
 
 def chunks(text: str, size: int = 25000) -> list[str]:

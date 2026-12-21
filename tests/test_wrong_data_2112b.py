@@ -144,3 +144,39 @@ def test_a_ticket_shops_tour_with_its_place_joins_the_organisers():
 
 def test_a_title_in_capitals_shares_no_acronym():
     assert dedup._acronyms("WARSZTATY DLA DZIECI") == set() and dedup._acronyms("Koncert XV Lecia SEP") == {"SEP"}
+
+
+# --- 4. a table's cells apart ---------------------------------------------------------------------------------------
+
+from tarnow_events.htmltext import html_to_text  # noqa: E402
+from tarnow_events.sources.base import clean_text  # noqa: E402
+
+STOPS = ("<p>Zbadaj piersi w mammobusie, w grudniu:</p><table><tr><th>Miejscowość</th><th>Data</th><th>Godziny</th></tr>"
+         "<tr><td>Czchów</td><td>7 grudnia</td><td>9.00–17.00</td></tr></table>")
+
+
+def test_table_cells_are_apart_for_the_ai():
+    text = html_to_text(STOPS, "https://gmina.example/")
+    assert "Czchów | 7 grudnia | 9.00–17.00" in text.splitlines()
+    assert not any(line.startswith("|") or line.endswith("|") for line in text.splitlines())
+
+
+def test_table_cells_are_apart_in_a_feeds_text():
+    assert "Czchów | 7 grudnia | 9.00–17.00" in clean_text(STOPS, keep_newlines=True).splitlines()
+    assert clean_text("<td>Czchów</td><td>7 grudnia</td>") == "Czchów | 7 grudnia"
+    assert clean_text("Bilety | Cennik") == "Bilety | Cennik"
+
+
+# --- 5. an events plugin's unpadded date and time --------------------------------------------------------------------
+
+def _ld(start, end=None):
+    end_part = f',"endDate":"{end}"' if end else ""
+    return (f'<script type="application/ld+json">{{"@type":"Event","name":"Okiem Na Świat","startDate":"{start}"'
+            f'{end_part}}}</script>')
+
+
+def test_an_unpadded_structured_time_is_read():
+    assert images.stated_time(_ld("2027-1-7T18:00+1:00")) == ["18:00"]
+    assert images.stated_time(_ld("2027-1-7T18:00+1:00", "2027-1-7T20:30+1:00")) == ["18:00-20:30"]
+    assert images.stated_time(_ld("2027-01-07T18:00:00+01:00", "2027-01-08T01:00:00+01:00")) == ["18:00"]
+    assert images.stated_time(_ld("2027-1-7T0:00+1:00")) == []

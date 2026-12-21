@@ -158,16 +158,22 @@ def clean_text(text: str | None, keep_newlines: bool = False) -> str | None:
         return None
     text = str(text)
     if "<" in text:
-        text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>", "\n", text)
+        text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</tr>", "\n", text)
+        text = re.sub(r"(?i)</t[dh]>", " | ", text)  # a table's cells apart (a mobile clinic's stops: town, day, hours)
         text = TAG_RE.sub("", text)
     text = html.unescape(text)
     text = WS_RE.sub(" ", text)
     if keep_newlines:
-        text = re.sub(r"\n\s*\n+", "\n\n", "\n".join(line.strip() for line in text.splitlines()))
+        text = re.sub(r"\n\s*\n+", "\n\n", "\n".join(_line_ends(line) for line in text.splitlines()))
     else:
-        text = " ".join(text.split())
+        text = _line_ends(" ".join(text.split()))
     text = text.strip()
     return text or None
+
+
+def _line_ends(line: str) -> str:
+    """A line without the cell marks at its ends (clean_text: a table's row "Czchów | 7 grudnia | 9.00–17.00 |")."""
+    return re.sub(r"^(?:\s*\|\s+)+|(?:\s+\|\s*)+$", "", line.strip()) if "|" in line else line.strip()
 
 
 def _place_words(name: str) -> set[str]:
