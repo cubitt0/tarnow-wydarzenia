@@ -228,3 +228,74 @@ def test_a_named_first_of_the_month_stays():
     assert not month_only("2027-02-01", "Start kursu: 01.02.2027")
     assert not month_only("2027-01-08", "styczeń 2027")  # another day: the AI's own reading
     assert not month_only("2027-01-01", "Konkurs plastyczny", {"category": "konkursy"})
+
+
+# --- 8. a trip's departure is no daily hour --------------------------------------------------------------------------
+
+from tarnow_events.timeinfer import session_hours  # noqa: E402
+
+
+def _span(title, cats, text):
+    return Event(title=title, start=datetime(2027, 5, 1, tzinfo=TZ), end=datetime(2027, 5, 2, tzinfo=TZ), all_day=True,
+                 description=text, categories=cats, source=SourceRef("trips", "Trips", "https://trips.example/1"))
+
+
+def test_a_trip_gets_no_usual_hour():
+    text = "Wyjazd o godz. 03:00 spod katedry, powrót ok. 22:00."
+    assert session_hours(_span("Broumov i Góry Stołowe", ["wycieczki"], text)) is None
+    assert session_hours(_span("Pielgrzymka do Włoch", ["uroczystosci"], "Zbiórka godz. 21:00.")) is None
+    assert session_hours(_span("Jarmark świąteczny", ["festiwale"], "Czynny w godz. 10:00–18:00.")) == "10:00–18:00"
+
+
+# --- 9. a row the source marks uncertain ("?") -----------------------------------------------------------------------
+
+import httpx  # noqa: E402,F811
+
+from tarnow_events import ai as ai_module  # noqa: E402
+from tarnow_events.sources import pdf_ai  # noqa: E402
+from tarnow_events.sources.pdf_ai import PdfAiSource  # noqa: E402
+
+
+def _plan(monkeypatch, tmp_path, options):
+    class Ai:
+        def extract_events_pdf(self, **kw):
+            return [{"title": "Ognisko Noworoczne?", "start": "2027-01-03"}, {"title": "Rajd do Kielc", "start": "2027-05-01"}]
+    monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(200, content=b"%PDF-1.4",
+                                                                       headers={"content-type": "application/pdf"}))
+    monkeypatch.setattr(pdf_ai, "gemini", lambda settings: Ai())
+    cfg = SourceConfig(id="club", name="Klub", type="pdf_ai", url="https://club.example/plan.pdf", town="Tarnów",
+                       options=options)
+    return [e.title for e in PdfAiSource(cfg, SimpleNamespace(cache_dir=tmp_path)).fetch()]
+
+
+def test_a_row_marked_uncertain_is_left_out_where_the_source_says_so(monkeypatch, tmp_path):
+    assert _plan(monkeypatch, tmp_path, {"skip_uncertain": True}) == ["Rajd do Kielc"]
+    assert _plan(monkeypatch, tmp_path, {}) == ["Ognisko Noworoczne?", "Rajd do Kielc"]
+
+
+def test_the_prompt_keeps_the_mark_and_names_the_non_events():
+    assert "znakiem zapytania" in ai_module.PROMPT and "Lododisco" in ai_module.PROMPT
+    assert "pierwszej połowie" in ai_module.PROMPT and "aż do 2 lutego" in ai_module.PROMPT
+    assert "a9d894be26" in ai_module.LEGACY_PROMPT_VERSIONS and "a9d894be26" in ai_module.STALE_PROMPT_VERSIONS
+    assert ai_module.PROMPT_VERSION not in ai_module.LEGACY_PROMPT_VERSIONS
+
+
+# --- 15. non-events by their titles; real events no title rule drops ------------------------------------------------
+
+from tarnow_events.categorize import is_junk  # noqa: E402
+
+
+def test_real_events_the_junk_words_dropped():
+    for t in ["Kulig na śniegu w Ciężkowicach", "Zabawy na śniegu dla dzieci", "Promocja najnowszej książki Jana Nowaka",
+              "Promocja antologii poezji tarnowskiej", "Wielka wyprzedaż garażowa na Burku",
+              "Rabatka pełna kwiatów – warsztaty", "Nabór do chóru – przesłuchania", "Przegląd kolęd – nabór zgłoszeń",
+              "Dyżur Świętego Mikołaja w Galerii", "Wypadek przy pracy – komedia", "Godziny otwarcia szopki w Katedrze"]:
+        assert not is_junk(t), t
+
+
+def test_non_events_by_their_titles():
+    for t in ["Kompleks basenów MOSiR Dębica - harmonogram", "Lodowisko MOSiR Dębica - harmonogram",
+              "Harmonogram pracy pływalni w ferie", "Nieodpłatne pomiary termowizyjne budynków mieszkalnych",
+              "Konsultacje online programu Galerii Sztuki", "Przygotuj się na śnieg", "Voucher koncertowy 2027",
+              "Promocja na koncert -20%", "Dyżur radnego", "Wybory do Młodzieżowej Rady Gminy"]:
+        assert is_junk(t), t

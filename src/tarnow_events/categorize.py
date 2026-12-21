@@ -184,16 +184,25 @@ def resolve_pairs(cats: list[str], text: str, trusted: set[str]) -> list[str]:
 # Not events, whatever the source says: shop promotions, incidents, outages. (Council sessions are events since
 # 18.12.2026: the calendar shows them, with who they are for, audience.py.)
 JUNK = re.compile(
-    r"(?:^|\W)(wybory do|black ?week|black ?friday|rabat|wyprzedaz"
-    # A shop's promotion, not a book's ("Promocja tomiku", "promocja książki" are author evenings).
-    r"|promocj(?!\w* (ksiazk|tomik|plyt|album|publikacj|powiesci|zbior|wierszy|monografi|reportaz|nowej ksiazk))"
+    r"(?:^|\W)(wybory do|black ?week|black ?friday|rabat(?!k)|wyprzedaz(?!\w* garazow)"
+    # A shop's promotion, not a book's ("Promocja tomiku", "promocja najnowszej książki" are author evenings).
+    r"|promocj(?!\w* (\w+ )?(ksiazk|tomik|plyt|album|publikacj|powiesci|zbior|wierszy|monografi|reportaz|antologi))"
     r"|voucher|bon\w* podarunkow|kart\w* podarunkow"
-    r"|-\d{2}%|wylaczeni[ae] pradu|przerwa w dostawie|zamkniecie drogi|utrudnieni|wypadek|potracon|uderzyl"
-    r"|przed sadem|dyzur|przetarg|nabor|rekrutacj|godziny otwarcia|na snieg"
+    r"|-\d{2}%|wylaczeni[ae] pradu|przerwa w dostawie|zamkniecie drogi|utrudnieni|wypadek(?! przy pracy)|potracon|uderzyl"
+    # "na śnieg" (get ready for snow), not "na śniegu" (a sleigh ride on the snow)
+    r"|przed sadem|dyzur|przetarg|nabor|rekrutacj|godziny otwarcia|na snieg(?!u)"
     # Collections and campaigns that run for months: something to join, not an event to attend.
     r"|zbiork\w* (butelek|odziezy|makulatury|nakretek|elektrosmieci)|zbieramy butelki|butelkowa akcja"
-    r"|oddaj stary telefon|kampani\w* (edukacyjn|informacyjn|spoleczn))"
+    r"|oddaj stary telefon|kampani\w* (edukacyjn|informacyjn|spoleczn)"
+    # A pool's or a rink's timetable for the holidays, a free home survey, an online consultation (21.12.2026)
+    r"|(basen|lodowisk|slizgawk|plywaln|aquapark)\w*\W.{0,40}harmonogram|harmonogram\w*\W.{0,40}(basen|lodowisk|slizgawk|plywaln|aquapark)"
+    r"|pomiar\w* termowizyj|konsultacj\w* (spoleczn|online))"
 )
+# A junk word that also names a show ("Dyżur Świętego Mikołaja", "Nabór do chóru – przesłuchania", "Godziny otwarcia
+# szopki"): the title's kind of event wins, as a course's does (COURSE_TITLE). Not a voucher or a sale's price.
+SOFT_JUNK = ("dyzur", "nabor", "rekrutacj", "godziny otwarcia", "utrudnieni", "wypadek", "promocj", "wyprzedaz", "rabat")
+EVENT_TITLE = re.compile(r"(?:^|\W)(koncert(y|u|em)?\b|spektakl|komedi|przedstawieni|warsztat|kulig|przesluchani"
+                         r"|przeglad|szopk|mikolaj|festyn|zabaw)")
 
 
 # The holiday itself, as a town's or parish's calendar lists it ("Wigilia Bożego Narodzenia", "Boże Narodzenie
@@ -221,7 +230,10 @@ def is_junk(title: str) -> bool:
         return False
     if is_contest_title(title):  # "Wygraj voucher do restauracji", "Rozdajemy bony na zakupy"
         return False
-    return bool(JUNK.search(" " + t) or HOLIDAY.search(t))
+    show = EVENT_TITLE.search(" " + t)
+    if any(not (show and m.group(1).startswith(SOFT_JUNK)) for m in JUNK.finditer(" " + t)):
+        return True
+    return bool(HOLIDAY.search(t))
 
 
 def _found(text: str, rules) -> list[str]:
