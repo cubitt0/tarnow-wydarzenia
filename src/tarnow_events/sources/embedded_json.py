@@ -22,6 +22,10 @@ class EmbeddedJsonSource(Source):
       anchor: regex marking where candidate objects start (default '\\{"title":')
       image_key, price_key: fields with the poster URL and the price (none by default)
       free_key: boolean field meaning free entry (price "Wstęp wolny")
+      extra_keys: {label: path}: fields shown as "label: value" lines after the description; a path's "[]" takes
+        every item of a list, joined: {Obsada: terms.wcs_instructor[].name, Scena: terms.wcs_room[].name,
+        Czas trwania: duration} (a theatre's cast, hall and running time, which its play pages give only as
+        label columns the text reader leaves out)
     A page that is itself JSON (a ticket shop's /wydarzenia.php) works the same; set `homepage` for the link.
     """
 
@@ -62,7 +66,7 @@ class EmbeddedJsonSource(Source):
                     start=start,
                     end=end,
                     url=_dig(obj, keys["url"]) or o.get("homepage") or page,
-                    description=obj.get(keys["description"]),
+                    description=_with_extras(obj.get(keys["description"]), obj, o.get("extra_keys") or {}),
                     location_name=obj.get(keys["location"]) if keys["location"] else None,
                     image=_dig(obj, o["image_key"]) if o.get("image_key") else None,
                     price=("Wstęp wolny" if o.get("free_key") and obj.get(o["free_key"]) is True
@@ -76,6 +80,27 @@ def _dig(obj, path: str):
     for part in path.split("."):
         obj = obj.get(part) if isinstance(obj, dict) else None
     return obj if isinstance(obj, str) and obj.startswith("http") else None
+
+
+def _values(obj, path: str) -> list[str]:
+    """The text values at a dotted path; "name[]" walks every item of the list "name"."""
+    found = [obj]
+    for part in path.split("."):
+        many = part.endswith("[]")
+        key = part.removesuffix("[]")
+        nxt = []
+        for o in found:
+            v = o.get(key) if isinstance(o, dict) else None
+            nxt += (v if isinstance(v, list) else []) if many else [v]
+        found = nxt
+    return [" ".join(str(v).split()) for v in found if isinstance(v, (str, int, float)) and str(v).strip()]
+
+
+def _with_extras(description, obj, extras: dict) -> str | None:
+    lines = [f"{label}: {', '.join(vals)}" for label, path in extras.items() if (vals := _values(obj, path))]
+    if not lines:
+        return description
+    return (f"{description}\n\n" if description else "") + "<br>".join(lines)
 
 
 def _text(v):
