@@ -108,7 +108,7 @@ def test_a_cut_post_waits_for_its_page_then_is_read_whole(source, monkeypatch, c
     caplog.set_level("INFO")
     assert list(source.fetch()) == []
     assert not any("Jak dobrze" in t for t in ai.asked)  # never asked about the cut text
-    assert asked == [(POST, True)]  # its own page asked for, signed in
+    assert asked == [(POST, True)]  # its own page asked for, with the login mark
     assert "1 cut short and waiting" in caplog.text
 
     # the proxy's copy came: the whole text is read, and kept (not asked of the proxy again)

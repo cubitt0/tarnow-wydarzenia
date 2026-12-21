@@ -511,7 +511,7 @@ def whole_text(page: str, cut: str) -> str | None:
 
 
 def _opened(src, post: dict) -> str | None:
-    """The whole text of a post its wall showed cut: the proxy's copy of the post's own page (opened signed in,
+    """The whole text of a post its wall showed cut: the proxy's copy of the post's own page (asked with the login mark,
     as the wall is). Without a copy yet the page goes on the proxy's list; None meanwhile."""
     url = post_address(post.get("url"))
     if not url:

@@ -326,7 +326,7 @@ def proxy_has(url: str) -> bool:
 
 def from_proxy(url: str, render: bool = True, login: bool = False) -> httpx.Response | None:
     """This exact page from the proxy's latest copy; without one it goes on the proxy's next list (rendered
-    when render, opened signed in when login). Never asked of the live proxy, nor fetched from here: None until
+    when render, with the login mark when login). Never asked of the live proxy, nor fetched from here: None until
     the proxy's copy has it, and outside bundle mode."""
     if not _bundle_mode():
         return None
