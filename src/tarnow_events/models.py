@@ -6,6 +6,11 @@ from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Warsaw")
 
+# How a source text that is the reading AI's summary of one event of a Facebook post is named (after the source's
+# own name: "Facebook - konkursy, o tym wydarzeniu"); the post itself is the text named without it. The description
+# prompt (ai.DESC_PROMPT) refers to it by these words, and the texts' names are part of the descriptions' cache keys.
+POST_SUMMARY = ", o tym wydarzeniu"
+
 # Tarnów Rynek - the centre of the 50 km radius.
 TARNOW_LAT = 50.0121
 TARNOW_LON = 20.9858

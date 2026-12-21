@@ -29,7 +29,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from .. import contest, http
-from ..models import SourceRef
+from ..models import POST_SUMMARY, SourceRef
 from .base import CONTEST_HINT
 from .facebook import FacebookPagesSource, fb_label, page_key
 
@@ -750,13 +750,14 @@ POST_TEXT_MIN = 40  # shorter: "Zapraszamy! 🎄" says nothing the AI's summary 
 def post_texts(post: str | None, summary: str | None, sid: str, name: str) -> list[tuple[str, str, str]]:
     """What describe.py writes the event's description from: the post as the organiser wrote it (its voice, its
     story; the reading AI keeps only a few sentences, 17.12.2026), then that AI's summary of this one event (which of
-    the post's events it is, and what its pictures say). The page shows the summary until the description comes."""
+    the post's events it is, and what its pictures say). Until the description comes, the page shows the post tidied
+    when it is this event's alone (describe.summarised_post), else the summary."""
     post = (post or "").strip()
     if len(post) < POST_TEXT_MIN:
         return []  # the summary alone, as the event's own text (dedup.merge)
     out = [(sid, name, post[:MAX_TEXT])]
     if summary and summary.strip():
-        out.append((sid, f"{name}, o tym wydarzeniu", summary.strip()))
+        out.append((sid, f"{name}{POST_SUMMARY}", summary.strip()))
     return out
 
 

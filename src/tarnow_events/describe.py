@@ -25,7 +25,9 @@ organiser's tone, 10 to a request. Links the answer leaves out (sign-up, rules) 
 contacts. Text read from the event's own page (images.full_text), or a Facebook post's whole text
 (facebook_posts.post_texts), is always rewritten; until it is, the page's text is shown as it came (the source's
 lead instead for an `always` source's and for a text in emoji lines, messy(): 17.12.2026, waiting with the lead
-for every page cut 142 events' texts to a line for a day).
+for every page cut 142 events' texts to a line for a day). A Facebook post's event waits with the post tidied by
+clean() (paragraphs, lists, a few emoji), not the reading AI's one-paragraph summary of it, when the post is
+about this event alone and says more than the summary (summarised_post; 21.12.2026). Its hashtags stay: the page shows them as a row of tags.
 
 Events go ~10 to a request, soonest first, within their own daily allowance (TE_AI_DESC_DAILY_LIMIT), so
 the sources' calls are never spent on this. The writer models (GEMINI_DESC_MODELS, each with its own free quota)
@@ -44,6 +46,7 @@ import logging
 import re
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -52,8 +55,8 @@ from urllib.parse import urlsplit
 from .ai import DESC_VERSION, DESC_VERSIONS_BEFORE, SHORT_VERSIONS_BEFORE, Gemini
 from .geo import norm_town
 from .images import ARTICLE
-from .mdtext import CONTACT, LINK
-from .models import Event
+from .mdtext import CONTACT, LINK, tags_only
+from .models import POST_SUMMARY, Event
 from .timeinfer import apply_time, eligible
 
 log = logging.getLogger(__name__)
@@ -167,7 +170,10 @@ def clean(text: str, emoji: int = 0) -> str | None:
     t = re.sub(r"[ \t]+–[ \t]+", ", ", t)  # en dash used as a dash; "18:00–20:00" stays
     t = _URL.sub("", t)
     t = t.replace("__", "")
-    t = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]*(?=\S)", "### ", t)  # one heading level
+    # One heading level. A line of hashtags is no heading: mdtext shows it as a row of tags ("#PupilOsiedlowy
+    # #Konkurs #Tarnów" under a post came out as a heading, 21.12.2026).
+    t = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]*(?=\S).*$",
+               lambda m: m[0].strip() if tags_only(m[0].strip()) else re.sub(r"^[ \t]*#{1,6}[ \t]*", "### ", m[0]), t)
     t = re.sub(r"(?m)^[ \t]*[-*•][ \t]+", "- ", t)  # one kind of list item
     t = re.sub(r"(?m)^- [^:\n]{1,30}:[ \t]*(?:\n|$)", "", t)  # "- Zapisy:" whose link the answer left out (put back below)
     t = "\n\n".join(b for b in (_lines(b) for b in re.split(r"\n\s*\n", t)) if b)
@@ -265,6 +271,31 @@ def page_text(e: Event, sid: str) -> str | None:
     own = next((t for s, _, t in e.source_texts if s == sid and t and t.strip()), None)
     d = (e.description or "").strip()
     return d if own and len(d) > len(own.strip()) + 40 else None
+
+
+POST_OPENING = 200  # characters of a post that say what it is about (300 scored the same on 32 posts, 21.12.2026)
+
+
+def _stems(text: str) -> set[str]:
+    return {w[:5] for w in re.findall(r"[^\W\d_]{4,}", text.lower())}
+
+
+def summarised_post(e: Event) -> str | None:
+    """The Facebook post whose reading AI's summary the event shows (facebook_posts.post_texts), when the post is
+    about this event and says more than the summary: the post's own text, else None.
+    About it: at least half the words of the summary's first sentence are in the post's opening. A local portal's
+    post "Choinka w Tarnowie, gdzie kupić i za ile?" (tree prices, a market and, in one line, a blood drive) is not the
+    blood drive's ("Akcja krwiodawstwa w RCKiK w Tarnowie.": 1 of 4). Says more: LOLO's two lines ("Piękna, pachnąca
+    i własnoręcznie wykonana ozdoba…") had less than the summary, which read the poster (21.12.2026)."""
+    sid, shown = e.all_sources()[0].source_id, (e.description or "").strip()
+    own = [(name, t) for s, name, t in e.source_texts if s == sid and t and t.strip()]
+    if not shown or not any(name.endswith(POST_SUMMARY) and t.strip() == shown for name, t in own):
+        return None
+    post = next((t for name, t in own if not name.endswith(POST_SUMMARY)), None)
+    if not post or len(clean(post, EMOJI_MAX) or "") <= len(shown):
+        return None
+    head = _stems(re.split(r"(?<=[.!?])\s", shown, maxsplit=1)[0])
+    return post if head and 2 * len(head & _stems(post[:POST_OPENING])) >= len(head) else None
 
 
 def _key(e: Event, texts: list[tuple[str, str]], version: str = DESC_VERSION, facts: dict | None = None) -> str:
@@ -379,6 +410,12 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         if vague_place(e) and (place := _place(entry.get("pl"), e)):
             e.location_name, e.address = place, _place(entry.get("ad"), e) or e.address
 
+    # While its rewrite waits, an event read from a Facebook post shows the post tidied (clean()), not the reading
+    # AI's summary of it: the summary is one flat paragraph (Pupil Osiedlowy's contest, its numbered steps, prize
+    # list and emoji run together, 21.12.2026). Not a post several events come from: each keeps its own summary.
+    posts = {id(e): p for e in events if (p := summarised_post(e))}
+    events_of = Counter(posts.values())
+
     for e in sorted(events, key=lambda e: e.start):
         if not e.in_main or e.all_sources()[0].source_id in no_ai:
             continue
@@ -409,6 +446,9 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         short = len(texts) == 1 and len(texts[0][1]) < SHORT_CHARS and not page
         if not texts:
             continue
+        if (post := posts.get(id(e))) and events_of[post] == 1 and main not in secondhand \
+                and (tidy := clean(post, EMOJI_MAX)):
+            e.description = tidy  # an answer below takes its place
         if main in secondhand:
             leads[id(e)] = None  # nothing of its own text: no description until the AI's comes
         elif page and (main in always or messy(page)):  # not shown raw: the source's lead until the rewrite comes
