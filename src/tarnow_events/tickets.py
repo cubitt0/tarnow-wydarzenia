@@ -23,8 +23,11 @@ TICKET_DOMAINS = (
     "ebilet.pl", "bilety24.pl", "biletyna.pl", "kupbilecik.pl", "kupbilecik.com", "eventim.pl",
     "ticketmaster.pl", "goingapp.pl", "biletomat.pl", "ewejsciowki.pl", "abilet.pl", "evenea.pl",
     "bilety.fm", "proticket.pl", "kicket.com", "eventbrite.com", "eventbrite.pl", "ticketos.pl",
-    "biletin.pl", "tix.pl", "bilety.pl", "ticketpro.pl", "app.konfeo.com", "konfeo.com",
+    "biletin.pl", "tix.pl", "bilety.pl", "ticketpro.pl", "app.konfeo.com", "konfeo.com", "evently.pl",
+    "ekobilet.pl", "superticket.pl", "artbilet.pl", "ticketclub.pl", "kabaretowebilety.pl", "weezevent.com",
     "marzenieonline.tck.pl",  # Kino Marzenie / TCK box office
+    "rezerwacja.penderecki-center.pl",  # ECM Lusławice box office
+    "biletysokol.pl",  # MCK Sokół, Nowy Sącz
 )
 # Venues' own box offices: bilety.teatr.pl, ticket.mck.pl, …
 TICKET_SUBDOMAIN = re.compile(r"^(?:bilety?|tickets?|kasa-?biletowa|e-?bilety?)\.", re.I)

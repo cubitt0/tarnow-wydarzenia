@@ -500,6 +500,14 @@ def test_ticket_link_belongs_to_the_event():
     from tarnow_events.tickets import choose_ticket, free_ticket, is_ticket_url, page_ticket_candidates
     assert is_ticket_url("https://www.ebilet.pl/muzyka/rock/kult/") and is_ticket_url("https://bilety.teatr.tarnow.pl/spektakl/12")
     assert not is_ticket_url("https://biletyna.pl/") and not is_ticket_url("https://teatr.tarnow.pl/repertuar/")
+    # Skrzyszów's XV Koncert Skrzyszowskich Serc sells at Evently (21.12.2026)
+    assert is_ticket_url("https://app.evently.pl/events/16005-xv-koncert-skrzyszowskich-serc-skolim-elektryczne-gitary")
+    for url in ("https://rezerwacja.penderecki-center.pl/wydarzenie/372", "https://ekobilet.pl/e/mode-machine-648372",
+                "https://superticket.pl/bilety/please-stand-up-tarnow-2027", "https://www.artbilet.pl/metro-35-lat",
+                "https://biletysokol.pl/wydarzenie/?id=169997", "https://ticketclub.pl/sick-saints-after-glam-tour-2026/",
+                "https://kabaretowebilety.pl/nowy-sacz/polska-noc-kabaretowa-2027/wydarzenie/10048"):
+        assert is_ticket_url(url), url
+    assert not is_ticket_url("https://penderecki-center.pl/news/372")  # the centre's news, not its box office
     html = """<html><body><header><a href="https://www.ebilet.pl/teatr/inny-spektakl/">Kup</a></header>
       <article><h1>Dziady</h1><p>Bilety: <a href="https://biletyna.pl/teatr/Dziady/Tarnow">kup bilet</a></p></article>
       <footer><a href="https://www.bilety24.pl/wydarzenie/cos-innego-123">Polecamy</a></footer></body></html>"""
