@@ -53,3 +53,31 @@ def test_two_courses_at_one_centre_on_one_day_share_only_the_word_course():
                      source=SourceRef(src, src, f"https://{src}.example/{title.replace(' ', '-')}"))
     assert not dedup.same_venue_day(course("Kurs lakiernika samochodowego"), course("Kurs rejestratorki medycznej", 15))
     assert dedup.same_venue_day(course("Kurs rejestratorki medycznej"), course("Rejestratorka medyczna", 8, "registry"))
+
+
+def test_an_exhibition_of_a_month_is_on_all_month_not_left_out():
+    from tarnow_events.sources.base import month_only, month_span
+    gallery = {"title": 'RED GALLERY - odsłona grudniowa: Natalia Radysiuk - "Brzemię"', "start": "2026-12-01"}
+    text = "Grudniowa odsłona RED GALLERY: prace Natalii Radysiuk."
+    assert month_only(gallery["start"], text, gallery)  # no day in the text…
+    assert month_span(gallery["start"], text, gallery) == ("2026-12-01", "2026-12-31")  # …but it is on all December
+    # a workshop with a month alone stays out, and so does an exhibition with no month named
+    assert month_span("2027-01-01", "Warsztaty szycia w styczniu", {"title": "Warsztaty szycia w MDK"}) is None
+    assert month_span("2027-01-01", "w pierwszej połowie 2027", {"title": "Wystawa prac uczniów"}) is None
+    # the end the text gives wins over the month's last day
+    assert month_span("2027-02-01", "luty i marzec", {"title": "Wystawa zimowa", "end": "2027-03-15"}) == \
+        ("2027-02-01", "2027-03-15")
+
+
+def test_the_source_keeps_the_exhibition_and_leaves_the_workshop_out():
+    from types import SimpleNamespace
+    from tarnow_events.config import SourceConfig
+    from tarnow_events.sources.base import Source
+
+    src = Source(SourceConfig(id="gallery", name="Gallery", type="html_ai", url="https://gallery.example/"),
+                 SimpleNamespace(cache_dir=None))
+    show = {"title": "RED GALLERY - odsłona grudniowa", "start": "2026-12-01"}
+    assert not src.month_left_out(show, "Grudniowa odsłona galerii.")
+    assert (show["start"], show["end"]) == ("2026-12-01", "2026-12-31") and not src.skipped
+    assert src.month_left_out({"title": "Warsztaty szycia", "start": "2027-01-01"}, "w styczniu")
+    assert [s["reason"] for s in src.skipped] == ["month_only"]

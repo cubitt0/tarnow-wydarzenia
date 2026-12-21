@@ -26,7 +26,7 @@ from unidecode import unidecode
 from ..dedup import norm_title, norm_url
 from .articles import read_articles
 from .base import (CONTEST_HINT, Source, absolutize, apply_stated_end, around_title, clean_text, is_machine_url,
-                   month_only, to_datetime, undated)
+                   to_datetime, undated)
 
 log = logging.getLogger(__name__)
 
@@ -275,10 +275,7 @@ class RssSource(Source):
                 continue
             if self.uncertain(item):
                 continue
-            if item.get("_read") and month_only(item.get("start"), said, item):
-                log.info("%s: %s: the text gives a month or a part of the year, no day: left out",
-                         self.cfg.id, item.get("title"))
-                self.left_out(item.get("title"), item.get("url"), "month_only")
+            if item.get("_read") and self.month_left_out(item, said):
                 continue
             url = self._own_page(item, url) or url
             ev = self.make_event(

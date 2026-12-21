@@ -154,6 +154,20 @@ class Source:
         """An item read and left out: on the owner's list of dropped events (pipeline → quality), never published."""
         self.skipped.append({"title": title or "", "url": url, "reason": reason})
 
+    def month_left_out(self, item: dict, text: str | None) -> bool:
+        """month_only: left out (and on the owner's list), but an exhibition naming its month is shown through it
+        (month_span: its start and end set on the item)."""
+        if not month_only(item.get("start"), text, item):
+            return False
+        if span := month_span(item.get("start"), text, item):
+            item["start"], item["end"] = span
+            log.info("%s: %s: an exhibition of a month: on %s to %s", self.cfg.id, item.get("title"), *span)
+            return False
+        log.info("%s: %s: the text gives a month or a part of the year, no day: left out", self.cfg.id,
+                 item.get("title"))
+        self.left_out(item.get("title"), item.get("url"), "month_only")
+        return True
+
     def uncertain(self, item: dict) -> bool:
         """skip_uncertain: true: the source marks a row it is not sure of with a "?" ("Ognisko Noworoczne?" in a club's
         yearly plan) and such rows are no events yet. The source's note asked the AI to skip them; it wrote the title
@@ -428,6 +442,34 @@ def month_only(start: str | None, text: str | None, item: dict | None = None) ->
     start_dt, _ = to_datetime(start)
     return start_dt is not None and start_dt.day == 1 and not says_day(text, start_dt.date())
 
+
+
+# The months as a text names them ("grudzień", "grudnia", "odsłona grudniowa"), by their stems.
+_MONTH_STEMS = ("stycz", "lut", "mar[zc]", "kwie", "maj", "czerw", "lip", "sierp", "wrze[sś]", "pa[zź]dziern",
+                "listopad", "grud")
+# An exhibition, a gallery's showing: on for its whole month when the text gives the month alone.
+_EXHIBITION = re.compile(r"wystaw|ekspozycj|galeri|ods[lł]on|wernisa|instalacj", re.I)
+
+
+def month_span(start: str | None, text: str | None, item: dict | None = None) -> tuple[str, str] | None:
+    """A month_only event that is an exhibition naming its month ("RED GALLERY – odsłona grudniowa"): on from the
+    month's first day to its last (or the end the text gives), not left out: a gallery's December showing is on all
+    December (21.12.2026). None for anything else: no day is known."""
+    item = item or {}
+    if not (_EXHIBITION.search(item.get("title") or "") or item.get("category") == "wystawy"):
+        return None
+    first, _ = to_datetime(start)
+    if first is None:
+        return None
+    words = f"{item.get('title') or ''} {text or ''}"
+    if not re.search(rf"\b{_MONTH_STEMS[first.month - 1]}", words, re.I):
+        return None
+    nxt = date(first.year + first.month // 12, first.month % 12 + 1, 1)
+    last = nxt - timedelta(days=1)
+    end, _ = to_datetime(item.get("end"))
+    if end is not None and first.date() < end.date():
+        last = end.date()
+    return first.date().isoformat(), last.isoformat()
 
 # A text that sends readers to another page for the details ("Szczegółowy program [TUTAJ](…)"): that page is the
 # event's second link, read like its own page (images.enrich_images: its text, hours and pictures). Bochnianin's
