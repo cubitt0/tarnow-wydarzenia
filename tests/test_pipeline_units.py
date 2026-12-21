@@ -1508,7 +1508,8 @@ def test_rss_events_get_the_items_picture(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from tarnow_events.sources.rss import RssSource
     src = RssSource.__new__(RssSource)
-    src.cfg = SimpleNamespace(id="x")
+    src.cfg = SimpleNamespace(id="x", options={})
+    monkeypatch.setattr("tarnow_events.sources.rss.read_articles", lambda *a, **k: {})  # no pages read here
     entries = [{"link": f"https://x.pl/a/{i}", "title": f"A{i}", "summary": '<img src="https://x.pl/default.jpg">'}
                for i in range(3)]
     entries.append({"link": "https://x.pl/a/9", "title": "A9",

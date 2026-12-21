@@ -49,3 +49,33 @@ def test_kept_answer_with_no_address_is_the_lists_too():
     item = {"title": "Karuzela wenecka na rynku", "_read": date(2026, 12, 16)}
     assert src()._article_url(item, ARTS) == FAIR
     assert src()._article_url({"title": "Karuzela przy choince", "_read": date(2026, 12, 16)}, ARTS) is None
+
+
+def test_articles_known_by_headline_only_get_their_pages_text(tmp_path, monkeypatch):
+    """tarnow.pl has no feed: the list gives headlines only, every stored article's text was empty and the lookup by
+    title words never found one (21.12.2026). Their pages' text is stored; a teaser never replaces it again."""
+    import json
+    from types import SimpleNamespace
+
+    from tarnow_events.sources import rss as rss_mod
+    stalls = " Na stoiskach wyroby rękodzielnicze, ozdoby świąteczne, kosmetyki naturalne i ceramika." * 4
+    pages = {FAIR: "Przypomnijmy, że do 22 grudnia na rynku dostępna jest karuzela wenecka." + stalls,
+             CHOIR: "Śpiewamy kolędy na rynku przy choince." + stalls}
+    asked = []
+
+    def read(sid, opts, links, cache_dir, max_reads=60):
+        asked.append(list(links))
+        return {link: pages[link] for link in links if link in pages}
+    monkeypatch.setattr(rss_mod, "read_articles", read)
+    (tmp_path / "rss-articles-t.json").write_text(json.dumps({SOON: ["Wkrótce Kiermasz Świąteczny", "", ts(8), None, []]}))
+    feed = SimpleNamespace(entries=[{"title": "Kiermasz świąteczny na rynku", "link": FAIR, "summary": ""},
+                                    {"title": "Tarnowski Chór Anielski", "link": CHOIR, "summary": ""}])
+    arts = src()._remember_articles(feed, tmp_path)
+    texts = {link: text for _, link, text, _ in arts}
+    assert "karuzela wenecka" in texts[FAIR] and "koledy" in texts[CHOIR] and texts[SOON] == ""
+    item = {"title": "Karuzela wenecka na rynku", "_read": date.today()}
+    assert src()._article_url(item, arts) == FAIR
+    pages.clear()
+    again = {link: text for _, link, text, _ in src()._remember_articles(feed, tmp_path)}
+    assert "karuzela wenecka" in again[FAIR]  # the empty headline-only entry does not wipe it
+    assert asked[-1] == [SOON]  # only what is still short is asked for

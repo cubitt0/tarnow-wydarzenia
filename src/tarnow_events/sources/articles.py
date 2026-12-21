@@ -24,9 +24,11 @@ MAX_READS = 60  # pages read in one build per source; the rest in the next ones
 MAX_CHARS = 6000
 
 
-def read_articles(source_id: str, opts: dict, links: list[str], cache_dir: Path) -> dict[str, str]:
+def read_articles(source_id: str, opts: dict, links: list[str], cache_dir: Path,
+                  max_reads: int = MAX_READS) -> dict[str, str]:
     """{link: its page's own text} for these links, from the cache or read now (images.full_text "auto", or the
-    source's article_selector). A page that could not be read is left out."""
+    source's article_selector). A page that could not be read is left out. max_reads: pages read now at most (the
+    rest in the next builds)."""
     from ..images import full_text  # images imports the sources package
 
     path = cache_dir / f"rss-full-{source_id}.json"  # the name since RSS first read articles (21.12.2026)
@@ -56,7 +58,7 @@ def read_articles(source_id: str, opts: dict, links: list[str], cache_dir: Path)
         return link, (text or "")[:MAX_CHARS]
 
     with ThreadPoolExecutor(4) as pool:
-        for link, text in pool.map(read, todo[:MAX_READS]):
+        for link, text in pool.map(read, todo[:max_reads]):
             if text is not None:
                 store[link] = [text, now]
             elif link in store:

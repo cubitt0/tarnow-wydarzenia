@@ -40,6 +40,8 @@ DATE_HINT = re.compile(
 
 
 ARTICLE_DAYS = 45
+TEASER_CHARS = 300  # a stored article shorter than this is its teaser: its page is read for the words in it
+FILL_READS = 40  # such pages read in one build per source (cached ones are free)
 LOGO_REPEATS = 3
 
 
@@ -371,9 +373,22 @@ class RssSource(Source):
             if e.get("content"):
                 body = e.get("content")[0].get("value", body)
             text = norm_title(clean_text(body) or "")[:20000]
-            seen = store.get(link, [None, None, now])[2]
-            store[link] = [clean_text(e.get("title")) or "", text, seen, feed_picture(e, link), article_links(body, link)]
+            old = store.get(link, [None, None, now])
+            if len(old[1] or "") > len(text):  # the article's page read before (below): not its feed's teaser again
+                text = old[1]
+            store[link] = [clean_text(e.get("title")) or "", text, old[2], feed_picture(e, link), article_links(body, link)]
         store = {k: v for k, v in store.items() if now - v[2] < ARTICLE_DAYS * 86400}
+        # Articles known by a teaser or by nothing (a news page with no feed gives headlines only: tarnow.pl's 160 were
+        # all empty, so no answer with the list's address ever found its article by the words in it, 21.12.2026): their
+        # own pages' text, from the cached reader (articles.py: a few dozen pages a build, each read once).
+        # Newest first; not a proxied site's (only the proxy's copy is read, and old pages would fill its list).
+        short = sorted((link for link, v in store.items()
+                        if len(v[1] or "") < TEASER_CHARS and not http._on_proxied_host(link)),
+                       key=lambda link: -store[link][2])
+        if short:
+            for link, page in read_articles(self.cfg.id, self.cfg.options, short, cache_dir, FILL_READS).items():
+                if len(page := norm_title(page)[:20000]) > len(store[link][1] or ""):
+                    store[link][1] = page
         path.write_text(json.dumps(store, ensure_ascii=False))
         # The item's own picture, for the events read from it. One that 3+ articles share is the site's default.
         # Checked again here: articles gone from the feed keep the picture stored when the rules were older.
