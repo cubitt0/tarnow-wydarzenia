@@ -34,7 +34,7 @@ from .mdtext import CONTACT
 from .geo import FAR_CITIES, canonical_town, known_place, norm_town, place_named, town_in_text, town_named
 from .models import Event
 from .pictures import MAX_IMAGES, embedded_ref, img_attr, is_svg, logo_like, named_after, same_picture, unwrap_resizer
-from .sources.base import is_machine_url
+from .sources.base import is_machine_url, untrack
 from .sources.jsonld import extract_jsonld_events
 from .tickets import SHOPS_VERSION, STOP, choose_ticket, free_ticket, is_ticket_url, page_ticket_candidates, says_free
 from .timeinfer import apply_time, eligible, time_candidates
@@ -643,7 +643,7 @@ def _keep_links(node, base: str | None) -> None:
     words that are the address itself, nor a link back to the page."""
     for a in node.css("a[href]"):
         words = " ".join(a.text(separator=" ").split()).replace("[", "(").replace("]", ")")
-        href = urljoin(base or "", (a.attributes.get("href") or "").strip())
+        href = untrack(urljoin(base or "", (a.attributes.get("href") or "").strip())) or ""
         if not words or not href.startswith(("http://", "https://")) or re.match(r"(?i)(https?://|www\.)", words) \
                 or href.split("#")[0] == (base or "").split("#")[0] or any(c in href for c in " ()<>\""):
             continue

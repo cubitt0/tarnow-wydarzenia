@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from dateutil import parser as dtparser
 from unidecode import unidecode
@@ -54,7 +54,7 @@ class Source:
         """The link people click must open a page they can read, never the feed/API we scraped.
         Order: the event's own link, a link from its description, the configured homepage,
         the source page itself, the site's front page."""
-        url = absolutize(url, self.cfg.url)
+        url = untrack(absolutize(url, self.cfg.url))
         # link_rewrite: [[pattern, replacement], …], a site's link to an item of a list it fills by script made the
         # item's own page ("…/news#119860" → "…/news/119860": the full text and the pictures, 21.12.2026)
         for pattern, replacement in self.cfg.options.get("link_rewrite") or []:
@@ -265,6 +265,43 @@ MACHINE_URL = re.compile(
     r"|[?&](?:format=feed|ical=|outlook-ical|feed=)|//api\.",
     re.I,
 )
+
+
+# Tracking added to links (a newsletter's utm_*, Facebook's fbclid, Google's gclid) and Google's redirect around a link
+# ("https://www.google.com/url?q=…"): a theatre's press links ended "?fbclid=IwZXh0…", a news feed's every link
+# "?utm_source=rss&utm_medium=rss&utm_campaign=…" (21.12.2026).
+_TRACKING = re.compile(r"^(utm_\w+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|igshid|_hsenc|_hsmi)$", re.I)
+_GOOGLE_REDIRECT = re.compile(r"^https?://(?:www\.)?google\.[a-z.]+/url\?", re.I)
+_TEXT_URL = re.compile(r"https?://[^\s<>\"'()\[\]]+")
+
+
+def untrack(url: str | None) -> str | None:
+    """The link without its tracking parameters, and the target of a Google redirect."""
+    if not url or "?" not in url:
+        return url
+    if _GOOGLE_REDIRECT.match(url):
+        query = dict(parse_qsl(urlsplit(url).query))  # values come unquoted
+        target = query.get("q") or query.get("url")
+        if target and target.startswith(("http://", "https://")):
+            url = target
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    pairs = parse_qsl(parts.query, keep_blank_values=True)
+    kept = [(k, v) for k, v in pairs if not _TRACKING.match(k)]
+    if len(kept) == len(pairs):
+        return url
+    return urlunsplit(parts._replace(query=urlencode(kept)))
+
+
+def untrack_text(text: str | None) -> str | None:
+    """Every link in a text untracked (untrack)."""
+    if not text or "http" not in text:
+        return text
+    def one(m: re.Match) -> str:
+        url = m[0].rstrip(".,;:!?»”")  # a sentence's end is not the link's
+        return (untrack(url) or url) + m[0][len(url):]
+    return _TEXT_URL.sub(one, text)
 
 
 def is_machine_url(url: str | None) -> bool:

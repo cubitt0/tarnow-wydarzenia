@@ -348,3 +348,52 @@ def test_a_named_place_without_a_town_takes_the_titles_town():
                  source=SourceRef("school", "School", "https://school.example/"))
     town_from_text(kept)
     assert kept.town == "Tarnów"
+
+
+# --- 12. the feed item's link over the AI's front page or listing -----------------------------------------------------
+
+from tarnow_events.config import Settings  # noqa: E402
+from tarnow_events.sources.rss import RssSource  # noqa: E402
+
+COUNTY = "https://county.example/"
+SESSION = COUNTY + "aktualnosci/xxxiv-sesja-rady-powiatu"
+
+
+def _rss(url=COUNTY + "feed/"):
+    return RssSource(SourceConfig(id="county", name="County", type="rss", url=url), Settings.from_env())
+
+
+def test_a_one_page_batchs_event_links_that_page():
+    item = {"title": "XXXIV. Sesja Rady Powiatu", "url": COUNTY, "_links": {SESSION}}
+    assert _rss()._article_url(item, []) == SESSION  # not stored (a proxied site's), still the batch's page
+    listing = "https://diocese.example/wydarzenia"
+    workshop = "https://forms.diocese.example/wydarzenia/w/131"
+    item = {"title": "Kolędowanie w Efezie", "url": listing, "_links": {workshop}}
+    assert _rss(listing)._article_url(item, [("Warsztaty muzyczne", workshop, "kolędowaniem", 0.0)]) == workshop
+
+
+def test_an_articles_link_to_its_front_page_is_not_the_events_own():
+    src = _rss()
+    src._links = {SESSION: [["Rada Powiatu", COUNTY], ["Porządek obrad", SESSION + "/porzadek"]]}
+    assert src._own_page({"title": "Sesja Rady Powiatu"}, SESSION) is None
+
+
+# --- 14. no tracking in links -----------------------------------------------------------------------------------------
+
+from tarnow_events.sources.base import Source, untrack, untrack_text  # noqa: E402
+
+
+def test_tracking_parameters_and_google_redirects_go():
+    assert untrack("https://news.example/a/?utm_source=rss&utm_medium=rss&utm_campaign=a") == "https://news.example/a/"
+    assert untrack("https://radio.example/r/1?fbclid=IwZXh0bgNhZW0CMTAAAR&id=5") == "https://radio.example/r/1?id=5"
+    assert untrack("https://www.google.com/url?q=https://shop.example/e/1%3Fx%3D2&sa=D&usg=AOv") == "https://shop.example/e/1?x=2"
+    assert untrack("https://site.example/p?id=3") == "https://site.example/p?id=3"
+    text = "Recenzja: [Radio](https://radio.example/r/1?fbclid=IwZX) i https://b.example/x?gclid=1."
+    assert untrack_text(text) == "Recenzja: [Radio](https://radio.example/r/1) i https://b.example/x."
+
+
+def test_an_events_source_link_and_a_pages_links_are_untracked():
+    src = Source(SourceConfig(id="news", name="News", type="rss", url="https://news.example/feed/"), SimpleNamespace())
+    assert src.readable_url("https://news.example/a/?utm_source=rss") == "https://news.example/a/"
+    page = '<div class="t"><p>Recenzje: <a href="https://radio.example/r/1?fbclid=IwZX">Radio Kraków</a></p></div>'
+    assert images.full_text(page, ".t") == "Recenzje: [Radio Kraków](https://radio.example/r/1)"

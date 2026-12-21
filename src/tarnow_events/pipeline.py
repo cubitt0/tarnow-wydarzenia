@@ -40,7 +40,7 @@ from .places import place
 from .prices import price_parts
 from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
 from .sources import REGISTRY
-from .sources.base import apply_stated_end, is_machine_url
+from .sources.base import apply_stated_end, is_machine_url, untrack, untrack_text
 from .sources.facebook import FacebookSource, find_event_ids
 
 log = logging.getLogger(__name__)
@@ -397,6 +397,9 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         own = ev.priority >= OWN_PRIORITY
         # Facebook's "bold" letters (𝐊𝐚𝐬𝐚) as plain text: in the description as **bold**, in the title plain
         ev.title, ev.description = unstyle(ev.title, mark=False), unstyle(ev.description)
+        for ref in ev.all_sources():  # no tracking in links (utm_*, fbclid, Google's redirect), the text's or ours
+            ref.url = untrack(ref.url) or ref.url
+        ev.description, ev.tickets = untrack_text(ev.description), untrack(ev.tickets)
         if not own and (is_junk(ev.title) or is_holiday_marker(ev.title, bool(ev.location_name or ev.address))):
             dropped["junk"] += 1
             continue
