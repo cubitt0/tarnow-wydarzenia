@@ -30,6 +30,14 @@ A page the proxy has no copy of yet goes onto the next list, so a new source or 
 one build later. Secrets: `TE_PROXY_KEY` (shared with the proxy), `TE_PROXY_REPO` and
 `TE_PROXY_CACHE_TOKEN`.
 
+5. After an upload the proxy may start a build itself (`workflow_dispatch` of `build.yml` with
+   `after_upload: true`, a fine-grained token for this repository only, Actions: read and write). That
+   build fetches only the sources it fetches for (`--sources via:proxy`), the rest from the last build. The
+   proxy starts none while another build is waiting for its turn: that one reads the same copies. About
+   40 minutes later it reads the list again and fetches only the pages the list did not have before
+   (new event pages, posters, short links), uploads and starts one more build, so those pages arrive the
+   same day.
+
 ## 2. The live proxy (fallback)
 
 `proxy/gcp/` is only asked for a page the proxy's copy does not have (`TE_PROXY_URL`, `TE_PROXY_TOKEN`).
