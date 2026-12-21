@@ -9,6 +9,7 @@ ticket link in the page's content (links in headers, footers, menus and sidebars
 
 from __future__ import annotations
 
+import hashlib
 import re
 from urllib.parse import unquote, urljoin, urlsplit
 
@@ -31,6 +32,8 @@ TICKET_DOMAINS = (
 )
 # Venues' own box offices: bilety.teatr.pl, ticket.mck.pl, …
 TICKET_SUBDOMAIN = re.compile(r"^(?:bilety?|tickets?|kasa-?biletowa|e-?bilety?)\.", re.I)
+# Changes with the list of shops: pages read for their ticket links under another list are read again (images.py).
+SHOPS_VERSION = hashlib.sha256(f"{TICKET_DOMAINS}{TICKET_SUBDOMAIN.pattern}".encode()).hexdigest()[:8]
 CHROME = re.compile(r"footer|header|menu|nav|sidebar|widget|cookie|breadcrumb|related|polecane|social", re.I)
 MAX_CANDIDATES = 30
 # Title words too common to identify an event in a ticket address.

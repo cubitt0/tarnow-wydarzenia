@@ -36,7 +36,7 @@ from .models import Event
 from .pictures import MAX_IMAGES, embedded_ref, img_attr, is_svg, logo_like, named_after, same_picture, unwrap_resizer
 from .sources.base import is_machine_url
 from .sources.jsonld import extract_jsonld_events
-from .tickets import STOP, choose_ticket, free_ticket, is_ticket_url, page_ticket_candidates, says_free
+from .tickets import SHOPS_VERSION, STOP, choose_ticket, free_ticket, is_ticket_url, page_ticket_candidates, says_free
 from .timeinfer import apply_time, eligible, time_candidates
 
 log = logging.getLogger(__name__)
@@ -888,6 +888,11 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             elif need_img and entry.get("i") and entry.get("pv", 1) < UPGRADED_IN \
                     and not http._on_proxied_host(page) and page not in upgrade:
                 upgrade.append(page)
+            elif need_tk and entry.get("kv") != SHOPS_VERSION and linked[page] == 1 \
+                    and not http._on_proxied_host(page) and page not in upgrade:
+                # Its ticket links were picked with an older list of shops: Evently's link on GCKiB Skrzyszów's
+                # article was not one (21.12.2026)
+                upgrade.append(page)
 
     # Pages with a full description to take (ticket shops' pages too: there it is the event's own text), with an
     # allowance of their own: the pictures' pages used up max_fetches first, and a page the new rules read differently
@@ -961,13 +966,13 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             own = next((p for p, _ in several if p != main), None)
             desc = {"d": full_text_of(html, desc_spec[page], page), "dv": TEXT_VERSION} if page in desc_spec else {}
             return page, {"i": main, **({"i2": own} if own else {}), "x": article_pictures(html, page), "t": now,
-                          "k": page_ticket_candidates(html, page),
+                          "k": page_ticket_candidates(html, page), "kv": SHOPS_VERSION,
                           "pv": PAGE_VERSION, "pl": PLACE_VERSION, **page_hints(html), **desc, **({"c": several} if len(several) > 1 else {})}
         except Exception as e:
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (404, 410) \
                     and not http._on_proxied_host(page):
                 log.info("images: %s is gone (%s)", page, e.response.status_code)
-                return page, {"i": None, "t": now, "k": [], "pv": PAGE_VERSION, "g": 1}
+                return page, {"i": None, "t": now, "k": [], "kv": SHOPS_VERSION, "pv": PAGE_VERSION, "g": 1}
             # Proxied sources' pages that cannot be read land here: their pictures must come from the feed.
             log.info("images: cannot read %s: %s", page, e)
             old = cache.get(page, {})
@@ -1106,6 +1111,12 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                     ev.description = text
                 completed += 1
                 break
+    # The page's text may name the shop the source's lead did not: GCKiB Skrzyszów's feed gave two lines, its article
+    # "Bilety … do nabycia: https://app.evently.pl/events/16005-…" (21.12.2026).
+    for ev in events:
+        if not ev.tickets and not ev.cancelled and (url := free_ticket(ev)):
+            ev.tickets = url
+            free += 1
     path.write_text(json.dumps(cache))
     return {"image_pages_fetched": len(todo), "images_filled": filled, "dead_images": dead_images,
             "descriptions_from_pages": completed, "dead_links": dead_links,
