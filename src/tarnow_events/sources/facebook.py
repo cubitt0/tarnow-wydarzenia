@@ -145,7 +145,49 @@ def parse_event_page(html: str, event_id: str) -> dict | None:
         # Held by a Page (its id), not made by a person: only then is the host's picture shown (fbpages.py).
         "page_owned": bool((first("page_as_owner") or {}).get("id")),
         "tickets": _ticket_url(first("event_buy_ticket_url")),
+        **host_card(html),
     }
+
+
+# The page's "Poznaj organizatora" card, rendered (the proxy's copy): "Jan Kowalski · 400 minionych wydarzeń ·
+# Profil · Twórca cyfrowy", "Alfa Club Tarnów · 1289 minionych wydarzeń · Strona · Klub taneczny i nocny". The page's
+# data has neither the count nor the kind of the host: every host there is a "User".
+_PAST = re.compile(r"(\d[\d\s\u00a0.,]*)\s*(?:minion\w*\s+wydarze\w*|past\s+events?)", re.I)
+_KIND = re.compile(r"·\s*(Profil|Profile|Strona|Page)\s*·", re.I)
+
+
+def host_card(html: str) -> dict:
+    """{"host_past": the host's past events, "host_kind": "profile" (a person) or "page"} from the rendered card;
+    nothing when the page shows no card (a direct read)."""
+    m = _PAST.search(html)
+    if not m:
+        return {}
+    after = htmllib.unescape(re.sub(r"<[^>]+>", " ", html[m.end():m.end() + 4000]))
+    kind = _KIND.search(" ".join(after.split())[:200])
+    past = int(re.sub(r"\D", "", m.group(1)) or 0)
+    return {"host_past": past, "host_kind": ("profile" if kind[1].lower().startswith("prof") else "page") if kind else None}
+
+
+SPAM_PAST = 100  # a person's profile with this many past events and none at a real place: a list of copied events
+SPAM_TEXT = 80   # characters of description beyond the title: less is no description of its own
+
+
+def event_spam(data: dict) -> bool:
+    """An event made by a person's profile that churns out events (hundreds of past ones), placed at a town, not at a
+    place: "Jesy Nelson – Święta W Nas" in "Tarnów", by a "Twórca cyfrowy" profile with 400 past events (21.12.2026).
+    Without the rendered card (a direct read gives no count nor kind) the same is told from the event itself: not held
+    by a Page, placed at a town alone, and no description of its own beyond its title."""
+    from ..geo import KNOWN_TOWNS, norm_town
+
+    place = (data.get("place") or "").strip()
+    vague = not data.get("address") and (not place or norm_town(place) in KNOWN_TOWNS
+                                         or norm_town(place) == norm_town(data.get("town")))
+    if not vague:
+        return False
+    if data.get("host_kind"):
+        return data["host_kind"] == "profile" and (data.get("host_past") or 0) >= SPAM_PAST
+    text = (data.get("description") or "").replace(data.get("title") or "", "").strip()
+    return not data.get("page_owned") and len(text) < SPAM_TEXT
 
 
 def _ticket_url(url: Any) -> str | None:
@@ -685,6 +727,11 @@ class FacebookSearchSource(FacebookPagesSource):
                 continue
             hosts = {(h.get("name") or "").lower() for h in data.get("hosts") or []}
             if hosts & skip_hosts or (skip_titles and skip_titles.search(data.get("title") or "")):
+                continue
+            if event_spam(data):
+                log.info("%s: event %s (%s) by a profile, at a town alone: left out as a copied event", self.cfg.id,
+                         card["id"], data.get("title"))
+                self.left_out(data.get("title"), f"https://www.facebook.com/events/{card['id']}/", "copied_event")
                 continue
             if not data.get("image"):
                 data = self._poster_from_proxy(card["id"], data)

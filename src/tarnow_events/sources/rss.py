@@ -25,7 +25,8 @@ from unidecode import unidecode
 
 from ..dedup import norm_title, norm_url
 from .articles import read_articles
-from .base import CONTEST_HINT, Source, absolutize, clean_text, is_machine_url, to_datetime, undated
+from .base import (CONTEST_HINT, Source, absolutize, apply_stated_end, around_title, clean_text, is_machine_url,
+                   month_only, to_datetime, undated)
 
 log = logging.getLogger(__name__)
 
@@ -272,6 +273,13 @@ class RssSource(Source):
                 log.info("%s: %s: no date in the text, the AI gave the day it read it: left out",
                          self.cfg.id, item.get("title"))
                 continue
+            if self.uncertain(item):
+                continue
+            if item.get("_read") and month_only(item.get("start"), said, item):
+                log.info("%s: %s: the text gives a month or a part of the year, no day: left out",
+                         self.cfg.id, item.get("title"))
+                self.left_out(item.get("title"), item.get("url"), "month_only")
+                continue
             url = self._own_page(item, url) or url
             ev = self.make_event(
                 title=item.get("title"),
@@ -288,6 +296,7 @@ class RssSource(Source):
             )
             if ev:
                 ev.contest = contest.read(item.get("konkurs"), url)
+                apply_stated_end(ev, around_title(said, ev.title))
             if ev and is_report(ev, self._published.get(article or "")):
                 # An article about an event that had already happened ("zapalono świece [zdjęcia]"): only events
                 # to come are taken from news; the event itself comes from its organiser.
@@ -415,9 +424,12 @@ class RssSource(Source):
             return url
         # Only the articles its batch read (~15), when known: the AI saw no other.
         batch = {norm_url(u) for u in item.get("_links") or () if u}  # www. or not: tarnow.pl links both ways
+        if len(batch) == 1:
+            # A batch of one page: every event in it is that page's, stored or not (a county's council session got
+            # the site's front page from the AI, its article's agenda never read; a diocese's second event of a
+            # workshop page pointed at the listing, 21.12.2026).
+            return next(u for u in item["_links"] if u)
         articles = [a for a in articles if norm_url(a[1]) in batch] or articles
-        if batch and len(articles) == 1:
-            return articles[0][1]
         want = norm_title(item.get("title") or "")
         if not want or not articles:
             return url
@@ -480,7 +492,8 @@ class RssSource(Source):
         best, href = scored[0]
         if best < OWN_PAGE_MATCH or (len(scored) > 1 and scored[1][0] == best and scored[1][1] != href):
             return None
-        return href
+        # Not a site's front page: an article's link to its own site ("Powiat Tarnowski") named like the event
+        return href if urlparse(href).path.strip("/") else None
 
 
 OWN_PAGE_MATCH = 85

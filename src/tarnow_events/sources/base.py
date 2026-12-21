@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta
 from typing import Any
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 
 from dateutil import parser as dtparser
 from unidecode import unidecode
@@ -57,7 +57,7 @@ class Source:
         """The link people click must open a page they can read, never the feed/API we scraped.
         Order: the event's own link, a link from its description, the configured homepage,
         the source page itself, the site's front page."""
-        url = absolutize(url, self.cfg.url)
+        url = untrack(absolutize(url, self.cfg.url))
         # link_rewrite: [[pattern, replacement], …], a site's link to an item of a list it fills by script made the
         # item's own page ("…/news#119860" → "…/news/119860": the full text and the pictures, 21.12.2026)
         for pattern, replacement in self.cfg.options.get("link_rewrite") or []:
@@ -150,6 +150,21 @@ class Source:
             ev.sources = [*ev.all_sources(), SourceRef(self.cfg.id, f"Szczegóły ({host})", page)]
         return ev
 
+    def left_out(self, title: str | None, url: str | None, reason: str) -> None:
+        """An item read and left out: on the owner's list of dropped events (pipeline → quality), never published."""
+        self.skipped.append({"title": title or "", "url": url, "reason": reason})
+
+    def uncertain(self, item: dict) -> bool:
+        """skip_uncertain: true: the source marks a row it is not sure of with a "?" ("Ognisko Noworoczne?" in a club's
+        yearly plan) and such rows are no events yet. The source's note asked the AI to skip them; it wrote the title
+        without the mark instead and the club's tentative bonfire was published (21.12.2026). The AI keeps the mark
+        (ai.PROMPT), this leaves the row out."""
+        if self.cfg.options.get("skip_uncertain") and (item.get("title") or "").rstrip().endswith("?"):
+            log.info("%s: %s: marked uncertain by the source: left out", self.cfg.id, item.get("title"))
+            self.left_out(item.get("title"), item.get("url"), "uncertain")
+            return True
+        return False
+
     def default_location_text(self) -> str:
         loc = self.cfg.location or {}
         parts = [loc.get("name"), loc.get("address"), loc.get("town") or self.cfg.town]
@@ -165,16 +180,22 @@ def clean_text(text: str | None, keep_newlines: bool = False) -> str | None:
         return None
     text = str(text)
     if "<" in text:
-        text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>", "\n", text)
+        text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</tr>", "\n", text)
+        text = re.sub(r"(?i)</t[dh]>", " | ", text)  # a table's cells apart (a mobile clinic's stops: town, day, hours)
         text = TAG_RE.sub("", text)
     text = html.unescape(text)
     text = WS_RE.sub(" ", text)
     if keep_newlines:
-        text = re.sub(r"\n\s*\n+", "\n\n", "\n".join(line.strip() for line in text.splitlines()))
+        text = re.sub(r"\n\s*\n+", "\n\n", "\n".join(_line_ends(line) for line in text.splitlines()))
     else:
-        text = " ".join(text.split())
+        text = _line_ends(" ".join(text.split()))
     text = text.strip()
     return text or None
+
+
+def _line_ends(line: str) -> str:
+    """A line without the cell marks at its ends (clean_text: a table's row "Czchów | 7 grudnia | 9.00–17.00 |")."""
+    return re.sub(r"^(?:\s*\|\s+)+|(?:\s+\|\s*)+$", "", line.strip()) if "|" in line else line.strip()
 
 
 def _place_words(name: str) -> set[str]:
@@ -258,6 +279,43 @@ MACHINE_URL = re.compile(
 )
 
 
+# Tracking added to links (a newsletter's utm_*, Facebook's fbclid, Google's gclid) and Google's redirect around a link
+# ("https://www.google.com/url?q=…"): a theatre's press links ended "?fbclid=IwZXh0…", a news feed's every link
+# "?utm_source=rss&utm_medium=rss&utm_campaign=…" (21.12.2026).
+_TRACKING = re.compile(r"^(utm_\w+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|igshid|_hsenc|_hsmi)$", re.I)
+_GOOGLE_REDIRECT = re.compile(r"^https?://(?:www\.)?google\.[a-z.]+/url\?", re.I)
+_TEXT_URL = re.compile(r"https?://[^\s<>\"'()\[\]]+")
+
+
+def untrack(url: str | None) -> str | None:
+    """The link without its tracking parameters, and the target of a Google redirect."""
+    if not url or "?" not in url:
+        return url
+    if _GOOGLE_REDIRECT.match(url):
+        query = dict(parse_qsl(urlsplit(url).query))  # values come unquoted
+        target = query.get("q") or query.get("url")
+        if target and target.startswith(("http://", "https://")):
+            url = target
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    pairs = parse_qsl(parts.query, keep_blank_values=True)
+    kept = [(k, v) for k, v in pairs if not _TRACKING.match(k)]
+    if len(kept) == len(pairs):
+        return url
+    return urlunsplit(parts._replace(query=urlencode(kept)))
+
+
+def untrack_text(text: str | None) -> str | None:
+    """Every link in a text untracked (untrack)."""
+    if not text or "http" not in text:
+        return text
+    def one(m: re.Match) -> str:
+        url = m[0].rstrip(".,;:!?»”")  # a sentence's end is not the link's
+        return (untrack(url) or url) + m[0][len(url):]
+    return _TEXT_URL.sub(one, text)
+
+
 def is_machine_url(url: str | None) -> bool:
     """Feeds, calendar files and APIs: useful to us, unreadable for a person."""
     return bool(url and MACHINE_URL.search(url))
@@ -314,6 +372,61 @@ def undated(start: str | None, read_on: date, text: str | None, item: dict | Non
         return False
     start_dt, _ = to_datetime(start)
     return start_dt is not None and start_dt.date() == read_on and not says_day(text, read_on)
+
+
+# "od wigilijnego wieczoru aż do 2 lutego", "wystawę można oglądać do 6 stycznia": the last day of something running.
+# "do" alone only in a sentence about it running or being open, never a deadline ("zapisy do 21 grudnia").
+_UNTIL = re.compile(r"\b(az\s+)?do\s+(\d{1,2})(?:\.|\s+)(stycz\w*|lut\w*|marc\w*|kwiet\w*|maj\w*|czerw\w*|lip\w*|sierp\w*"
+                    r"|wrzes\w*|pazdzier\w*|listopad\w*|grud\w*|\d{1,2}\b)")
+_RUNS = re.compile(r"trwa|potrwa|czynn|otwart|podziwia|oglada|ogladac|zwiedza|prezentowan|wystaw|ekspozycj|iluminac"
+                   r"|rozswietl|dekorac|ozdob|kiermasz|jarmark|lodowisk|karuzel")
+_DEADLINE = re.compile(r"zapis|zglosz|zglasza|rejestrac|nabor|bilet|przedsprzedaz|termin|wniosk|formularz|nadsyla|przyjmuj")
+UNTIL_DAYS = 150
+
+
+def stated_end(text: str | None, start: datetime) -> datetime | None:
+    """The last day a text gives for something running from `start` ("aż do 2 lutego"): a single-day event with no end
+    whose text says how long it runs. An illumination open "od wigilijnego wieczoru aż do 2 lutego" was shown on
+    24.12 alone (21.12.2026). The nearest such day after the start, within UNTIL_DAYS."""
+    t = unidecode(text or "").lower()
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", t):
+        for m in _UNTIL.finditer(sentence):
+            if not m.group(1) and (not _RUNS.search(sentence) or _DEADLINE.search(sentence)):
+                continue
+            word = m.group(3)
+            month = int(word) if word.isdigit() else next((i + 1 for i, rx in enumerate(_MONTHS)
+                                                           if re.match(rf"(?:{rx})", word)), 0)
+            if not 1 <= month <= 12:
+                continue
+            first = start.astimezone(TZ).date()
+            for year in (first.year, first.year + 1):
+                try:
+                    last = date(year, month, int(m.group(2)))
+                except ValueError:
+                    break
+                if 0 < (last - first).days <= UNTIL_DAYS:
+                    return datetime.combine(last, time(), TZ)
+    return None
+
+
+def apply_stated_end(ev: Event, text: str | None) -> bool:
+    """An all-day event with no end gets the last day its text states (stated_end). Not one with an hour: that is one
+    occasion (a vernissage at 18:00 whose text says the exhibition runs to 6 January)."""
+    if ev.end is not None or not ev.all_day or not (last := stated_end(text, ev.start)):
+        return False
+    ev.end = last
+    return True
+
+
+def month_only(start: str | None, text: str | None, item: dict | None = None) -> bool:
+    """An AI-read event on the first of a month its text never names: the AI's day for a month or a part of the year
+    alone. A driving school's "Zakliczyn – styczeń 2027 r. – Godzina 15:30" and a village's "Warsztaty ruszą
+    w pierwszej połowie 2027 roku" were both published for New Year's Day (21.12.2026). Such an event is left out:
+    no day is known. Not a contest, whose first day may be the day it was read (see undated)."""
+    if item and item.get("category") == "konkursy":
+        return False
+    start_dt, _ = to_datetime(start)
+    return start_dt is not None and start_dt.day == 1 and not says_day(text, start_dt.date())
 
 
 # A text that sends readers to another page for the details ("Szczegółowy program [TUTAJ](…)"): that page is the

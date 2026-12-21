@@ -35,7 +35,7 @@ from .mdtext import CONTACT
 from .geo import FAR_CITIES, canonical_town, known_place, norm_town, place_named, town_in_text, town_named
 from .models import Event, SourceRef
 from .pictures import MAX_IMAGES, embedded_ref, img_attr, is_svg, logo_like, named_after, same_picture, unwrap_resizer
-from .sources.base import document_links, is_machine_url
+from .sources.base import document_links, is_machine_url, untrack
 from .sources.jsonld import extract_jsonld_events
 from .tickets import SHOPS_VERSION, STOP, choose_ticket, free_ticket, is_ticket_url, page_ticket_candidates, says_free
 from .timeinfer import apply_time, departure_time, eligible, time_candidates
@@ -393,12 +393,14 @@ def document_entry(page: str, resp, now: float) -> dict:
 # "w", a trip's departure hour (timeinfer.departure_time, 21.12.2026), comes without a new version: pages read before
 # give it from their text ("d").
 # 4: a section's name in <h1> ("Aktualności") is no heading: the <title> is (20.12.2026).
-HINTS_VERSION = 4
+# 5: an unpadded structured time ("2027-1-7T18:00+1:00", 21.12.2026).
+HINTS_VERSION = 5
 # The site's section, not the page's heading: gminaradlow.pl's articles have <h1>Aktualności</h1>, the article's title
 # in <title>; read as "Aktualności", the page was about no event and its text, hour and pictures went unused.
 _SECTION = re.compile(r"^(aktualno[sś]ci|wydarzenia|kalendarz\w*|kalendarium|imprezy|og[lł]oszenia|komunikaty|"
                       r"wiadomo[sś]ci|news|blog|artyku[lł]y|strona g[lł][oó]wna|informacje)$", re.I)
-_ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}[T ](\d{2}):(\d{2})")
+# EventON writes month, day and hour unpadded: "2027-1-7T18:00+1:00" (an event page's 18:00 was lost, 21.12.2026).
+_ISO_TIME = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})[T ](\d{1,2}):(\d{2})")
 
 
 def stated_time(html: str) -> list[str]:
@@ -408,15 +410,20 @@ def stated_time(html: str) -> list[str]:
     events = extract_jsonld_events(html)
     if len(events) != 1:
         return []
-    start = _ISO_TIME.match(str(events[0].get("startDate") or "").strip())
-    if not start or start.group(1, 2) == ("00", "00"):
+    start = _iso_time(events[0].get("startDate"))
+    if not start or start[1] == (0, 0):
         return []
-    value = f"{start.group(1)}:{start.group(2)}"
-    end_raw = str(events[0].get("endDate") or "").strip()
-    end = _ISO_TIME.match(end_raw)
-    if end and end_raw[:10] == str(events[0]["startDate"]).strip()[:10] and end.group(1, 2) > start.group(1, 2):
-        value += f"-{end.group(1)}:{end.group(2)}"
+    value = "%02d:%02d" % start[1]
+    end = _iso_time(events[0].get("endDate"))
+    if end and end[0] == start[0] and end[1] > start[1]:
+        value += "-%02d:%02d" % end[1]
     return [value]
+
+
+def _iso_time(value) -> tuple[tuple[int, int, int], tuple[int, int]] | None:
+    """((year, month, day), (hour, minute)) of a structured date and time, padded or not."""
+    m = _ISO_TIME.match(str(value or "").strip())
+    return (tuple(map(int, m.group(1, 2, 3))), tuple(map(int, m.group(4, 5)))) if m else None
 
 
 # The place an event's page names under a label, for events whose source names none: the diocese's listing
@@ -541,10 +548,15 @@ DOCUMENTS_PER_PAGE = 2
 # 8: an article's links to the previous and the next one ("« poprzedni", "następny »") left out (20.12.2026).
 # 7: no spinners or the post's date, Kallyas's "right_sidebar" column read: debica.pl's articles began "15 grudnia 2026 / Loading..."
 #    (a read-aloud button's spinner, 20.12.2026).
-TEXT_VERSION = 8
+# 9: a shop's furniture (asterisks, safe-shopping note, "czytaj więcej") left out, a <p> starts a paragraph (21.12.2026).
+TEXT_VERSION = 9
 # allevents.in's appended links: "Also check out other …", "You may also like the following events from …:"
 _FOOTER = re.compile(r"\s*((Also )?check out other |You may also like the following\b).*$", re.I | re.S)
 _CUT_MARK = re.compile(r"(\.\.\.|…|\[(…|\.\.\.)\])\s*$")
+# A shop's furniture in an event's text, all of it or its end: a row of asterisks, its safe-shopping note, its
+# "czytaj więcej o wydarzeniu" toggle (a ticket shop's pages whose description is only these, 21.12.2026).
+_BOILERPLATE = re.compile(r"^(?:[*=~_•·.\-–—\s]{3,}|(?:czytaj|zobacz|pokaż) więcej(?: o wydarzeniu)?(?:\s*/\s*zwiń)?|zwiń"
+                          r"|bezpieczne zakupy\b.*|gwarantujemy (?:automatyczny )?zwrot\b.*)$", re.I | re.S)
 # Pages read for their text on a proxied site: at most this many the proxy has no copy of are asked for per site
 # and build, the soonest events first.
 FULL_TEXT_PROXY_NEW = 15
@@ -650,7 +662,7 @@ def _keep_links(node, base: str | None) -> None:
     words that are the address itself, nor a link back to the page."""
     for a in node.css("a[href]"):
         words = " ".join(a.text(separator=" ").split()).replace("[", "(").replace("]", ")")
-        href = urljoin(base or "", (a.attributes.get("href") or "").strip())
+        href = untrack(urljoin(base or "", (a.attributes.get("href") or "").strip())) or ""
         if not words or not href.startswith(("http://", "https://")) or re.match(r"(?i)(https?://|www\.)", words) \
                 or href.split("#")[0] == (base or "").split("#")[0] or any(c in href for c in " ()<>\""):
             continue
@@ -704,12 +716,14 @@ def full_text(html: str, spec, base: str | None = None) -> str | None:
                            if len(words(t)) >= min_len and not (skip and skip.search(words(t))))
     else:  # the whole block (text may sit outside <p>, split by <br>), with its paragraph and line breaks
         raw = re.sub(r"(?i)<br\s*/?>", "\n", node.html or "")
-        raw = re.sub(r"(?i)</(p|div|li|h[1-6]|tr)>", "\n\n", raw)
+        # A paragraph starts a paragraph too: text outside any <p> ran into the next one ("…center.pl*******")
+        raw = re.sub(r"(?i)</(p|div|li|h[1-6]|tr)>|<p\b", lambda m: "\n\n" + (m[0] if m[0][1] != "/" else ""), raw)
         lines = [tidy(line) for line in (HTMLParser(raw).body or HTMLParser(raw).root).text(separator="").split("\n")]
         text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
         if skip:
             text = "\n\n".join(p for p in text.split("\n\n") if not skip.search(words(p.strip())))
     text = _FOOTER.sub("", text).strip()
+    text = "\n\n".join(p for p in text.split("\n\n") if not _BOILERPLATE.match(words(p).strip())).strip()
     if spec["selector"] == "auto":
         paragraphs = text.split("\n\n")
         end = next((i for i, p in enumerate(paragraphs) if i and _AUTO_END.match(p.strip())), len(paragraphs))
