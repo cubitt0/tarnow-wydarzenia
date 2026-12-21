@@ -71,6 +71,12 @@ def test_resized_upload_gives_the_original():
     assert unsized("https://gckib-skrzyszow.pl/wp-content/uploads/2026/11/plakat-skolim-a3-272x175.png") \
         == "https://gckib-skrzyszow.pl/wp-content/uploads/2026/11/plakat-skolim-a3.png"
     assert unsized("https://x.pl/a/zdjecie.jpg") is None
+    # the size as a folder (skrzyszow.pl's RSS thumbnails)
+    assert unsized("https://skrzyszow.pl/mfiles/271/3/3093/i/272-175/plakat-skolim-a3-1796025846.png") \
+        == "https://skrzyszow.pl/mfiles/271/3/3093/i/plakat-skolim-a3-1796025846.png"
+    assert unsized("https://skrzyszow.pl/mfiles/510/44/54/i/500-0/sip-1665126923.jpg") \
+        == "https://skrzyszow.pl/mfiles/510/44/54/i/sip-1665126923.jpg"
+    assert unsized("https://x.pl/wp-content/uploads/2026-11/plakat.jpg") is None
 
 
 def test_tiny_picture_replaced_by_the_pages_kept_without_one(tmp_path, monkeypatch):

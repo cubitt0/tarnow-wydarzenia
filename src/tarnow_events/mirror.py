@@ -167,11 +167,15 @@ def _download(url: str) -> bytes:
 # A WordPress (or similar) resized copy: plakat-272x175.png. Without the size it is the uploaded file: tried first,
 # the given one when there is none (a name that only looks like a size). 10.12.2026: thumbnails were the posters.
 SIZED = re.compile(r"-\d{2,4}x\d{2,4}(?=\.(?:jpe?g|png|webp|gif)(?:$|\?))", re.I)
+# The gminas' CMS (skrzyszow.pl) keeps the size in a folder: /mfiles/271/3/3093/i/272-175/plakat.png, a cropped
+# 272×175 thumbnail in its RSS, of /mfiles/271/3/3093/i/plakat.png. A crop is not "the same picture" to the pixel
+# comparison below, so the thumbnail stood as the poster beside the organiser's full one (21.12.2026).
+SIZE_FOLDER = re.compile(r"(/mfiles/(?:\d+/)+i)/\d{1,4}-\d{1,4}(?=/[^/]+$)")
 
 
 def unsized(url: str) -> str | None:
     parts = urlsplit(url)
-    path = SIZED.sub("", parts.path)
+    path = SIZE_FOLDER.sub(r"\1", SIZED.sub("", parts.path))
     return parts._replace(path=path).geturl() if path != parts.path else None
 
 
