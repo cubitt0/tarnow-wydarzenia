@@ -9,7 +9,7 @@ from .. import contest, http
 from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, gemini
 from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
-from .base import Source, absolutize, around_title, undated
+from .base import CONTEST_HINT, Source, absolutize, around_title, undated
 from .jsonld import JsonLdSource, extract_jsonld_events
 
 log = logging.getLogger(__name__)
@@ -81,7 +81,7 @@ class HtmlAiSource(Source):
             version, state = next(((v, st) for v in (PROMPT_VERSION, *LEGACY_PROMPT_VERSIONS)
                                    if (st := ai.page_state(key(v)))), (None, None))
             previous = ai.load(state["result"]) if state else None
-            stale = version in STALE_PROMPT_VERSIONS
+            stale = version in STALE_PROMPT_VERSIONS or (version != PROMPT_VERSION and bool(CONTEST_HINT.search(text)))
 
             read_on = date.today()  # the day the answer came: a date the AI made up is that day (base.undated)
             if state and state["text"] == text_hash and previous is not None and not (stale and ai.budget_left()):

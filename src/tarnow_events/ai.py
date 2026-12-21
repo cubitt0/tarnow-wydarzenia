@@ -186,7 +186,9 @@ LEGACY_PROMPT_VERSIONS = ("ff8925466e", "c0c74427f3", "58988d3cd0", "2474443497"
 # beside a bigger event took that event's days, and a daily "12 to 20" was lost (a carousel "do 22 grudnia" shown
 # 16 to 20 December, 18.12.2026).
 STALE_PROMPT_VERSIONS = ("ff8925466e", "c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f",
-                         "2b5b5dfb5f", "a1fe5a9c03")  # a1fe5a9c03: a contest's prize could be missing (asked again)
+                         "2b5b5dfb5f", "d58ec9647a", "a1fe5a9c03")
+# d58ec9647a: contests were skipped (user, 21.12.2026: every page read again now, whatever the budget costs);
+# a1fe5a9c03: a contest's prize could be missing.
 
 # Posts from a Facebook Page's wall (facebook_posts.py): several in one request, each with the day it was
 # published (its "w piątek" is the Friday after that day). For each post: its events, or none; needs_image when the

@@ -294,6 +294,11 @@ def around_title(text: str | None, title: str | None, chars: int = AROUND) -> st
     return "\n".join(spans) if spans else t
 
 
+# A text that names a contest: its answer from before contests were read (categorize.CONTESTS, 21.12.2026) is asked
+# again once, when the budget allows (html_ai, rss, facebook_posts); the earlier answer stands in meanwhile.
+CONTEST_HINT = re.compile(r"(?i)\bkonkurs|\bwygraj|do wygrania|\brozdajemy|giveaway")
+
+
 def undated(start: str | None, read_on: date, text: str | None, item: dict | None = None) -> bool:
     """An AI-read event on the very day its text was read, a day the text never names: the AI's stand-in for a date
     the text did not give. Such an event is left out. Not a contest (item: the AI's answer): its first day is the day

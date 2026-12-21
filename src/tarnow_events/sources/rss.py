@@ -24,7 +24,7 @@ from rapidfuzz import fuzz
 from unidecode import unidecode
 
 from ..dedup import norm_title
-from .base import Source, absolutize, clean_text, is_machine_url, to_datetime, undated
+from .base import CONTEST_HINT, Source, absolutize, clean_text, is_machine_url, to_datetime, undated
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +105,7 @@ class RssSource(Source):
         index: dict[str, str] = json.loads(index_path.read_text()) if index_path.exists() else {}
         # Items read under an earlier prompt keep their answers (articles do not change); new ones get the new prompt.
         # A stale prompt's answers (STALE_PROMPT_VERSIONS) only stand in until the budget allows asking again.
+        current = dict(index)  # answers under this prompt (the rest are earlier prompts')
         stale_index: dict[str, str] = {}
         for old in LEGACY_PROMPT_VERSIONS:
             old_path = ai.cache_dir / f"rss-index-{self.cfg.id}-{old}.json"
@@ -162,14 +163,17 @@ class RssSource(Source):
                 unmatched += 1
                 continue
             item_key = hashlib.sha256((note + block).encode()).hexdigest()[:32]
-            if item_key in index and ai.load(index[item_key]) is not None:
+            again = item_key not in current and bool(CONTEST_HINT.search(block)) and ai.budget_left()
+            if item_key in index and ai.load(index[item_key]) is not None and not again:
                 if index[item_key] not in batch_keys:
                     batch_keys.append(index[item_key])
                 links_of[index[item_key]].add(entry.get("link") or "")
             else:
                 fresh.append((item_key, block))
                 links_of["fresh:" + item_key].add(entry.get("link") or "")
-                if item_key in stale_index and ai.load(stale_index[item_key]) is not None:
+                if again and item_key in index and ai.load(index[item_key]) is not None:
+                    fallback[item_key] = index[item_key]
+                elif item_key in stale_index and ai.load(stale_index[item_key]) is not None:
                     fallback[item_key] = stale_index[item_key]
 
         # Batch the new items (~15 articles per call).

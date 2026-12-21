@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .. import contest, http
 from ..models import SourceRef
+from .base import CONTEST_HINT
 from .facebook import FacebookPagesSource, fb_label, page_key
 
 log = logging.getLogger(__name__)
@@ -554,7 +555,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
     def remember(p: dict, h: str, ev: list, why: str, **more) -> None:
         # the post's link and picture too: its events stay listed after the post leaves the days read (below)
         link = {"url": p["url"], "img": _picture(p), "link": p.get("link"), "text": p["text"][:MAX_TEXT]} if ev else {}
-        store.put(p["id"], t=p["t"] or int(time.time()), h=h, ev=ev, why=why, page=key, **link, **more)
+        store.put(p["id"], t=p["t"] or int(time.time()), h=h, ev=ev, why=why, page=key, k1=1, **link, **more)
 
     # A post read off the screen without its date written out: shown among this week's posts, so it is recent.
     recent = [p for p in posts if (p["t"] and _day(p["t"]) >= cutoff) or (not p["t"] and p.get("screen"))]
@@ -570,7 +571,9 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             text = f"Autor: {p['actor']}\n{text}"
         h, h_before = post_hash(p), post_hash(p, legacy=True)
         rec = store.get(p["id"])
-        if rec and rec.get("h") in (h, h_before) and rec.get("ev") is not None and not rec.get("more"):
+        # Answered "no event" before contests were read, the post naming one: asked once more (base.CONTEST_HINT).
+        again = bool(rec) and rec.get("ev") == [] and not rec.get("k1") and bool(CONTEST_HINT.search(p["text"]))
+        if rec and rec.get("h") in (h, h_before) and rec.get("ev") is not None and not rec.get("more") and not again:
             if rec.get("sent"):
                 p["sent"] = rec["sent"]
             elif (len(rec["ev"]) > 1 or rec.get("why") == "no picture") and len(p["photos"]) > 1:
