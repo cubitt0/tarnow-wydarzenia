@@ -690,11 +690,12 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             if when in taken:
                 continue
             taken.add(when)
+            pic = _picture(p, item)
             ev = src.make_event(
                 title=item.get("title"), start=item.get("start"), end=item.get("end"),
                 url=p["url"] or url, description=item.get("description") or p["text"][:1500],
                 location_name=item.get("location_name"), address=item.get("address"), town=item.get("town"),
-                price=item.get("price"), image=_picture(p, item), images=[],
+                price=item.get("price"), image=pic, images=_more_photos(p, items, pic),
                 categories=[item.get("category")] if item.get("category") else None,
             )
             if ev:
@@ -742,6 +743,14 @@ def _picture(post: dict, item: dict | None = None) -> str | None:
     if isinstance(n, int) and 1 <= n <= len(sent):
         return sent[n - 1]
     return post["photos"][0][0] if post.get("photos") else post.get("link_img")
+
+
+def _more_photos(post: dict, items: list, main: str | None) -> list[str]:
+    """The post's other photos, for an event that has the post to itself (a poster and its programme), or one of a
+    timetable with more events than photos (a month's classes on five weekly pages: each class showed one page, the
+    others went unseen, 21.12.2026). A post of several posters, as many as its events, gives each event its own only."""
+    photos = [u for u, _ in post.get("photos") or [] if u and u != main]
+    return photos if len(items) == 1 or len(items) > len(post.get("photos") or []) else []
 
 
 POST_TEXT_MIN = 40  # shorter: "Zapraszamy! 🎄" says nothing the AI's summary does not
