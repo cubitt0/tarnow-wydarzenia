@@ -15,7 +15,7 @@ from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
 from ..dedup import norm_title, norm_url
 from .articles import read_articles
-from .base import CONTEST_HINT, Source, absolutize, around_title, is_machine_url, undated
+from .base import CONTEST_HINT, Source, absolutize, around_title, is_machine_url, says_day, to_datetime, undated
 from .jsonld import JsonLdSource, extract_jsonld_events
 
 log = logging.getLogger(__name__)
@@ -52,6 +52,24 @@ def _with_listing(got: dict, listing: list[dict], url: str) -> dict:
     if not out.get("start") or (len(str(out["start"])) <= 10 and same and len(str(best.get("start") or "")) > 10):
         out["start"] = best.get("start")  # the page gives the day, the listing its hour
     return out
+
+
+def _dated(item: dict, listing: list[dict], text: str, day: date) -> dict:
+    """The listing's days for an event whose own page does not name the day the AI gave it. The page's text is its
+    article, and a site's details box (date, hall, tickets) is not always in it: CSM's "Operetki czar" (2 January,
+    18:00) came out as New Year's Day from "Nowy Rok 2027" in the prose, "Kolędowanie międzypokoleniowe" (13 January)
+    as 28 December; an exhibition's page says "until 10 January" and the AI gave the day it read it (BWA's "Trigger",
+    CSM's RED GALLERY, Powiat Dąbrowski's concerts, all left out by base.undated; 21.12.2026). A page naming the day
+    keeps its answer (one correcting the listing names it). day: when the page was read."""
+    start, _ = to_datetime(item.get("start"))
+    if start is None or says_day(text, start.date()):
+        return item
+    name = item.get("_listed") or item.get("title")
+    best = next((i for i in listing if i.get("title") == name), None)
+    listed, _ = to_datetime(best.get("start")) if best else (None, None)
+    if listed is None or listed.date() == start.date() or (listed.date() == day and not says_day(text, day)):
+        return item
+    return {**item, "start": best["start"], "end": best.get("end")}
 
 
 def _page_of(got: dict, pages: list[str], by_page: dict[str, list[dict]]) -> str | None:
@@ -231,7 +249,7 @@ class HtmlAiSource(Source):
         replaced: set[int] = set()
         for url, (got, day) in answers.items():
             listing = by_page[url]
-            kept = [_with_listing(g, listing, url) for g in got if _named_as(g, listing)]
+            kept = [_dated(_with_listing(g, listing, url), listing, texts[url], day) for g in got if _named_as(g, listing)]
             if kept:
                 out += [(k, texts[url], day) for k in kept]
                 replaced |= {id(i) for i in listing}

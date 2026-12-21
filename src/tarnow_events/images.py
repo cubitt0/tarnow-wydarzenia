@@ -147,7 +147,41 @@ def page_image(html: str, url: str) -> str | None:
     found = content[:1] or (article_pictures(html, url)[:1] if is_fragment(html) else [])
     declared = [_uncropped(urljoin(url, d), content) for d in declared]
     pictures = [(urljoin(url, c), True) for c in declared] + [(urljoin(url, c), False) for c in found]
-    return next((p for p, d in pictures if not logo_like(p, declared=d, pages=[url])), None)
+    chosen = next((p for p, d in pictures if not logo_like(p, declared=d, pages=[url])), None)
+    return _full_twin(chosen, html, url) if chosen else None
+
+
+def _kept_from(old: dict, new: dict, page: str) -> dict:
+    """A page read again keeps what the read before found when this one found it gone: a site answering a build with
+    another page (a bot check, an error page with "200 OK") took the picture and the text of every PTTK trip, 24 of
+    them, until each was read again (21.12.2026). An article rarely loses its picture or most of its text."""
+    out = dict(new)
+    if old.get("i") and not new.get("i"):
+        out.update({k: old[k] for k in ("i", "i2", "x", "c") if k in old})
+        log.info("images: %s shows no picture now: the one read before stays", page)
+    if len((old.get("d") or "").strip()) > 2 * len((new.get("d") or "").strip()) and old.get("d"):
+        out.update({k: old[k] for k in ("d", "dv") if k in old})
+        log.info("images: %s has less than half its text now: the text read before stays", page)
+    return out
+
+
+# A resized copy's folder: powiatbrzeski.pl's /News/thumbnailS/x.jpg (260 px) for /News/x.jpg (3401 px).
+_THUMB_DIR = re.compile(r"/(?:thumbnails?[a-z]?|thumbs?|mini|small|miniatur[a-z]*)/", re.I)
+_REFS = re.compile(r"""(?:src|href|content|data-[\w-]+)\s*=\s*["']([^"'\s]+)""", re.I)
+
+
+def _full_twin(pic: str, html: str, url: str) -> str:
+    """The full-size file of a picture in a thumbnail folder, when the page itself refers to it (a carousel or a
+    lightbox its script opens, no <a> around the thumbnail): powiatbrzeski.pl's article showed its 260 px copy
+    floating by the text, the carousel it opens has the 3401 px one (21.12.2026)."""
+    if not _THUMB_DIR.search(urlparse(pic).path):
+        return pic
+    full = urlparse(_THUMB_DIR.sub("/", pic, count=1))
+    for m in _REFS.finditer(html):
+        ref = urlparse(urljoin(url, m[1]))
+        if ref.path == full.path and ref.netloc == full.netloc:
+            return ref.geturl()
+    return pic
 
 
 # A resized copy's suffix (WordPress: plakat-1024x683.jpg, plakat-1200x630.jpg).
@@ -965,9 +999,10 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             # The first picture of the page's own content: used when "i" turns out to be the site's (is_logo)
             own = next((p for p, _ in several if p != main), None)
             desc = {"d": full_text_of(html, desc_spec[page], page), "dv": TEXT_VERSION} if page in desc_spec else {}
-            return page, {"i": main, **({"i2": own} if own else {}), "x": article_pictures(html, page), "t": now,
-                          "k": page_ticket_candidates(html, page), "kv": SHOPS_VERSION,
-                          "pv": PAGE_VERSION, "pl": PLACE_VERSION, **page_hints(html), **desc, **({"c": several} if len(several) > 1 else {})}
+            entry = {"i": main, **({"i2": own} if own else {}), "x": article_pictures(html, page), "t": now,
+                     "k": page_ticket_candidates(html, page), "kv": SHOPS_VERSION,
+                     "pv": PAGE_VERSION, "pl": PLACE_VERSION, **page_hints(html), **desc, **({"c": several} if len(several) > 1 else {})}
+            return page, _kept_from(cache.get(page) or {}, entry, page)
         except Exception as e:
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (404, 410) \
                     and not http._on_proxied_host(page):
