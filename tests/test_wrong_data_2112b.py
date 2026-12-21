@@ -299,7 +299,7 @@ def test_real_events_the_junk_words_dropped():
 
 def test_non_events_by_their_titles():
     for t in ["Kompleks basenów MOSiR Dębica - harmonogram", "Lodowisko MOSiR Dębica - harmonogram",
-              "Harmonogram pracy pływalni w ferie", "Nieodpłatne pomiary termowizyjne budynków mieszkalnych",
+              "Harmonogram pracy pływalni w ferie",
               "Konsultacje online programu Galerii Sztuki", "Przygotuj się na śnieg", "Voucher koncertowy 2027",
               "Promocja na koncert -20%", "Dyżur radnego", "Wybory do Młodzieżowej Rady Gminy"]:
         assert is_junk(t), t

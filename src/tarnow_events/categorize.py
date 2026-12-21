@@ -199,7 +199,7 @@ def resolve_pairs(cats: list[str], text: str, trusted: set[str]) -> list[str]:
 # Not events, whatever the source says: shop promotions, incidents, outages. (Council sessions are events since
 # 18.12.2026: the calendar shows them, with who they are for, audience.py.)
 JUNK = re.compile(
-    r"(?:^|\W)(wybory do|black ?week|black ?friday|rabat(?!k)|wyprzedaz(?!\w* garazow)"
+    r"(?:^|\W)(wybory do|black ?week|black ?friday|rabat(?!k)|wyprzedaz(?!\w* (garazow|z bagaznik))"
     # A shop's promotion, not a book's ("Promocja tomiku", "promocja najnowszej książki" are author evenings).
     r"|promocj(?!\w* (\w+ )?(ksiazk|tomik|plyt|album|publikacj|powiesci|zbior|wierszy|monografi|reportaz|antologi))"
     r"|voucher|bon\w* podarunkow|kart\w* podarunkow"
@@ -208,10 +208,11 @@ JUNK = re.compile(
     r"|przed sadem|dyzur|przetarg|nabor|rekrutacj|godziny otwarcia|na snieg(?!u)"
     # Collections and campaigns that run for months: something to join, not an event to attend.
     r"|zbiork\w* (butelek|odziezy|makulatury|nakretek|elektrosmieci)|zbieramy butelki|butelkowa akcja"
-    r"|oddaj stary telefon|kampani\w* (edukacyjn|informacyjn|spoleczn)"
-    # A pool's or a rink's timetable for the holidays, a free home survey, an online consultation (21.12.2026)
+    r"|kampani\w* (edukacyjn|informacyjn|spoleczn)"
+    # A pool's or a rink's timetable for the holidays, an online consultation (21.12.2026). A free home survey on set
+    # days and a school's phone collection for a charity are events (owner, 21.12.2026).
     r"|(basen|lodowisk|slizgawk|plywaln|aquapark)\w*\W.{0,40}harmonogram|harmonogram\w*\W.{0,40}(basen|lodowisk|slizgawk|plywaln|aquapark)"
-    r"|pomiar\w* termowizyj|konsultacj\w* (spoleczn|online))"
+    r"|konsultacj\w* (spoleczn|online))"
 )
 # A junk word that also names a show ("Dyżur Świętego Mikołaja", "Nabór do chóru – przesłuchania", "Godziny otwarcia
 # szopki"): the title's kind of event wins, as a course's does (COURSE_TITLE). Not a voucher or a sale's price.

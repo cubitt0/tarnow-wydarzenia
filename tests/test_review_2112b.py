@@ -146,3 +146,18 @@ def test_a_ticket_shops_show_of_a_play_takes_the_theatres_poster_and_spelling():
     assert "https://theatre.example/plakat.jpg" not in elsewhere.images  # another hall: another production
     generic = [show("Koncert", 8, "a", "https://a.example/1.jpg", "Hala"), show("Koncert", 9, "b", "https://b.example/2.jpg", "Hala")]
     assert share_productions(generic) == 0
+
+
+def test_the_owners_events_are_no_junk():
+    from tarnow_events.categorize import is_junk
+    for t in ["Nieodpłatne pomiary termowizyjne budynków mieszkalnych", "Samochodowa Wyprzedaż z Bagażników",
+              "Akcja charytatywna: Oddaj stary telefon – podaruj pomoc"]:
+        assert not is_junk(t), t
+    assert is_junk("Wielka wyprzedaż -50% w galerii") and is_junk("Zbiórka butelek dla Nikoli")
+
+
+def test_a_thumbnail_folder_points_at_the_upload():
+    from tarnow_events.mirror import unsized
+    assert unsized("https://county.example/media/assets/News/thumbnail/badanie-kamera-jpg.jpg") == \
+        "https://county.example/media/assets/News/badanie-kamera-jpg.jpg"
+    assert unsized("https://site.example/thumbnails/2026/x.jpg") is None  # a folder of the upload's path, not beside it

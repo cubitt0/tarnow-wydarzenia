@@ -138,9 +138,9 @@ NIE są wydarzeniami (pomiń je albo ustaw public_event=false):
   (wydarzeniem jest tylko nazwana impreza z własnym terminem, np. "Lododisco 29 grudnia, 18:00–21:00"),
 - oferta dostępna codziennie albo przez cały sezon (zwiedzanie z audioprzewodnikiem, wstęp do muzeum, seanse w
   stałych godzinach) bez jednego konkretnego wydarzenia,
-- usługi i zapisy dla mieszkańców: bezpłatne badania, pomiary albo porady w domach, dopłaty, wnioski, ankiety
-  i konsultacje społeczne online; wydarzeniem jest tylko spotkanie albo postój z dniem, godziną i miejscem (np.
-  mammobus 7 grudnia 9:00–17:00 przy hali sportowej),
+- usługi i zapisy dla mieszkańców bez dnia i miejsca: dopłaty, wnioski, ankiety i konsultacje społeczne online;
+  wydarzeniem jest spotkanie, postój albo usługa z podanymi dniami i miejscem (np. mammobus 7 grudnia 9:00–17:00
+  przy hali sportowej, bezpłatne pomiary termowizyjne domów od 21 stycznia do 22 marca ze zgłoszeniem w starostwie),
 - zapisy drużyn albo uczestników do ligi, turnieju czy zajęć, gdy tekst nie podaje dnia i miejsca rozgrywek lub
   spotkania; wybory, imieniny, rocznice bez uroczystości,
 - relacje z wydarzeń, które już się odbyły (przed {today}).
@@ -194,7 +194,10 @@ PROMPT_VERSION = hashlib.sha256((PROMPT + json.dumps(EVENT_SCHEMA, sort_keys=Tru
 # prompt edit would drop every saved answer at once, and the daily budget (60) cannot re-read ~90 AI sources
 # in a day: their events would vanish until it did. Add the old PROMPT_VERSION here when editing the prompt.
 LEGACY_PROMPT_VERSIONS = ("ff8925466e", "c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f",
-                          "2b5b5dfb5f", "d58ec9647a", "a1fe5a9c03", "a9d894be26")
+                          "2b5b5dfb5f", "d58ec9647a", "a1fe5a9c03", "a9d894be26",
+                          # 21.12.2026 evening: only dated services for residents are events now; the answers stand
+                          # (not stale): a page read again gets the new wording
+                          "402f1aef1c")
 # Earlier versions whose answers are only a stand-in: a source with any left of the day's budget asks again, unchanged
 # page or not (18.12.2026: events for one group were left out before "c0c74427f3"; all sources are read again over
 # a few days, the most important first, and keep their old answers meanwhile). "ff8925466e": an attraction named

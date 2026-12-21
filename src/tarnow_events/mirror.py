@@ -272,6 +272,9 @@ EZ_ALIAS = re.compile(r"(/storage/images)/_aliases/[\w-]+(?=/)")
 # the upload itself at the path after it: a culture centre's listing gave /media/cache/widen_768/media/event/79/x.jpg
 # (768×432) for its /media/event/79/x.jpg (1672×941, 21.12.2026).
 LIIP_CACHE = re.compile(r"/media/cache/(?:resolve/)?[\w-]+(?=/)")
+# A thumbnail folder beside the upload: a county's news gives /media/assets/News/thumbnail/x.jpg as its picture, of
+# /media/assets/News/x.jpg (21.12.2026). Tried first; the thumbnail stays when no such upload exists (_fetch).
+THUMB_FOLDER = re.compile(r"/(?:thumbnails?|thumbs?|miniatur[ay]?)(?=/[^/]+$)", re.I)
 # Facebook's CDN names the size a page shows a picture at in ctp= (s173x172 on a Page's list of events), outside
 # the address's signature: without it the picture comes at its largest (the list's 173×119 card is 1590×1096).
 FB_CDN = re.compile(r"(?:^|\.)fbcdn\.net$")
@@ -280,7 +283,7 @@ _CLIENT_SIZE = re.compile(r"(?:^|&)ctp=[^&]*")
 
 def unsized(url: str) -> str | None:
     parts = urlsplit(url)
-    path = LIIP_CACHE.sub("", EZ_ALIAS.sub(r"\1", SIZE_FOLDER.sub(r"\1", SIZED.sub("", parts.path))))
+    path = THUMB_FOLDER.sub("", LIIP_CACHE.sub("", EZ_ALIAS.sub(r"\1", SIZE_FOLDER.sub(r"\1", SIZED.sub("", parts.path)))))
     query = parts.query
     if FB_CDN.search(parts.hostname or ""):
         query = _CLIENT_SIZE.sub("", query).lstrip("&")
