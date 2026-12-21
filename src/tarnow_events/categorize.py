@@ -122,16 +122,31 @@ def contest_to_attend(title: str) -> bool:
     return bool(CONTEST_ATTEND.search(t)) and not GIVEAWAY.search(t)
 
 
+def contest_final(title: str) -> bool:
+    """A contest's final, gala, prize-giving or show of the entries named as such ("Wielkie rozdawanie choinek i finał
+    konkursu 'Moja Rodzina – Mój Skarb'"): an event of its own kind with "konkursy" after it (user, 21.12.2026)."""
+    t = " " + unidecode(title).lower() + " "
+    return "konkurs" in t and contest_to_attend(title)
+
+
+def is_contest(ev) -> bool:
+    """A contest one enters: "konkursy" first. After another category it marks a contest's final (contest_final)."""
+    return ev.categories[:1] == [CONTESTS]
+
+
 def contest_out_of_area(title: str) -> bool:
     """A contest for all of Poland, Małopolska or Podkarpacie, not for people from here (user, 21.12.2026)."""
     return bool(OUT_OF_AREA.search(" " + unidecode(title).lower()))
 
 
 def exclusive(cats: list[str]) -> list[str]:
-    """A contest is only a contest (see CONTESTS), a trip only a trip (TRIPS), a course only a course (COURSES)."""
-    for only in (CONTESTS, TRIPS, COURSES):
+    """A contest is only a contest (see CONTESTS), a trip only a trip (TRIPS), a course only a course (COURSES).
+    "konkursy" after another category is a contest's final (contest_final): it stays there, second."""
+    if cats[:1] == [CONTESTS]:
+        return [CONTESTS]
+    for only in (TRIPS, COURSES):
         if only in cats:
-            return [only]
+            return [only] + ([CONTESTS] if CONTESTS in cats else [])
     return cats
 
 
@@ -391,20 +406,25 @@ def categorize(ev: Event, source_default: str, from_source: bool,
     # One that says how to enter is still one to enter: "Konkurs: Podwójny bilet na koncert Golec uOrkiestra" (a
     # giveaway of tickets, "like, share, comment") lost "konkursy" to its "koncert" (21.12.2026).
     entering = bool(ev.contest and (ev.contest.get("task") or ev.contest.get("how")))
-    if CONTESTS in seen and contest_to_attend(ev.title) and not entering:
+    # A final keeps its own kind and gets "konkursy" second (user, 21.12.2026: the radio's Christmas-tree giveaway and
+    # the final of "Moja Rodzina – Mój Skarb" in its courtyard was festiwale alone).
+    final = not entering and ((CONTESTS in seen and contest_to_attend(ev.title)) or contest_final(ev.title))
+    if final:
         seen = [c for c in seen if c != CONTESTS] or ["inne"]
+    elif CONTESTS in seen:  # a contest to enter, whatever the source called it first
+        seen = [CONTESTS]
     seen = refine([c for c in seen if c != "inne"] or ["inne"], ev)
     only = {TRIPS, COURSES, CONTESTS}
     if club and not only & set(seen):
         seen = [CLUB] + [c for c in seen if c not in (CLUB, "inne")]
     if kids and not only & set(seen) and "dzieci" not in seen:
         seen = [c for c in seen if c != "inne"] + ["dzieci"]
-    ev.categories = exclusive(seen)
+    ev.categories = exclusive(seen) + ([CONTESTS] if final and CONTESTS not in exclusive(seen) else [])
 
 
 def recategorize_unknown(ev: Event) -> None:
     """An event left in "inne" whose full description arrived later (its own page, the AI's text)."""
-    if ev.categories == ["inne"] and ev.description:
+    if ev.categories[:1] == ["inne"] and ev.description:  # a final's "konkursy" after it stays (contest_final)
         found = detect(_head(ev.description))[:1]
         if found:
-            ev.categories = refine(found, ev)
+            ev.categories = refine(found, ev) + ev.categories[1:]

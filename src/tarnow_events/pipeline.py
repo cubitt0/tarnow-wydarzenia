@@ -18,7 +18,7 @@ from .audience import display as audience_display, tag_audiences
 from .pictures_read import read_pictures
 from .describe import improve_descriptions
 from .mdtext import unstyle
-from .categorize import (CONTESTS, COURSES, TRIPS, categorize, contest_out_of_area, is_holiday_marker, is_junk,
+from .categorize import (COURSES, TRIPS, categorize, contest_out_of_area, is_contest, is_holiday_marker, is_junk,
                          recategorize_unknown)
 from .config import Settings, SourceConfig, load_sources
 from .dedup import OWN_PRIORITY, deduplicate, join_placed
@@ -457,7 +457,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         if COURSES in ev.categories and not course_start(ev):
             dropped["window"] += 1
             continue
-        if CONTESTS in ev.categories and contest_out_of_area(ev.title):  # for all of Poland or the voivodeship
+        if is_contest(ev) and contest_out_of_area(ev.title):  # for all of Poland or the voivodeship
             drop(ev, "contest_area")
             continue
         kept.append(ev)
@@ -814,8 +814,8 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # Trips are opt-in on the calendar too (kalendarz.html: off by default): only in their own feeds.
     # Courses and contests too (kalendarz.html: off by default); a contest's weeks of entries are no long event.
     short = [e for e in events if not is_long(e) and e.in_main and TRIPS not in e.categories
-             and COURSES not in e.categories and CONTESTS not in e.categories]
-    long_ = [e for e in events if is_long(e) and CONTESTS not in e.categories]
+             and COURSES not in e.categories and not is_contest(e)]
+    long_ = [e for e in events if is_long(e) and not is_contest(e)]
     feed("wszystkie.ics", "Tarnów i okolice – wszystko", f"Wszystkie wydarzenia: Tarnów + {radius} km", short, "main",
          region="all")
     feed("tarnow.ics", "Tarnów – miasto", "Wydarzenia w granicach Tarnowa", [e for e in short if is_tarnow(e)], "main",

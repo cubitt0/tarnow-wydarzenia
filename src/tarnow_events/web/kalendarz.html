@@ -614,30 +614,41 @@ summary.aud-sum::-webkit-details-marker{display:none}
   .aud-sum{flex-wrap:wrap;row-gap:4px}.aud-tag{max-width:calc(100% - 80px);white-space:normal}
   .aud-line{order:3;flex-basis:100%;padding-left:42px;white-space:normal}.aud-line:empty{display:none}}
 /* Konkursy (contest.py), as in the sheet and on the event pages. "Terminy" in place of "Kiedy": the contest's dates as
-   small tiles on one line, the last day of entries filled, days gone faded, one tile per day; four or more dates on a
-   phone go one under another. The prize box ("Plakat": ink outline, hard shadow, the stamp) in place of "Bilety":
-   what there is to win, how to enter (an e-mail or phone as the description's buttons), facts. design/konkursy. */
+   small tiles on one line, the last day of entries filled, days gone dimmed (solid: the bar does not show through),
+   one tile per day; between two dates a bar filled up to today with dots (tlSeg; user's design B, 21.12.2026); four or
+   more dates on a phone go one under another. A grid: a tile, its stretch, the next tile; the texts under the tiles,
+   the last one's at the right end (the last stretch is two halves, one for each text). The prize box ("Plakat": ink
+   outline, hard shadow, the stamp) in place of "Bilety": what there is to win, how to enter (an e-mail or phone as the
+   description's buttons, a comment or like opens the post), facts. design/konkursy, design/konkursy-2. */
 .tbox{margin:0 0 18px;padding:12px 14px 14px;border-radius:22px;background:var(--surface-c);color:var(--on-surface)}
 .thead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 .thead .wrel{position:static}
-.tline{display:flex;margin:0;padding:0;list-style:none;position:relative}
-.tline::before{content:"";position:absolute;left:24px;right:24px;top:25px;height:2px;background:color-mix(in srgb,var(--on-surface) 25%,transparent)}
-.tline li{flex:1;min-width:0;position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding-right:6px}
-.tline li:last-child{flex:0 1 auto;max-width:45%;align-items:flex-end;text-align:right;padding-right:0}
-.tline li:only-child{max-width:none;align-items:flex-start;text-align:left}
-.tline:has(li:only-child)::before{display:none}
-.tline li:only-child .tws{align-items:flex-start}
-.ttile{position:relative;width:48px;height:52px;margin-bottom:3px;border-radius:12px;display:flex;flex-direction:column;align-items:center;
-  justify-content:center;background:var(--surface-c-lowest);border:2px solid var(--ka);color:var(--ko);line-height:1.05}
+.tline{--tw:48px;display:grid;grid-template-columns:var(--cols);row-gap:7px;margin:0;padding:0;list-style:none}
+.tline li{display:contents}
+.ttile{position:relative;z-index:1;grid-column:var(--c);grid-row:1;width:var(--tw);height:52px;border-radius:12px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;background:var(--surface-c-lowest);border:2px solid var(--ka);color:var(--ko);line-height:1.05}
 .ttile span{font:700 10px/1.1 var(--font);text-transform:uppercase}.ttile b{font:850 20px/1 var(--font)}
 .ttile.m b{font-size:14px;text-transform:uppercase}
 .tline li.dl .ttile{background:var(--ka);color:var(--koa)}
-.tline li.past .ttile{opacity:.45;border-style:dashed}.tline li.past .tw{opacity:.6}
-.tws{display:flex;flex-direction:column;gap:3px;min-width:0}
-.tline li:last-child .tws{align-items:flex-end}
+.tline li.past .ttile{background:color-mix(in srgb,var(--ka) 7%,var(--surface-c-lowest));border:2px dashed color-mix(in srgb,var(--ka) 40%,var(--surface-c));
+  color:color-mix(in srgb,var(--on-surface) 50%,var(--surface-c))}
+.tline li.past .tw{color:var(--on-surface-var)}.tline li.past .tw a{color:inherit}
+.ttile.now{box-shadow:0 0 0 3px var(--surface-c),0 0 0 5px var(--ka)}
+.tws{grid-column:var(--tc);grid-row:2;display:flex;flex-direction:column;gap:3px;min-width:0;padding-right:8px}
+.tline li:last-child:not(:only-child) .tws{justify-self:end;align-items:flex-end;text-align:right;padding:0 0 0 8px}
 .tw{display:block;font:650 13px/1.25 var(--font)}.tw small{font-weight:700;color:var(--on-surface-var);margin-right:5px}
 .tw a{color:var(--ka);text-decoration:none;font-weight:800}.tw a .ms{font-size:14px;vertical-align:-2px}
 .tw.dlw{font-weight:850}
+.tseg{grid-column:var(--sc);grid-row:1;position:relative;align-self:center;height:8px;margin:0 -2px}
+.tseg::before,.tseg .fill{content:"";position:absolute;left:0;top:0;height:100%;border-radius:4px}
+.tseg::before{right:0;background:color-mix(in srgb,var(--on-surface) 12%,var(--surface-c))}
+.tseg .fill{width:calc(var(--p) * 100%);background:var(--ka)}
+.tseg i,.tseg b{position:absolute;left:calc(var(--x) * 100%);top:50%;transform:translate(-50%,-50%);border-radius:50%;box-sizing:border-box}
+.tseg i{width:4px;height:4px;background:color-mix(in srgb,var(--on-surface) 35%,var(--surface-c))}
+.tseg i.on{background:var(--koa)}
+.tseg b{z-index:2;width:20px;height:20px;background:var(--surface-c-lowest);border:5px solid var(--ka)}
+.tseg b::after{content:"dziś";position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);font:800 10px/1 var(--font);
+  letter-spacing:.5px;text-transform:uppercase;color:var(--ka)}
 .kw3{position:relative;margin:4px 4px 22px 0;padding:14px 16px 16px;border:2px solid var(--on-surface);border-radius:16px;
   background:var(--surface-c-lowest);color:var(--on-surface);box-shadow:4px 4px 0 var(--on-surface)}
 .kstamp{display:inline-block;padding:4px 9px 3px;background:var(--ka-konkursy);color:var(--koa-konkursy);font:900 12px/1.2 var(--font);
@@ -661,6 +672,9 @@ summary.aud-sum::-webkit-details-marker{display:none}
 .khtile.link{grid-column:span 2;text-decoration:none;background:var(--k-konkursy);color:var(--ko-konkursy);box-shadow:2px 2px 0 var(--on-surface)}
 .khtile.link small{font:800 10px/1 var(--font);letter-spacing:.6px;text-transform:uppercase;opacity:.8}
 .khtile.link b{font:750 13.5px/1.2 var(--font);overflow-wrap:anywhere}
+.khtile.post .top{display:flex;align-items:center;gap:6px}.khtile.post .oi{margin-left:auto;font-size:16px;color:inherit;opacity:.8}
+.khtile.post b{font:650 13px/1.25 var(--font);overflow-wrap:normal}
+.khtile.link:active{transform:translate(2px,2px);box-shadow:none}
 .krules{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:7px 12px;border:1.5px solid var(--on-surface);border-radius:999px;
   color:inherit;text-decoration:none;font:700 13px/1 var(--font);box-shadow:2px 2px 0 var(--on-surface)}.krules .ms{font-size:17px}
 .kfacts{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin:14px 0 0;padding:12px 0 0;border-top:1.5px dashed var(--outline-var)}
@@ -668,12 +682,17 @@ summary.aud-sum::-webkit-details-marker{display:none}
 .kfacts dt{display:flex;align-items:center;gap:5px;font:800 10.5px/1.2 var(--font);letter-spacing:.8px;text-transform:uppercase;color:var(--on-surface-var)}
 .kfacts dt .ms{font-size:16px;color:var(--ka-konkursy)}.kfacts dd{margin:3px 0 0;font:650 14px/1.25 var(--font)}
 @media (max-width:600px){
-  .ttile{width:42px;height:46px}.ttile b{font-size:17px}.tline::before{left:21px;right:21px;top:22px}.tw{font-size:12px}
-  .tline:has(li:nth-child(4)){flex-direction:column;gap:10px}
-  .tline:has(li:nth-child(4))::before{left:21px;right:auto;top:20px;bottom:20px;width:2px;height:auto}
-  .tline:has(li:nth-child(4)) li{flex-direction:row;align-items:center;gap:12px;max-width:none;text-align:left;padding:0}
-  .tline:has(li:nth-child(4)) li .ttile{flex:none;margin:0}
-  .tline:has(li:nth-child(4)) li:last-child .tws{align-items:flex-start}
+  .tline{--tw:42px}.ttile{height:46px}.ttile b{font-size:17px}.tw{font-size:12px}
+  .tline.vert{grid-template-columns:var(--tw) 1fr;column-gap:12px;row-gap:0}
+  .tline.vert .ttile{grid-column:1;grid-row:var(--r)}
+  .tline.vert .tws,.tline.vert li:last-child:not(:only-child) .tws{grid-column:2;grid-row:var(--r);align-self:center;justify-self:start;
+    align-items:flex-start;text-align:left;padding:0}
+  .tline.vert .tseg{grid-column:1;grid-row:calc(var(--r) + 1);justify-self:center;align-self:stretch;width:8px;height:auto;
+    min-height:calc(var(--n) * 14px + 18px);margin:-2px 0}
+  .tline.vert .tseg::before{right:auto;bottom:0;width:100%;height:auto}
+  .tline.vert .tseg .fill{width:100%;height:calc(var(--p) * 100%)}
+  .tline.vert .tseg i,.tline.vert .tseg b{left:50%;top:calc(var(--x) * 100%)}
+  .tline.vert .tseg b::after{bottom:auto;left:calc(100% + 6px);top:50%;transform:translateY(-50%)}
   .kw3-pr{font-size:28px}
 }
 /* BOXES-CSS-END */
@@ -1544,14 +1563,24 @@ function timelineHTML(e) {
     const same = days.find(x => x.k === k && x.month === month);
     if (same) { same.items.push(p); same.dl = same.dl || p.dl; } else days.push({k, month, dl: p.dl, items: [p]});
   }
+  const N = days.length;
   const tile = d => d.month ? `<div class="ttile m"><b>${MON_NOM[mon(d.k)]}</b><span>${d.k.slice(0, 4)}</span></div>`
-    : `<div class="ttile"><span>${DOW[dow(d.k)]}</span><b>${dayNum(d.k)}</b><span>${MON_SHORT[mon(d.k)]}</span></div>`;
+    : `<div class="ttile${d.k === T ? " now" : ""}"><span>${DOW[dow(d.k)]}</span><b>${dayNum(d.k)}</b><span>${MON_SHORT[mon(d.k)]}</span></div>`;
   const line = p => `<span class="tw${p.dl ? " dlw" : ""}">${p.hm ? `<small>${p.hm}</small>` : ""}${p.uid && BY_ID.has(p.uid)
     ? `<a href="#e=${encodeURIComponent(p.uid)}" data-open="${esc(p.uid)}">${esc(p.what)}<span class="ms">arrow_forward</span></a>` : esc(p.what)}</span>`;
   const [rel, cls] = contestLabel({sk: e.sk, ek: e.ek, today: T});
+  const lis = days.map((d, i) => {
+    const [, c, tc, sc] = tlGrid(N, i);
+    let seg = "";
+    if (i < N - 1) {
+      const [h, p, n] = tlSeg(d.k, days[i + 1].k, T, tlCap(N));
+      seg = `<div class="tseg" style="--sc:${sc};--p:${p};--n:${n}">${h}</div>`;
+    }
+    return `<li class="${d.dl ? "dl" : ""}${d.k < T && !d.month ? " past" : ""}" style="--c:${c};--tc:${tc};--r:${2 * i + 1}">${tile(d)}<div class="tws">${d.items
+      .sort((x, y) => (x.hm || "") < (y.hm || "") ? -1 : 1).map(line).join("")}</div>${seg}</li>`;
+  }).join("");
   return `<section class="tbox" style="${catVars("konkursy")}"><div class="thead"><span class="plab">Terminy</span><span class="wrel ${cls}">${rel}</span></div>
-    <ol class="tline">${days.map(d => `<li class="${d.dl ? "dl" : ""}${d.k < T && !d.month ? " past" : ""}">${tile(d)}<div class="tws">${d.items
-      .sort((x, y) => (x.hm || "") < (y.hm || "") ? -1 : 1).map(line).join("")}</div></li>`).join("")}</ol></section>`;
+    <ol class="tline${N >= 4 ? " vert" : ""}" style="--cols:${tlGrid(N, 0)[0]}">${lis}</ol></section>`;
 }
 // The prize box (in place of "Bilety"): what there is to win, how to enter, facts. An e-mail or phone in a way to
 // enter is found as in the description (mdContacts) and becomes the same link ("Napisz", "Zadzwoń").
@@ -1559,7 +1588,9 @@ function prizeHTML(e) {
   const k = e.kn;
   if (!k || !k.pr) return "";
   const places = k.pl ? `<div class="kw3-pl">${k.pl.map(([m, v]) => `<span><b>${esc(m)}</b>${esc(v)}</span>`).join("")}</div>` : "";
-  const tiles = (k.how || []).map(([icon, words]) => {
+  const tiles = (k.how || []).map(([icon, words, post, cap]) => {
+    if (post) return `<a class="khtile link post" href="${esc(post)}" target="_blank" rel="noopener nofollow"><span class="top"><span class="ms">${esc(icon)}</span>`
+      + `<small>${esc(cap)}</small><span class="ms oi">open_in_new</span></span><b>${esc(words)}</b></a>`;  // a comment or like: the post
     const found = []; mdContacts(esc(words), found);
     const c = found[0];
     return c ? `<a class="khtile link" href="${esc(c.link)}"><span class="ms">${c.kind}</span><small>${c.kind === "call" ? "Zadzwoń" : "Napisz"}</small><b>${esc(c.label)}</b></a>`
@@ -2138,6 +2169,32 @@ function contestLabel(o) {
   if (left === 0) return ["ostatni dzień zgłoszeń", "soon"];
   if (left === 1) return ["zgłoszenia do jutra", "soon"];
   return [`jeszcze ${left} dni na zgłoszenie`, left <= 7 ? "soon" : ""];
+}
+// "Terminy": the stretch between two dates (YYYY-MM-DD) as a bar filled up to today, with dots: one a day while they
+// fit, else `cap` spread evenly, each then about (days / (cap + 1)) apart; today a knob in its place ("dziś"). cap: 7
+// for one stretch, 5 for more (tlCap). Also seo.tl_seg (the event pages' first paint). [inner HTML, filled 0..1, dots]
+const tlCap = n => n === 2 ? 7 : 5;
+function tlSeg(a, b, today, cap) {
+  const dn = k => Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) / 864e5;
+  const MON = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+  const A = dn(a), D = dn(b) - A, t = dn(today);
+  if (D <= 0) return ['<span class="fill"></span>', t >= dn(b) ? 1 : 0, 0];
+  const n = Math.max(0, Math.min(D - 1, cap)), p = Math.min(1, Math.max(0, (t - A) / D)), mid = t > A && t < A + D;
+  let h = '<span class="fill"></span>';
+  for (let i = 1; i <= n; i++) {
+    const x = i / (n + 1), day = A + Math.round(x * D), d = new Date(day * 864e5);
+    if (mid && Math.abs(x - p) < 0.5 / (n + 1)) continue;  // today's knob in its place
+    h += `<i class="${day <= t ? "on" : ""}" style="--x:${+x.toFixed(4)}" title="${D - 1 > cap ? "ok. " : ""}${d.getUTCDate()} ${MON[d.getUTCMonth()]}"></i>`;
+  }
+  if (mid) h += `<b style="--x:${+p.toFixed(4)}" title="dziś"></b>`;
+  return [h, +p.toFixed(4), n];
+}
+// The grid of N dates: tile i, its stretch, tile i+1; the last stretch in two halves (the texts of both its ends).
+// [columns, tile column, text columns, stretch columns] of date i.
+function tlGrid(N, i) {
+  const cols = N === 1 ? "var(--tw) 1fr" : "var(--tw) 2fr ".repeat(N - 2) + "var(--tw) 1fr 1fr var(--tw)";
+  const c = N === 1 ? 1 : i < N - 1 ? 2 * i + 1 : 2 * N;
+  return [cols, c, N === 1 ? "1 / span 2" : i < N - 1 ? `${c} / span 2` : `${c - 1} / span 2`, i < N - 2 ? `${c + 1}` : `${c + 1} / span 2`];
 }
 // WHEN-JS-END
 // Kiedy: the day as tiles in the category's colour (two for several days), the hours big beside them.

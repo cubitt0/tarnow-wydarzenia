@@ -51,7 +51,7 @@ def test_contest_saying_how_to_enter_stays_one_whatever_its_title_names():
               end=None, all_day=False)
     gala.contest = {"pr": "Statuetka"}  # a prize, but no way to enter: one goes there
     categorize(gala, "koncerty", from_source=True)
-    assert "konkursy" not in gala.categories
+    assert gala.categories == ["koncerty", "konkursy"]  # an event of its own kind, "konkursy" second (21.12.2026)
 
 
 def test_title_alone_needs_a_whole_day():
@@ -72,7 +72,7 @@ def test_ai_contest_to_attend_stays_an_event():
     e = ev("Konkurs kolęd „Od Juniora do Seniora” – gala laureatów", cats=["konkursy"],
            start=datetime(2027, 1, 10, 18, tzinfo=TZ), end=None, all_day=False)
     categorize(e, "koncerty", from_source=True)
-    assert "konkursy" not in e.categories and "koncerty" in e.categories
+    assert e.categories == ["koncerty", "konkursy"]  # its own kind first, "konkursy" second (21.12.2026)
     assert contest_to_attend("Przesłuchania konkursu recytatorskiego")
     assert not contest_to_attend("Wygraj bilety na finał")
 
@@ -254,3 +254,71 @@ def test_post_search_page_and_kinds():
     assert posts[0]["photos"] and posts[0]["t"]
     from tarnow_events.sources.facebook_posts import skipped
     assert not skipped("KONKURS! Wygraj voucher na pizzę")   # a contest is asked about
+
+
+def test_contest_final_gets_konkursy_second():
+    # 21.12.2026: "Wielkie rozdawanie choinek i finał konkursu…" was festiwale alone; it stays a festival, with konkursy.
+    from tarnow_events.categorize import exclusive, is_contest
+    e = ev("Wielkie rozdawanie choinek i finał konkursu 'Moja Rodzina - Mój Skarb'", cats=["festiwale"],
+           start=datetime(2026, 12, 22, 16, tzinfo=TZ), end=datetime(2026, 12, 22, 18, tzinfo=TZ), all_day=False)
+    categorize(e, "inne", from_source=True)
+    assert e.categories == ["festiwale", "konkursy"] and not is_contest(e)
+    # a giveaway the source called a festival is still a contest to enter, and only that
+    g = ev("Wygraj bilety na Jarmark", cats=["festiwale"])
+    categorize(g, "inne", from_source=True)
+    assert g.categories == ["konkursy"] and is_contest(g)
+    assert exclusive(["konkursy", "festiwale"]) == ["konkursy"]
+    assert exclusive(["festiwale", "konkursy"]) == ["festiwale", "konkursy"]
+    assert exclusive(["wycieczki", "sport", "konkursy"]) == ["wycieczki", "konkursy"]
+
+
+def test_contest_final_stays_an_event_when_merged():
+    from tarnow_events.dedup import deduplicate
+    from tarnow_events.seo import page_paths
+    a = ev("Finał konkursu Moja Rodzina", cats=["inne", "konkursy"], start=datetime(2026, 12, 22, 16, tzinfo=TZ), end=None, all_day=False)
+    b = ev("Finał konkursu Moja Rodzina", cats=["festiwale"], start=datetime(2026, 12, 22, 16, tzinfo=TZ), end=None, all_day=False)
+    b.source = SourceRef("b", "b", "https://b.pl/y")
+    out = deduplicate([a, b], {})
+    assert len(out) == 1 and out[0].categories == ["festiwale", "konkursy"]
+    out[0].uid = "f"
+    assert page_paths(out)["f"].startswith("wydarzenie/2026-12-22/")  # no contest's address
+
+
+def test_comment_and_like_tiles_open_the_post():
+    from tarnow_events import contest
+    from tarnow_events.seo import prize_box
+    post = "https://www.facebook.com/groups/437883213512794/posts/2118130555488043/"
+    e = ev("Konkurs: Podwójny bilet", cats=["konkursy"])
+    e.source = SourceRef("fb", "fb", post)
+    e.contest = {"pr": "Bilet", "how": [["chat", "Napisz w komentarzu, z kim pójdziesz"], ["thumb_up", "Polub post"],
+                                         ["mail", "konkurs@a.pl"], ["photo_camera", "Oznacz nas na Instagramie"]]}
+    contest.finish([e])
+    how = e.contest["how"]
+    assert how[0] == ["chat", "Napisz w komentarzu, z kim pójdziesz", post, "Skomentuj"]
+    assert how[1] == ["thumb_up", "Polub post", post, "Otwórz post"]
+    assert how[2] == ["mail", "konkurs@a.pl"] and how[3] == ["photo_camera", "Oznacz nas na Instagramie"]  # no Instagram source
+    p = prize_box(e)
+    assert p.count('target="_blank"') == 2 and f'href="{post}"' in p and "mailto:konkurs@a.pl" in p
+    contest.finish([e])
+    assert e.contest["how"][0] == how[0]  # again (a re-render from the snapshot): the same
+    # the words are the link itself; a Page, not a post
+    s = ev("Nadanie imienia figurce", cats=["konkursy"])
+    s.contest = {"pr": "Imię", "how": [["thumb_up", "https://www.facebook.com/zrodlanyszlak"]]}
+    contest.finish([s])
+    assert s.contest["how"][0] == ["thumb_up", "profil na Facebooku", "https://www.facebook.com/zrodlanyszlak", "Na Facebooku"]
+
+
+def test_timeline_bar_dots():
+    from datetime import date
+    from tarnow_events.seo import tl_seg
+    d = date
+    # a day a dot while they fit: 19 → 23 Dec, today the 21st takes its dot's place
+    h, p, n = tl_seg(d(2026, 12, 19), d(2026, 12, 23), d(2026, 12, 21), 7)
+    assert n == 3 and p == 0.5 and h.count("<i ") == 2 and "<b " in h and 'title="20 gru"' in h
+    # a month: 7 dots, each about 4 days
+    h, p, n = tl_seg(d(2026, 11, 30), d(2026, 12, 30), d(2026, 12, 21), 7)
+    assert n == 7 and 'title="ok. ' in h and h.count('class="on"') == 5
+    # all gone, nothing yet, the same day
+    assert tl_seg(d(2026, 12, 1), d(2026, 12, 3), d(2026, 12, 5), 5)[1:] == (1.0, 1)
+    assert tl_seg(d(2026, 12, 1), d(2026, 12, 30), d(2026, 11, 5), 5)[1] == 0.0
+    assert tl_seg(d(2026, 12, 1), d(2026, 12, 1), d(2026, 12, 5), 5)[2] == 0

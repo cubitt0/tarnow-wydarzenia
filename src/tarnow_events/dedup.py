@@ -27,7 +27,7 @@ from datetime import datetime, time, timedelta
 from rapidfuzz import fuzz
 from unidecode import unidecode
 
-from .categorize import CONTESTS, exclusive
+from .categorize import CONTESTS, exclusive, is_contest
 from .geo import KNOWN_TOWNS, clean_address, haversine_km, norm_town
 from .models import TZ, Event, SourceRef
 from .pictures import MAX_IMAGES, same_picture
@@ -119,7 +119,7 @@ def ident_day(e: Event):
     """The day an event is known by: its first, but a contest's last day of entries. A contest's first day is the
     day it was announced, or the day a page about it was read when the text does not say (ai.PROMPT): it moves, its
     deadline does not, and the event's UID and page must not move with it (21.12.2026)."""
-    if CONTESTS in e.categories and e.end:
+    if is_contest(e) and e.end:
         return e.end.astimezone(TZ).date()
     return e.day
 
@@ -742,8 +742,13 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
                     and not any(same_picture(img, i) for i in [primary.image, *primary.images]):
                 primary.images.append(img)
     majority_hour(primary, cluster)
-    if len(primary.categories) > 1 and "inne" in primary.categories:
-        primary.categories.remove("inne")
+    cats = primary.categories
+    final = CONTESTS in cats and cats[0] != CONTESTS  # a contest's final (categorize.contest_final): "konkursy" last
+    if "inne" in cats and any(c not in ("inne", CONTESTS) for c in cats):  # a final's lone "inne" stays before it
+        cats.remove("inne")
+    if final:
+        cats.remove(CONTESTS)
+        cats.append(CONTESTS)
     primary.categories = exclusive(primary.categories)  # a trip reported by a source that called it sport stays a trip
     refs: list[SourceRef] = []
     seen: set[str] = set()

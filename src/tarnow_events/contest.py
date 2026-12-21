@@ -4,7 +4,8 @@ and the prize box: what there is to win, how to enter (an e-mail or phone become
 few facts. From what the AI read (ai.EVENT_SCHEMA "konkurs"), only what the text says.
 
 Event.contest: {"pr": prize, "prd": one line about it, "pl": [[place, prize]], "tl": [[day, what, uid, deadline]],
-"task", "how": [[icon, words]], "rules": [label, url], "fa": {"value", "count", "pick", "cats", "limit", "fund"}}.
+"task", "how": [[icon, words, link?, caption?]], "rules": [label, url], "fa": {"value", "count", "pick", "cats", "limit", "fund"}}.
+A comment, like or Instagram way to enter links the post it is under (finish(): link and the tile's caption).
 """
 
 from __future__ import annotations
@@ -14,13 +15,18 @@ from collections import defaultdict
 from datetime import date
 from urllib.parse import urljoin
 
-from .categorize import CONTESTS
+from .categorize import is_contest
 from .models import TZ, Event
 
 # How one enters → its tile's icon (Material Symbols; also in the pages' icon font, kalendarz.html and seo.py).
 HOW_ICONS = {"formularz": "edit_note", "email": "mail", "telefon": "call", "sms": "sms", "komentarz": "chat",
              "facebook": "thumb_up", "instagram": "photo_camera", "osobiscie": "storefront", "antena": "radio",
              "poczta": "mail", "strona": "link", "inne": "assignment"}
+# Ways to enter done on a post (user, 21.12.2026: they open the post in a new tab, as an e-mail or phone tile writes or calls).
+_FB = re.compile(r"^https?://([a-z0-9-]+\.)?(facebook|fb)\.com/", re.I)
+_IG = re.compile(r"^https?://([a-z0-9-]+\.)?instagram\.com/", re.I)
+_SOCIAL = {"chat": _FB, "thumb_up": _FB, "photo_camera": _IG}
+_POST = re.compile(r"/posts/|/permalink|story_fbid|/videos?/|/photos?/|/reel/|/p/")
 _DAY = re.compile(r"^\d{4}-\d{2}(?:-\d{2}(?:T\d{2}:\d{2})?)?$")
 MAX_DATES, MAX_HOW, MAX_PLACES = 6, 4, 6
 
@@ -86,16 +92,34 @@ def deadline(e: Event) -> date:
     return (e.end or e.start).astimezone(TZ).date()
 
 
+def social(e: Event, icon: str, words: str) -> list[str]:
+    """A way to enter on Facebook or Instagram: [words, link, caption] with the post (the contest's source there, or
+    the link the words are), or [words] when the contest came from elsewhere."""
+    want = _SOCIAL.get(icon)
+    if not want:
+        return [words]
+    own = re.search(r"https?://\S+", words)
+    link = own[0] if own and want.match(own[0]) else next((r.url for r in e.all_sources() if want.match(r.url or "")), None)
+    if not link:
+        return [words]
+    ig = want is _IG
+    if words.strip() == (own[0] if own else None):  # the words were only the link
+        words = "profil na Instagramie" if ig else "profil na Facebooku"
+    caption = ("Skomentuj" if icon == "chat" else "Na Instagramie" if ig
+               else "Otwórz post" if _POST.search(link) else "Na Facebooku")
+    return [words, link, caption]
+
+
 def finish(events: list[Event]) -> None:
     """Every contest's timeline as both pages draw it: its dates in order, the last day of entries marked (added when
     the text named none), at most MAX_DATES; a date of its own on which the same source reports an event (the final in
     the radio's courtyard, the laureates' gala) links that event by its UID."""
     by_day: dict[date, list[Event]] = defaultdict(list)
     for o in events:
-        if CONTESTS not in o.categories:
+        if not is_contest(o):
             by_day[o.day].append(o)
     for e in events:
-        if CONTESTS not in e.categories:
+        if not is_contest(e):
             continue
         c = dict(e.contest or {})
         last = deadline(e).isoformat()
@@ -117,4 +141,6 @@ def finish(events: list[Event]) -> None:
                 uid = hits[0].uid if len(hits) == 1 else None
             out.append([d, what, uid, int(d == last)])
         c["tl"] = out
+        if c.get("how"):
+            c["how"] = [[h[0], *social(e, h[0], h[1])] for h in c["how"]]
         e.contest = c

@@ -39,7 +39,7 @@
   const opensToAll = g => g === "wiek" || g === "dorosli" || /^(mieszkancy|wyborcy)/.test(g);
   const amount = pb => { if (!pb) return null; if (pb[3] === 1) return 0; const m = /(\d+(?:[.,]\d+)?)/.exec(pb[0] || ""); return m ? +m[1].replace(",", ".") : null; };
   // A contest is entered, not gone to at a time: no plan has it.
-  const EV = CAL.events.filter(e => !e.x && !(e.c || []).includes("konkursy")).map(e => {
+  const EV = CAL.events.filter(e => !e.x && (e.c || [])[0] !== "konkursy").map(e => {
     const S = new Date(e.s), E = e.e ? new Date(e.e) : new Date(S.getTime() + 2 * 3600e3);
     const au = e.au || null, keys = au?.g || [];
     let acc = au?.a || null;
