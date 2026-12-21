@@ -18,7 +18,8 @@ from .audience import display as audience_display, tag_audiences
 from .pictures_read import read_pictures
 from .describe import improve_descriptions
 from .mdtext import unstyle
-from .categorize import CONTESTS, COURSES, TRIPS, categorize, contest_out_of_area, is_junk, recategorize_unknown
+from .categorize import (CONTESTS, COURSES, TRIPS, categorize, contest_out_of_area, is_holiday_marker, is_junk,
+                         recategorize_unknown)
 from .config import Settings, SourceConfig, load_sources
 from .dedup import OWN_PRIORITY, deduplicate, join_placed
 from .howto import APPS, app_icon, howto_html
@@ -387,7 +388,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         own = ev.priority >= OWN_PRIORITY
         # Facebook's "bold" letters (𝐊𝐚𝐬𝐚) as plain text: in the description as **bold**, in the title plain
         ev.title, ev.description = unstyle(ev.title, mark=False), unstyle(ev.description)
-        if not own and is_junk(ev.title):
+        if not own and (is_junk(ev.title) or is_holiday_marker(ev.title, bool(ev.location_name or ev.address))):
             dropped["junk"] += 1
             continue
         if cfg.options.get("excerpt"):

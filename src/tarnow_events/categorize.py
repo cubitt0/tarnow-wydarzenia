@@ -204,6 +204,15 @@ HOLIDAY = re.compile(
 )
 
 
+# A calendar's marker of the night itself, its name and the years alone, given no place: "Sylwester 2026/2027" on a
+# municipality's calendar of holidays (21.12.2026). With a place it is a party: a wedding house's "Sylwester 2026/2027".
+HOLIDAY_MARKER = re.compile(r"^\W*sylwester\s+\d{4}\s*(/\s*\d{2,4})?\W*$")
+
+
+def is_holiday_marker(title: str, placed: bool) -> bool:
+    return not placed and bool(HOLIDAY_MARKER.search(unidecode(title).lower()))
+
+
 def is_junk(title: str) -> bool:
     t = unidecode(title).lower()
     if NOT_A_CONTEST.search(" " + t + " "):  # "Otwarty konkurs ofert", "Konkurs na stanowisko dyrektora"
