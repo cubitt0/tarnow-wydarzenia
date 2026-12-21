@@ -206,8 +206,9 @@ JUNK = re.compile(
     r"|-\d{2}%|wylaczeni[ae] pradu|przerwa w dostawie|zamkniecie drogi|utrudnieni|wypadek(?! przy pracy)|potracon|uderzyl"
     # "na śnieg" (get ready for snow), not "na śniegu" (a sleigh ride on the snow)
     r"|przed sadem|dyzur|przetarg|nabor|rekrutacj|godziny otwarcia|na snieg(?!u)"
-    # Collections and campaigns that run for months: something to join, not an event to attend.
-    r"|zbiork\w* (butelek|odziezy|makulatury|nakretek|elektrosmieci)|zbieramy butelki|butelkowa akcja"
+    # Campaigns that run for months: something to hear about, not an event to attend. Collections with their days
+    # are events (owner, 21.12.2026: a bottle collection for a sick girl, a clothing drive); one with no day is
+    # left out by the date checks anyway.
     r"|kampani\w* (edukacyjn|informacyjn|spoleczn)"
     # A pool's or a rink's timetable for the holidays, an online consultation (21.12.2026). A free home survey on set
     # days and a school's phone collection for a charity are events (owner, 21.12.2026).

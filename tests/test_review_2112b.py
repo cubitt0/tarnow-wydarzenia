@@ -153,7 +153,10 @@ def test_the_owners_events_are_no_junk():
     for t in ["Nieodpłatne pomiary termowizyjne budynków mieszkalnych", "Samochodowa Wyprzedaż z Bagażników",
               "Akcja charytatywna: Oddaj stary telefon – podaruj pomoc"]:
         assert not is_junk(t), t
-    assert is_junk("Wielka wyprzedaż -50% w galerii") and is_junk("Zbiórka butelek dla Nikoli")
+    assert is_junk("Wielka wyprzedaż -50% w galerii")
+    for t in ["Zbiórka butelek dla Nikoli", "Akcja charytatywna - zbieramy butelki dla Nikoli w Lipinkach",
+              "Butelkowa akcja dla Nikoli Woźniak", "Zbiórka odzieży dla Nikolki"]:
+        assert not is_junk(t), t  # collections with their days are events
 
 
 def test_a_thumbnail_folder_points_at_the_upload():
