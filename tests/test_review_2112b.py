@@ -194,3 +194,30 @@ def test_a_placeless_events_poster_gives_its_town(tmp_path, monkeypatch):
     online = poster_place.PosterPlaces(Ai({"place": "online", "address": "", "town": ""}), tmp_path / "x", now)
     assert not online.place(Event(title="Webinar", start=datetime(2026, 12, 28, tzinfo=TZ), image="https://o.example/p.jpg",
                                   source=SourceRef("o", "O", "https://o.example")))
+
+
+def test_online_or_far_city_is_not_no_place():
+    from tarnow_events.pipeline import placeless_reason
+
+    def ev(title, desc=""):
+        return Event(title=title, start=datetime(2026, 12, 18, 19, tzinfo=TZ), description=desc,
+                     source=SourceRef("p", "P", "https://p.example"))
+    assert placeless_reason(ev("Szkoła Human Design – webinar")) == "elsewhere"
+    assert placeless_reason(ev("Koncert w ramach Pomorski Jazz", "Klub Żak w Gdańsku, ul. Grunwaldzka 195")) == "elsewhere"
+    assert placeless_reason(ev("Jasełka Bożonarodzeniowe")) == "no_location"
+
+
+def test_report_ids_to_copy():
+    from tarnow_events import quality
+    now = datetime(2026, 12, 21, 18, 7, tzinfo=TZ)
+    events = [{"uid": "a", "title": "Księga lasu", "start": "2026-12-28T11:00:00+01:00", "end": None, "all_day": False,
+               "categories": ["teatr"], "description": "", "image": None, "images": [], "sources": [
+                   {"source_id": "theatre", "url": "https://t.example/a"}]}]
+    dropped = {"generated_at": now.isoformat(), "items": [
+        {"title": "Jasełka", "start": "2027-01-10T18:00:00+01:00", "source": "radio", "reason": "no_location"},
+        {"title": "Webinar", "start": "2026-12-18T10:00:00+01:00", "source": "portal", "reason": "elsewhere"}]}
+    report, _ = quality.build(events, now, quality.Pictures(None), dropped=dropped)
+    assert report["worst"][0]["id"] == "2112-1807-W1"
+    assert [i["id"] for i in report["dropped"]["items"]] == ["2112-1807-D1", "2112-1807-D2"]
+    md = quality.markdown(report)
+    assert "| 2112-1807-D2 |" in md and "Online or in a far city" in md

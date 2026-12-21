@@ -138,8 +138,8 @@ def town_named(text: str | None) -> str | None:
             for m in rx.finditer(t):
                 if _STREET_BEFORE.search(t[max(0, m.start() - 8):m.start()]):
                     continue  # "ul. Krakowska 2", "ul. Tarnowska": a street, not the town
-                if far and re.search(r"(sk|ck)\w*$", m.group(0)):
-                    continue  # "krakowski", "Rzeszowska": an adjective; only the city itself is far
+                if far and re.search(r"(sk|ck)(i|a|ie|iego|iej|im|ich|imi|iemu|ą)$", m.group(0)):
+                    continue  # "krakowski", "Rzeszowska": an adjective; only the city itself is far ("w Gdańsku")
                 return name
     return None
 

@@ -26,6 +26,7 @@ from pathlib import Path
 
 from .compare import _STYLED, compare, over_at
 from .mdtext import plain
+from .models import TZ as WARSAW
 
 log = logging.getLogger(__name__)
 
@@ -320,6 +321,15 @@ def build(events: list[dict], now: datetime, pics: Pictures, previous: dict | No
     shared = shared_pictures(upcoming)
     rows = [_brief(e, *score(e, pics, shared)) for e in upcoming]
     rows.sort(key=lambda r: (-r["score"], r["start"], r["title"]))
+    # IDs the owner copies back to point at a case ("2112-1807-W3", "2112-1807-D41"): the report's day and time, then
+    # W and its place among the scored events, D among the dropped ones (quality.json keeps them).
+    stamp = now.astimezone(WARSAW).strftime("%d%m-%H%M")
+    for n, r in enumerate(rows, 1):
+        r["id"] = f"{stamp}-W{n}"
+    if dropped and dropped.get("items"):
+        dropped = {**dropped, "items": [{**i, "id": f"{stamp}-D{n}"} for n, i in enumerate(sorted(
+            dropped["items"], key=lambda i: (_reason_order(i.get("reason")), i.get("distance_km") or 0,
+                                             i.get("source") or "", i.get("start") or "")), 1)]}
     new_ledger, new_uids = update_ledger(ledger or {}, events, now)
     started = new_ledger["started"]
     measured = bool(ledger)
@@ -404,16 +414,21 @@ def _title(r: dict, width: int = 80) -> str:
 
 
 def _event_table(rows: list[dict]) -> list[str]:
-    out = ["| Score | Event | Start | Source | Reasons |", "|---:|---|---|---|---|"]
-    out += [f"| {r['score']} | {_title(r)} | {_when(r['start'])} | {_cell(r['source'])} | {_cell(', '.join(r['reasons']))} |"
-            for r in rows]
+    out = ["| ID | Score | Event | Start | Source | Reasons |", "|---|---:|---|---|---|---|"]
+    out += [f"| {r.get('id', '')} | {r['score']} | {_title(r)} | {_when(r['start'])} | {_cell(r['source'])} | "
+            f"{_cell(', '.join(r['reasons']))} |" for r in rows]
     return out
 
 
-DROP_REASONS = {"junk": "Junk title", "no_location": "No place found", "too_far": "Too far",
+DROP_REASONS = {"junk": "Junk title", "no_location": "No place found", "elsewhere": "Online or in a far city",
+                "too_far": "Too far",
                 "contest_area": "Contest outside the area", "junk_before_ai": "Skipped before AI: junk title",
                 "no_date_before_ai": "Skipped before AI: no date in the text"}
 LIST_CAP = 200  # rows per section of the readable report (quality.json has them all)
+
+
+def _reason_order(reason: str | None) -> int:
+    return list(DROP_REASONS).index(reason) if reason in DROP_REASONS else 99
 
 
 def changes_md(report: dict) -> list[str]:
@@ -450,6 +465,8 @@ def markdown(report: dict) -> str:
            f"{report['scored']} upcoming events scored (films left out): **{report['poor']} poor** (score ≥ {POOR}) "
            f"from {report['poor_sources']} sources; {len(drops)} events dropped by the last build "
            f"(dropped for their dates not counted).", "",
+           "To point at a case, copy its ID (first column): its report's day and time, W for a scored event, D for a "
+           "dropped one.", "",
            "| Gap | Events |", "|---|---:|", *[f"| {k} | {v} |" for k, v in report["gaps"].items()], ""]
     if report["changes"]:
         out += [f"## Changes since {_when(report['previous_at'])}" if report.get("previous_at") else "## Changes", "",
@@ -477,15 +494,15 @@ def markdown(report: dict) -> str:
         by_reason[i.get("reason", "?")].append(i)
     if not drops:
         out += ["None recorded.", ""]
-    for reason in sorted(by_reason, key=lambda r: (list(DROP_REASONS).index(r) if r in DROP_REASONS else 99, r)):
+    for reason in sorted(by_reason, key=lambda r: (_reason_order(r), r)):
         items = by_reason[reason]
         items.sort(key=lambda i: (i.get("distance_km") or 0, i.get("source") or "", i.get("start") or ""))
         far = reason == "too_far"
         out += [f"### {DROP_REASONS.get(reason, reason)} ({len(items)})", "",
-                "| Event | Start | Source |" + (" km |" if far else ""), "|---|---|---|" + ("---:|" if far else "")]
+                "| ID | Event | Start | Source |" + (" km |" if far else ""), "|---|---|---|---|" + ("---:|" if far else "")]
         for i in items[:LIST_CAP]:
-            out.append(f"| {_title(i)} | {_when(i['start']) if i.get('start') else '–'} | {_cell(i.get('source'))} |"
-                       + (f" {i.get('distance_km', '–')} |" if far else ""))
+            out.append(f"| {i.get('id', '')} | {_title(i)} | {_when(i['start']) if i.get('start') else '–'} | "
+                       f"{_cell(i.get('source'))} |" + (f" {i.get('distance_km', '–')} |" if far else ""))
         if len(items) > LIST_CAP:
             out.append(f"\n{len(items) - LIST_CAP} more in quality.json.")
         out.append("")

@@ -27,7 +27,7 @@ from .images import enrich_images, forget_pages, parse_place, price_in_text, tid
 from .poster_place import PosterPlaces
 from .mirror import mirror_pictures
 from .geo import (KNOWN_TOWNS, Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, haversine_km, known_place,
-                  in_poland, nearest_town, norm_town, town_named)
+                  FAR_CITIES, in_poland, nearest_town, norm_town, town_named)
 from .ical_out import build_calendar
 from .models import CATEGORIES, TZ, Event
 from .series import collapse_series, is_long
@@ -220,6 +220,20 @@ def course_start(ev: Event) -> bool:
     return True
 
 
+ONLINE = re.compile(r"\bonline\b|webinar|\bzoom\b|\bteams\b|livestream|transmisj\w* (?:na żywo|online|w internecie)",
+                    re.I)
+
+
+def placeless_reason(ev: Event) -> str:
+    """Why an event with no map point is dropped: "elsewhere" when it is online or names a city far away (a ticket
+    portal's concert in Gdańsk, a webinar), "no_location" when nothing says where it is (owner, 21.12.2026: the two
+    were one list)."""
+    words = " ".join(p for p in (ev.location_name, ev.address, ev.town, ev.title, (ev.description or "")[:400]) if p)
+    if ONLINE.search(words) or town_named(words) in FAR_CITIES:
+        return "elsewhere"
+    return "no_location"
+
+
 def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> float | None:
     """Fill lat/lon and return distance from Tarnów, or None when the place is unknowable."""
     if ev.lat is not None and ev.lon is not None and not in_poland(ev.lat, ev.lon):
@@ -399,7 +413,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     geo = Geocoder(settings.cache_dir)
     posters = PosterPlaces(gemini(settings), settings.cache_dir, now)  # a placeless event's place from its poster
     kept: list[Event] = []
-    dropped = {"window": 0, "junk": 0, "no_location": 0, "too_far": 0, "contest_area": 0}
+    dropped = {"window": 0, "junk": 0, "no_location": 0, "elsewhere": 0, "too_far": 0, "contest_area": 0}
     # Each dropped event by title for the owner's quality report (quality.py), but those outside the dates.
     dropped_items = [{**i, "source": s.cfg.id} for s in fetching for i in getattr(s, "skipped", ())]
 
@@ -459,7 +473,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
                         "nie udało się ustalić miejsca na mapie" if dist is None
                         else f"miejsce {dist:.0f} km od Tarnowa, poza promieniem")
         elif dist is None:
-            drop(ev, "no_location")
+            drop(ev, placeless_reason(ev))
             continue
         elif dist > settings.radius_km:
             drop(ev, "too_far", dist)
@@ -521,13 +535,13 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             dist = locate(e, cfg_by_id[e.source.source_id], geo, settings.radius_km)
         if (dist is None or dist > settings.radius_km) and e.priority < OWN_PRIORITY:  # own events stay (warned above)
             gone.add(id(e))
-            drop(e, "no_location" if dist is None else "too_far", dist)
+            drop(e, placeless_reason(e) if dist is None else "too_far", dist)
     elsewhere = {c.id for c in configs if c.options.get("placeless_elsewhere")}
     for e in merged:  # every source of it a nationwide list's: a local one vouches for the town
         if id(e) not in gone and e.priority < OWN_PRIORITY and placeless_in_tarnow(e) \
                 and all(r.source_id in elsewhere for r in e.all_sources()):
             gone.add(id(e))
-            drop(e, "no_location")
+            drop(e, "elsewhere")  # a nationwide list's event with no place of ours: online or in another city
     merged = [e for e in merged if id(e) not in gone]
     posters.save()
     if posters.asked or posters.found:
