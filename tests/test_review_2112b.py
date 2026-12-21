@@ -129,3 +129,20 @@ def test_a_pin_abroad_or_far_from_its_own_near_address_gives_way():
     bonfire = Event(title="Tannenbaumfeuer in Tarnow", start=datetime(2027, 1, 9, 14, tzinfo=TZ), town="Tarnów",
                     lat=53.67, lon=12.6, source=SourceRef("city", "City", "https://city.example/ogien"))
     assert locate(bonfire, cfg, Geo(), 50) < 5
+
+
+def test_a_ticket_shops_show_of_a_play_takes_the_theatres_poster_and_spelling():
+    from tarnow_events.dedup import share_productions
+
+    def show(title, day, src, image, place):
+        return Event(title=title, start=datetime(2027, 3, day, 11, tzinfo=TZ), town="Tarnów", location_name=place,
+                     image=image, source=SourceRef(src, src, f"https://{src}.example/{day}"))
+    theatre = [show("Księga lasu", d, "theatre", "https://theatre.example/plakat.jpg", "Teatr im. Ludwika Solskiego")
+               for d in (4, 5)]
+    shop = show("KSIĘGA LASU", 6, "shop", "https://shop.example/thumb_306x205.jpg", "Teatr im. L. Solskiego")
+    elsewhere = show("Księga lasu", 7, "shop", "https://shop.example/other.jpg", "Dom Kultury Mościce")
+    assert share_productions([*theatre, shop, elsewhere]) >= 1
+    assert shop.title == "Księga lasu" and "https://theatre.example/plakat.jpg" in shop.images
+    assert "https://theatre.example/plakat.jpg" not in elsewhere.images  # another hall: another production
+    generic = [show("Koncert", 8, "a", "https://a.example/1.jpg", "Hala"), show("Koncert", 9, "b", "https://b.example/2.jpg", "Hala")]
+    assert share_productions(generic) == 0

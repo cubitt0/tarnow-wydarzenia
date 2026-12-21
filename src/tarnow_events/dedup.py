@@ -915,3 +915,47 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
             e.uid = hashlib.sha1((e.uid + e.title).encode()).hexdigest()[:24] + "@tarnow-wydarzenia"
         seen.add(e.uid)
     return sorted(out, key=lambda e: (e.start, e.title))
+
+
+# ---- one production on several days: its performances share their pictures ----
+PRODUCTION_MIN = 6  # characters of a normalised title that can name a production ("Koncert" alone is nothing)
+
+
+def _place_key(e: Event) -> set[str]:
+    return {w for w in norm_place(e.venue or e.location_name or "").split() if len(w) >= 4}
+
+
+def share_productions(events: list[Event]) -> int:
+    """Performances of one production on other days (one title, one town, one place or none named) share their
+    pictures, and a title written in capitals takes another performance's spelling: a ticket shop's Saturday show of
+    the theatre's "Księga lasu" came as "KSIĘGA LASU" with a 306×205 thumbnail while the theatre's own performances
+    had the 799×1200 poster (21.12.2026). The picture first shown is then chosen by size (mirror.main_first).
+    Returns the events that gained a picture."""
+    groups: dict[tuple[str, str], list[Event]] = defaultdict(list)
+    for e in events:
+        key = norm_title(e.title)
+        if len(key) >= PRODUCTION_MIN and any(len(w) >= 4 for w in key.split()) and e.town:
+            groups[(key, norm_town(e.town) or "")].append(e)
+    gained = 0
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        for e in group:
+            mates = [o for o in group if o is not e and (not _place_key(e) or not _place_key(o)
+                                                         or _place_key(e) & _place_key(o))]
+            if not mates:
+                continue
+            if e.title.isupper():
+                proper = next((o.title for o in mates if not o.title.isupper() and o.title.lower() == e.title.lower()),
+                              None)
+                e.title = proper or e.title
+            before = len(e.images) + bool(e.image)
+            for o in mates:
+                for img in [o.image, *o.images]:
+                    if img and len(e.images) < MAX_IMAGES and not any(same_picture(img, i) for i in [e.image, *e.images]):
+                        if e.image:
+                            e.images.append(img)
+                        else:
+                            e.image = img
+            gained += len(e.images) + bool(e.image) > before
+    return gained
