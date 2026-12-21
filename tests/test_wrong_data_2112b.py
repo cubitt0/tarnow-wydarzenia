@@ -397,3 +397,63 @@ def test_an_events_source_link_and_a_pages_links_are_untracked():
     assert src.readable_url("https://news.example/a/?utm_source=rss") == "https://news.example/a/"
     page = '<div class="t"><p>Recenzje: <a href="https://radio.example/r/1?fbclid=IwZX">Radio Kraków</a></p></div>'
     assert images.full_text(page, ".t") == "Recenzje: [Radio Kraków](https://radio.example/r/1)"
+
+
+# --- 13. a theatre schedule's cast, hall and running time ------------------------------------------------------------
+
+import json  # noqa: E402
+
+from tarnow_events.sources.embedded_json import EmbeddedJsonSource  # noqa: E402
+
+PLAY = {"title": "Prawda", "duration": "1h 25'", "start": "2026-12-30T18:00:00+00:00", "end": "2026-12-30T19:25:00+00:00",
+        "excerpt": "<p>Błyskotliwa i pełna ironii opowieść o miłości &#8230;</p>",
+        "permalink": "https://theatre.example/class/prawda/",
+        "terms": {"wcs_room": [{"slug": "duza-scena", "name": "Duża Scena"}],
+                  "wcs_instructor": [{"name": "Angelika Smyrgała"}, {"name": "Olga Wojtkowiak"}]}}
+
+
+def test_the_schedules_cast_hall_and_running_time_follow_the_text(monkeypatch):
+    monkeypatch.setattr(http, "get", lambda url, **kw: SimpleNamespace(text=json.dumps([PLAY], ensure_ascii=False)))
+    extras = {"Obsada": "terms.wcs_instructor[].name", "Scena": "terms.wcs_room[].name", "Czas trwania": "duration",
+              "Reżyseria": "terms.wcs_director[].name"}
+    cfg = SourceConfig(id="theatre", name="Teatr", type="embedded_json", url="https://theatre.example/json",
+                       options={"naive_local": True, "extra_keys": extras})
+    ev = next(iter(EmbeddedJsonSource(cfg, SimpleNamespace()).fetch()))
+    assert ev.description.endswith("o miłości …\n\nObsada: Angelika Smyrgała, Olga Wojtkowiak\nScena: Duża Scena\n"
+                                   "Czas trwania: 1h 25'")
+    assert ev.start.hour == 18
+
+
+# --- 16. a profile's copied events at a town alone -------------------------------------------------------------------
+
+from tarnow_events.sources.facebook import event_spam, host_card  # noqa: E402
+
+CARD = ('<span>Poznaj organizatora</span><span>Jan Kowalski</span><div><span dir="auto">400 minionych wydarzeń '
+        '<span>&nbsp;</span></span><span> · </span><span>Profil · Twórca cyfrowy</span></div>')
+CLUB = ('<span>Alfa Club Tarnów</span><div><span dir="auto">1289 minionych wydarzeń <span>&nbsp;</span></span>'
+        '<span> · </span><span>Strona · Klub taneczny i nocny</span></div>')
+
+
+def _fb(**kw):
+    return {"title": "Jesy Nelson - Święta W Nas", "place": "Tarnów", "address": None, "town": "Tarnów",
+            "description": None, "page_owned": False, **kw}
+
+
+def test_the_hosts_card_gives_its_past_events_and_kind():
+    assert host_card(CARD) == {"host_past": 400, "host_kind": "profile"}
+    assert host_card(CLUB) == {"host_past": 1289, "host_kind": "page"}
+    assert host_card("<html>no card</html>") == {}
+
+
+def test_a_profiles_hundreds_of_events_at_a_town_alone_are_left_out():
+    assert event_spam(_fb(**host_card(CARD)))
+    assert not event_spam(_fb(**host_card(CARD), place="Klub Muzyczny", address="Wałowa 26"))  # a real place
+    assert not event_spam(_fb(**host_card(CLUB)))  # a Page: a club's own nights
+    assert not event_spam(_fb(host_past=12, host_kind="profile"))
+
+
+def test_without_the_card_the_event_itself_tells():
+    assert event_spam(_fb())  # a profile's event, at a town, no text of its own
+    assert not event_spam(_fb(page_owned=True))
+    assert not event_spam(_fb(description="Zapraszamy na wieczór kolęd przy choince na rynku, z gorącą herbatą i "
+                                          "pierniczkami dla wszystkich dzieci i ich rodziców."))
