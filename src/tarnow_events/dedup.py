@@ -235,7 +235,11 @@ def same_venue_text(a: Event, b: Event) -> bool:
         ka, kb = _venue_key(getattr(a, f)), _venue_key(getattr(b, f))
         if ka and ka == kb and len(ka) >= 5 and norm_town(ka) not in KNOWN_TOWNS:
             return True
-    return False
+    # The venue's name before its address: halogorlice's "Gorlickie Centrum Kultury, ul. Józefa Michalusa 4, Gorlice"
+    # (no address of its own, pinned to the town's centre) is GCK's "Gorlickie Centrum Kultury". A name of two words
+    # or more: "Rynek, Tarnów" and "Rynek" say little (21.12.2026).
+    na, nb = (_venue_key((e.location_name or "").split(",")[0]) for e in (a, b))
+    return bool(na and na == nb and len(na) >= 10 and " " in na and norm_town(na) not in KNOWN_TOWNS)
 
 
 def same_slot(a: Event, b: Event) -> bool:
