@@ -23,7 +23,7 @@ from ..categorize import is_junk
 from rapidfuzz import fuzz
 from unidecode import unidecode
 
-from ..dedup import norm_title
+from ..dedup import norm_title, norm_url
 from .base import CONTEST_HINT, Source, absolutize, clean_text, is_machine_url, to_datetime, undated
 
 log = logging.getLogger(__name__)
@@ -366,8 +366,8 @@ class RssSource(Source):
         if url and url != self.cfg.url and not is_machine_url(url) and urlparse(url).path.strip("/"):
             return url
         # Only the articles its batch read (~15), when known: the AI saw no other.
-        batch = item.get("_links") or ()
-        articles = [a for a in articles if a[1] in batch] or articles
+        batch = {norm_url(u) for u in item.get("_links") or () if u}  # www. or not: tarnow.pl links both ways
+        articles = [a for a in articles if norm_url(a[1]) in batch] or articles
         if batch and len(articles) == 1:
             return articles[0][1]
         want = norm_title(item.get("title") or "")
@@ -394,6 +394,9 @@ class RssSource(Source):
                             reverse=True)
             if scored and scored[0][0] >= 2 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
                 return scored[0][1]
+        if batch:  # why an event still has no article (the list's address): the batch's articles and their scores
+            log.info("%s: %s: no article among the %d its batch read (%d stored): %s", self.cfg.id, item.get("title"),
+                     len(batch), len(articles), "; ".join(f"{n} {link}" for n, link in scored[:3]) if want else "")
         return url
 
     def _own_page(self, item: dict, article: str | None) -> str | None:
