@@ -30,6 +30,10 @@ class TribeSource(Source):
     15.12) while the course itself has a page of its own (hours, programme).
     The links on `list` matching `follow` are those pages; an entry whose title shares a word with one's link
     text gets it as its second link, read for the description (see full_text).
+
+    Option skip_categories: the site's categories (name or slug) that hold no events: a municipal calendar's "Ważne
+    daty" lists the holidays themselves ("Sylwester 2026/2027", "Wigilia Bożego Narodzenia"). An entry is left out
+    when every category it has is one of them.
     """
 
     type = "tribe"
@@ -44,9 +48,14 @@ class TribeSource(Source):
             "per_page": 50,
             "page": 1,
         }
+        skip = {unidecode(str(c)).lower().strip() for c in self.cfg.options.get("skip_categories") or []}
         for _ in range(40):  # hard page cap
             data = http.get(base, params=params, headers={"Accept": "application/json"}).json()
             for item in data.get("events", []):
+                cats = [c for c in item.get("categories") or [] if isinstance(c, dict)]
+                if skip and cats and all({unidecode(str(c.get(k) or "")).lower().strip() for k in ("name", "slug")} & skip
+                                         for c in cats):
+                    continue
                 venue = item.get("venue") or {}
                 if isinstance(venue, list):
                     venue = venue[0] if venue else {}

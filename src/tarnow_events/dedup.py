@@ -323,13 +323,14 @@ def same_fair(a: Event, b: Event) -> bool:
 
 
 def same_venue_day(a: Event, b: Event) -> bool:
-    """A drawn venue's (venues.py) event given without a time by one source and with it by another, their titles
+    """A drawn venue's (venues.py) event, or one at a written street and number (same_street_number), given without a
+    time by one source and with it by another, their titles
     sharing a name: wrotatarnowa's "Koncert Sylwestrowy 2026 - De Mono" (31.12, no hour) is TCK's "Sylwester na
     tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!" at 22:00 (14.12.2026).
     Without a time is also a bare midnight (_midnight): the portal's list gives 00:00 for the day it has no hour for
     (21.12.2026). One source on both sides keeps them apart (an exhibition all day and its opening at 17:00), but not
     for a midnight: wrotatarnowa wrote the concert up twice, once at 22:00 (merged into TCK's) and once at 00:00."""
-    if not (a.in_main and b.in_main) or not a.venue or a.venue != b.venue:
+    if not (a.in_main and b.in_main) or not (a.venue and a.venue == b.venue or same_street_number(a, b)):
         return False
     hourless = [e for e in (a, b) if e.all_day or _midnight(e)]
     if len(hourless) != 1:
@@ -337,7 +338,30 @@ def same_venue_day(a: Event, b: Event) -> bool:
     if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()} and hourless[0].all_day:
         return False
     shared = (_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS - SLOT_GENERIC
-    return bool(shared or _short_words(a.title) & _short_words(b.title))
+    return bool(shared or _short_words(a.title) & _short_words(b.title) or _acronyms(a.title) & _acronyms(b.title))
+
+
+_ROMAN_NUMERAL = re.compile(r"^[IVXLC]+$")
+
+
+def _acronyms(title: str) -> set[str]:
+    """A title's capitals of three to five letters, not a Roman number: "Kurs uprawnień SEP" and "Szkolenie
+    elektryczne SEP", "Kurs CNC" and "Operator obrabiarek … CNC". None in a title all in capitals ("KONCERT DLA…")."""
+    if not re.search(r"[a-ząćęłńóśźż]", title):
+        return set()
+    return {w for w in re.findall(r"\b[A-ZĄĆĘŁŃÓŚŹŻ]{3,5}\b", title) if not _ROMAN_NUMERAL.match(w)}
+
+
+def same_street_number(a: Event, b: Event) -> bool:
+    """Neither at a drawn venue, both at one written street and house number in one town: a training school's entry
+    with no hour ("Kurs uprawnień SEP", Kochanowskiego 32) and a training registry's "Szkolenie elektryczne SEP"
+    there at 13:00, from the same organiser (21.12.2026)."""
+    if a.venue or b.venue:
+        return False
+    ta, tb = norm_town(a.town), norm_town(b.town)
+    if not ta or ta != tb:
+        return False
+    return bool(addresses(norm_place(a.address)) & addresses(norm_place(b.address)))
 
 
 NIGHT_FROM = 18  # a timed start from this hour on an all-day span of two days: one night out, not two days
@@ -386,6 +410,7 @@ def _named_in_description(a: Event, b: Event) -> set[str]:
 SHORT_NOISE = {
     "that", "this", "with", "from", "your", "what", "live", "show", "przy", "jest", "jako", "albo",
     "dnia", "roku", "nowy", "nowa", "nowe", "czas", "nasz", "wasz", "jego", "jaki", "jaka",
+    "kurs",  # one training centre's car-painting and medical-registrar courses on one day are two (21.12.2026)
 }
 
 
@@ -633,6 +658,32 @@ def endings_from(title: str, verbatim: list[str]) -> str:
     return title
 
 
+MAJORITY_MIN = 3
+
+
+def majority_hour(primary: Event, cluster: list[Event]) -> None:
+    """The hour most sources agree on, when the first source stands alone: a venue's page that says 18:00 (its time
+    zone set wrong) against three ticket shops' 19:00 (21.12.2026). Counted by source, one vote each, on the event's own
+    day; it needs three sources at least (two ticket shops against the organiser's own hour are no proof: a concert's
+    doors and its start), and more than the first source's hour has. The end moves with the start."""
+    if primary.all_day:
+        return
+    votes: dict[time, set[str]] = {}
+    for e in cluster:
+        if not e.all_day and not _midnight(e) and e.day == primary.day:
+            votes.setdefault(e.start.astimezone(TZ).time(), set()).add(e.source.source_id)
+    own = primary.start.astimezone(TZ).time()
+    best = max(votes, key=lambda t: (len(votes[t]), t == own), default=own)
+    if best == own or len(votes[best]) < MAJORITY_MIN or len(votes[best]) <= len(votes.get(own, ())):
+        return
+    moved = primary.start.astimezone(TZ).replace(hour=best.hour, minute=best.minute) - primary.start
+    log.info("%s: %s at %s, as %d sources say (not %s)", primary.title, primary.day, best.strftime("%H:%M"),
+             len(votes[best]), own.strftime("%H:%M"))
+    primary.start += moved
+    if primary.end:
+        primary.end += moved
+
+
 def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset(),
         resellers: Set[str] = frozenset()) -> Event:
     cluster = sorted(cluster, key=lambda e: _rank(e, secondhand), reverse=True)
@@ -690,6 +741,7 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
             if img and len(primary.images) < MAX_IMAGES \
                     and not any(same_picture(img, i) for i in [primary.image, *primary.images]):
                 primary.images.append(img)
+    majority_hour(primary, cluster)
     if len(primary.categories) > 1 and "inne" in primary.categories:
         primary.categories.remove("inne")
     primary.categories = exclusive(primary.categories)  # a trip reported by a source that called it sport stays a trip
@@ -736,7 +788,7 @@ def join_placed(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
     gone: set[int] = set()
     for day_events in by_day.values():
         for e in day_events:
-            if id(e) in gone or not e.venue or not (e.all_day or _midnight(e)):
+            if id(e) in gone or not (e.venue or e.address) or not (e.all_day or _midnight(e)):
                 continue
             hosts = [h for h in day_events if h is not e and id(h) not in gone and same_venue_day(e, h)]
             if len(hosts) != 1:

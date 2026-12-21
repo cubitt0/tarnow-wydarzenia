@@ -11,14 +11,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from html import escape
 
-from . import archive, contest, fbpages, http, planer, promo, snapshot
+from . import archive, contest, fbpages, http, planer, promo, quality, snapshot
 from .address_names import name_address
 from .ai import gemini
 from .audience import display as audience_display, tag_audiences
 from .pictures_read import read_pictures
 from .describe import improve_descriptions
 from .mdtext import unstyle
-from .categorize import CONTESTS, COURSES, TRIPS, categorize, contest_out_of_area, is_junk, recategorize_unknown
+from .categorize import (CONTESTS, COURSES, TRIPS, categorize, contest_out_of_area, is_holiday_marker, is_junk,
+                         recategorize_unknown)
 from .config import Settings, SourceConfig, load_sources
 from .dedup import OWN_PRIORITY, deduplicate, join_placed
 from .howto import APPS, app_icon, howto_html
@@ -34,12 +35,12 @@ from .tickets import drop_promo_price, free_ticket, infer_free
 from .seo import USUAL, home_list, write_seo
 from .ads import apply_ads
 from .site import render_index
-from .timeinfer import apply_time, eligible, infer_time, session_hours, weekday_time
+from .timeinfer import apply_time, departure_time, eligible, infer_time, session_hours, weekday_time
 from .places import place
 from .prices import price_parts
 from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
 from .sources import REGISTRY
-from .sources.base import is_machine_url
+from .sources.base import apply_stated_end, is_machine_url, untrack, untrack_text
 from .sources.facebook import FacebookSource, find_event_ids
 
 log = logging.getLogger(__name__)
@@ -97,6 +98,15 @@ def retry_failed(fetched, stats: dict, by_source: dict, previous: dict, reused: 
             log.info("%s: failed twice, its %d events from %s kept", sid, len(kept),
                      datetime.fromtimestamp(rec["t"], TZ).strftime("%d.%m %H:%M"))
     return out
+
+
+def town_from_text(ev: Event) -> None:
+    """Events with a poster, a title and a date, the place only on the poster: the town named in the title or text
+    ("Jarmark Bożonarodzeniowy – Rynek Brzeski"), else nothing and the event is dropped. Also when the place has a
+    name and no town: a driving school's venue named "<school> Bochnia" with no city, for "Kurs kategoria A i B w Bochni",
+    left its two Bochnia courses placed nowhere (21.12.2026)."""
+    if not ev.town:
+        ev.town = town_named(ev.title) or town_named(ev.location_name) or town_named(ev.description)
 
 
 def depart_from(ev: Event, loc: dict) -> None:
@@ -379,6 +389,14 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     geo = Geocoder(settings.cache_dir)
     kept: list[Event] = []
     dropped = {"window": 0, "junk": 0, "no_location": 0, "too_far": 0, "contest_area": 0}
+    # Each dropped event by title for the owner's quality report (quality.py), but those outside the dates.
+    dropped_items = [{**i, "source": s.cfg.id} for s in fetching for i in getattr(s, "skipped", ())]
+
+    def drop(ev: Event, reason: str, dist: float | None = None) -> None:
+        dropped[reason] += 1
+        if reason != "window":
+            dropped_items.append(quality.dropped_item(ev, reason, dist))
+
     borrow_home_halls(events)
     for ev in events:
         cfg = cfg_by_id[ev.source.source_id]
@@ -387,8 +405,11 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         own = ev.priority >= OWN_PRIORITY
         # Facebook's "bold" letters (𝐊𝐚𝐬𝐚) as plain text: in the description as **bold**, in the title plain
         ev.title, ev.description = unstyle(ev.title, mark=False), unstyle(ev.description)
-        if not own and is_junk(ev.title):
-            dropped["junk"] += 1
+        for ref in ev.all_sources():  # no tracking in links (utm_*, fbclid, Google's redirect), the text's or ours
+            ref.url = untrack(ref.url) or ref.url
+        ev.description, ev.tickets = untrack_text(ev.description), untrack(ev.tickets)
+        if not own and (is_junk(ev.title) or is_holiday_marker(ev.title, bool(ev.location_name or ev.address))):
+            drop(ev, "junk")
             continue
         if cfg.options.get("excerpt"):
             ev.description = mark_excerpt(ev.description)
@@ -397,17 +418,19 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         ev.town = correct_tarnow(canonical_town(ev.town), " ".join(p for p in (ev.location_name, ev.address) if p))
         if not own:
             infer_time(ev)
+            if cfg.options.get("trips") and eligible(ev) and (leaves := departure_time(ev.description)):
+                apply_time(ev, leaves)  # a trip's programme of hours: the one it leaves at
             drop_promo_price(ev)
             if not ev.price:  # "Bilet: 40 zł" in the text of a source without a price field (Facebook)
                 ev.price = price_in_text(ev.description)
         infer_free(ev)
+        if not own:  # "aż do 2 lutego": the end its text gives, when the source gave none
+            apply_stated_end(ev, f"{ev.title}\n{ev.description or ''}")
         if (ev.end or ev.start) < lo or ev.start > hi:
             dropped["window"] += 1
             continue
-        if cfg.options.get("town_from_text") and not (ev.town or ev.location_name or ev.address):
-            # Events with a poster, a title and a date, the place only on the poster: the town named in the
-            # title or text ("Jarmark Bożonarodzeniowy – Rynek Brzeski"), else nothing and the event is dropped.
-            ev.town = town_named(ev.title) or town_named(ev.description)
+        if cfg.options.get("town_from_text"):
+            town_from_text(ev)
         if cfg.options.get("trips") and cfg.location:
             # A week touring Romania with a club is a holiday, not a day out from Tarnów.
             if ev.end and (ev.end.date() - ev.start.date()).days + 1 > int(cfg.options.get("max_days", 3)):
@@ -423,10 +446,10 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
                         "nie udało się ustalić miejsca na mapie" if dist is None
                         else f"miejsce {dist:.0f} km od Tarnowa, poza promieniem")
         elif dist is None:
-            dropped["no_location"] += 1
+            drop(ev, "no_location")
             continue
         elif dist > settings.radius_km:
-            dropped["too_far"] += 1
+            drop(ev, "too_far", dist)
             continue
         src = src_by_id.get(ev.source.source_id)
         venue, club, kids = src.venue_kind(ev) if src else (None, False, False)
@@ -435,7 +458,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             dropped["window"] += 1
             continue
         if CONTESTS in ev.categories and contest_out_of_area(ev.title):  # for all of Poland or the voivodeship
-            dropped["contest_area"] += 1
+            drop(ev, "contest_area")
             continue
         kept.append(ev)
     # Drawn venues (venues.py): one pin per building before dedup, so its reports by several sources merge.
@@ -483,13 +506,13 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         dist = locate(e, cfg_by_id[e.source.source_id], geo, settings.radius_km)
         if (dist is None or dist > settings.radius_km) and e.priority < OWN_PRIORITY:  # own events stay (warned above)
             gone.add(id(e))
-            dropped["no_location" if dist is None else "too_far"] += 1
+            drop(e, "no_location" if dist is None else "too_far", dist)
     elsewhere = {c.id for c in configs if c.options.get("placeless_elsewhere")}
     for e in merged:  # every source of it a nationwide list's: a local one vouches for the town
         if id(e) not in gone and e.priority < OWN_PRIORITY and placeless_in_tarnow(e) \
                 and all(r.source_id in elsewhere for r in e.all_sources()):
             gone.add(id(e))
-            dropped["no_location"] += 1
+            drop(e, "no_location")
     merged = [e for e in merged if id(e) not in gone]
     venue_events += assign_venues([e for e in relocated if id(e) not in gone])
     assign_venues([e for e in merged if not e.venue])  # a place from the event's own page (enrich_images)
@@ -512,7 +535,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     # Who each event is for, read from the sources' own texts before the AI rewrites them (cached).
     aud_stats = tag_audiences(merged, ai, now)
     # What a programme or a poster says that the text does not: one more text for the description (cached).
-    pic_stats = read_pictures(merged, ai, settings.cache_dir, now, settings.public_base_url)
+    pic_stats = read_pictures(merged, ai, settings.cache_dir, now, settings.public_base_url,
+                              posters_per_run=getattr(settings, "ai_poster_per_build", 40))
     places = {id(e): (e.location_name, e.address, e.lat, e.lon, e.town) for e in merged}
     desc_stats = improve_descriptions(merged, ai, now, no_ai, new, always, secondhand)
     desc_stats["places_from_descriptions"] = place_from_description(
@@ -529,6 +553,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     }
     if not only:  # render (below) writes the site again from these, without fetching
         snapshot.save_final(settings.cache_dir, merged, stats, partial)
+        quality.save_dropped(settings.cache_dir, dropped_items, now, keep_from=set(reused))
     return finish(settings, merged, configs, stats, geo, ai, now, t0, partial, uid_state,
                   mode="full" if refetch is None else "sources")
 

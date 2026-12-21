@@ -28,16 +28,17 @@ from unidecode import unidecode
 
 import httpx
 
-from . import http
+from . import documents, http
+from .categorize import TRIPS
 from .dedup import link_key
 from .mdtext import CONTACT
 from .geo import FAR_CITIES, canonical_town, known_place, norm_town, place_named, town_in_text, town_named
-from .models import Event
+from .models import Event, SourceRef
 from .pictures import MAX_IMAGES, embedded_ref, img_attr, is_svg, logo_like, named_after, same_picture, unwrap_resizer
-from .sources.base import is_machine_url
+from .sources.base import document_links, is_machine_url, untrack
 from .sources.jsonld import extract_jsonld_events
 from .tickets import SHOPS_VERSION, STOP, choose_ticket, free_ticket, is_ticket_url, page_ticket_candidates, says_free
-from .timeinfer import apply_time, eligible, time_candidates
+from .timeinfer import apply_time, departure_time, eligible, time_candidates
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +47,7 @@ CHECK_EVERY = 20 * 3600  # a little under a day, so the daily build always re-ch
 SKIP_HOSTS = {"www.facebook.com", "facebook.com", "api.lu.ma", "calendar.google.com"}
 LOGO_REPEATS = 3
 TINY = 500  # px, the longer side: a thumbnail, not a poster
+CROPPED_THUMB = re.compile(r"/thumb_\d+_\d+_\d+_\d+_\d+_crop\.\w+$", re.I)
 _OCCURRENCE = re.compile(r"(?:-\d+)?(?:/\d{4}-\d{2}-\d{2})?/?$")
 
 
@@ -78,8 +80,8 @@ UPGRADED_IN = 6
 def tidy_gallery(ev: Event) -> None:
     """After the poster is settled: it is not repeated among the extra pictures, and an event with no
     poster of its own gets its listing's thumbnail, else the first of them."""
-    if not ev.image:
-        ev.image = ev.listing_image
+    if not ev.image and not (ev.listing_image and logo_like(ev.listing_image, declared=True)):
+        ev.image = ev.listing_image  # not a site's stand-in for "no picture" (a listing card's placeholder.webp)
     ev.images = [i for i in ev.images if not same_picture(i, ev.image, loose=True) and not logo_like(i)]
     if not ev.image and ev.images:
         ev.image = ev.images.pop(0)
@@ -156,6 +158,8 @@ def _kept_from(old: dict, new: dict, page: str) -> dict:
     another page (a bot check, an error page with "200 OK") took the picture and the text of every PTTK trip, 24 of
     them, until each was read again (21.12.2026). An article rarely loses its picture or most of its text."""
     out = dict(new)
+    if new.get("doc"):  # read before as a page: a form's screenshot and Google's footer are nothing to keep
+        return out
     if old.get("i") and not new.get("i"):
         out.update({k: old[k] for k in ("i", "i2", "x", "c") if k in old})
         log.info("images: %s shows no picture now: the one read before stays", page)
@@ -371,17 +375,32 @@ def page_hints(html: str) -> dict:
     under a label (stated_price())."""
     heading, text = page_text(html)
     return {"h": stated_time(html) or time_candidates(text, bare=False), "f": says_free(text), "n": heading[:200],
-            "p": stated_place(html), "pr": stated_price(html), "hv": HINTS_VERSION}
+            "p": stated_place(html), "pr": stated_price(html), "hv": HINTS_VERSION,
+            **({"w": leaves} if (leaves := departure_time(text)) else {})}
+
+
+def document_entry(page: str, resp, now: float) -> dict:
+    """The cache entry of a document (documents.py) read as an event's page: its text and what the text states (the
+    hours, a price), never a picture: a form's preview is a screenshot of the form."""
+    heading, text = documents.read(page, resp) or ("", "")
+    return {"i": None, "x": [], "t": now, "k": [], "kv": SHOPS_VERSION, "pv": PAGE_VERSION, "pl": PLACE_VERSION,
+            "hv": HINTS_VERSION, "doc": documents.VERSION, "n": heading[:200], "h": time_candidates(text, bare=False),
+            "f": says_free(text), "p": None, "pr": price_in_text(text) or documents.price(text),
+            "w": departure_time(text), "d": text[:FULL_TEXT_MAX] or None, "dv": TEXT_VERSION}
 
 
 # 2: the time of the page's one structured event (14.12.2026). 3: English "at 06:30 pm" (17.12.2026).
+# "w", a trip's departure hour (timeinfer.departure_time, 21.12.2026), comes without a new version: pages read before
+# give it from their text ("d").
 # 4: a section's name in <h1> ("Aktualności") is no heading: the <title> is (20.12.2026).
-HINTS_VERSION = 4
+# 5: an unpadded structured time ("2027-1-7T18:00+1:00", 21.12.2026).
+HINTS_VERSION = 5
 # The site's section, not the page's heading: gminaradlow.pl's articles have <h1>Aktualności</h1>, the article's title
 # in <title>; read as "Aktualności", the page was about no event and its text, hour and pictures went unused.
 _SECTION = re.compile(r"^(aktualno[sś]ci|wydarzenia|kalendarz\w*|kalendarium|imprezy|og[lł]oszenia|komunikaty|"
                       r"wiadomo[sś]ci|news|blog|artyku[lł]y|strona g[lł][oó]wna|informacje)$", re.I)
-_ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}[T ](\d{2}):(\d{2})")
+# EventON writes month, day and hour unpadded: "2027-1-7T18:00+1:00" (an event page's 18:00 was lost, 21.12.2026).
+_ISO_TIME = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})[T ](\d{1,2}):(\d{2})")
 
 
 def stated_time(html: str) -> list[str]:
@@ -391,15 +410,20 @@ def stated_time(html: str) -> list[str]:
     events = extract_jsonld_events(html)
     if len(events) != 1:
         return []
-    start = _ISO_TIME.match(str(events[0].get("startDate") or "").strip())
-    if not start or start.group(1, 2) == ("00", "00"):
+    start = _iso_time(events[0].get("startDate"))
+    if not start or start[1] == (0, 0):
         return []
-    value = f"{start.group(1)}:{start.group(2)}"
-    end_raw = str(events[0].get("endDate") or "").strip()
-    end = _ISO_TIME.match(end_raw)
-    if end and end_raw[:10] == str(events[0]["startDate"]).strip()[:10] and end.group(1, 2) > start.group(1, 2):
-        value += f"-{end.group(1)}:{end.group(2)}"
+    value = "%02d:%02d" % start[1]
+    end = _iso_time(events[0].get("endDate"))
+    if end and end[0] == start[0] and end[1] > start[1]:
+        value += "-%02d:%02d" % end[1]
     return [value]
+
+
+def _iso_time(value) -> tuple[tuple[int, int, int], tuple[int, int]] | None:
+    """((year, month, day), (hour, minute)) of a structured date and time, padded or not."""
+    m = _ISO_TIME.match(str(value or "").strip())
+    return (tuple(map(int, m.group(1, 2, 3))), tuple(map(int, m.group(4, 5)))) if m else None
 
 
 # The place an event's page names under a label, for events whose source names none: the diocese's listing
@@ -514,6 +538,8 @@ def stated_place(html: str) -> list | None:
 FULL_TEXT_MAX = 4000      # kept in the cache; the page shows up to pipeline.DESC_CHARS
 FULL_TEXT_WANTED = 1000   # a description shorter than this (or cut, "…") is completed from the page
 MAX_TEXT_FETCHES = 200    # pages read for their text in one build, besides max_fetches for pictures and hints
+MAX_DOCUMENTS = 30        # documents a page links (documents.py) read in one build; the rest in the next ones
+DOCUMENTS_PER_PAGE = 2
 # Bump when full_text() reads more, or a source's full_text spec drops more: pages read before for their text are
 # read again (a proxied site's only from the proxy's copy at hand). 2: links kept as [words](address). 3: a
 # portal's related-article box and source line left out. 4: "auto" for every AI-read source and another site's page
@@ -522,10 +548,15 @@ MAX_TEXT_FETCHES = 200    # pages read for their text in one build, besides max_
 # 8: an article's links to the previous and the next one ("« poprzedni", "następny »") left out (20.12.2026).
 # 7: no spinners or the post's date, Kallyas's "right_sidebar" column read: debica.pl's articles began "15 grudnia 2026 / Loading..."
 #    (a read-aloud button's spinner, 20.12.2026).
-TEXT_VERSION = 8
+# 9: a shop's furniture (asterisks, safe-shopping note, "czytaj więcej") left out, a <p> starts a paragraph (21.12.2026).
+TEXT_VERSION = 9
 # allevents.in's appended links: "Also check out other …", "You may also like the following events from …:"
 _FOOTER = re.compile(r"\s*((Also )?check out other |You may also like the following\b).*$", re.I | re.S)
 _CUT_MARK = re.compile(r"(\.\.\.|…|\[(…|\.\.\.)\])\s*$")
+# A shop's furniture in an event's text, all of it or its end: a row of asterisks, its safe-shopping note, its
+# "czytaj więcej o wydarzeniu" toggle (a ticket shop's pages whose description is only these, 21.12.2026).
+_BOILERPLATE = re.compile(r"^(?:[*=~_•·.\-–—\s]{3,}|(?:czytaj|zobacz|pokaż) więcej(?: o wydarzeniu)?(?:\s*/\s*zwiń)?|zwiń"
+                          r"|bezpieczne zakupy\b.*|gwarantujemy (?:automatyczny )?zwrot\b.*)$", re.I | re.S)
 # Pages read for their text on a proxied site: at most this many the proxy has no copy of are asked for per site
 # and build, the soonest events first.
 FULL_TEXT_PROXY_NEW = 15
@@ -631,7 +662,7 @@ def _keep_links(node, base: str | None) -> None:
     words that are the address itself, nor a link back to the page."""
     for a in node.css("a[href]"):
         words = " ".join(a.text(separator=" ").split()).replace("[", "(").replace("]", ")")
-        href = urljoin(base or "", (a.attributes.get("href") or "").strip())
+        href = untrack(urljoin(base or "", (a.attributes.get("href") or "").strip())) or ""
         if not words or not href.startswith(("http://", "https://")) or re.match(r"(?i)(https?://|www\.)", words) \
                 or href.split("#")[0] == (base or "").split("#")[0] or any(c in href for c in " ()<>\""):
             continue
@@ -685,12 +716,14 @@ def full_text(html: str, spec, base: str | None = None) -> str | None:
                            if len(words(t)) >= min_len and not (skip and skip.search(words(t))))
     else:  # the whole block (text may sit outside <p>, split by <br>), with its paragraph and line breaks
         raw = re.sub(r"(?i)<br\s*/?>", "\n", node.html or "")
-        raw = re.sub(r"(?i)</(p|div|li|h[1-6]|tr)>", "\n\n", raw)
+        # A paragraph starts a paragraph too: text outside any <p> ran into the next one ("…center.pl*******")
+        raw = re.sub(r"(?i)</(p|div|li|h[1-6]|tr)>|<p\b", lambda m: "\n\n" + (m[0] if m[0][1] != "/" else ""), raw)
         lines = [tidy(line) for line in (HTMLParser(raw).body or HTMLParser(raw).root).text(separator="").split("\n")]
         text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
         if skip:
             text = "\n\n".join(p for p in text.split("\n\n") if not skip.search(words(p.strip())))
     text = _FOOTER.sub("", text).strip()
+    text = "\n\n".join(p for p in text.split("\n\n") if not _BOILERPLATE.match(words(p).strip())).strip()
     if spec["selector"] == "auto":
         paragraphs = text.split("\n\n")
         end = next((i for i, p in enumerate(paragraphs) if i and _AUTO_END.match(p.strip())), len(paragraphs))
@@ -738,6 +771,17 @@ def named_by(ev: Event, heading: str | None) -> bool:
     words = _stems(heading or "")
     common = words & _stems(ev.title)
     return len(common) >= 2 and 2 * len(common) >= len(words)
+
+
+def names_each(titles: set[str], heading: str | None) -> bool:
+    """The heading names every one of these titles by what sets it apart from the others: "LADY STYLING SALSA/BACHATA"
+    names "Lady Styling Bachata od podstaw" (bachata) and "Lady Styling Salsa" (salsa). A series' name over its days
+    does not: "Mikołajkowa Fabryka Elfów" says nothing of "… - pierniczki" or "… - czapki" (each day's own)."""
+    words = _stems(heading or "")
+    stems = [_stems(t) for t in titles]
+    common = set.intersection(*stems) if stems else set()
+    return bool(stems) and all(len(s & words) >= 2 and 2 * len(s & words) >= len(words) and (s - common) & words
+                               for s in stems)
 
 
 def drop_dead_links(ev: Event, dead: set[str], homes: dict[str, str]) -> bool:
@@ -795,6 +839,11 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
         raw = {}
     # Entries written before ticket links were read are [image, time]: their pages get one more look.
     cache: dict[str, dict] = {k: (v if isinstance(v, dict) else {"i": v[0], "t": v[1]}) for k, v in raw.items()}
+    # Pages read under a tracked address (a feed's "?utm_source=rss…") are the events' untracked links now
+    # (pipeline: untrack): kept under the new address, or what they gave (a trip's poster, its text) waits for a re-read.
+    for page in [p for p in cache if untrack(p) != p]:
+        cache.setdefault(untrack(page), cache[page])
+        del cache[page]
     now = time.time()
 
     # Which image does each site hand out for many different pages? That one is the logo.
@@ -843,7 +892,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
 
     def tiny(img: str | None) -> bool:
         size = (copied.get(img or "") or {}).get("size")
-        return bool(size) and max(size) < TINY
+        # A listing's cropped card (an October CMS resizer's thumb_<id>_450_300_0_0_crop.png):
+        # the event's page shows the picture whole (thumb_<id>_800_0_0_0_auto.png, 21.12.2026).
+        return bool(size) and max(size) < TINY or bool(img and CROPPED_THUMB.search(img))
 
     def wants(ev: Event) -> tuple[bool, bool]:
         # A source's own picture can be the organiser's logo too (Bilety24: sokol-kino-mck-logotyp.png).
@@ -865,6 +916,11 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
         for page in {ref.url for ref in ev.all_sources()}:
             linked[page] += 1
             titles[page].add(" ".join(unidecode(ev.title).lower().split()))
+
+    def pictured_by(page: str) -> bool:
+        """The page's pictures are its events': one event links it, or every event linking it has one title (a play's
+        performances all link the play's page: its poster never reached any of them, 21.12.2026). Not its hour."""
+        return linked[page] == 1 or len(titles[page]) == 1
 
     # Sites rename re-uploaded pictures (BWA adds a new hash), so a cached URL can start to 404
     # within the 30 days. Check the pictures in use once a day; a dead one sends its page to be re-read.
@@ -908,6 +964,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             # no picture is read again daily while its event is to come (a site may add an article's graphic
             # later); not on the proxy's list, which stays short.
             if entry is None or now - entry["t"] > TTL or (need_tk and "k" not in entry) \
+                    or (documents.is_document(page) and entry.get("doc", 0) < documents.VERSION) \
                     or (need_text and "h" not in entry and linked[page] == 1) \
                     or (need_place and entry.get("pl", 1) < PLACE_VERSION and linked[page] == 1) \
                     or (eligible(ev) and entry.get("hv", 1) < HINTS_VERSION and linked[page] == 1
@@ -958,7 +1015,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 # No text yet, its event to come: a site may add it days after the page (NO_TEXT_EVERY).
                 empty = entry is not None and "d" in entry and not entry["d"] and now - entry["t"] > NO_TEXT_EVERY \
                     and ev.over_at.timestamp() > now and (not http._on_proxied_host(page) or http.proxy_has(page))
-                if (entry is None or now - entry["t"] > TTL or "d" not in entry or older or empty) \
+                # A PDF or a form read before documents were (documents.py): its text was none, or Google's footer.
+                undocumented = entry is not None and documents.is_document(page) and entry.get("doc", 0) < documents.VERSION
+                if (entry is None or now - entry["t"] > TTL or "d" not in entry or older or empty or undocumented) \
                         and page not in todo and texts_read < MAX_TEXT_FETCHES:
                     todo.append(page)
                     texts_read += 1
@@ -984,7 +1043,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             continue
         for ref in ev.all_sources():
             entry = cache.get(ref.url)
-            if entry is not None and "x" not in entry and not entry.get("g") and linked[ref.url] == 1 \
+            if entry is not None and "x" not in entry and not entry.get("g") and pictured_by(ref.url) \
                     and readable(ref.url) and ref.url not in upgrade \
                     and (not http._on_proxied_host(ref.url) or http.proxy_has(ref.url)):
                 upgrade.append(ref.url)
@@ -993,7 +1052,10 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
 
     def read(page: str) -> tuple[str, dict]:
         try:
-            html = http.get(page, retries=0).text
+            resp = http.get(page, retries=0)
+            if documents.kind(page, resp):
+                return page, _kept_from(cache.get(page) or {}, document_entry(page, resp, now), page)
+            html = resp.text
             several = page_pictures(html, page)  # kept only where there is a choice to make
             main = page_image(html, page)
             # The first picture of the page's own content: used when "i" turns out to be the site's (is_logo)
@@ -1011,6 +1073,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             # Proxied sources' pages that cannot be read land here: their pictures must come from the feed.
             log.info("images: cannot read %s: %s", page, e)
             old = cache.get(page, {})
+            if documents.is_document(page):  # never a picture of a document's (a form's screenshot)
+                old = {k: v for k, v in old.items() if k not in ("i", "i2", "x", "c")}
             return page, {"i": old.get("i"), "t": now, "k": old.get("k", []), "pv": PAGE_VERSION, "x": old.get("x", []),
                           # i2 too: a site whose own picture is its logo has the course's photo there (honorata.pl's
                           # five courses lost theirs when the site timed out, 21.12.2026)
@@ -1023,6 +1087,48 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 per_host[urlparse(page).hostname or ""][entry["i"]].add(event_key(page))
             if entry.get("i2"):
                 per_host2[urlparse(page).hostname or ""][entry["i2"]].add(event_key(page))
+
+    # Documents the text of a page about this one event links for its details (sources.base.document_links): a
+    # timetable in a PDF, a sign-up form whose description gives the hours and the price. Each is one more link of the
+    # event, read like its pages (documents.py), and its text joins that page's (docs_of): a rural group's article gave
+    # its activity's hours and school only in the PDF it linked (21.12.2026). Up to MAX_DOCUMENTS read a build.
+    docs_of: dict[str, list[str]] = defaultdict(list)
+    doc_todo: list[str] = []
+    for ev in events:
+        if not wants_full_text(ev):
+            continue
+        for ref in list(ev.all_sources()):
+            entry = cache.get(ref.url)
+            if not entry or entry.get("doc") or not entry.get("d") or linked[ref.url] != 1 or ref.url not in desc_spec \
+                    or not about(ev, entry.get("n") or ev.title):
+                continue
+            for link in document_links(entry["d"], ref.url)[:DOCUMENTS_PER_PAGE]:
+                if any(r.url == link for r in ev.all_sources()) or not readable(link):
+                    continue
+                ev.sources = [*ev.all_sources(), SourceRef(ref.source_id, documents.label(link), link)]
+                docs_of[ref.url].append(link)
+                linked[link] += 1
+                titles[link].add(" ".join(unidecode(ev.title).lower().split()))
+                desc_spec[link] = {"selector": "document", "linked": True}
+                doc = cache.get(link)
+                if (doc is None or now - doc["t"] > TTL or doc.get("doc", 0) < documents.VERSION) \
+                        and link not in doc_todo and len(doc_todo) < MAX_DOCUMENTS:
+                    if http._on_proxied_host(link) and not http.proxy_has(link):
+                        http.want(link)  # its copy comes with the proxy's next pages
+                    else:
+                        doc_todo.append(link)
+    with ThreadPoolExecutor(8) as pool:
+        for page, entry in pool.map(read, doc_todo):
+            cache[page] = entry
+    from_pages = {link for links in docs_of.values() for link in links}
+
+    def with_documents(page: str, text: str) -> str:
+        """The page's text, then the documents it links for the details."""
+        for link in docs_of.get(page, []):
+            doc = cache.get(link) or {}
+            if doc.get("d") and doc["d"].strip() not in text:
+                text = f"{text}\n\n{doc['d'].strip()}"
+        return text
 
     dead = {page for page, entry in cache.items() if entry.get("g")}
     dead_links = sum(drop_dead_links(ev, dead, homes or {}) for ev in events)
@@ -1038,6 +1144,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             entry = cache.get(ref.url)
             if not entry or not readable(ref.url):
                 continue
+            if documents.is_document(ref.url):  # a form's preview is a screenshot of the form, a PDF has no picture
+                entry = {**entry, "i": None, "i2": None, "c": None, "x": []}
             # A page that is not about this event (the organiser's front page a short link led to) shows
             # several posters: the one named like the event, not simply the first (another concert's).
             named = matching_picture(ev, entry["c"]) if need_img and not ev.image and entry.get("c") \
@@ -1055,7 +1163,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             if need_tk and not ev.tickets and entry.get("k"):
                 ev.tickets = choose_ticket(ev, entry["k"])
                 found += bool(ev.tickets)
-            if linked[ref.url] == 1 and about(ev, entry.get("n")):
+            # A document's heading is not known (a PDF's) or its form's title: its own link's, about the event
+            if pictured_by(ref.url) and about(ev, entry.get("n") or (ev.title if entry.get("doc") else None)):
                 # Each page's picture and its article's (a programme below the text), from every page about the event:
                 # the first page's alone left the gmina's programme out. The same poster twice: mirror.distinct.
                 own = entry.get("i") if entry.get("i") and not is_logo(ref.url, entry["i"]) \
@@ -1071,8 +1180,14 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                          if p and not any(same_picture(p, q) for q in [ev.image, *ev.images])]
                 ev.images += added[:max(0, MAX_IMAGES - len(ev.images))]
                 pictured += bool(added)
+                if linked[ref.url] > 1:  # a play's page, its performances' hours and prices of their own
+                    continue
                 if eligible(ev) and len(entry.get("h") or []) == 1:
                     timed += apply_time(ev, entry["h"][0])
+                elif eligible(ev) and TRIPS in ev.categories and \
+                        (leaves := entry.get("w") or departure_time(entry.get("d"))):
+                    # A trip's programme of several hours: the one it leaves at ("Godz. 07:30. Wyjazd z Tarnowa")
+                    timed += apply_time(ev, leaves)
                 elif not ev.all_day and not ev.end and len(entry.get("h") or []) == 1 \
                         and entry["h"][0].startswith(f"{ev.start:%H:%M}-"):
                     # The source gives the start only, the page "18:00–21:00": its end.
@@ -1099,17 +1214,23 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
         if not wants_full_text(ev):
             continue
         for ref in ev.all_sources():
+            if ref.url in from_pages:
+                continue  # its text came with the page that links it (with_documents)
             entry = cache.get(ref.url or "")
             text = _FOOTER.sub("", entry.get("d") or "").strip() if entry and ref.url in desc_spec else None
             if text and _directory(text):  # read before contact lists were left out (18.12.2026)
                 text = None
+            if text:
+                text = with_documents(ref.url, text)[:FULL_TEXT_MAX + documents.MAX_CHARS]
             # A page found by "auto" that events of other names link to is a list or a programme, not this event's
             # text (one series' days, "Brzask" on the 16th and the 17th, share their page).
             # Not a page the source named as the event's own on another site: a fair's two runs under two names link
             # one article (17.12.2026); its heading must still name the event (an organiser's front page does not).
             elsewhere = isinstance(desc_spec.get(ref.url), dict) and desc_spec[ref.url].get("elsewhere")
+            # Not a page whose heading names each of them (a dance school's "LADY STYLING SALSA/BACHATA" for its
+            # two courses, "Lady Styling Bachata" and "Lady Styling Salsa": the offer of both, 21.12.2026).
             shared = len(titles[ref.url]) > 1 and _spec_selector(desc_spec[ref.url]) == "auto" and not elsewhere \
-                if text else False
+                and not names_each(titles[ref.url], entry.get("n")) if text else False
             # linked: the source picked this page for the event (tribe.py course_pages: "Kurs kategoria D" →
             # "Kurs prawo jazdy kat. D"), whatever words its heading uses
             chosen = isinstance(desc_spec.get(ref.url), dict) and desc_spec[ref.url].get("linked")
@@ -1157,7 +1278,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             "descriptions_from_pages": completed, "dead_links": dead_links,
             "tickets_from_sources": free, "tickets_from_pages": found, "times_from_pages": timed,
             "free_from_pages": free_entry, "places_from_pages": placed, "prices_from_pages": priced,
-            "pictures_from_articles": pictured}
+            "pictures_from_articles": pictured, "documents_read": len(doc_todo),
+            "documents_linked": len(from_pages)}
 
 
 full_text_of = full_text  # enrich_images() has a parameter of that name

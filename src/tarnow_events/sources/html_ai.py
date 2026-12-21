@@ -15,7 +15,8 @@ from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
 from ..dedup import norm_title, norm_url
 from .articles import read_articles
-from .base import CONTEST_HINT, Source, absolutize, around_title, is_machine_url, says_day, to_datetime, undated
+from .base import (CONTEST_HINT, Source, absolutize, apply_stated_end, around_title, is_machine_url, month_only, says_day, to_datetime,
+                   undated)
 from .jsonld import JsonLdSource, extract_jsonld_events
 
 log = logging.getLogger(__name__)
@@ -193,6 +194,13 @@ class HtmlAiSource(Source):
                     log.info("%s: %s: no date in the text, the AI gave the day it read it: left out",
                              self.cfg.id, item.get("title"))
                     continue
+                if self.uncertain(item):
+                    continue
+                if month_only(item.get("start"), said, item):
+                    log.info("%s: %s: the text gives a month or a part of the year, no day: left out",
+                             self.cfg.id, item.get("title"))
+                    self.left_out(item.get("title"), item.get("url"), "month_only")
+                    continue
                 ev = self.make_event(
                     title=item.get("title"),
                     start=item.get("start"),
@@ -207,6 +215,7 @@ class HtmlAiSource(Source):
                 )
                 if ev:
                     ev.contest = contest.read(item.get("konkurs"), page)
+                    apply_stated_end(ev, said)
                     shown = item.get("_listed") or item.get("title")  # its title on the listing, by its poster
                     ev.listing_image = listing_picture(shown, posters) or under.get(shown)
                     yield ev

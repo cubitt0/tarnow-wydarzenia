@@ -45,6 +45,10 @@ class Settings:
     gemini_desc_models: list[str] = field(default_factory=list)  # for descriptions; empty: gemini_models
     gemini_desc_fallback: list[str] = field(default_factory=list)  # descriptions once every writer is used up
     ai_aud_daily_limit: int = 40  # Gemini requests/day for the events' audiences (audience.py), ~25 events each
+    # Share of ai_desc_daily_limit kept for events with no description yet: rewrites of texts an earlier prompt (or
+    # earlier texts) wrote use only the rest (describe.py).
+    ai_desc_reserve: float = 0.3
+    ai_poster_per_build: int = 40  # thin-text events whose poster is read in one build (pictures_read.py)
     # The owner's two Google Forms: their response Sheets' published CSV addresses and
     # the only email whose rows count. Secrets: never logged, never in an exception message.
     private_events_csv: str | None = None
@@ -73,6 +77,10 @@ class Settings:
             ai_desc_daily_limit=int(os.environ.get("TE_AI_DESC_DAILY_LIMIT", "75")),
             # Who an event is for (audience.py): ~25 events a request on the lite models, only new or changed texts.
             ai_aud_daily_limit=int(os.environ.get("TE_AI_AUD_DAILY_LIMIT", "40")),
+            # A prompt change sent ~500 answers back to the queue and took a whole day's allowance, the day's new
+            # events waiting till the next (21.12.2026): "0.3" or "30" (%).
+            ai_desc_reserve=share(os.environ.get("TE_AI_DESC_RESERVE", "0.3")),
+            ai_poster_per_build=int(os.environ.get("TE_AI_POSTER_PER_BUILD", "40")),
             # Descriptions: models that keep the text's voice, writing side by side (one request each at a time);
             # gemini-3.5-flash answers as gemini-3.6-flash and shares its quota. Tried 12.2026 on DESC_PROMPT.
             gemini_desc_models=os.environ.get(
@@ -94,6 +102,12 @@ class Settings:
             promo_csv=os.environ.get("TE_PROMO_CSV") or None,
             owner_email=os.environ.get("TE_OWNER_EMAIL") or None,
         )
+
+
+def share(value: str) -> float:
+    """"0.3", "30" or "30%" as 0.3, kept between 0 and 1."""
+    number = float(value.strip().rstrip("%") or 0)
+    return min(1.0, max(0.0, number / 100 if number > 1 or value.strip().endswith("%") else number))
 
 
 def load_sources(path: Path) -> list[SourceConfig]:

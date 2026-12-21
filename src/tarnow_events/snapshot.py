@@ -103,13 +103,24 @@ def load_wanted(cache_dir: Path) -> dict[str, dict]:
         return {}
 
 
+VIA_PROXY = "via:proxy"
+
+
+def via_proxy(c) -> bool:
+    """A source whose pages the proxy fetches: marked `proxy:`, or a Facebook wall (only ever read by the proxy)."""
+    return bool(c.options.get("proxy")) or c.type == "facebook_posts"
+
+
 def select(configs, wanted: set[str]) -> set[str]:
-    """Source ids named by id or by type ("type:facebook_posts") or by group ("group:facebook")."""
+    """Source ids named by id or by type ("type:facebook_posts") or by group ("group:facebook"); "via:proxy": every
+    source the proxy fetches for (a build started by the proxy after it sent new copies)."""
     out: set[str] = set()
     for c in configs:
-        if c.id in wanted or f"type:{c.type}" in wanted or f"group:{c.group}" in wanted:
+        if c.id in wanted or f"type:{c.type}" in wanted or f"group:{c.group}" in wanted \
+                or (VIA_PROXY in wanted and via_proxy(c)):
             out.add(c.id)
-    unknown = {w for w in wanted if not w.startswith(("type:", "group:")) and w not in {c.id for c in configs}}
+    unknown = {w for w in wanted if not w.startswith(("type:", "group:")) and w != VIA_PROXY
+               and w not in {c.id for c in configs}}
     for w in sorted(unknown):
         log.warning("snapshot: no source %r", w)
     return out

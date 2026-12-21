@@ -18,6 +18,7 @@ class PdfAiSource(Source):
       link: regex picking the PDF link on the page (default: first link ending in .pdf)
       insecure_tls: true for sites with a broken certificate chain
       ai_note: extra instructions sent to the AI with this source's PDF only (as in rss.py)
+      skip_uncertain: true leaves out rows the source marks with "?" (Source.uncertain)
     """
 
     type = "pdf_ai"
@@ -46,6 +47,8 @@ class PdfAiSource(Source):
         for item in ai.extract_events_pdf(pdf=resp.content, source=self.cfg.name, url=pdf_url,
                                           default_location=self.default_location_text(),
                                           note=self.cfg.options.get("ai_note", "")):
+            if self.uncertain(item):
+                continue
             ev = self.make_event(
                 title=item.get("title"),
                 start=item.get("start"),

@@ -57,7 +57,13 @@ def logo_like(img: str, declared: bool = False, pages: Iterable[str] = ()) -> bo
         return False
     # Category icons a CMS puts on every news item of a kind (biecz.pl: /asp/pliki/_db_ikonki/kondolencje.png),
     # and emoji: WordPress feeds turn each into an <img> (s.w.org/images/core/emoji/17.0.2/72x72/1f4c5.png).
-    return (name.endswith(".svg") and not declared) or bool(_LOGO.search(name)) or bool(_ICON_FOLDER.search(folder))
+    return (name.endswith(".svg") and not declared) or named_placeholder(img) or bool(_ICON_FOLDER.search(folder))
+
+
+def named_placeholder(img: str) -> bool:
+    """Named as a site's mark or its stand-in for a missing picture: logo, placeholder, default, no image."""
+    folder, _, name = urlsplit(img).path.lower().rpartition("/")
+    return not _EVENT_LOGO_FOLDER.search(folder) and bool(_LOGO.search(name) or _PLACEHOLDER.search(name))
 
 
 # "logo" as a word of the file name (logo.png, mck-logotyp.png, firmalogo.jpg), not inside one: every
@@ -107,6 +113,10 @@ def is_svg(img: str | None) -> bool:
 # Also a WordPress plugin's or theme's own files: interface, not uploads (The Events Calendar's
 # tribe-loading.gif spinner sits on every it.tarnow event page without a picture).
 _LOGO = re.compile(r"(?:^|[^a-z])logo|logo(?:typ|[^a-z]|$)")
+# A site's stand-in where an event has no picture: a church portal's listing cards show /static/placeholder.webp, a
+# ticket shop's "not-found" image (21.12.2026); default.jpg, no-image.png, brak-zdjecia.jpg elsewhere.
+_PLACEHOLDER = re.compile(r"placeholder|(?:^|[^a-z])(?:no[-_]?(?:image|img|photo|picture)|brak[-_]?(?:zdj|obraz|foto)"
+                          r"|not[-_]?found|default(?:[^a-z]|$))")
 _ICON_FOLDER = re.compile(r"ikon|icon|emoji|/wp-content/(?:plugins|themes)/")
 # Evenea keeps each event's banner as /file/event/380818/logo/logo2_380818_20261117131430.png: an event's
 # folder, not the site's mark.

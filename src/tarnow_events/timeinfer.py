@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from datetime import timedelta
 
+from .categorize import TRIPS, is_trip_title
 from .models import Event
 
 H, M = r"([01]?\d|2[0-3])", r"([0-5]\d)"
@@ -89,6 +90,10 @@ def session_hours(ev: Event) -> str | None:
     opening hours). None for one day (infer_time handles it), longer runs, or no stated hours."""
     if not ev.all_day or not ev.end:
         return None
+    if TRIPS in ev.categories or is_trip_title(ev.title):
+        # A trip's hours are its departure and return, not a daily timetable: "Trwa 01.05–02.05.2027, zwykle 03:00."
+        # on a coach trip, "zwykle 21:00" on a 12-day pilgrimage (21.12.2026).
+        return None
     days = (ev.end.date() - ev.start.date()).days
     if not 1 <= days < SESSION_SPAN_DAYS:
         return None
@@ -100,6 +105,26 @@ def session_hours(ev: Event) -> str | None:
     if not 1 <= len(found) <= 3:
         return None
     return " i ".join(found).replace("-", "–")
+
+
+# A trip's programme states its hours: leaving, arriving, the way back ("Godz. 07:30. Wyjazd z Tarnowa z parkingu
+# przy dworcu", arrival 10:00, back 15:30, home 17:30: 25 of 41 trips were all-day, 21.12.2026). The start is the hour
+# of the line that says it leaves: "wyjazd", "zbiórka", "odjazd", "wyjście", "wyruszamy", before or after the hour.
+_LEAVE = r"(?:wyjazd\w*|zbi[oó]rk\w*|odjazd\w*|wyj[sś]ci\w*|wyrusz\w*)"
+_BACK = re.compile(r"powr[oó]t|powrot", re.I)
+DEPARTURE = re.compile(
+    rf"(?:{GODZ}\s*:?\s*)?(?<![\d.:]){H}[:.]{M}{NOT_DATE}\b\.?\s*[-–—:,]?\s*({_LEAVE}[^.\n]{{0,25}})"
+    rf"|({_LEAVE}[^.\d\n]{{0,40}}?)(?:{GODZ}|o|ok\.?|około|:|[-–—])\s*:?\s*{H}[:.]{M}{NOT_DATE}\b", re.I)
+
+
+def departure_time(text: str | None) -> str | None:
+    """The hour a trip leaves at, from its first line that says so (not "wyjazd w drogę powrotną", the way back)."""
+    for m in DEPARTURE.finditer(text or ""):
+        if m.group(3) is not None and not _BACK.search(m.group(3)):
+            return _hm(m.group(1), m.group(2))
+        if m.group(4) is not None and not _BACK.search(m.group(4)):
+            return _hm(m.group(5), m.group(6))
+    return None
 
 
 def eligible(ev: Event) -> bool:
