@@ -102,3 +102,45 @@ def test_a_text_that_is_only_the_shops_furniture_is_none():
     html = '<div class="description"><p><em>*******</em></p><p><em>Bezpieczne zakupy w sklepie.</em></p></div>'
     assert images.full_text(html, ".description") is None
     assert images.full_text('<div class="d"><p>czytaj więcej o wydarzeniu</p></div>', ".d") is None
+
+
+# --- 3. one street and number in one town is one place, drawn venue or not -----------------------------------------
+
+from datetime import datetime  # noqa: E402
+
+from tarnow_events import dedup  # noqa: E402
+from tarnow_events.models import TZ, Event, SourceRef  # noqa: E402
+
+
+def _course(title, src, start, all_day=False, address="ul. Kochanowskiego 32", town="Tarnów", place=None):
+    return Event(title=title, start=start, all_day=all_day, address=address, town=town, location_name=place,
+                 source=SourceRef(src, src, f"https://{src}.example/{title.replace(' ', '-')}"))
+
+
+def test_a_course_with_no_hour_joins_its_timed_twin_at_the_same_address():
+    stub = _course("Kurs uprawnień SEP", "school", datetime(2027, 1, 11, tzinfo=TZ), all_day=True)
+    timed = _course("Szkolenie elektryczne SEP (G1 eksploatacja)", "registry", datetime(2027, 1, 11, 13, tzinfo=TZ),
+                    address="Kochanowskiego 32", place="Izba Rzemieślnicza")
+    assert dedup.same_venue_day(stub, timed) and dedup.same_event(stub, timed)
+
+
+def test_another_number_or_another_town_is_another_place():
+    stub = _course("Kurs kroju i szycia", "school", datetime(2027, 1, 21, tzinfo=TZ), all_day=True)
+    other = _course("Kurs szycia dla początkujących", "registry", datetime(2027, 1, 21, 16, tzinfo=TZ),
+                    address="ul. Kochanowskiego 23")
+    assert not dedup.same_venue_day(stub, other)
+    elsewhere = _course("Kurs szycia dla początkujących", "registry", datetime(2027, 1, 21, 16, tzinfo=TZ),
+                        town="Bochnia")
+    assert not dedup.same_venue_day(stub, elsewhere)
+
+
+def test_a_ticket_shops_tour_with_its_place_joins_the_organisers():
+    shop = _course("DWÓR W LUSŁAWICACH - Zwiedzanie", "ticket-shop", datetime(2027, 1, 16, 10, tzinfo=TZ),
+                   address="Lusławice 250", town="Lusławice", place="Centrum Muzyki w Lusławicach")
+    own = _course("Zwiedzanie Dworu Elżbiety i Krzysztofa Pendereckich", "venue", datetime(2027, 1, 16, 10, tzinfo=TZ),
+                  address="Lusławice 250", town="Lusławice", place="Europejskie Centrum Muzyki")
+    assert dedup.same_event(shop, own)
+
+
+def test_a_title_in_capitals_shares_no_acronym():
+    assert dedup._acronyms("WARSZTATY DLA DZIECI") == set() and dedup._acronyms("Koncert XV Lecia SEP") == {"SEP"}

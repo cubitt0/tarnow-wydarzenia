@@ -323,13 +323,14 @@ def same_fair(a: Event, b: Event) -> bool:
 
 
 def same_venue_day(a: Event, b: Event) -> bool:
-    """A drawn venue's (venues.py) event given without a time by one source and with it by another, their titles
+    """A drawn venue's (venues.py) event, or one at a written street and number (same_street_number), given without a
+    time by one source and with it by another, their titles
     sharing a name: wrotatarnowa's "Koncert Sylwestrowy 2026 - De Mono" (31.12, no hour) is TCK's "Sylwester na
     tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!" at 22:00 (14.12.2026).
     Without a time is also a bare midnight (_midnight): the portal's list gives 00:00 for the day it has no hour for
     (21.12.2026). One source on both sides keeps them apart (an exhibition all day and its opening at 17:00), but not
     for a midnight: wrotatarnowa wrote the concert up twice, once at 22:00 (merged into TCK's) and once at 00:00."""
-    if not (a.in_main and b.in_main) or not a.venue or a.venue != b.venue:
+    if not (a.in_main and b.in_main) or not (a.venue and a.venue == b.venue or same_street_number(a, b)):
         return False
     hourless = [e for e in (a, b) if e.all_day or _midnight(e)]
     if len(hourless) != 1:
@@ -337,7 +338,30 @@ def same_venue_day(a: Event, b: Event) -> bool:
     if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()} and hourless[0].all_day:
         return False
     shared = (_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS - SLOT_GENERIC
-    return bool(shared or _short_words(a.title) & _short_words(b.title))
+    return bool(shared or _short_words(a.title) & _short_words(b.title) or _acronyms(a.title) & _acronyms(b.title))
+
+
+_ROMAN_NUMERAL = re.compile(r"^[IVXLC]+$")
+
+
+def _acronyms(title: str) -> set[str]:
+    """A title's capitals of three to five letters, not a Roman number: "Kurs uprawnień SEP" and "Szkolenie
+    elektryczne SEP", "Kurs CNC" and "Operator obrabiarek … CNC". None in a title all in capitals ("KONCERT DLA…")."""
+    if not re.search(r"[a-ząćęłńóśźż]", title):
+        return set()
+    return {w for w in re.findall(r"\b[A-ZĄĆĘŁŃÓŚŹŻ]{3,5}\b", title) if not _ROMAN_NUMERAL.match(w)}
+
+
+def same_street_number(a: Event, b: Event) -> bool:
+    """Neither at a drawn venue, both at one written street and house number in one town: a training school's entry
+    with no hour ("Kurs uprawnień SEP", Kochanowskiego 32) and a training registry's "Szkolenie elektryczne SEP"
+    there at 13:00, from the same organiser (21.12.2026)."""
+    if a.venue or b.venue:
+        return False
+    ta, tb = norm_town(a.town), norm_town(b.town)
+    if not ta or ta != tb:
+        return False
+    return bool(addresses(norm_place(a.address)) & addresses(norm_place(b.address)))
 
 
 NIGHT_FROM = 18  # a timed start from this hour on an all-day span of two days: one night out, not two days
@@ -736,7 +760,7 @@ def join_placed(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
     gone: set[int] = set()
     for day_events in by_day.values():
         for e in day_events:
-            if id(e) in gone or not e.venue or not (e.all_day or _midnight(e)):
+            if id(e) in gone or not (e.venue or e.address) or not (e.all_day or _midnight(e)):
                 continue
             hosts = [h for h in day_events if h is not e and id(h) not in gone and same_venue_day(e, h)]
             if len(hosts) != 1:
