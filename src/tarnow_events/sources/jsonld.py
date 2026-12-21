@@ -9,6 +9,7 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 from .. import http
 from .base import Source, absolutize
+from .embedded_json import _strip_tz
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +58,8 @@ class JsonLdSource(Source):
       pages: extra listing URLs to read besides `url`
       follow: regex; links on the listing pages matching it are fetched as detail pages
       max_follow: cap on detail pages per run (default 80)
+      naive_local: true → the times are local whatever zone they carry: an events plugin that writes "+1:00" all
+        year put a summer Saturday's 09:00 tournament at 10:00 (as in embedded_json)
     """
 
     type = "jsonld"
@@ -109,10 +112,13 @@ class JsonLdSource(Source):
             price = None
             if offers.get("price") or offers.get("lowPrice"):
                 price = f"{offers.get('lowPrice') or offers.get('price')} {offers.get('priceCurrency', 'PLN')}"
+            start, end = node.get("startDate"), node.get("endDate")
+            if self.cfg.options.get("naive_local"):
+                start, end = _strip_tz(start), _strip_tz(end)
             ev = self.make_event(
                 title=node.get("name"),
-                start=node.get("startDate"),
-                end=node.get("endDate"),
+                start=start,
+                end=end,
                 url=node.get("url") or page_url,
                 description=node.get("description"),
                 location_name=loc.get("name"),

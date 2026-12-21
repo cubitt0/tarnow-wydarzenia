@@ -83,6 +83,7 @@ def _text(v):
 
 
 def _strip_tz(v):
+    """The time as written, its zone dropped: "+01:00", "Z", and an events plugin's unpadded "+1:00"."""
     if isinstance(v, str):
-        return re.sub(r"(Z|[+-]\d{2}:?\d{2})$", "", v)
+        return re.sub(r"(Z|[+-]\d{1,2}:?\d{2})$", "", v)
     return v
