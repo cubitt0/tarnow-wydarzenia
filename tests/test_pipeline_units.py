@@ -447,6 +447,29 @@ def test_rss_events_link_to_their_article():
     assert src._article_url({"title": "X", "url": "https://h.pl/artykul/9"}, arts) == "https://h.pl/artykul/9"
 
 
+def test_rss_event_given_the_news_list_finds_its_article_among_its_batch():
+    from tarnow_events.config import Settings, SourceConfig
+    from tarnow_events.dedup import norm_title
+    from tarnow_events.sources.rss import RssSource
+    # 21.12.2026: tarnow.pl's "Karuzela wenecka na rynku" pointed at the news list: its article's headline is the fair's.
+    listing = "https://www.tarnow.pl/Dla-mieszkancow/Aktualnosci"
+    src = RssSource(SourceConfig(id="t", name="T", type="rss", url=listing), Settings.from_env())
+    fair = listing + "/Miasto/Kiermasz-swiateczny-na-rynku"
+    old = listing + "/Miasto/Wkrotce-Kiermasz-Swiateczny"
+    choir = listing + "/Miasto/Tarnowski-Chor-Anielski"
+    arts = [("Kiermasz świąteczny na rynku", fair, norm_title(
+                "Na rynku przez cały czas trwania Miasteczka Świątecznego działa karuzela wenecka. Mogą z niej "
+                "skorzystać dzieci do 12. roku życia codziennie w godz. od 12 do 20."), 3.0),
+            ("Tarnowski Chór Anielski", choir, norm_title("Śpiewamy kolędy na rynku przy choince."), 2.0),
+            ("Wkrótce Kiermasz Świąteczny", old, norm_title("Na rynku stanie karuzela wenecka dla dzieci."), 1.0)]
+    item = {"title": "Karuzela wenecka na rynku", "url": listing, "_links": {fair, choir}}
+    assert src._article_url(item, arts) == fair
+    # Its batch read one article: that one.
+    assert src._article_url({"title": "Coś", "url": listing, "_links": {choir}}, arts) == choir
+    # Batch unknown (an answer from before): as before, no guess between the two that name it.
+    assert src._article_url({"title": "Karuzela wenecka na rynku", "url": listing}, arts) == listing
+
+
 def test_rss_event_given_the_front_page_finds_its_article_by_word_stems():
     from tarnow_events.config import Settings, SourceConfig
     from tarnow_events.dedup import norm_title

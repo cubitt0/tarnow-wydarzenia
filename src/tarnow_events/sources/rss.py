@@ -190,11 +190,13 @@ class RssSource(Source):
             log.info("%s: %d items skipped before AI (junk title or no date)", self.cfg.id, skipped)
         if unmatched:
             log.info("%s: %d items skipped before AI (text does not match only_text)", self.cfg.id, unmatched)
-        def answered(key: str, got: list[dict] | None) -> list[dict]:
-            """The batch's events with the day its answer came ("_read"): a date the AI made up is that day."""
+        def answered(key: str, got: list[dict] | None, links=None) -> list[dict]:
+            """The batch's events with the day its answer came ("_read"): a date the AI made up is that day; and the
+            articles the batch read ("_links", filled in as the batch is matched to them: the same set)."""
             path = ai.cache_dir / f"{key}.json"
             day = date.fromtimestamp(path.stat().st_mtime) if path.exists() else date.today()
-            return [{**it, "_read": day} for it in got or []]
+            batch = links_of[key] if links is None else set(links)
+            return [{**it, "_read": day, "_links": batch} for it in got or []]
 
         items: list[dict] = []
         for key in batch_keys:
@@ -306,7 +308,7 @@ class RssSource(Source):
         return out
 
     def _gone_from_feed(self, ai, links_of: dict[str, set[str]], in_feed: set[str], index: dict[str, str],
-                        answered=lambda key, got: got or []) -> list[dict]:
+                        answered=lambda key, got, links=None: got or []) -> list[dict]:
         """The events of articles no longer in the feed, as they were answered, for ARTICLE_DAYS after the feed last
         listed them: a feed of its ten newest posts dropped a mall's "Fabryka Elfów" (four Saturdays) behind its
         shops' sales before its last Saturday came (18.12.2026). A batch with an article still in the feed is not
@@ -325,7 +327,7 @@ class RssSource(Source):
         out: list[dict] = []
         for key, v in kept.items():
             if key not in used and not (set(v["links"]) & in_feed):
-                out += answered(key, ai.load(key))
+                out += answered(key, ai.load(key), v["links"])
         if out:
             log.info("%s: %d events from articles no longer in the feed", self.cfg.id, len(out))
         return out
@@ -363,6 +365,11 @@ class RssSource(Source):
         url = absolutize(item.get("url"), self.cfg.url)
         if url and url != self.cfg.url and not is_machine_url(url) and urlparse(url).path.strip("/"):
             return url
+        # Only the articles its batch read (~15), when known: the AI saw no other.
+        batch = item.get("_links") or ()
+        articles = [a for a in articles if a[1] in batch] or articles
+        if batch and len(articles) == 1:
+            return articles[0][1]
         want = norm_title(item.get("title") or "")
         if not want or not articles:
             return url
@@ -378,6 +385,15 @@ class RssSource(Source):
                 mentions = [(seen, link) for _, link, text, seen in articles if f" {stems} " in f" {_stem_run(text)} "]
             if mentions:
                 return max(mentions)[1]
+        if batch:
+            # The batch's article naming most of the title's words, in any order and form: tarnow.pl's "Kiermasz
+            # świąteczny na rynku" has "Na rynku … karuzela wenecka" for the AI's "Karuzela wenecka na rynku", whose
+            # page was the news list (21.12.2026). Two words at least, one article alone with the most.
+            words = {w for w in _stem_run(want).split() if len(w) == 4}
+            scored = sorted(((len(words & set(_stem_run(text).split())), link) for _, link, text, _ in articles),
+                            reverse=True)
+            if scored and scored[0][0] >= 2 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+                return scored[0][1]
         return url
 
     def _own_page(self, item: dict, article: str | None) -> str | None:
