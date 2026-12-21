@@ -124,6 +124,22 @@ def ident_day(e: Event):
     return e.day
 
 
+def same_article_twice(a: Event, b: Event) -> bool:
+    """One source's article read twice into two entries: the same article (not a site's front page), the same venue,
+    the same day and time, and a word of the title in common. A mall's article on the charity's final gave "35. Finał
+    WOŚP w Gemini Park Tarnów" and "35. Finał Wielkiej Orkiestry Świątecznej Pomocy", both all day on 31.01 at the
+    mall (21.12.2026)."""
+    ua, ub = norm_url(a.source.url), norm_url(b.source.url)
+    slug = ua.rsplit("/", 1)[-1] if "/" in ua else ""
+    # An article's own address ("aktualnosci/kolejny-raz-gramy-razem-z-…", "artykul,1,476"), not a listing's
+    # ("/wydarzenia", "/kalendarz"), which every event read from it shares.
+    if ua != ub or not (len(slug) >= 20 or re.search(r"\d", slug)) or not a.venue or a.venue != b.venue:
+        return False
+    if a.all_day != b.all_day or (not a.all_day and a.start != b.start):
+        return False
+    return bool((_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS - SLOT_GENERIC)
+
+
 def same_event(a: Event, b: Event) -> bool:
     if ident_day(a) != ident_day(b):
         return False
@@ -143,6 +159,8 @@ def same_event(a: Event, b: Event) -> bool:
     # (Filia nr 12, 15:00) and "Spotkanie Klubu „13”" (Filia nr 13, 16:00), or "Szkolenie RODO dla
     # bibliotekarzy" and "Szkolenie dla bibliotek powiatu", whose stems are a subset of one another.
     same_source = bool({r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()})
+    if same_source and same_article_twice(a, b):
+        return True
     # Same URL alone proves nothing: AI-extracted events all point at their listing page.
     if not titles_match(a.title, b.title, inflected=not same_source):
         return False
@@ -436,7 +454,10 @@ def _stems(title: str) -> set[str]:
 
 
 # Days every venue celebrates: on one date "Mikołajki" in two titles is two shops' offers, not one event.
-SEASONAL_STEMS = {"mikola", "andrze", "sylwes", "wigili", "walent", "hallow", "karnaw", "ostatk"}
+SEASONAL_STEMS = {"mikola", "andrze", "sylwes", "wigili", "walent", "hallow", "karnaw", "ostatk",
+                  # Christmas and generic party words: three clubs' nights ("1. DZIEŃ ŚWIĄT", "Drugi Dzień Świąt",
+                  # "XMAS PARTY", "CHRISTMAS PARTY") shared nothing else and became one event (21.12.2026)
+                  "swiat", "christ", "santa", "noworo", "party", "event"}
 
 # The town's name and its adjective ("Gorlice", "Gorlicki", "w Brzesku", "Dębickie"): the place, not the event.
 # A word's first letters, as many as the name and its inflections share. Tarnów has its own rule in _stems;
@@ -457,7 +478,11 @@ def _first_last(e: Event) -> tuple:
 
 
 def is_span(e: Event) -> bool:
+    """An event of several days. Not a night: a club's 21:00 to 4:00 is one evening, not two days (its end came with
+    its event page, and three clubs' Christmas nights were merged as one event of three days, 21.12.2026)."""
     first, last = _first_last(e)
+    if not e.all_day and e.end and e.end - e.start < timedelta(hours=24):
+        return False
     return e.all_day or last > first
 
 

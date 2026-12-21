@@ -232,3 +232,31 @@ def test_report_ids_to_copy():
     assert [i["id"] for i in report["dropped"]["items"]] == ["2112-1807-D1", "2112-1807-D2"]
     md = quality.markdown(report)
     assert "| 2112-1807-D2 |" in md and "Online or in a far city" in md
+
+
+def test_club_nights_over_christmas_stay_apart():
+    from tarnow_events.dedup import merge_spans
+
+    def night(title, day, src):
+        start = datetime(2026, 12, day, 21, tzinfo=TZ)
+        return Event(title=title, start=start, end=start + timedelta(hours=7), town="Tarnów", lat=50.0121, lon=20.9858,
+                     source=SourceRef(src, src, f"https://{src}.example/{day}"))
+    nights = [night("XMAS EVENT — Drugi Dzień Świąt", 26, "club-a"), night("GÓRALSKA NOC DISCO POLO 1. DZIEŃ ŚWIĄT", 25, "club-a"),
+              night("ŚWIĄTECZNY RESET (1 DZIEŃ ŚWIĄT)", 25, "club-b"), night("XMAS RELOADED: SANTA SAYS PARTY - WIGILIA", 24, "club-b"),
+              night("VERY MARRY CHRISTMAS PARTY", 24, "club-c")]
+    out = merge_spans(nights)
+    assert len(out) == 5 and sorted(e.start.day for e in out) == [24, 24, 25, 25, 26]
+
+
+def test_one_article_read_twice_is_one_event():
+    from tarnow_events.dedup import same_event
+    article = "https://mall.example/aktualnosci/kolejny-raz-gramy-razem-z-wielka-orkiestra-swiatecznej-pomocy/"
+
+    def final(title, url=article, venue="mall"):
+        return Event(title=title, start=datetime(2027, 1, 31, tzinfo=TZ), all_day=True, venue=venue, town="Tarnów",
+                     source=SourceRef("mall", "Mall", url))
+    assert same_event(final("35. Finał WOŚP w Gemini Park Tarnów"), final("35. Finał Wielkiej Orkiestry Świątecznej Pomocy"))
+    listing = "https://mall.example/wydarzenia"
+    assert not same_event(final("Finał konkursu plastycznego", listing), final("Finał turnieju szachowego", listing))
+    from tarnow_events.dedup import same_article_twice
+    assert not same_article_twice(final("Finał WOŚP w galerii"), final("Finał turnieju w hali", venue="hall"))
