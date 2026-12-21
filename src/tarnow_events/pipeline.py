@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from html import escape
 
-from . import archive, contest, fbpages, http, planer, promo, snapshot
+from . import archive, contest, fbpages, http, planer, promo, quality, snapshot
 from .address_names import name_address
 from .ai import gemini
 from .audience import display as audience_display, tag_audiences
@@ -379,6 +379,14 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     geo = Geocoder(settings.cache_dir)
     kept: list[Event] = []
     dropped = {"window": 0, "junk": 0, "no_location": 0, "too_far": 0, "contest_area": 0}
+    # Each dropped event by title for the owner's quality report (quality.py), but those outside the dates.
+    dropped_items = [{**i, "source": s.cfg.id} for s in fetching for i in getattr(s, "skipped", ())]
+
+    def drop(ev: Event, reason: str, dist: float | None = None) -> None:
+        dropped[reason] += 1
+        if reason != "window":
+            dropped_items.append(quality.dropped_item(ev, reason, dist))
+
     borrow_home_halls(events)
     for ev in events:
         cfg = cfg_by_id[ev.source.source_id]
@@ -388,7 +396,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         # Facebook's "bold" letters (𝐊𝐚𝐬𝐚) as plain text: in the description as **bold**, in the title plain
         ev.title, ev.description = unstyle(ev.title, mark=False), unstyle(ev.description)
         if not own and is_junk(ev.title):
-            dropped["junk"] += 1
+            drop(ev, "junk")
             continue
         if cfg.options.get("excerpt"):
             ev.description = mark_excerpt(ev.description)
@@ -423,10 +431,10 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
                         "nie udało się ustalić miejsca na mapie" if dist is None
                         else f"miejsce {dist:.0f} km od Tarnowa, poza promieniem")
         elif dist is None:
-            dropped["no_location"] += 1
+            drop(ev, "no_location")
             continue
         elif dist > settings.radius_km:
-            dropped["too_far"] += 1
+            drop(ev, "too_far", dist)
             continue
         src = src_by_id.get(ev.source.source_id)
         venue, club, kids = src.venue_kind(ev) if src else (None, False, False)
@@ -435,7 +443,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             dropped["window"] += 1
             continue
         if CONTESTS in ev.categories and contest_out_of_area(ev.title):  # for all of Poland or the voivodeship
-            dropped["contest_area"] += 1
+            drop(ev, "contest_area")
             continue
         kept.append(ev)
     # Drawn venues (venues.py): one pin per building before dedup, so its reports by several sources merge.
@@ -483,13 +491,13 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         dist = locate(e, cfg_by_id[e.source.source_id], geo, settings.radius_km)
         if (dist is None or dist > settings.radius_km) and e.priority < OWN_PRIORITY:  # own events stay (warned above)
             gone.add(id(e))
-            dropped["no_location" if dist is None else "too_far"] += 1
+            drop(e, "no_location" if dist is None else "too_far", dist)
     elsewhere = {c.id for c in configs if c.options.get("placeless_elsewhere")}
     for e in merged:  # every source of it a nationwide list's: a local one vouches for the town
         if id(e) not in gone and e.priority < OWN_PRIORITY and placeless_in_tarnow(e) \
                 and all(r.source_id in elsewhere for r in e.all_sources()):
             gone.add(id(e))
-            dropped["no_location"] += 1
+            drop(e, "no_location")
     merged = [e for e in merged if id(e) not in gone]
     venue_events += assign_venues([e for e in relocated if id(e) not in gone])
     assign_venues([e for e in merged if not e.venue])  # a place from the event's own page (enrich_images)
@@ -529,6 +537,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     }
     if not only:  # render (below) writes the site again from these, without fetching
         snapshot.save_final(settings.cache_dir, merged, stats, partial)
+        quality.save_dropped(settings.cache_dir, dropped_items, now, keep_from=set(reused))
     return finish(settings, merged, configs, stats, geo, ai, now, t0, partial, uid_state,
                   mode="full" if refetch is None else "sources")
 

@@ -88,6 +88,9 @@ class RssSource(Source):
 
     type = "rss"
 
+    def _skip(self, entry, reason: str) -> None:
+        self.skipped.append({"title": clean_text(entry.get("title")) or "", "url": entry.get("link"), "reason": reason})
+
     def forget_ai(self) -> int:
         gone = list((self.settings.cache_dir / "ai").glob(f"rss-index-{self.cfg.id}-*.json"))
         for f in gone:  # the items' answers stay on disk, unreachable: every item is asked again
@@ -126,6 +129,7 @@ class RssSource(Source):
         links_of: dict[str, set[str]] = defaultdict(set)  # batch key -> the articles it read, in this feed
         in_feed = {e.get("link") for e in feed.entries if e.get("link")}
         skipped = 0
+        self.skipped = []
         articles = self._remember_articles(feed, ai.cache_dir)
         # When each article came out: the feed's date, else when a build first saw it (articles kept longer).
         self._published = {a[1]: a[3] for a in articles}
@@ -148,6 +152,7 @@ class RssSource(Source):
         for entry in feed.entries[: int(opts.get("max_items", 40))]:
             if is_junk(entry.get("title") or ""):
                 skipped += 1
+                self._skip(entry, "junk_before_ai")
                 continue
             if only and not only.search(unidecode(clean_text(entry.get("title")) or "").lower()):
                 continue
@@ -175,6 +180,7 @@ class RssSource(Source):
             block = blocks[entry.get("link") or ""] = block_of(full) if full else teaser
             if not DATE_HINT.search(block):
                 skipped += 1
+                self._skip(entry, "no_date_before_ai")
                 continue
             if needs and not text_matches(needs, block):
                 unmatched += 1

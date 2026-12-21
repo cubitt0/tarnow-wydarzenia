@@ -117,6 +117,12 @@ def main() -> None:
     cmp.add_argument("old")
     cmp.add_argument("new")
     cmp.add_argument("--out", help="write the full comparison here (JSON)")
+    q = sub.add_parser("quality", help="the owner's quality report on the built events: scores per source, the worst "
+                                       "events, what was dropped and what changed (write it outside public/)")
+    q.add_argument("events", help="the built events.json (its pictures are read from img/ beside it)")
+    q.add_argument("out_dir")
+    q.add_argument("--previous", help="the last report: its folder (quality.json, first_seen.json.gz) or quality.json")
+    q.add_argument("--img-dir", help="our copies of the pictures (default: img/ beside events.json)")
     ex = sub.add_parser("export-snapshot", help="the last build's snapshot without the owner's private events, "
                                                 "for the build's artifact")
     ex.add_argument("out_dir")
@@ -142,6 +148,19 @@ def main() -> None:
         if diff["held"] and os.environ.get("TE_ACCEPT_CHANGES") not in ("1", "true"):
             print("::error::the build lost too much against the live site; deploy held (accept_changes lets it through)")
             sys.exit(1)
+        return
+    if args.cmd == "quality":
+        from datetime import datetime
+        from pathlib import Path
+
+        from . import mirror, quality
+        from .models import TZ
+        report = quality.run(Path(args.events), Path(args.out_dir), datetime.now(TZ),
+                             Path(args.previous) if args.previous else None,
+                             Path(args.img_dir) if args.img_dir else None,
+                             settings.cache_dir / mirror.FOLDER / "index.json",
+                             settings.cache_dir / quality.DROPPED_FILE)
+        print(quality.counts(report))  # numbers only: the build's log is public
         return
     if args.cmd == "export-snapshot":
         from pathlib import Path

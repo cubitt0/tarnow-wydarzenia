@@ -28,6 +28,8 @@ class Source:
     def __init__(self, cfg: SourceConfig, settings: Settings):
         self.cfg = cfg
         self.settings = settings
+        # Items the source left out before reading them ({title, url, reason}), for the owner's quality report.
+        self.skipped: list[dict] = []
         cfg.url = expand_url(cfg.url)
         if cfg.options.get("pages"):
             cfg.options["pages"] = [expand_url(u) for u in cfg.options["pages"]]
