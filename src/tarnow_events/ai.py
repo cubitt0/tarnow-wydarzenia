@@ -98,7 +98,9 @@ EVENT_SCHEMA = {
                         "required": ["prize"],
                     },
                 },
-                "required": ["title", "start", "category", "public_event"],
+                # "konkurs" required (null when no contest): left optional, the model often left a contest's prize out
+                # (Tarnów Pełen Blasku came without it, 21.12.2026).
+                "required": ["title", "start", "category", "public_event", "konkurs"],
             },
         }
     },
@@ -177,14 +179,14 @@ PROMPT_VERSION = hashlib.sha256((PROMPT + json.dumps(EVENT_SCHEMA, sort_keys=Tru
 # prompt edit would drop every saved answer at once, and the daily budget (60) cannot re-read ~90 AI sources
 # in a day: their events would vanish until it did. Add the old PROMPT_VERSION here when editing the prompt.
 LEGACY_PROMPT_VERSIONS = ("ff8925466e", "c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f",
-                          "2b5b5dfb5f", "d58ec9647a")
+                          "2b5b5dfb5f", "d58ec9647a", "a1fe5a9c03")
 # Earlier versions whose answers are only a stand-in: a source with any left of the day's budget asks again, unchanged
 # page or not (18.12.2026: events for one group were left out before "c0c74427f3"; all sources are read again over
 # a few days, the most important first, and keep their old answers meanwhile). "ff8925466e": an attraction named
 # beside a bigger event took that event's days, and a daily "12 to 20" was lost (a carousel "do 22 grudnia" shown
 # 16 to 20 December, 18.12.2026).
 STALE_PROMPT_VERSIONS = ("ff8925466e", "c0c74427f3", "58988d3cd0", "2474443497", "acb3ad8823", "5db24a299f",
-                         "2b5b5dfb5f")
+                         "2b5b5dfb5f", "a1fe5a9c03")  # a1fe5a9c03: a contest's prize could be missing (asked again)
 
 # Posts from a Facebook Page's wall (facebook_posts.py): several in one request, each with the day it was
 # published (its "w piątek" is the Friday after that day). For each post: its events, or none; needs_image when the
