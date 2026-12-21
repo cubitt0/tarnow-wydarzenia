@@ -219,3 +219,23 @@ def test_contest_page_header_says_its_deadline():
     assert "<span>zgłoszenia do</span><b>30</b>" in page        # not the day it was announced
     assert ">Konkursy</a>" in page and "Wydarzenia wielodniowe" not in page and "trwa długo" not in page
     assert 'class="tbox"' in page and 'class="kw3"' in page
+
+
+def test_post_search_page_and_kinds():
+    from tarnow_events.sources.facebook_posts import parse_wall, wall_key, wall_kind, wall_url
+    u = "https://www.facebook.com/search/posts?q=konkurs%20tarn%C3%B3w"
+    assert wall_kind(u) == "search" and wall_url(u) == u and wall_key(u) == "search:konkurs tarnów"
+    assert wall_key("https://www.facebook.com/groups/437883213512794") == "group:437883213512794"
+    assert wall_kind("https://www.facebook.com/TarnowMojeM") == "page"
+    page = """<html><body><div aria-posinset="1"><span>Sklep X</span><span>Obserwuj</span>
+      <span>wtorek, 24 listopada 2026 o 14:59</span><span>Grono odbiorców: Publiczne</span>
+      <div>KONKURS! Wygraj voucher …</div><div>m.me</div><div>Jan</div>
+      <div>KONKURS! Wygraj voucher na pizzę</div><div>Napisz w komentarzu do 30.11.</div>
+      <img src="https://scontent.xx.fbcdn.net/v/t39.30808-6/1.jpg" alt="plakat"><span>Lubię to!</span><span>Udostępnij</span>
+      </div></body></html>"""
+    posts = parse_wall(page)
+    assert len(posts) == 1 and posts[0]["actor"] == "Sklep X"
+    assert posts[0]["text"] == "KONKURS! Wygraj voucher na pizzę\nNapisz w komentarzu do 30.11."   # no "m.me", no "Jan"
+    assert posts[0]["photos"] and posts[0]["t"]
+    from tarnow_events.sources.facebook_posts import skipped
+    assert not skipped("KONKURS! Wygraj voucher na pizzę")   # a contest is asked about

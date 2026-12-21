@@ -55,12 +55,34 @@ EVENT_WORDS = re.compile(
     r"wystaw\w*|wernisaż\w*|pokaz\w*|seans\w*|potańc\w*|zabaw[ay]\b|sylwest\w*|andrzejk\w*|bal\b|"
     r"festyn\w*|jarmark\w*|kiermasz\w*|mecz\w*|transmisj\w*|bilet\w*|wstęp\w*|zapis\w*|wydarzeni\w*|impreza\b|"
     r"imprez[aęy] (?:taneczn|klubow|sylwestr|andrzejk|halloween)\w*|wieczór\w*|wieczor\w*|jam session|stand-?up|"
-    r"kabaret\w*|degustacj\w*|premier\w*|godz\.|\d{1,2}[.:]\d{2}\b|\d{1,2}\.\d{1,2}\b)")
+    r"kabaret\w*|degustacj\w*|premier\w*|godz\.|\d{1,2}[.:]\d{2}\b|\d{1,2}\.\d{1,2}\b|"
+    # A contest is asked about too, its prize a voucher or a pizza (categorize.CONTESTS, 21.12.2026).
+    r"konkurs\w*|wygraj\w*|wygrać|do wygrania|rozdajemy|rozdanie|giveaway|losowani\w*)")
+
+
+def wall_kind(url: str) -> str:
+    """"page" (a Page's wall), "group" (a group's posts: /groups/<id>) or "search" (Facebook's post search,
+    /search/posts?q=…, read in the proxy's morning round, not as a wall)."""
+    path = urlsplit(url).path
+    return "search" if path.startswith("/search/") else "group" if path.startswith("/groups/") else "page"
+
+
+def wall_key(url: str) -> str:
+    """What the store files a wall's posts under: a Page's key, "group:<id>", "search:<query>"."""
+    kind, parts = wall_kind(url), urlsplit(url)
+    if kind == "group":
+        return "group:" + parts.path.strip("/").split("/")[1]
+    if kind == "search":
+        return "search:" + (parse_qs(parts.query).get("q") or [""])[0].lower()
+    return page_key(url)
 
 
 def wall_url(url: str) -> str:
-    """The Page itself from its events list's address (…/upcoming_hosted_events, profile.php?id=…&sk=…)."""
+    """The Page itself from its events list's address (…/upcoming_hosted_events, profile.php?id=…&sk=…); a group or
+    a search as it is (a search's query is its address)."""
     parts = urlsplit(url)
+    if wall_kind(url) != "page":
+        return f"https://www.facebook.com{parts.path.rstrip('/')}" + (f"?{parts.query}" if parts.query else "")
     if parts.path.rstrip("/").endswith("profile.php"):
         pid = (parse_qs(parts.query).get("id") or [""])[0]
         return f"https://www.facebook.com/profile.php?id={pid}"
@@ -125,6 +147,77 @@ def _feed_stories(doc: Any) -> list[dict]:
                 node = (edge or {}).get("node") or {}
                 if node.get("__typename") == "Story" and node.get("post_id"):
                     out.append(node)
+    return out
+
+
+def _any_stories(doc: Any) -> list[dict]:
+    """Posts wherever they are in the data, not a Page's timeline: a group's feed, the post search's results
+    (edges[N].rendering_strategy.view_model.click_model.story). A post with its id and time, not one shared inside
+    another (attached_story) nor a bare reference to one (no time)."""
+    out = []
+    stack = [doc]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, dict):
+            if n.get("__typename") == "Story" and n.get("post_id") and n.get("creation_time"):
+                out.append(n)
+                continue
+            stack.extend(v for k, v in n.items() if k != "attached_story")
+        elif isinstance(n, list):
+            stack.extend(n)
+    return out
+
+
+# A post card as the page shows it (aria-posinset): its header (author, "jest w:", "Obserwuj", the date twice, "Grono
+# odbiorców"), its text, its footer (reactions, "Komentarz", "Udostępnij").
+_CARD_HEAD = re.compile(r"(?i)^(obserwuj|dołącz|jest w:?|grono odbiorców.*|treści utworzone przez si|wyświetl więcej|·)$")
+_CARD_FOOT = re.compile(r"(?i)^(wszystkie reakcje:?|lubię to!?|komentarz|udostępnij|napisz komentarz.*|zobacz więcej komentarzy.*"
+                        r"|najtrafniejsze|wyświetl \d+ (odpowiedź|odpowiedzi|komentarz\w*))$")
+
+
+def _whole_text(lines: list[str]) -> list[str]:
+    """A card's text: the page holds its start cut with "…", then "m.me" and a first name (not the post's: the
+    share box's, maybe the reading account's own), then the whole text. The whole text, with the place line before
+    the cut one (a check-in: "Tarnów, województwo małopolskie"); without it, what comes before "m.me"."""
+    cut = next((i for i, l in enumerate(lines) if l.endswith("…") and len(l) > 3), None)
+    if cut is not None:
+        start = lines[cut][:-1].strip()[:30]
+        whole = next((j for j in range(cut + 1, len(lines)) if lines[j].startswith(start)), None)
+        if whole is not None:
+            return lines[:cut] + lines[whole:]
+    stop = next((i for i, l in enumerate(lines) if l == "m.me"), None)
+    return lines[:stop] if stop is not None else lines
+
+
+def html_cards(html: str) -> list[dict]:
+    """The post cards of a rendered page (the proxy's morning round saves the page as it shows: the post search) in the
+    form of a wall copy's "dom": {text, date, links, imgs, video, who}. A card scrolled past is empty: left out."""
+    from selectolax.lexbor import LexborHTMLParser
+
+    out = []
+    for card in LexborHTMLParser(html).css("[aria-posinset]"):
+        lines = [l.strip() for l in card.text(separator="\n").split("\n")]
+        lines = [l for l in lines if len(l) > 1 and l != "Facebook"]
+        at = next((i for i, l in enumerate(lines) if _CARD_DATE.fullmatch(l)), None)
+        if at is None:
+            continue
+        body = []
+        for l in lines[at + 1:]:
+            if _CARD_FOOT.match(l):
+                break
+            if not _CARD_HEAD.match(l):
+                body.append(l)
+        body = _whole_text(body)
+        links = []
+        for a in card.css("a[href]"):
+            h = re.sub(r"[?&]__(cft|tn)__.*$", "", a.attributes.get("href") or "")
+            h = "https://www.facebook.com" + h if h.startswith("/") else h
+            if h.startswith("http") and h not in links:
+                links.append(h)
+        imgs = [[im.attributes.get("src"), im.attributes.get("alt") or ""] for im in card.css("img")
+                if "/t39.30808-6/" in (im.attributes.get("src") or "")]  # the post's photos (not faces, not emoji)
+        out.append({"text": "\n".join(body), "date": lines[at], "links": links, "imgs": imgs, "video": False,
+                    "who": re.sub(r"\s+jest w:.*$", "", lines[0]) if at else None})
     return out
 
 
@@ -216,13 +309,18 @@ def _href_link(links: list[str]) -> str | None:
 VIDEO_RE = re.compile(r'"__typename":\s*"(Video|Reel\w*)"|"is_playable":\s*true|Reels?StyleRenderer|/reel/|/videos/')
 
 
-def parse_wall(text: str) -> list[dict]:
+def parse_wall(text: str, anywhere: bool = False) -> list[dict]:
     """The posts in the proxy's copy of a wall, newest first: id, t (published, epoch), url, text, photos
-    [(address, description)], video, events (ids of Facebook Events it carries), actor."""
-    copy = json.loads(text)
+    [(address, description)], video, events (ids of Facebook Events it carries), actor. anywhere: posts wherever the
+    data holds them (a group's, the post search's), not only a Page's timeline. A rendered page (the post search, in the
+    morning round) is read too: its data and its post cards."""
+    if text.lstrip().startswith("<"):
+        copy, anywhere = {"html": text, "dom": html_cards(text)}, True
+    else:
+        copy = json.loads(text)
     posts: dict[str, dict] = {}
     for doc in _documents(copy):
-        for node in _feed_stories(doc):
+        for node in _feed_stories(doc) + (_any_stories(doc) if anywhere else []):
             pid = str(node["post_id"])
             t = node.get("creation_time") or _first(node, "creation_time")
             own = _message(node)
@@ -256,6 +354,7 @@ def parse_wall(text: str) -> list[dict]:
 MONTHS = {m: i + 1 for i, m in enumerate(("stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca",
                                            "sierpnia", "września", "października", "listopada", "grudnia"))}
 SHOWN_DATE_RE = re.compile(r"(\d{1,2}) (\w+) (\d{4}) o (\d{1,2}):(\d{2})")
+_CARD_DATE = re.compile(r"\w+, " + SHOWN_DATE_RE.pattern)  # "wtorek, 24 listopada 2026 o 14:59"
 
 
 def _shown_date(text: str | None) -> int | None:
@@ -306,7 +405,7 @@ def _screen_posts(shown: list, feed: list[dict]) -> list[dict]:
             "photos": [(str(i[0]), str(i[1] if len(i) > 1 else "")) for i in d.get("imgs") or [] if i],
             "video": bool(d.get("video")),
             "events": sorted({m.group(1) for u in links if (m := re.search(r"/events/(\d+)", u))}),
-            "actor": None,
+            "actor": d.get("who"),
             "photo_ids": sorted(fbids),
             "link": _href_link(links) or _text_link(text),
             "link_img": None,  # the screen's pictures (link previews too) are its photos
@@ -424,8 +523,9 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
     except Exception as e:
         log.info("%s: wall %s not read: %s", src.cfg.id, url, e)
         return
+    kind = wall_kind(url)
     try:
-        posts = parse_wall(resp.text)
+        posts = parse_wall(resp.text, anywhere=kind != "page")
     except ValueError:
         log.info("%s: the proxy's copy of %s is not a wall", src.cfg.id, url)
         return
@@ -433,14 +533,23 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
         fetched = date.fromisoformat(resp.headers.get("X-Proxy-Day", ""))
     except ValueError:
         fetched = date.today()
-    cutoff = fetched - timedelta(days=POSTS_DAYS)
     opts = src.cfg.options
+    # The post search's results reach weeks back, and a contest stays open for weeks (posts_days).
+    days = int(opts.get("posts_days") or POSTS_DAYS)
+    cutoff = fetched - timedelta(days=days)
+    only = set(opts.get("posts_only") or [])  # the categories kept: the post search wants its contests alone
     skip = re.compile(opts["posts_skip"], re.I) if opts.get("posts_skip") else None
     keep = re.compile(opts["posts_keep"], re.I) if opts.get("posts_keep") else None
-    page = next((p["actor"] for p in posts if p["actor"]), None) or src.cfg.name.removeprefix("Facebook - ")
+    # A group's or the search's posts are written by many, people among them: the source is named after the group or
+    # the search, never after a poster, and has no Page picture (fbpages).
+    own_name = src.cfg.name.removeprefix("Facebook - ")
+    page = own_name if kind != "page" else next((p["actor"] for p in posts if p["actor"]), None) or own_name
     store = PostStore(src.settings.cache_dir)
     ai = gemini(src.settings)
-    key = page_key(url)
+    key = wall_key(url)
+    # The search's posts come from all over Poland: no default town, the author named for the AI to place it.
+    where = ("brak (posty z całej Polski: miejscowość z posta albo z nazwy autora; gdy jej nie ma, town = null)"
+             if kind == "search" else src.default_location_text())
 
     def remember(p: dict, h: str, ev: list, why: str, **more) -> None:
         # the post's link and picture too: its events stay listed after the post leaves the days read (below)
@@ -457,6 +566,8 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
     for p in recent:
         attached += [e for e in p["events"] if e not in seen_events and e not in attached]
         text = _post_text(p)
+        if kind == "search" and p.get("actor"):
+            text = f"Autor: {p['actor']}\n{text}"
         h, h_before = post_hash(p), post_hash(p, legacy=True)
         rec = store.get(p["id"])
         if rec and rec.get("h") in (h, h_before) and rec.get("ev") is not None and not rec.get("more"):
@@ -506,7 +617,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             log.info("%s: %d posts wait for the next build (AI budget)", src.cfg.id, len(ask) - i)
             break
         WallReader.calls += 1
-        got = ai.read_posts(batch, source=page, default_location=src.default_location_text())
+        got = ai.read_posts(batch, source=page, default_location=where)
         if got is None:
             break
         for a in batch:
@@ -530,7 +641,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             continue
         WallReader.image_calls += 1
         a["post"]["sent"] = [uri for uri, _, _ in sent]  # the AI's "picture" counts these, from 1
-        got = ai.read_posts([a], source=page, default_location=src.default_location_text(),
+        got = ai.read_posts([a], source=page, default_location=where,
                             images=[(mime, data) for _, mime, data in sent])
         if got is None:
             break
@@ -570,6 +681,8 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
     answered.sort(key=lambda pi: -(pi[0]["t"] or 0))
     for p, items in answered:
         for item in items:
+            if only and item.get("category") not in only:
+                continue
             when = str(item.get("start") or "")[:16]
             if when in taken:
                 continue
@@ -584,17 +697,17 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             if ev:
                 ev.contest = contest.read(item.get("konkurs"), p.get("link"))
                 ev.title = unicodedata.normalize("NFKC", ev.title)
-                ev.source = SourceRef(src.cfg.id, fb_label(page), ev.source.url, page=key)
+                ev.source = SourceRef(src.cfg.id, fb_label(page), ev.source.url, page=key if kind == "page" else None)
                 ev.source_texts = post_texts(p["text"], item.get("description"), src.cfg.id, fb_label(page))
                 if p.get("link"):  # the article the post shares: its page is read too (picture, hour, text)
                     host = (urlsplit(p["link"]).hostname or "").removeprefix("www.")
                     ev.sources = [ev.source, SourceRef(src.cfg.id, host or p["link"], p["link"])]
-                if isinstance(getattr(src, "_page_of", None), dict):  # the venue's kind applies (venue_kind)
+                if isinstance(getattr(src, "_page_of", None), dict) and kind == "page":  # the venue's kind (venue_kind)
                     src._page_of[ev.source.url] = key
                 found += 1
                 yield ev
     log.info("%s: wall %s: %d posts in %d days (%d known, %d asked, %d videos, %d skipped), %d events",
-             src.cfg.id, url, len(recent), POSTS_DAYS, counts["known"], len(ask), counts["video"], counts["skip"], found)
+             src.cfg.id, url, len(recent), days, counts["known"], len(ask), counts["video"], counts["skip"], found)
 
     # Facebook Events shared in the posts (another organiser's, at this venue): read like the event search's
     for eid in attached[:10]:
@@ -667,7 +780,7 @@ class FacebookPostsSource(FacebookPagesSource):
     type = "facebook_posts"
 
     def forget_ai(self) -> int:
-        store, key = PostStore(self.settings.cache_dir), page_key(wall_url(self.cfg.url))
+        store, key = PostStore(self.settings.cache_dir), wall_key(wall_url(self.cfg.url))
         gone = [pid for pid, rec in store.data.items() if rec.get("page") == key]
         for pid in gone:
             del store.data[pid]
