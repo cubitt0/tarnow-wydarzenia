@@ -26,7 +26,7 @@ from .howto import APPS, app_icon, howto_html
 from .images import enrich_images, forget_pages, parse_place, price_in_text, tidy_gallery
 from .mirror import mirror_pictures
 from .geo import (KNOWN_TOWNS, Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, haversine_km, known_place,
-                  nearest_town, norm_town, town_named)
+                  in_poland, nearest_town, norm_town, town_named)
 from .ical_out import build_calendar
 from .models import CATEGORIES, TZ, Event
 from .series import collapse_series, is_long
@@ -221,6 +221,15 @@ def course_start(ev: Event) -> bool:
 
 def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> float | None:
     """Fill lat/lon and return distance from Tarnów, or None when the place is unknowable."""
+    if ev.lat is not None and ev.lon is not None and not in_poland(ev.lat, ev.lon):
+        ev.lat = ev.lon = None  # a page's coordinates of a Tarnow in Germany: the event's own place decides
+    if ev.lat is not None and ev.lon is not None and distance_from_tarnow(ev.lat, ev.lon) > radius_km \
+            and (ev.address or ev.location_name):
+        # A source's pin past the radius while its own address is near: the address wins. A city calendar pinned its
+        # market square (ul. Józefa Bema, Tarnów) 78 km away and the market was dropped as too far (21.12.2026).
+        pt = geo.query(", ".join(p for p in (ev.address or ev.location_name, ev.town or cfg.town) if p))
+        if pt and distance_from_tarnow(*pt) <= radius_km:
+            ev.lat, ev.lon = pt
     town_pt = geo.town(ev.town) if ev.town else None
     if ev.lat is not None and ev.lon is not None and norm_town(ev.town) == "tarnow":
         # The source's own pin is outside the city: its "Tarnów" is the listing's city, not the venue's.

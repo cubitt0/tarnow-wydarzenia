@@ -81,3 +81,51 @@ def test_the_source_keeps_the_exhibition_and_leaves_the_workshop_out():
     assert (show["start"], show["end"]) == ("2026-12-01", "2026-12-31") and not src.skipped
     assert src.month_left_out({"title": "Warsztaty szycia", "start": "2027-01-01"}, "w styczniu")
     assert [s["reason"] for s in src.skipped] == ["month_only"]
+
+
+# ---- places put far away by a namesake (owner's review of the dropped list, 21.12.2026) ----
+
+def test_the_geocoder_takes_the_nearest_namesake_and_asks_an_old_far_answer_once_more(tmp_path, monkeypatch):
+    import httpx
+
+    from tarnow_events import geo
+    near, far = (49.93, 20.93), (53.5, 14.6)  # a village by Tarnów and its namesake by Szczecin
+    calls = []
+
+    def fake_get(url, params=None, **kw):
+        calls.append(params["q"])
+        hits = [{"lat": str(far[0]), "lon": str(far[1])}, {"lat": str(near[0]), "lon": str(near[1])}]
+        return httpx.Response(200, json=hits, request=httpx.Request("GET", url))
+    monkeypatch.setattr(geo.httpx, "get", fake_get)
+    monkeypatch.setattr(geo.time, "sleep", lambda s: None)
+    g = geo.Geocoder(tmp_path)
+    g.db.execute("INSERT INTO geo VALUES (?, ?)", ("Olszyny, Polska", json.dumps(list(far))))  # an earlier answer
+    assert g.query("Olszyny, Polska") == near and calls == ["Olszyny, Polska"]
+    assert g.query("Olszyny, Polska") == near and len(calls) == 1  # asked once, kept
+    g.db.execute("INSERT INTO geo VALUES (?, ?)", ("Rynek, Bochnia", json.dumps([49.969, 20.430])))
+    assert g.query("Rynek, Bochnia") == (49.969, 20.430) and len(calls) == 1  # a near answer is not asked again
+
+
+def test_an_answer_far_from_the_town_the_query_names_is_that_town():
+    from tarnow_events.geo import KNOWN_TOWNS, nearest_hit
+    assert nearest_hit("ul. Józefa Bema, Tarnów", [(50.6, 21.9)]) == KNOWN_TOWNS["tarnow"]
+    assert nearest_hit("ul. Józefa Bema, Tarnów", [(50.02, 20.99)]) == (50.02, 20.99)
+
+
+def test_a_pin_abroad_or_far_from_its_own_near_address_gives_way():
+    from tarnow_events.config import SourceConfig
+    from tarnow_events.pipeline import locate
+
+    class Geo:
+        def town(self, town):
+            return (50.0121, 20.9858) if town == "Tarnów" else None
+
+        def query(self, q):
+            return (50.02, 20.99) if "Bema" in q else None
+    cfg = SourceConfig(id="city", name="City", type="tribe", url="https://city.example", town="Tarnów")
+    market = Event(title="Bazar", start=datetime(2026, 12, 20, 9, tzinfo=TZ), address="ul. Józefa Bema", town="Tarnów",
+                   lat=50.6, lon=21.9, source=SourceRef("city", "City", "https://city.example/bazar"))
+    assert locate(market, cfg, Geo(), 50) < 5
+    bonfire = Event(title="Tannenbaumfeuer in Tarnow", start=datetime(2027, 1, 9, 14, tzinfo=TZ), town="Tarnów",
+                    lat=53.67, lon=12.6, source=SourceRef("city", "City", "https://city.example/ogien"))
+    assert locate(bonfire, cfg, Geo(), 50) < 5

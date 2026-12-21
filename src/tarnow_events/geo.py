@@ -255,6 +255,31 @@ def norm_town(town: str | None) -> str | None:
     return unidecode(town).lower().strip()
 
 
+NEAR = "near|"  # cache key prefix of an answer chosen as the nearest of many (Geocoder.query)
+RECHECK_KM = 50  # an earlier single answer farther than this is asked again
+# Around Tarnów, past the radius: Nominatim ranks places in it first (bounded=0: others still come).
+VIEWBOX = "19.9,50.6,22.1,49.4"
+TOWN_KM = 15  # an answer this far from the known town the query names is a namesake elsewhere
+
+
+def nearest_hit(q: str, hits: list[tuple[float, float]]) -> tuple[float, float] | None:
+    """Of Nominatim's answers, the nearest to Tarnów; when the query ends with a town we know ("…, Tarnów") and the
+    answer is far from it, the town itself: "ul. Józefa Bema, Tarnów" is in Tarnów, whatever else shares the name."""
+    if not hits:
+        return None
+    best = min(hits, key=lambda p: distance_from_tarnow(*p))
+    for part in reversed([p.strip() for p in q.split(",") if p.strip()]):
+        centre = KNOWN_TOWNS.get(norm_town(part) or "")
+        if centre:
+            return centre if haversine_km(*best, *centre) > TOWN_KM else best
+    return best
+
+
+def in_poland(lat: float, lon: float) -> bool:
+    """A pin inside Poland's frame: a page's coordinates of a Tarnow in Germany are not ours (21.12.2026)."""
+    return 49.0 <= lat <= 54.9 and 14.1 <= lon <= 24.2
+
+
 class Geocoder:
     def __init__(self, cache_dir: Path, online: bool = True):
         cache_dir.mkdir(parents=True, exist_ok=True)
@@ -276,12 +301,19 @@ class Geocoder:
     def query(self, q: str) -> tuple[float, float] | None:
         q = clean_address(q)
         with self._lock:
-            row = self.db.execute("SELECT result FROM geo WHERE q = ?", (q,)).fetchone()
+            # NEAR: the answer chosen as the nearest of many. An earlier answer (one result anywhere in Poland) that is
+            # past the radius is asked once more: a village's name alone found a namesake hundreds of km away
+            # ("Olszyny, Polska" 476 km, "Trzciana, Polska" 76 km, 21.12.2026).
+            row = self.db.execute("SELECT result FROM geo WHERE q = ?", (NEAR + q,)).fetchone()
             if row is not None:
                 res = json.loads(row[0])
                 return tuple(res) if res else None
+            row = self.db.execute("SELECT result FROM geo WHERE q = ?", (q,)).fetchone()
+            old = (tuple(json.loads(row[0])) if json.loads(row[0]) else None) if row is not None else None
+            if row is not None and (old is None or distance_from_tarnow(*old) <= RECHECK_KM):
+                return old
             if not self.online:
-                return None
+                return old
             wait = 1.1 - (time.monotonic() - self._last)
             if wait > 0:
                 time.sleep(wait)
@@ -290,7 +322,8 @@ class Geocoder:
             try:
                 resp = httpx.get(
                     NOMINATIM,
-                    params={"q": q, "format": "jsonv2", "limit": 1, "countrycodes": "pl"},
+                    params={"q": q, "format": "jsonv2", "limit": 10, "countrycodes": "pl", "viewbox": VIEWBOX,
+                            "bounded": 0},
                     headers={"User-Agent": USER_AGENT, "Accept-Language": "pl"},
                     timeout=20,
                 )
@@ -298,8 +331,12 @@ class Geocoder:
                 hits = resp.json()
             except (httpx.HTTPError, ValueError) as e:
                 log.info("geocode failed for %r: %s", q, e)
-                return None  # not cached: retry on the next run
-            res = (float(hits[0]["lat"]), float(hits[0]["lon"])) if hits else None
+                return old  # not cached: retry on the next run
+            res = nearest_hit(q, [(float(h["lat"]), float(h["lon"])) for h in hits])
+            if old is not None and res != old:
+                log.info("geocode %r: %.0f km from Tarnów, not %.0f", q, distance_from_tarnow(*res) if res else -1,
+                         distance_from_tarnow(*old))
+            self.db.execute("INSERT OR REPLACE INTO geo VALUES (?, ?)", (NEAR + q, json.dumps(res)))
             self.db.execute("INSERT OR REPLACE INTO geo VALUES (?, ?)", (q, json.dumps(res)))
             self.db.commit()
             return res
