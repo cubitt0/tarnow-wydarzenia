@@ -52,13 +52,6 @@ permissions:
   pages: write
   id-token: write
 
-# One build at a time, a running one never cancelled: the next waits. GitHub keeps one waiting run per group, a newer one
-# taking its place, so a push without "[build]" (the gate stops it at once) gets a group of its own and never replaces
-# a waiting build. The proxy starts a build only when none is waiting (that one reads its copies when it starts).
-concurrency:
-  group: ${{ github.event_name == 'push' && !contains(github.event.head_commit.message, '[build]') && format('push-{0}', github.run_id) || 'pages' }}
-  cancel-in-progress: false
-
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -113,6 +106,12 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
+    # One build at a time, a running one never cancelled: the next waits. GitHub keeps one waiting job per group, a
+    # newer one taking its place. Set on this job, not the workflow, so a run the gate stops (a push without "[build]",
+    # the winter or summer twin of a scheduled cron) never enters the group and never replaces a waiting build.
+    concurrency:
+      group: pages-build
+      cancel-in-progress: false
     # 120: a build with every AI allowance in use (sources 250 a build, descriptions 15 minutes) and many pages to read
     # again ran past 60 and was cancelled before publishing (20.12.2026).
     timeout-minutes: 120
@@ -271,10 +270,11 @@ jobs:
           git add jakosc
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -qm "quality report $(TZ=Europe/Warsaw date '+%Y-%m-%d %H:%M')" >/dev/null 2>&1 || true
+          branch=$(git rev-parse --abbrev-ref HEAD)
           pushed=false
           for attempt in 1 2; do  # once more after taking in a change pushed meanwhile
-            if git -c http.extraheader="$auth" push -q origin HEAD >/dev/null 2>&1; then pushed=true; break; fi
-            git -c http.extraheader="$auth" pull -q --rebase origin HEAD >/dev/null 2>&1 || break
+            if git -c http.extraheader="$auth" push -q origin "HEAD:$branch" >/dev/null 2>&1; then pushed=true; break; fi
+            git -c http.extraheader="$auth" pull -q --rebase origin "$branch" >/dev/null 2>&1 || break
           done
           $pushed || echo "::warning::quality report not stored (the push was refused)"
           cd ..
@@ -304,6 +304,9 @@ jobs:
   deploy:
     needs: [build, test]
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
