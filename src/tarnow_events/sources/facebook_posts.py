@@ -26,7 +26,7 @@ import time
 import unicodedata
 from datetime import date, datetime, timedelta
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from .. import contest, http
 from ..models import POST_SUMMARY, SourceRef
@@ -95,8 +95,11 @@ def wall_url(url: str) -> str:
 # {"v": 1, "url", "title", "xhr": [each scroll's answer, newline-separated JSON documents],
 #  "html": the page's <script type="application/json"> blocks that hold posts,
 #  "dom": what each post showed on screen, its "Wyświetl więcej" opened: {text, date ("poniedziałek, 14 grudnia
-#         2026 o 12:11" when written out), links, imgs [[address, description]], video, who}}
+#         2026 o 12:11" when written out), links, imgs [[address, description]], video, who, cut (still cut short
+#         after opening it)}}
 # The page can show a post the feed's data does not carry (one shared from Instagram): such posts come from "dom".
+# A post whose text still ends in "… Wyświetl więcej" is cut: it is never read as if whole (wall_events).
+SEE_MORE = re.compile(r"\s*…?\s*(Wyświetl więcej|Zobacz więcej|See more)\s*$")
 
 
 def _documents(copy: dict) -> list[Any]:
@@ -293,18 +296,60 @@ def _text_link(text: str) -> str | None:
     return None
 
 
+def _unwrap(u: str) -> str:
+    """A link as Facebook's redirect (l.facebook.com/l.php?u=…) gives it: the page it leads to."""
+    parts = urlsplit(u)
+    if (parts.hostname or "").lower().endswith("facebook.com") and parts.path == "/l.php":
+        return (parse_qs(parts.query).get("u") or [""])[0]
+    return u
+
+
 def _href_link(links: list[str]) -> str | None:
     """The first page outside Facebook a post links to, as its link's href gives it: Facebook's redirect
     (l.facebook.com/l.php?u=…) is undone."""
     for u in links:
-        parts = urlsplit(u)
-        host = (parts.hostname or "").lower()
-        if host.endswith("facebook.com") and parts.path == "/l.php":
-            u = (parse_qs(parts.query).get("u") or [""])[0]
-            host = (urlsplit(u).hostname or "").lower()
+        u = _unwrap(u)
+        host = (urlsplit(u).hostname or "").lower()
         if u.startswith("http") and host and not host.endswith(("facebook.com", "fb.me", "fbcdn.net", "instagram.com")):
             return u
     return None
+
+
+# An address the screen shows shortened: its end cut ("https://example.org/koncert/Nazwa/Tarnow...") or its middle
+# ("https://example.app/.../87a1db2c-6897..."). The post's link data holds it whole.
+_CUT_LINK = re.compile(r"(?:https?://)?(?:www\.)?[\w-]+(?:\.[\w-]+)+/\S*?(?:\.\.\.|…)(?=\s|$)")
+
+
+def _bare(u: str) -> str:
+    return re.sub(r"(?i)^(?:https?://)?(?:www\.)?", "", u)
+
+
+def expand_links(text: str, targets: list[str]) -> str:
+    """The post's text with each shortened address replaced by the whole one among targets (its links' hrefs,
+    Facebook's redirect undone, or the addresses in the post's data) that it is the start of; one with no match
+    stays as it is."""
+    whole = [u for u in (_unwrap(t) for t in targets if t) if u.startswith("http") and not _SHORTENED.search(u)
+             and "facebook.com" not in (urlsplit(u).hostname or "")]
+    if not whole or not text:
+        return text
+
+    def full(m: re.Match) -> str:
+        shown = _bare(re.sub(r"(?:\.\.\.|…)$", "", m.group(0)))
+        pattern = "/(?:.*/)?".join(re.escape(part) for part in re.split(r"/(?:\.\.\.|…)/", shown))
+        return next((u for u in whole if re.match(pattern, _bare(u), re.I)), m.group(0))
+
+    return _CUT_LINK.sub(full, text)
+
+
+def _link_data(node: dict | None) -> list[str]:
+    """The addresses a post's data holds for its links: its text's links (message ranges) and its link preview."""
+    out = []
+    for n in _walk(node or {}):
+        if isinstance(n.get("external_url"), str):
+            out.append(n["external_url"])
+        if n.get("__typename") in ("ExternalUrl", "ExternalWebLink") and isinstance(n.get("url"), str):
+            out.append(n["url"])
+    return out
 
 
 VIDEO_RE = re.compile(r'"__typename":\s*"(Video|Reel\w*)"|"is_playable":\s*true|Reels?StyleRenderer|/reel/|/videos/')
@@ -327,6 +372,7 @@ def parse_wall(text: str, anywhere: bool = False) -> list[dict]:
             own = _message(node)
             shared = node.get("attached_story") if isinstance(node.get("attached_story"), dict) else None
             text_parts = [own] + ([_message(shared)] if shared and _message(shared) != own else [])
+            text_parts = [expand_links(t, _link_data(node)) for t in text_parts]
             photos = _photos(node) + (_photos(shared) if shared else [])
             attachments = json.dumps(node.get("attachments") or [], ensure_ascii=False)
             post = {
@@ -383,36 +429,98 @@ def _screen_posts(shown: list, feed: list[dict]) -> list[dict]:
     out = []
     # A post read before its "Wyświetl więcej" was opened, and after: the cut copy is the start of the whole one.
     shown = [d for d in shown if isinstance(d, dict)]
+    cut: set[int] = set()
     for d in shown:
-        d["text"] = re.sub(r"\s*…?\s*(Wyświetl więcej|Zobacz więcej|See more)\s*$", "", str(d.get("text") or "")).strip()
+        raw = str(d.get("text") or "").strip()
+        d["text"] = SEE_MORE.sub("", raw).strip()
+        if d.get("cut") or d["text"] != raw:
+            cut.add(id(d))
     whole = [_letters(d["text"]) for d in shown]
     shown = [d for i, d in enumerate(shown)
              if not any(j != i and len(w) > len(whole[i]) and w.startswith(whole[i]) for j, w in enumerate(whole))]
     for d in shown:
         text = d["text"]
         links = [str(u) for u in d.get("links") or []]
-        fbids = {m.group(1) for u in links if (m := re.search(r"fbid=(\d+)", u))}
+        # Facebook's own (the post, its photos, an event), not the pages it links to (their hrefs: _href_link)
+        fb = [u for u in links if (urlsplit(u).hostname or "").endswith("facebook.com") and urlsplit(u).path != "/l.php"]
+        fbids = {m.group(1) for u in fb if (m := re.search(r"fbid=(\d+)", u))}
         key = _letters(text)[:60]
         if (key and any(key in t for t in texts)) or urls & set(links) or fbids & photo_ids:
             continue
         if not key and not d.get("imgs"):
             continue
-        post_url = next((u for u in links if re.search(r"/posts/|/permalink|story_fbid", u)), None)
+        post_url = next((u for u in fb if re.search(r"/posts/|/permalink|story_fbid", u)), None)
+        full = expand_links(text, links)
         out.append({
             "id": "s" + hashlib.sha256((text or " ".join(links)).encode()).hexdigest()[:16],
             "t": _shown_date(d.get("date")),
-            "url": post_url or next((u for u in links if "fbid=" in u), None),
-            "text": text,
+            "url": post_url or next((u for u in fb if "fbid=" in u), None),
+            "text": full,
             "photos": [(str(i[0]), str(i[1] if len(i) > 1 else "")) for i in d.get("imgs") or [] if i],
             "video": bool(d.get("video")),
-            "events": sorted({m.group(1) for u in links if (m := re.search(r"/events/(\d+)", u))}),
+            "events": sorted({m.group(1) for u in fb if (m := re.search(r"/events/(\d+)", u))}),
             "actor": d.get("who"),
             "photo_ids": sorted(fbids),
-            "link": _href_link(links) or _text_link(text),
+            "link": _href_link(links) or _text_link(full),
             "link_img": None,  # the screen's pictures (link previews too) are its photos
             "screen": True,
+            **({"cut": True} if id(d) in cut else {}),
         })
     return out
+
+
+def post_address(url: str | None) -> str | None:
+    """The page of a post the screen linked (its permalink without a comment's part, or its photo's page)."""
+    if not url or not http.FB_POST.search(url):
+        return None
+    parts = urlsplit(url)
+    q = parse_qs(parts.query)
+    keep = {k: q[k][0] for k in ("story_fbid", "id", "fbid", "set") if q.get(k)}
+    return urlunsplit(("https", "www.facebook.com", parts.path, urlencode(keep), ""))
+
+
+def whole_text(page: str, cut: str) -> str | None:
+    """A cut post's whole text from its own page: the post in the page's data whose text begins as the cut one
+    does, else the page's text from the cut one's first line on, up to the post's footer."""
+    start = _letters(cut)
+    if len(start) < 8:
+        return None
+    try:
+        posts = parse_wall(page, anywhere=True)
+    except ValueError:
+        posts = []
+    for q in posts:
+        if len(_letters(q["text"])) > len(start) and _letters(q["text"]).startswith(start):
+            return q["text"]
+    if not page.lstrip().startswith("<"):
+        return None
+    from selectolax.lexbor import LexborHTMLParser
+    body = LexborHTMLParser(page).body
+    lines = [l.strip() for l in (body.text(separator="\n") if body else "").split("\n") if l.strip()]
+    first = _letters(cut.split("\n")[0])
+    at = next((i for i, l in enumerate(lines) if first and _letters(l).startswith(first)), None)
+    if at is None:
+        return None
+    taken = []
+    for l in lines[at:]:
+        if _CARD_FOOT.match(l) or re.fullmatch(r"(?i)wyświetl mniej|see less", l):
+            break
+        taken.append(l)
+    text = "\n".join(taken)
+    return text if len(_letters(text)) > len(start) and _letters(text).startswith(start) else None
+
+
+def _opened(src, post: dict) -> str | None:
+    """The whole text of a post its wall showed cut: the proxy's copy of the post's own page (opened signed in,
+    as the wall is). Without a copy yet the page goes on the proxy's list; None meanwhile."""
+    url = post_address(post.get("url"))
+    if not url:
+        return None
+    resp = http.from_proxy(url, render=True, login=True)
+    if resp is None:
+        log.info("%s: a post cut short: asked the proxy for its page %s", src.cfg.id, url)
+        return None
+    return whole_text(resp.text, post["text"])
 
 
 # ── what was asked before ────────────────────────────────────────────────────────────────────
@@ -555,7 +663,10 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
     def remember(p: dict, h: str, ev: list, why: str, **more) -> None:
         # the post's link and picture too: its events stay listed after the post leaves the days read (below)
         link = {"url": p["url"], "img": _picture(p), "link": p.get("link"), "text": p["text"][:MAX_TEXT]} if ev else {}
-        store.put(p["id"], t=p["t"] or int(time.time()), h=h, ev=ev, why=why, page=key, k1=1, **link, **more)
+        # a cut post's whole text, read from its own page: not asked of the proxy again
+        whole = {"whole": p["text"][:MAX_TEXT]} if p.get("opened") else {}
+        store.put(p["id"], t=p["t"] or int(time.time()), h=h, ev=ev, why=why, page=key, k1=1, **link, **whole,
+                  **more)
 
     # A post read off the screen without its date written out: shown among this week's posts, so it is recent.
     recent = [p for p in posts if (p["t"] and _day(p["t"]) >= cutoff) or (not p["t"] and p.get("screen"))]
@@ -563,9 +674,17 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
     answered: list[tuple[dict, list[dict]]] = []
     attached: list[str] = []
     twins: list[tuple[dict, str]] = []
-    counts = {"video": 0, "skip": 0, "known": 0}
+    counts = {"video": 0, "skip": 0, "known": 0, "cut": 0}
     for p in recent:
         attached += [e for e in p["events"] if e not in seen_events and e not in attached]
+        if p.get("cut"):
+            # Its text cut short ("… Wyświetl więcej"): never read as if whole. It waits for the whole text, from the
+            # post's own page (the proxy's copy) or from the wall read again.
+            whole = (store.get(p["id"]) or {}).get("whole") or _opened(src, p)
+            if not whole:
+                counts["cut"] += 1
+                continue
+            p.update(text=whole, opened=True, link=p.get("link") or _text_link(whole))
         text = _post_text(p)
         if kind == "search" and p.get("actor"):
             text = f"Autor: {p['actor']}\n{text}"
@@ -710,8 +829,9 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                     src._page_of[ev.source.url] = key
                 found += 1
                 yield ev
-    log.info("%s: wall %s: %d posts in %d days (%d known, %d asked, %d videos, %d skipped), %d events",
-             src.cfg.id, url, len(recent), days, counts["known"], len(ask), counts["video"], counts["skip"], found)
+    log.info("%s: wall %s: %d posts in %d days (%d known, %d asked, %d videos, %d skipped, %d cut short and waiting "
+             "for their whole text), %d events", src.cfg.id, url, len(recent), days, counts["known"], len(ask),
+             counts["video"], counts["skip"], counts["cut"], found)
 
     # Facebook Events shared in the posts (another organiser's, at this venue): read like the event search's
     for eid in attached[:10]:

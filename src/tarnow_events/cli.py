@@ -98,8 +98,9 @@ def main() -> None:
     r.add_argument("--only", help="comma-separated source ids")
     r.add_argument("--no-ai", action="store_true", help="skip Gemini-based sources")
     r.add_argument("--every", type=int, default=0, help="repeat every N seconds (docker mode)")
-    r.add_argument("--sources", help="fetch only these (comma-separated ids, type:<type>, group:<group>); the other "
-                                     "sources' events come from the last build's snapshot in the cache")
+    r.add_argument("--sources", help="fetch only these (comma-separated ids, type:<type>, group:<group>, via:proxy: "
+                                     "the sources the proxy fetches for); the other sources' events come from the "
+                                     "last build's snapshot in the cache")
     r.add_argument("--forget", help="read again, for the --sources ones (all sources without --sources): "
                                     "pages (the events' own pages: pictures, hours, texts), ai (the AI's answers)")
 

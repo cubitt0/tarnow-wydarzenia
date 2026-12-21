@@ -169,7 +169,12 @@ def want(url: str, insecure: bool = False, resolve: bool = False) -> None:
     resolve: a short link; the proxy notes only where it leads."""
     if _bundle_mode() and url not in _wanted:
         _wanted[url] = {"url": url, **({"render": True} if url in _render_urls else {}),
+                        **({"login": True} if url in _login_urls else {}),
                         **({"insecure": True} if insecure else {}), **({"resolve": True} if resolve else {})}
+
+
+# A Facebook post's own page (its permalink, or its photo's page): opened when its wall showed the post cut short.
+FB_POST = re.compile(r"facebook\.com/(?:[^/?#]+/posts/|permalink\.php\?|story\.php\?|photo/?\?fbid=|photo\.php\?)")
 
 
 def _sign(kind: str, payload: bytes) -> str:
@@ -199,11 +204,11 @@ def _bundle_entries(zf: zipfile.ZipFile) -> tuple[dict, list[tuple[dict, bytes]]
     for e in entries:
         url = str(e["url"])
         host = (urlparse(url).hostname or "").lower().removeprefix("www.")
-        # A Facebook event page is routed to the proxy only while the sources run, after this is read:
+        # A Facebook event or post page is routed to the proxy only while the sources run, after this is read:
         # kept whatever this build has routed so far.
-        fb_event = host == "facebook.com" and urlparse(url).path.startswith("/events/")
+        fb_page = host == "facebook.com" and (urlparse(url).path.startswith("/events/") or bool(FB_POST.search(url)))
         if not url.startswith(("https://", "http://")) or not (
-                url in _proxy_urls or host in _proxy_hosts or host in SHORTENERS or fb_event):
+                url in _proxy_urls or host in _proxy_hosts or host in SHORTENERS or fb_page):
             continue  # nothing this build routes to the proxy
         body = _read_capped(zf, str(e["file"]), BUNDLE_MAX_PAGE)
         total += len(body)
@@ -319,16 +324,18 @@ def proxy_has(url: str) -> bool:
     return bool(cached and _age_days(cached[0]) <= BUNDLE_MAX_AGE_DAYS)
 
 
-def from_proxy(url: str, render: bool = True) -> httpx.Response | None:
+def from_proxy(url: str, render: bool = True, login: bool = False) -> httpx.Response | None:
     """This exact page from the proxy's latest copy; without one it goes on the proxy's next list (rendered
-    when render). Never asked of the live proxy, nor fetched from here: None until the proxy's copy has it,
-    and outside bundle mode."""
+    when render, opened signed in when login). Never asked of the live proxy, nor fetched from here: None until
+    the proxy's copy has it, and outside bundle mode."""
     if not _bundle_mode():
         return None
     if resp := _from_bundle(url):
         return resp
     if render:
         _render_urls.add(url)
+    if login:
+        _login_urls.add(url)
     want(url)
     return None
 

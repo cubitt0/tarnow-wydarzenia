@@ -3,7 +3,7 @@
 **Wszystkie wydarzenia w Tarnowie i w promieniu 50 km w jednym kalendarzu**: koncerty, spektakle,
 kabarety i stand-upy, kino, wystawy, mecze, imprezy dla dzieci, festiwale, jarmarki, spotkania
 i warsztaty. Kalendarz zbiera wydarzenia z ponad 120 źródeł, usuwa duplikaty i aktualizuje się
-sam codziennie o 12:00. Możesz go oglądać w przeglądarce albo zasubskrybować w Google Calendar,
+sam kilka razy dziennie (około 10:30, 12:00 i 18:00). Możesz go oglądać w przeglądarce albo zasubskrybować w Google Calendar,
 Apple Calendar lub Outlooku.
 
 [![Otwórz kalendarz wydarzeń Tarnowa](https://img.shields.io/badge/Otw%C3%B3rz_kalendarz-Tarn%C3%B3w_i_okolice-3a5ba9?style=for-the-badge&logo=googlecalendar&logoColor=white)](https://tarnow-wydarzenia.pl/)
@@ -89,7 +89,7 @@ Na stronie [tarnow-wydarzenia.pl](https://tarnow-wydarzenia.pl/) w widoku
 Kliknij „Google – dodaj” przy *Koncerty i muzyka* w tabeli powyżej.
 
 **Jak często kalendarz się aktualizuje?**
-Raz dziennie, o 12:00. Aplikacje kalendarza same pobierają zmiany: Apple Calendar i Outlook zwykle w ciągu kilku godzin,
+Kilka razy dziennie: około 10:30, 12:00 i 18:00, a nowe wydarzenia z Facebooka zwykle w ciągu kilku godzin. Aplikacje kalendarza same pobierają zmiany: Apple Calendar i Outlook zwykle w ciągu kilku godzin,
 Google Calendar raz na kilkanaście godzin.
 
 **Brakuje wydarzenia albo źródła. Co zrobić?**
@@ -134,7 +134,7 @@ w kalendarzu). Wydarzenie trafia do kalendarza przy najbliższej aktualizacji, j
   źródeł, sprzedaży biletów, wielkości sali, festiwalu i liczby dni. Pozwala aplikacjom pokazywać duże koncerty
   i spektakle z wyprzedzeniem.
 
-**Infrastruktura:** GitHub Actions buduje kalendarz codziennie o 12:00, GitHub Pages serwuje pliki `.ics` i stronę.
+**Infrastruktura:** GitHub Actions buduje kalendarz codziennie około 10:30, 12:00 i 18:00, GitHub Pages serwuje pliki `.ics` i stronę.
 
 **Budowanie częściowe** (ręczne uruchomienie workflow `build-feeds` albo `gh workflow run build.yml -f mode=…`):
 
