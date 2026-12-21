@@ -507,7 +507,18 @@ def same_span(a: Event, b: Event) -> bool:
         # Only the town in common: maratonypolskie's "XXXV Gorlicki Bieg Sylwestrowy" (31.12) is not halogorlice's
         # "XV Gorlicki Wielobój Sportowy" (3.02–31.12). Titles that are nothing but the town ("Dni Gorlic") still count.
         return False
+    venue = _place_stems(a) | _place_stems(b)
+    if shared <= venue and not (sa | sb) - SEASONAL_STEMS <= venue:
+        # Only the place's name in common: "Renata Stadler „Reminiscencje” – wystawa w Muzeum Ziemi Tarnowskiej" is not
+        # "„Przeszłość wypalona ogniem” – wystawa archeologiczna w Muzeum Ziemi Tarnowskiej" (21.12.2026). Titles that
+        # are nothing but the place ("Galeria Panorama Siedmiogrodzka") still count.
+        return False
     return fuzz.token_set_ratio(norm_title(a.title), norm_title(b.title)) >= SPAN_TITLE_MIN
+
+
+def _place_stems(e: Event) -> set[str]:
+    """The title stems of the event's place, as its source names it and as our drawn venue does."""
+    return _stems(" ".join(p for p in (e.location_name, e.venue) if p))
 
 
 def _rank(e: Event, secondhand: Set[str]) -> tuple:
@@ -566,6 +577,19 @@ def _title_words(title: str) -> set[str]:
             and not re.fullmatch(r"[ivx]+", w)} - {"the"}
 
 
+PART_NUMBER = re.compile(
+    r"^\s*(?:(?P<roman>[ivxlc]+)\s|(?P<arabic>\d{1,2})\.(?!\d))"  # "III Koncert…", "2. Koncert…" (not "19.12")
+    r"|\b(?:nr|cz|czesc|part)\.?\s*(?P<named>\d{1,2}|[ivx]+)\b"  # "Koncert nr 3", "cz. 2", "część II"
+)
+
+
+def _part_number(title: str) -> str | None:
+    """Which part of a series a title names: "III Koncert Finałowy…" → "iii". An edition number looks the same, so
+    it counts only where several days of one longer event name different ones."""
+    m = PART_NUMBER.search(unidecode(title).lower())
+    return next((g for g in m.groups() if g), None) if m else None
+
+
 def _near(a: Event, b: Event) -> bool:
     if a.town and b.town and norm_town(a.town) == norm_town(b.town):
         return True
@@ -581,16 +605,38 @@ def absorb_days(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
     The longer event keeps its dates and its address; the day adds its link and text."""
     spans = [e for e in events if _first_last(e)[1] > _first_last(e)[0]]
     gone: set[int] = set()
-    for e in events:
+    in_series: set[int] = set()
+
+    def within(e: Event, s: Event) -> bool:
         first, last = _first_last(e)
-        if first != last or e in spans:
+        sf, sl = _first_last(s)
+        return first == last and all(e is not x for x in spans) and len(words := _title_words(e.title)) >= 2 \
+            and sf <= first <= sl and _near(e, s) and words <= _title_words(s.title)
+
+    # Numbered parts of a series are events of their own: the winter academy's "I Koncert Finałowy…" to "VI Koncert
+    # Finałowy…", weekly from 22.01 to 26.02, each with its own page, became one five-week "Koncerty Finałowe…" of
+    # the news item that announced them (21.12.2026). Days of one fair share their edition number or have none.
+    # The announcement joins the first part (its link and text); that part keeps its own day and title.
+    for s in list(spans):
+        parts = sorted((e for e in events if within(e, s) and _part_number(e.title)), key=lambda e: e.start)
+        if len({_part_number(e.title) for e in parts}) < 2:
             continue
-        words = _title_words(e.title)
-        if len(words) < 2:
+        head = parts[0]
+        keep = head.title, head.start, head.end, head.all_day, head.uid, head.source, head.priority
+        head.priority = max(head.priority, s.priority) + 1  # the part leads the merge
+        merged = merge([head, s], secondhand, ai_titled, resellers)
+        merged.title, merged.start, merged.end, merged.all_day, merged.uid, merged.source, merged.priority = keep
+        gone.add(id(s) if merged is head else id(head))
+        spans = [x for x in spans if x is not s]
+        in_series.update(id(p) for p in parts)
+        log.info("a series' parts stay apart: %d of %r (%s), its announcement joins %r", len(parts), s.title[:40],
+                 s.source.source_id, head.title[:40])
+
+    for e in events:
+        if id(e) in gone or id(e) in in_series:
             continue
         for s in spans:
-            sf, sl = _first_last(s)
-            if sf <= first <= sl and _near(e, s) and words <= _title_words(s.title):
+            if within(e, s):
                 start, end, all_day, uid = s.start, s.end, s.all_day, s.uid
                 merged = merge([s, e], secondhand, ai_titled, resellers)
                 merged.start, merged.end, merged.all_day, merged.uid = start, end, all_day, uid
