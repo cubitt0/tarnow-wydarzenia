@@ -417,9 +417,12 @@ class RssSource(Source):
             return url
         # Only the articles its batch read (~15), when known: the AI saw no other.
         batch = {norm_url(u) for u in item.get("_links") or () if u}  # www. or not: tarnow.pl links both ways
+        if len(batch) == 1:
+            # A batch of one page: every event in it is that page's, stored or not (a county's council session got
+            # the site's front page from the AI, its article's agenda never read; a diocese's second event of a
+            # workshop page pointed at the listing, 21.12.2026).
+            return next(u for u in item["_links"] if u)
         articles = [a for a in articles if norm_url(a[1]) in batch] or articles
-        if batch and len(articles) == 1:
-            return articles[0][1]
         want = norm_title(item.get("title") or "")
         if not want or not articles:
             return url
@@ -482,7 +485,8 @@ class RssSource(Source):
         best, href = scored[0]
         if best < OWN_PAGE_MATCH or (len(scored) > 1 and scored[1][0] == best and scored[1][1] != href):
             return None
-        return href
+        # Not a site's front page: an article's link to its own site ("Powiat Tarnowski") named like the event
+        return href if urlparse(href).path.strip("/") else None
 
 
 OWN_PAGE_MATCH = 85
