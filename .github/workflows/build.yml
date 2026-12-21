@@ -244,6 +244,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.TE_REPORT_TOKEN || secrets.TE_PROXY_CACHE_TOKEN }}
           REPO: ${{ secrets.TE_REPORT_REPO }}
+          TE_PUBLIC_BASE_URL: ${{ steps.pages.outputs.base_url }}  # the report links each event to its page
         run: |
           if [ -z "$GH_TOKEN" ] || [ -z "$REPO" ]; then
             echo "::warning::quality report skipped (no repository or token configured)"; exit 0

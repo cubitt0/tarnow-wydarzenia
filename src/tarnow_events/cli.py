@@ -160,7 +160,7 @@ def main() -> None:
                              Path(args.previous) if args.previous else None,
                              Path(args.img_dir) if args.img_dir else None,
                              settings.cache_dir / mirror.FOLDER / "index.json",
-                             settings.cache_dir / quality.DROPPED_FILE)
+                             settings.cache_dir / quality.DROPPED_FILE, settings.public_base_url)
         print(quality.counts(report))  # numbers only: the build's log is public
         return
     if args.cmd == "export-snapshot":

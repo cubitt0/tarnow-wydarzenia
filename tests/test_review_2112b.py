@@ -231,7 +231,7 @@ def test_report_ids_to_copy():
     assert report["worst"][0]["id"] == "2112-1807-W1"
     assert [i["id"] for i in report["dropped"]["items"]] == ["2112-1807-D1", "2112-1807-D2"]
     md = quality.markdown(report)
-    assert "| 2112-1807-D2 |" in md and "Online or in a far city" in md
+    assert "| `2112-1807-D2` |" in md and "Online or in a far city" in md
 
 
 def test_club_nights_over_christmas_stay_apart():

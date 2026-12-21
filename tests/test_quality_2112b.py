@@ -125,22 +125,40 @@ def test_changes_new_poor_worse_and_shrunk_sources_disappeared_and_moved(tmp_pat
               ev("4", "Rajd", src="club", start="2027-01-09T09:00:00+01:00"),
               ev("5", "Jarmark", src="club", start="2027-01-10T10:00:00+01:00"),
               *[ev(f"p{i}", f"Kurs {i}", src="courses") for i in range(6)]]
-    prev, ledger = report(before, tmp_path)
+    prev, ledger = report(before, tmp_path, dropped={"items": [
+        {"title": "Kurs w Krakowie", "start": "2027-01-11T09:00:00+01:00", "source": "courses", "reason": "too_far"}]})
     after = [ev("1", "Koncert", src="hall", desc="Krótko."),  # rewritten text lost: poor now
              ev("2", "Wystawa", src="hall", desc="Krótko."), ev("3", "Spektakl", src="hall"),
              ev("4", "Rajd", src="club", start="2027-01-16T09:00:00+01:00"),  # a week later, same page
              *[ev(f"p{i}", f"Kurs {i}", src="courses") for i in range(2)]]  # 6 -> 2; "Jarmark" gone
-    rep, _ = report(after, tmp_path, previous=prev, ledger=ledger)
+    after.append(ev("n", "Nowe spotkanie", src="hall", desc=""))
+    dropped = {"items": [
+        {"title": "Kurs w Krakowie", "start": "2027-01-11T09:00:00+01:00", "source": "courses", "reason": "too_far"},
+        {"title": "Jarmark", "start": "2027-01-10T10:00:00+01:00", "source": "club", "reason": "no_location"}]}
+    rep, _ = report(after, tmp_path, previous=prev, ledger=ledger, dropped=dropped)
     ch = rep["changes"]
-    assert {r["title"] for r in ch["new_poor"]} == {"Koncert", "Wystawa"}
+    # Known before and poor now: looking worse, with what it did not have before; a new poor event is new
+    assert {r["title"] for r in ch["got_worse"]} == {"Koncert", "Wystawa"}
+    assert ch["got_worse"][0]["was"] < quality.POOR and ch["got_worse"][0]["new_reasons"][0] == "text 7"
+    assert [r["title"] for r in ch["new_poor"]] == ["Nowe spotkanie"]
+    # Dropped by this build and not by the last one; a disappeared event says why when this build dropped it
+    assert [i["title"] for i in ch["newly_dropped"]] == ["Jarmark"]
+    assert ch["disappeared"][0] == {**ch["disappeared"][0], "title": "Jarmark", "dropped": "no_location"}
     assert ch["sources_worse"]["hall"]["why"] == "average worse"
     assert ch["sources_worse"]["courses"] == {"events": [6, 2], "average": [27.0, 27.0], "why": "fewer upcoming events"}
     assert "club" not in ch["sources_worse"]  # 2 -> 1: too few to say
     assert [r["title"] for r in ch["disappeared"]] == ["Jarmark", "Kurs 2", "Kurs 3", "Kurs 4", "Kurs 5"]
+    assert "dropped" not in ch["disappeared"][1]
     assert [(r["title"], r["was"][:10], r["now"][:10]) for r in ch["day_changed"]] == [
         ("Rajd", "2027-01-09", "2027-01-16")]
     md = quality.markdown(rep)
-    assert "### New poor events (2)" in md and "| Jarmark |" not in md and "[Jarmark](" in md
+    assert "### 📉 Looking worse (2)" in md and "### 🆕 New poor events (1)" in md and "📍 No place found" in md
+    assert "| [Jarmark](https://club.example.org/5) | 10.01.2027 10:00 | club | 📍 No place found |" in md
+    # What changed first, then the poorest events, everything dropped, the sources
+    heads = [md.index(h) for h in ("## 🔔 Changes", "## 🔎 The", "## 🗑️ Everything", "## 📊 Sources")]
+    assert heads == sorted(heads)
+    # An event's marks in its columns: text, picture, when/where
+    assert "| 🔴" in md and "| ✂️\u20607 ✍️ | 🚫 |" in md
 
 
 def test_the_first_report_has_no_changes(tmp_path):
@@ -179,13 +197,19 @@ def test_the_command_writes_its_files_and_reads_the_last_report(tmp_path):
     pub = tmp_path / "public"
     pub.mkdir()
     (pub / "events.json").write_text(json.dumps([ev("1", "Koncert", desc="")]))
+    (pub / "archive.json.gz").write_bytes(gzip.compress(json.dumps({"events": {"1": {
+        "path": "wydarzenie/2026-12-28/koncert/", "event": {}}}}).encode()))
     (tmp_path / "dropped.json").write_text(json.dumps({"generated_at": NOW.isoformat(), "items": [
         {"title": "Kurs w innym mieście", "start": "2027-01-10T09:00:00+01:00", "source": "courses",
          "reason": "too_far", "distance_km": 62.4, "url": "https://courses.example.org/k"}]}))
-    one = quality.run(pub / "events.json", tmp_path / "q1", NOW, dropped_path=tmp_path / "dropped.json")
+    one = quality.run(pub / "events.json", tmp_path / "q1", NOW, dropped_path=tmp_path / "dropped.json",
+                      site="https://site.example.org")
     assert {p.name for p in (tmp_path / "q1").iterdir()} == {"quality.json", "quality.md", "first_seen.json.gz"}
     md = (tmp_path / "q1" / "quality.md").read_text()
-    assert "### Too far (1)" in md and "[Kurs w innym mieście](https://courses.example.org/k)" in md and "62.4" in md
+    # The title opens the event's page on our site, the source the page it came from
+    assert "[Koncert](https://site.example.org/wydarzenie/2026-12-28/koncert/)" in md
+    assert "[venue](https://venue.example.org/1)" in md
+    assert "🗺️ Too far (1)" in md and "[Kurs w innym mieście](https://courses.example.org/k)" in md and "62.4" in md
     assert "Koncert" not in quality.counts(one) and "venue" not in quality.counts(one)
 
     (pub / "events.json").write_text(json.dumps([ev("2", "Wystawa", start="2026-12-29T18:00:00+01:00", desc="")]))
