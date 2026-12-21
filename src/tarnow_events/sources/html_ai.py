@@ -15,7 +15,8 @@ from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
 from ..dedup import norm_title, norm_url
 from .articles import read_articles
-from .base import CONTEST_HINT, Source, absolutize, around_title, is_machine_url, says_day, to_datetime, undated
+from .base import (CONTEST_HINT, Source, absolutize, around_title, is_machine_url, month_only, says_day, to_datetime,
+                   undated)
 from .jsonld import JsonLdSource, extract_jsonld_events
 
 log = logging.getLogger(__name__)
@@ -191,6 +192,10 @@ class HtmlAiSource(Source):
                 said = around_title(own_text or text, item.get("title"))
                 if undated(item.get("start"), own_day or read_on, said, item):
                     log.info("%s: %s: no date in the text, the AI gave the day it read it: left out",
+                             self.cfg.id, item.get("title"))
+                    continue
+                if month_only(item.get("start"), said, item):
+                    log.info("%s: %s: the text gives a month or a part of the year, no day: left out",
                              self.cfg.id, item.get("title"))
                     continue
                 ev = self.make_event(

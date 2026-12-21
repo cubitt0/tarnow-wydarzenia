@@ -25,7 +25,7 @@ from unidecode import unidecode
 
 from ..dedup import norm_title, norm_url
 from .articles import read_articles
-from .base import CONTEST_HINT, Source, absolutize, clean_text, is_machine_url, to_datetime, undated
+from .base import CONTEST_HINT, Source, absolutize, clean_text, is_machine_url, month_only, to_datetime, undated
 
 log = logging.getLogger(__name__)
 
@@ -264,6 +264,10 @@ class RssSource(Source):
                              item.get("title") or "", item.get("description") or ""])
             if item.get("_read") and undated(item.get("start"), item["_read"], said, item):
                 log.info("%s: %s: no date in the text, the AI gave the day it read it: left out",
+                         self.cfg.id, item.get("title"))
+                continue
+            if item.get("_read") and month_only(item.get("start"), said, item):
+                log.info("%s: %s: the text gives a month or a part of the year, no day: left out",
                          self.cfg.id, item.get("title"))
                 continue
             url = self._own_page(item, url) or url

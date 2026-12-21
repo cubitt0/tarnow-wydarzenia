@@ -315,6 +315,17 @@ def undated(start: str | None, read_on: date, text: str | None, item: dict | Non
     return start_dt is not None and start_dt.date() == read_on and not says_day(text, read_on)
 
 
+def month_only(start: str | None, text: str | None, item: dict | None = None) -> bool:
+    """An AI-read event on the first of a month its text never names: the AI's day for a month or a part of the year
+    alone. A driving school's "Zakliczyn – styczeń 2027 r. – Godzina 15:30" and a village's "Warsztaty ruszą
+    w pierwszej połowie 2027 roku" were both published for New Year's Day (21.12.2026). Such an event is left out:
+    no day is known. Not a contest, whose first day may be the day it was read (see undated)."""
+    if item and item.get("category") == "konkursy":
+        return False
+    start_dt, _ = to_datetime(start)
+    return start_dt is not None and start_dt.day == 1 and not says_day(text, start_dt.date())
+
+
 # A text that sends readers to another page for the details ("Szczegółowy program [TUTAJ](…)"): that page is the
 # event's second link, read like its own page (images.enrich_images: its text, hours and pictures). Bochnianin's
 # calendar entry for the Bochnia fair said three sentences and linked the article with the programme and its

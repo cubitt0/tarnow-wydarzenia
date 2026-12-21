@@ -180,3 +180,51 @@ def test_an_unpadded_structured_time_is_read():
     assert images.stated_time(_ld("2027-1-7T18:00+1:00", "2027-1-7T20:30+1:00")) == ["18:00-20:30"]
     assert images.stated_time(_ld("2027-01-07T18:00:00+01:00", "2027-01-08T01:00:00+01:00")) == ["18:00"]
     assert images.stated_time(_ld("2027-1-7T0:00+1:00")) == []
+
+
+# --- 6. a calendar's holidays are no events ---------------------------------------------------------------------------
+
+from tarnow_events.categorize import is_holiday_marker  # noqa: E402
+from tarnow_events.sources.tribe import TribeSource  # noqa: E402
+
+
+def _tribe_item(title, cats, day="2026-12-31"):
+    return {"title": title, "start_date": f"{day} 00:00:00", "end_date": f"{day} 23:59:59", "all_day": True,
+            "url": f"https://gmina.example/event/{title}/", "categories": cats}
+
+
+def test_a_skipped_category_leaves_its_entries_out(monkeypatch):
+    marker = [{"name": "Ważne daty", "slug": "wazne-daty"}]
+    items = [_tribe_item("Sylwester 2026/2027", marker), _tribe_item("Wigilia", marker, "2026-12-24"),
+             _tribe_item("Koncert noworoczny", [{"name": "Kultura", "slug": "kultura"}], "2027-01-02"),
+             _tribe_item("Sylwester w GCK", marker + [{"name": "Kultura", "slug": "kultura"}])]
+    monkeypatch.setattr(http, "get", lambda url, **kw: SimpleNamespace(json=lambda: {"events": items}))
+    cfg = SourceConfig(id="gmina", name="Gmina", type="tribe", url="https://gmina.example",
+                       options={"skip_categories": ["Ważne daty"]})
+    got = [e.title for e in TribeSource(cfg, SimpleNamespace(days_back=7, days_ahead=365)).fetch()]
+    assert got == ["Koncert noworoczny", "Sylwester w GCK"]
+
+
+def test_the_nights_name_and_years_alone_with_no_place_is_a_marker():
+    assert is_holiday_marker("Sylwester 2026/2027", placed=False)
+    assert is_holiday_marker("Sylwester 2026", placed=False)
+    assert not is_holiday_marker("Sylwester 2026/2027", placed=True)  # a wedding house's party
+    assert not is_holiday_marker("Sylwester", placed=False) and not is_holiday_marker("Sylwester na Rynku", placed=False)
+
+
+# --- 7. a month or a part of the year is no day ----------------------------------------------------------------------
+
+from tarnow_events.sources.base import month_only  # noqa: E402
+
+
+def test_a_month_alone_is_no_day():
+    assert month_only("2027-01-01T15:30", "Szkoła jazdy Zakliczyn – styczeń 2027 r. – Godzina 15:30")
+    assert month_only("2027-01-01", "Warsztaty ruszą w pierwszej połowie 2027 roku, zapisy do 21 grudnia 2026.")
+    assert month_only("2027-02-01", "Zajęcia od lutego, dwa razy w tygodniu.")
+
+
+def test_a_named_first_of_the_month_stays():
+    assert not month_only("2027-01-01T17:00", "Koncert noworoczny 1 stycznia o 17:00")
+    assert not month_only("2027-02-01", "Start kursu: 01.02.2027")
+    assert not month_only("2027-01-08", "styczeń 2027")  # another day: the AI's own reading
+    assert not month_only("2027-01-01", "Konkurs plastyczny", {"category": "konkursy"})
