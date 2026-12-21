@@ -161,3 +161,36 @@ def test_a_thumbnail_folder_points_at_the_upload():
     assert unsized("https://county.example/media/assets/News/thumbnail/badanie-kamera-jpg.jpg") == \
         "https://county.example/media/assets/News/badanie-kamera-jpg.jpg"
     assert unsized("https://site.example/thumbnails/2026/x.jpg") is None  # a folder of the upload's path, not beside it
+
+
+def test_a_placeless_events_poster_gives_its_town(tmp_path, monkeypatch):
+    from tarnow_events import poster_place
+
+    class Ai:
+        enabled, cache_dir = True, tmp_path
+
+        def __init__(self, answer):
+            self.answer, self.asked = answer, 0
+
+        def budget_left(self):
+            return True
+
+        def read_place(self, **kw):
+            self.asked += 1
+            return self.answer
+    monkeypatch.setattr(poster_place, "_picture", lambda url, store, base: b"webp")
+    now = datetime(2026, 12, 21, 12, tzinfo=TZ)
+
+    def carols():
+        return Event(title="Gminne Kolędowanie – Trzciana", start=datetime(2026, 12, 27, 17, tzinfo=TZ),
+                     image="https://radio.example/plakat.jpg", source=SourceRef("radio", "Radio", "https://radio.example/e"))
+    ai = Ai({"place": "Kościół parafialny", "address": "", "town": "Trzciana"})
+    found = poster_place.PosterPlaces(ai, tmp_path, now)
+    ev = carols()
+    assert found.place(ev) and ev.town == "Trzciana" and ev.location_name == "Kościół parafialny"
+    found.save()
+    again = poster_place.PosterPlaces(ai, tmp_path, now)
+    assert again.place(carols()) and ai.asked == 1  # the poster is read once
+    online = poster_place.PosterPlaces(Ai({"place": "online", "address": "", "town": ""}), tmp_path / "x", now)
+    assert not online.place(Event(title="Webinar", start=datetime(2026, 12, 28, tzinfo=TZ), image="https://o.example/p.jpg",
+                                  source=SourceRef("o", "O", "https://o.example")))

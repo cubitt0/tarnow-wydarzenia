@@ -24,6 +24,7 @@ from .config import Settings, SourceConfig, load_sources
 from .dedup import OWN_PRIORITY, deduplicate, join_placed, share_productions
 from .howto import APPS, app_icon, howto_html
 from .images import enrich_images, forget_pages, parse_place, price_in_text, tidy_gallery
+from .poster_place import PosterPlaces
 from .mirror import mirror_pictures
 from .geo import (KNOWN_TOWNS, Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, haversine_km, known_place,
                   in_poland, nearest_town, norm_town, town_named)
@@ -396,6 +397,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     now = datetime.now(TZ)
     lo, hi = now - timedelta(days=settings.days_back), now + timedelta(days=settings.days_ahead)
     geo = Geocoder(settings.cache_dir)
+    posters = PosterPlaces(gemini(settings), settings.cache_dir, now)  # a placeless event's place from its poster
     kept: list[Event] = []
     dropped = {"window": 0, "junk": 0, "no_location": 0, "too_far": 0, "contest_area": 0}
     # Each dropped event by title for the owner's quality report (quality.py), but those outside the dates.
@@ -450,6 +452,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         # copy from a source that names the place joins it.
         name_address(ev)
         dist = locate(ev, cfg, geo, settings.radius_km)
+        if dist is None and not own and posters.place(ev):
+            dist = locate(ev, cfg, geo, settings.radius_km)
         if own and (dist is None or dist > settings.radius_km):
             log.warning("%s: „%s” (%s) – %s", cfg.id, ev.title, ev.start.date(),
                         "nie udało się ustalić miejsca na mapie" if dist is None
@@ -513,6 +517,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     gone: set[int] = set()
     for e in relocated:
         dist = locate(e, cfg_by_id[e.source.source_id], geo, settings.radius_km)
+        if dist is None and e.priority < OWN_PRIORITY and posters.place(e):
+            dist = locate(e, cfg_by_id[e.source.source_id], geo, settings.radius_km)
         if (dist is None or dist > settings.radius_km) and e.priority < OWN_PRIORITY:  # own events stay (warned above)
             gone.add(id(e))
             drop(e, "no_location" if dist is None else "too_far", dist)
@@ -523,6 +529,9 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             gone.add(id(e))
             drop(e, "no_location")
     merged = [e for e in merged if id(e) not in gone]
+    posters.save()
+    if posters.asked or posters.found:
+        log.info("places from posters: %d posters read, %d events placed", posters.asked, posters.found)
     venue_events += assign_venues([e for e in relocated if id(e) not in gone])
     assign_venues([e for e in merged if not e.venue])  # a place from the event's own page (enrich_images)
     merged = join_placed(merged, secondhand, ai_titled, resellers)

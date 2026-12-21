@@ -485,6 +485,21 @@ DESC_VERSION = hashlib.sha256((DESC_PROMPT + json.dumps(DESC_SCHEMA, sort_keys=T
 DESC_VERSIONS_BEFORE = ("dbc87d9d42", "c17be928d6", "adcddc8836", "db878a8e8d", "a424bca909", "ef245dcc21", "e542249e19", "ef87bc4c5f", "d9617ab602")
 # An event's pictures read for what its text lacks (pictures_read.py): a programme under "program dostępny poniżej",
 # a timetable, the hours or prices printed on a poster (20.12.2026).
+# Where an event takes place, when only its poster says (poster_place.py): the place, its address and town as printed.
+PLACE_SCHEMA = {
+    "type": "object",
+    "properties": {"place": {"type": "string"}, "address": {"type": "string"}, "town": {"type": "string"}},
+    "required": ["place", "address", "town"],
+}
+PLACE_PROMPT = """Plakat wydarzenia z kalendarza Tarnowa i okolic. Odczytaj z obrazu, GDZIE się ono odbywa: nazwę
+miejsca (np. "Kościół parafialny", "Dom Kultury", "Remiza OSP"), adres (ulica i numer, jeśli jest) i miejscowość.
+Tylko to, co jest na obrazie; nic nie zgaduj. Pusty tekst dla tego, czego obraz nie podaje. Wydarzenie online:
+place = "online".
+
+Wydarzenie: {title}
+Tekst: {text}
+"""
+PLACE_VERSION = hashlib.sha256((PLACE_PROMPT + json.dumps(PLACE_SCHEMA, sort_keys=True)).encode()).hexdigest()[:10]
 PICTURES_SCHEMA = {
     "type": "object",
     "properties": {"info": {"type": "string"}},
@@ -715,6 +730,17 @@ class Gemini:
         parts = [{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}} for mime, data in images]
         result = self._generate(prompt, parts, schema=PICTURES_SCHEMA)
         return None if result is None else (result.get("info") or "").strip()
+
+    def read_place(self, *, title: str, text: str, images: list[tuple[str, bytes]]) -> dict | None:
+        """Where an event's poster (mime type, bytes) says it takes place: {place, address, town}, empty strings for
+        what it does not say (poster_place.py), within the sources' allowance. None when no answer came."""
+        import base64
+        prompt = PLACE_PROMPT.format(title=title, text=text or "(brak)")
+        parts = [{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}} for mime, data in images]
+        result = self._generate(prompt, parts, schema=PLACE_SCHEMA)
+        if result is None:
+            return None
+        return {k: (result.get(k) or "").strip() for k in ("place", "address", "town")}
 
     def describe(self, items: list[dict], writers_only: bool = False) -> dict[str, dict] | None:
         """items: {id, title, texts: [(source name, text)], facts: {label: value}}. Returns id -> {d: description, p: price, h: start time "HH:MM",
