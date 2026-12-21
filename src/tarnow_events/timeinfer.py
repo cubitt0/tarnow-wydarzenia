@@ -102,6 +102,26 @@ def session_hours(ev: Event) -> str | None:
     return " i ".join(found).replace("-", "–")
 
 
+# A trip's programme states its hours: leaving, arriving, the way back ("Godz. 07:30. Wyjazd z Tarnowa z parkingu
+# przy dworcu", arrival 10:00, back 15:30, home 17:30: 25 of 41 trips were all-day, 21.12.2026). The start is the hour
+# of the line that says it leaves: "wyjazd", "zbiórka", "odjazd", "wyjście", "wyruszamy", before or after the hour.
+_LEAVE = r"(?:wyjazd\w*|zbi[oó]rk\w*|odjazd\w*|wyj[sś]ci\w*|wyrusz\w*)"
+_BACK = re.compile(r"powr[oó]t|powrot", re.I)
+DEPARTURE = re.compile(
+    rf"(?:{GODZ}\s*:?\s*)?(?<![\d.:]){H}[:.]{M}{NOT_DATE}\b\.?\s*[-–—:,]?\s*({_LEAVE}[^.\n]{{0,25}})"
+    rf"|({_LEAVE}[^.\d\n]{{0,40}}?)(?:{GODZ}|o|ok\.?|około|:|[-–—])\s*:?\s*{H}[:.]{M}{NOT_DATE}\b", re.I)
+
+
+def departure_time(text: str | None) -> str | None:
+    """The hour a trip leaves at, from its first line that says so (not "wyjazd w drogę powrotną", the way back)."""
+    for m in DEPARTURE.finditer(text or ""):
+        if m.group(3) is not None and not _BACK.search(m.group(3)):
+            return _hm(m.group(1), m.group(2))
+        if m.group(4) is not None and not _BACK.search(m.group(4)):
+            return _hm(m.group(5), m.group(6))
+    return None
+
+
 def eligible(ev: Event) -> bool:
     return ev.all_day and not (ev.end and ev.end.date() != ev.start.date())
 

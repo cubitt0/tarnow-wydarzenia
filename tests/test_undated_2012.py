@@ -41,7 +41,9 @@ def test_a_text_pointing_to_its_programme_gets_that_page_as_a_second_link():
     ev = src.make_event(title="Kiermasz", start="2026-12-18", url="https://bochnianin.pl/events/kiermasz/", description=text)
     assert [r.url for r in ev.all_sources()] == ["https://bochnianin.pl/events/kiermasz/", article]
     assert ev.sources[1].source_name == "Szczegóły (bochnianin.pl)"
-    assert details_link("Zapisy: [formularz](https://forms.gle/x).", None) is None  # not a details page
+    # A sign-up form is read since 21.12.2026 (documents.py): its description gives the hours and the price
+    assert details_link("Zapisy: [formularz](https://forms.gle/x).", None) == "https://forms.gle/x"
+    assert details_link("Regulamin i program: [regulamin](https://x.pl/regulamin.pdf).", None) is None  # the rules
     assert details_link("Plakat z programem: [plakat](https://x.pl/plakat.jpg).", None) is None  # a picture
     assert details_link("Więcej informacji [na stronie](https://ck.pl/a).", "https://ck.pl/a") is None  # itself
 
