@@ -8,7 +8,6 @@ import re
 import time
 from urllib.parse import urlparse
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
 import feedparser
@@ -25,6 +24,7 @@ from rapidfuzz import fuzz
 from unidecode import unidecode
 
 from ..dedup import norm_title, norm_url
+from .articles import read_articles
 from .base import CONTEST_HINT, Source, absolutize, clean_text, is_machine_url, to_datetime, undated
 
 log = logging.getLogger(__name__)
@@ -40,8 +40,6 @@ DATE_HINT = re.compile(
 
 
 ARTICLE_DAYS = 45
-FULL_AGAIN_DAYS = 3  # an item's article read again (rss._full_articles)
-MAX_FULL_READS = 60  # articles read in one build per source; the rest in the next ones
 LOGO_REPEATS = 3
 
 
@@ -66,7 +64,7 @@ class RssSource(Source):
     Options:
       max_age_days: ignore items published longer ago than this (default 30)
       fetch_full: fetch each item's page for the full text in every build. Without it, an item that brings only a
-        summary (no content: WordPress's excerpt ending "[…]") is read from its page anyway, cached (full_articles);
+        summary (no content: WordPress's excerpt ending "[…]") is read from its page anyway, cached (articles.py);
         false: never
       max_items: newest N items considered per run (default 40)
       format: "wp_json" when `url` is a WordPress /wp-json/wp/v2/posts endpoint instead of a feed;
@@ -292,50 +290,11 @@ class RssSource(Source):
 
 
     def _full_articles(self, entries, cache_dir) -> dict[str, str]:
-        """{link: the article's own text} for feed items that bring only a summary: read from each page
-        (images.full_text "auto", or article_selector) and kept for ARTICLE_DAYS, read again after FULL_AGAIN_DAYS
-        (an organiser adds the hall or the hours later), a proxied site's never (the proxy's requests are counted)."""
-        from ..images import full_text  # images imports this package
-
-        path = cache_dir / f"rss-full-{self.cfg.id}.json"
-        try:
-            store: dict[str, list] = json.loads(path.read_text())
-        except (OSError, ValueError):
-            store = {}
-        now = time.time()
-        opts = self.cfg.options
-        todo = [e["link"] for e in entries
-                if e["link"] not in store or (now - store[e["link"]][1] > FULL_AGAIN_DAYS * 86400
-                                              and not http._on_proxied_host(e["link"]))]
-
-        def read(link: str) -> tuple[str, str | None]:
-            try:
-                if http._on_proxied_host(link):  # the proxy's copy, or on its next list: nothing asked live
-                    resp = http.from_proxy(link, render=False)
-                    if resp is None:
-                        return link, None
-                    html = resp.text
-                else:
-                    html = http.get(link, insecure=bool(opts.get("insecure_tls"))).text
-            except Exception as e:  # noqa: BLE001
-                log.info("%s: full text %s failed: %s", self.cfg.id, link, e)
-                return link, None
-            text = html_to_text(html, link, opts["article_selector"]) if opts.get("article_selector") \
-                else full_text(html, "auto", link) or html_to_text(html, link)
-            return link, (text or "")[:6000]
-
-        with ThreadPoolExecutor(4) as pool:
-            for link, text in pool.map(read, todo[:MAX_FULL_READS]):
-                if text is not None:
-                    store[link] = [text, now]
-                elif link in store:
-                    store[link][1] = now  # unreadable today: the text read before, asked again later
-        store = {k: v for k, v in store.items() if now - v[1] < ARTICLE_DAYS * 86400}
-        path.write_text(json.dumps(store, ensure_ascii=False))
+        """{link: the article's own text} for feed items that bring only a summary (articles.read_articles), when the
+        page says more than the summary (not a page that would not render, a cookie wall)."""
+        texts = read_articles(self.cfg.id, self.cfg.options, [e["link"] for e in entries], cache_dir)
         summaries = {e["link"]: clean_text(e.get("summary") or "") or "" for e in entries}
-        # Not a page shorter than the summary (a page that would not render, a cookie wall)
-        return {link: v[0] for link, v in store.items()
-                if link in summaries and len(v[0].strip()) > len(summaries[link].strip())}
+        return {link: t for link, t in texts.items() if len(t.strip()) > len(summaries[link].strip())}
 
     def _parts_of_whole(self, items: list[dict], articles: list[tuple[str, str, str, float]]) -> set[int]:
         """ids of the items that are parts of their article's whole event: the AI gives the day under the article's

@@ -3,18 +3,72 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
+from collections import defaultdict
 from datetime import date
+from urllib.parse import urlsplit
+
+from rapidfuzz import fuzz
 
 from .. import contest, http
 from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, gemini
 from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
-from .base import CONTEST_HINT, Source, absolutize, around_title, undated
+from ..dedup import norm_title, norm_url
+from .articles import read_articles
+from .base import CONTEST_HINT, Source, absolutize, around_title, is_machine_url, undated
 from .jsonld import JsonLdSource, extract_jsonld_events
 
 log = logging.getLogger(__name__)
 
 PRICE_PAGE_CHARS = 6000  # an offer page's text (its price cards: ~2500)
+# Events' own pages (_from_own_pages)
+OWN_BATCH_CHARS = 30000   # pages' text in one request
+MIN_PAGE_CHARS = 150      # less is no article (a page that did not render, a cookie wall)
+SHARED_PAGE_TITLES = 3    # a page this many events of other names link is a programme or a list: not read
+OWN_TITLE_MATCH = 60      # an event from a page is the listing's when their names are this alike
+OWN_PAGES_NOTE = ("Uwaga: każdy blok poniżej to strona jednego wydarzenia z listy organizatora; w nagłówku bloku "
+                  "jego nazwa z listy i adres strony. Wypisz wydarzenia, które ta strona ogłasza (zwykle jedno, czasem "
+                  "kilka terminów), z datą, godziną, miejscem, adresem i ceną z jej tekstu. Pomiń inne wydarzenia, "
+                  "które strona tylko poleca. W polu url podaj adres z nagłówka bloku.")
+
+
+def _named_as(got: dict, listing: list[dict]) -> bool:
+    name = norm_title(got.get("title") or "")
+    return bool(name) and any(fuzz.token_set_ratio(name, norm_title(i.get("title") or "")) >= OWN_TITLE_MATCH
+                              for i in listing)
+
+
+def _with_listing(got: dict, listing: list[dict], url: str) -> dict:
+    """The page's event, with what only the listing says: the place, the price, the hour of the same day, the poster
+    (by the listing's name of it)."""
+    day = str(got.get("start") or "")[:10]
+    same = [i for i in listing if str(i.get("start") or "")[:10] == day]
+    name = norm_title(got.get("title") or "")
+    best = max(same or listing, key=lambda i: fuzz.token_set_ratio(name, norm_title(i.get("title") or "")))
+    out = {**got, "url": url, "_listed": best.get("title")}
+    for field in ("location_name", "address", "town", "price", "category", "description", "end"):
+        if not out.get(field) and best.get(field) and (field != "end" or same):
+            out[field] = best[field]
+    if not out.get("start") or (len(str(out["start"])) <= 10 and same and len(str(best.get("start") or "")) > 10):
+        out["start"] = best.get("start")  # the page gives the day, the listing its hour
+    return out
+
+
+def _page_of(got: dict, pages: list[str], by_page: dict[str, list[dict]]) -> str | None:
+    """Which of a request's pages an event came from: the address it gives, else the one page, else the page the
+    listing named it on."""
+    url = norm_url((got.get("url") or "").split("#")[0])
+    for u in pages:
+        if norm_url(u) == url:
+            return u
+    if len(pages) == 1:
+        return pages[0]
+    name = norm_title(got.get("title") or "")
+    scored = sorted(((max(fuzz.token_set_ratio(name, norm_title(i.get("title") or "")) for i in by_page[u]), u)
+                     for u in pages), reverse=True)
+    if scored and scored[0][0] >= OWN_TITLE_MATCH and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+        return scored[0][1]
+    return None
 
 
 class HtmlAiSource(Source):
@@ -35,6 +89,8 @@ class HtmlAiSource(Source):
       refresh_hours: minimum time between AI reads of a changed page (default 20; media 72)
       insecure_tls: true for sites with a broken certificate chain (public pages only)
       ai_note: extra instructions sent to the AI with this source's text only (as in rss.py)
+      own_pages: false to take the events as the listing gives them; else each event's own page on the site is read
+        and the AI extracts it from there (_from_own_pages: the article, not the listing's line)
       price_pages: pages with the organiser's price list (a URL, or {url, selector}), when the page of dates
         gives none (a driving school's next courses on its front page, the fees on its offer page): their text
         goes to the AI with each page, for the events' price only
@@ -113,8 +169,9 @@ class HtmlAiSource(Source):
             posters = listing_images(html, page, opts.get("selector"))
             # Else the picture over its section of the page (a banner over each kind of course)
             under = section_pictures([item.get("title") for item in items], section_images(html, page, opts.get("selector")))
-            for item in items:
-                if undated(item.get("start"), read_on, around_title(text, item.get("title")), item):
+            for item, own_text, own_day in self._from_own_pages(items, page, ai, refresh):
+                said = around_title(own_text or text, item.get("title"))
+                if undated(item.get("start"), own_day or read_on, said, item):
                     log.info("%s: %s: no date in the text, the AI gave the day it read it: left out",
                              self.cfg.id, item.get("title"))
                     continue
@@ -132,8 +189,108 @@ class HtmlAiSource(Source):
                 )
                 if ev:
                     ev.contest = contest.read(item.get("konkurs"), page)
-                    ev.listing_image = listing_picture(item.get("title"), posters) or under.get(item.get("title"))
+                    shown = item.get("_listed") or item.get("title")  # its title on the listing, by its poster
+                    ev.listing_image = listing_picture(shown, posters) or under.get(shown)
                     yield ev
+
+    def _own_page(self, item: dict, page: str) -> str | None:
+        """The event's own page on the organiser's site, as the listing links it: not the listing (nor its
+        other pages), not another site's (a Facebook event, a ticket shop), not an address for machines."""
+        url = (absolutize(item.get("url"), page) or "").split("#")[0]
+        if not url.startswith("http") or is_machine_url(url):
+            return None
+        host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+        if host != (urlsplit(page).hostname or "").lower().removeprefix("www.") or not urlsplit(url).path.strip("/"):
+            return None
+        listings = {norm_url(u) for u in [self.cfg.url, page, *self.cfg.options.get("pages", [])]}
+        return None if norm_url(url) in listings else url
+
+    def _from_own_pages(self, items: list[dict], page: str, ai, refresh: float) -> list[tuple[dict, str | None, date | None]]:
+        """(event, the text it was read from, the day it was read) for the listing's events: those whose own page
+        the AI read in full come from that page, with what only the listing says (its place, price, hour, poster);
+        the rest as the listing gave them (None, None). The AI reads articles, not teasers (user, 21.12.2026): a
+        listing's line about an event leaves out its hall, its hours, its price.
+        A page is read for events of one name only: one that several events link (a programme, a list) is not;
+        an event from it counts only under a name the listing gave it (an "upcoming events" box is not this
+        event). A page not read, not answered or naming none of them: the listing's events stand."""
+        listed = [(item, None, None) for item in items]
+        if self.cfg.options.get("own_pages") is False or not items:
+            return listed
+        by_page: dict[str, list[dict]] = defaultdict(list)
+        for item in items:
+            if own := self._own_page(item, page):
+                by_page[own].append(item)
+        by_page = {u: its for u, its in by_page.items()
+                   if len({norm_title(i.get("title") or "") for i in its}) < SHARED_PAGE_TITLES}
+        if not by_page:
+            return listed
+        texts = {u: t for u, t in read_articles(self.cfg.id, self.cfg.options, list(by_page), ai.cache_dir).items()
+                 if len(t) >= MIN_PAGE_CHARS}
+        answers = self._page_answers(texts, by_page, page, ai, refresh)
+        out: list[tuple[dict, str | None, date | None]] = []
+        replaced: set[int] = set()
+        for url, (got, day) in answers.items():
+            listing = by_page[url]
+            kept = [_with_listing(g, listing, url) for g in got if _named_as(g, listing)]
+            if kept:
+                out += [(k, texts[url], day) for k in kept]
+                replaced |= {id(i) for i in listing}
+        if replaced:
+            log.info("%s: %d events read from their own pages (%d pages)", self.cfg.id, len(out),
+                     len({u for u in answers if any(id(i) in replaced for i in by_page[u])}))
+        return [t for t in listed if id(t[0]) not in replaced] + out
+
+    def _page_answers(self, texts: dict[str, str], by_page: dict[str, list[dict]], listing: str, ai,
+                      refresh: float) -> dict[str, tuple[list[dict], date]]:
+        """{page: (the AI's events from it, the day it read it)}: an unchanged page's answer from the cache, as is
+        one changed within refresh_hours or with no budget left; the rest asked, several pages to a request."""
+        out: dict[str, tuple[list[dict], date]] = {}
+        todo: list[tuple[str, str]] = []  # (page, text hash)
+        previous: dict[str, tuple[list[dict], date]] = {}
+        for url, text in texts.items():
+            digest = hashlib.sha256(text.encode()).hexdigest()[:24]
+            version, state = next(((v, st) for v in (PROMPT_VERSION, *LEGACY_PROMPT_VERSIONS)
+                                   if (st := ai.page_state(self._page_key(url, "own-" + v)))), (None, None))
+            prev = ai.load(state["result"]) if state else None
+            if prev is not None:
+                previous[url] = (prev, date.fromtimestamp(state["ts"]))
+                fresh = state["text"] == digest and version not in STALE_PROMPT_VERSIONS
+                if fresh or time.time() - state["ts"] < refresh or not ai.budget_left():
+                    out[url] = previous[url]
+                    continue
+            todo.append((url, digest))
+        batches: list[list[tuple[str, str]]] = [[]]
+        size = 0
+        for url, digest in todo:
+            if size + len(texts[url]) > OWN_BATCH_CHARS and batches[-1]:
+                batches.append([])
+                size = 0
+            batches[-1].append((url, digest))
+            size += len(texts[url])
+        note = OWN_PAGES_NOTE + (f"\nUwaga do tego źródła: {self.cfg.options['ai_note']}" if self.cfg.options.get("ai_note") else "")
+        for batch in batches:
+            if not batch:
+                continue
+            if not ai.budget_left():
+                out.update({u: previous[u] for u, _ in batch if u in previous})
+                continue
+            blocks = [f"## [{' / '.join(dict.fromkeys(i.get('title') or '' for i in by_page[u]))}]({u})\n{texts[u]}"
+                      for u, _ in batch]
+            text = note + "\n\n" + "\n\n".join(blocks)
+            key = hashlib.sha256(("own" + PROMPT_VERSION + self.cfg.id + text).encode()).hexdigest()
+            got = ai.extract_events(text=text, source=self.cfg.name, url=listing,
+                                    default_location=self.default_location_text(), key=key)
+            if not ai.last_ok:
+                out.update({u: previous[u] for u, _ in batch if u in previous})
+                continue
+            per_page: dict[str, list[dict]] = {u: [] for u, _ in batch}
+            for g in got:
+                if (u := _page_of(g, [u for u, _ in batch], by_page)) is not None:
+                    per_page[u].append(g)
+            for u, digest in batch:
+                ai.remember_page(self._page_key(u, "own-" + PROMPT_VERSION), digest, per_page[u])
+                out[u] = (per_page[u], date.today())
+        return out
 
     def _price_text(self) -> str:
         """The price lists of `price_pages`, as one block for the AI; a page not read is left out (the events
