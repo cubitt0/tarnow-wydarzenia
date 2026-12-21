@@ -257,17 +257,23 @@ jobs:
               "https://github.com/$REPO.git" quality-repo >/dev/null 2>&1; then
             echo "::warning::quality report skipped (the repository could not be read)"; exit 0
           fi
-          git -C quality-repo sparse-checkout set jakosc >/dev/null 2>&1 || true
+          # The folder's files come with the next command, so the token goes into this clone's own settings (it is
+          # removed with the clone below): passed to the clone alone, the files never came and the second build's
+          # report found an empty folder and stopped (21.12.2026).
+          git -C quality-repo config http.extraheader "$auth"
+          if ! git -C quality-repo sparse-checkout set jakosc >/dev/null 2>&1; then
+            echo "::warning::quality report skipped (the report's folder could not be read)"; rm -rf quality-repo; exit 0
+          fi
           mkdir -p quality-repo/jakosc/historia
           # Its errors are not shown: a message could quote an event.
           if ! tarnow-events quality public/events.json quality-out --previous quality-repo/jakosc 2>/dev/null; then
-            echo "::warning::quality report failed"; exit 0
+            echo "::warning::quality report failed"; rm -rf quality-repo; exit 0
           fi
           cp quality-out/quality.md quality-repo/jakosc/README.md
           cp quality-out/quality.md "quality-repo/jakosc/historia/$(TZ=Europe/Warsaw date +%Y-%m-%d-%H%M).md"
           cp quality-out/quality.json quality-out/first_seen.json.gz quality-repo/jakosc/
           cd quality-repo
-          git add jakosc
+          git add jakosc >/dev/null 2>&1 || { echo "::warning::quality report not stored (could not be added)"; cd ..; rm -rf quality-repo; exit 0; }
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -qm "quality report $(TZ=Europe/Warsaw date '+%Y-%m-%d %H:%M')" >/dev/null 2>&1 || true
           branch=$(git rev-parse --abbrev-ref HEAD)
