@@ -190,7 +190,8 @@ def test_contest_timeline_marks_the_deadline_and_links_its_final():
     # a contest without the AI's box still gets its deadline
     bare = ev("Wygraj bilety na koncert", cats=["konkursy"], start=datetime(2026, 12, 20, tzinfo=TZ), end=datetime(2026, 12, 23, tzinfo=TZ))
     contest.finish([bare])
-    assert bare.contest == {"tl": [["2026-12-23", "koniec zgłoszeń", None, 1]]}
+    # its start (the day it was posted) opens the timeline when the text names no earlier date
+    assert bare.contest == {"tl": [["2026-12-20", "ogłoszenie", None, 0], ["2026-12-23", "koniec zgłoszeń", None, 1]]}
 
 
 def test_contest_boxes_on_the_event_page():
@@ -201,7 +202,7 @@ def test_contest_boxes_on_the_event_page():
     e.contest = contest.read(AI_KONKURS, "https://bochnia.pl/x")
     contest.finish([e])
     t = timeline_box(e, today=date(2026, 12, 21))
-    assert 'data-ek="2026-12-28"' in t and t.count('class="ttile') == 3 and 'class="dl"' in t
+    assert 'data-ek="2026-12-28"' in t and t.count('class="ttile') == 4 and 'class="dl"' in t  # + its announcement
     p = prize_box(e)
     assert 'href="mailto:promocja@um.bochnia.pl"' in p and "Napisz" in p     # the e-mail as the description's link
     assert "Wybór zwycięzcy" in p and "Regulamin (PDF)" in p

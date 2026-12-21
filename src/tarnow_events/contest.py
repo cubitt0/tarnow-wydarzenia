@@ -102,6 +102,11 @@ def finish(events: list[Event]) -> None:
         points = [list(p[:2]) for p in c.get("tl") or []]
         if not any(d == last for d, _ in points):  # a final at 16:00 that day is no deadline
             points.append([last, "koniec zgłoszeń"])
+        # No date before the deadline in the text: the day it was announced (its start, a post's publication day) opens
+        # the timeline (user, 21.12.2026: the city's town-hall contest showed its deadline alone).
+        first = e.start.astimezone(TZ).date().isoformat()
+        if first < last and not any(d[:10] < last for d, _ in points):
+            points.append([first, "ogłoszenie"])
         mine = {r.source_id for r in e.all_sources()}
         out = []
         for d, what in sorted(points, key=lambda p: _sort_key(p[0]))[:MAX_DATES]:

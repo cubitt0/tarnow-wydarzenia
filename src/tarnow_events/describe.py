@@ -436,9 +436,13 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
                for b in (part[i:i + size] for i in range(0, len(part), size))]
         return sorted(out, key=lambda b: b[0][1].start)
 
-    batches, again = batched(todo), batched(redo)
+    # The writers' requests where they add most (user, 21.12.2026: ~60 a day on the free tier): events with no text of
+    # their own first, then a fallback model's texts to redo, and last a good text that only an earlier prompt wrote.
+    fresh = [t for t in todo if t[0] not in earlier]
+    rewrite = [t for t in todo if t[0] in earlier]
+    batches, again, later = batched(fresh), batched(redo), batched(rewrite)
     redoing = {id(b) for b in again}
-    batches += again
+    batches += again + later
     written: set[str] = set()
     deadline = time.monotonic() + DESC_MINUTES * 60
     blocked = threading.Event()  # one request got no answer from any model: the rest are not sent
