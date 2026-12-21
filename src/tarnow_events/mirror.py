@@ -33,11 +33,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-from PIL import Image, ImageChops, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
+from unidecode import unidecode
 
 from . import http
 from .models import Event
-from .pictures import embedded_hash, is_embedded
+from .pictures import embedded_hash, is_embedded, named_placeholder
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +122,19 @@ SAME_HASH_BITS = 8
 _AREA_SIDE, _AREA = 256, 8
 SAME_AREA_DIFF = 12  # of 255: mean grey difference in the most different area
 SAME_RATIO = 0.05
+# A crop of another picture: ticket shops and portals cut the organiser's poster to their own shapes (16:9, 2:1, a
+# square), which the whole-frame comparison above never matches (a concert's poster was shown ten times, 21.12.2026).
+# The narrower picture is slid along the other at the side both keep whole (_CROP_SIDE px there), and must match it
+# everywhere at one place: in mean (CROP_MEAN_DIFF) and in each _CROP_AREA px square (CROP_AREA_DIFF), over at least
+# CROP_COVER of the other's length. A picture with hardly any contrast (a plain background) matches anything: never.
+_CROP_SIDE, _CROP_AREA = 64, 8
+CROP_MEAN_DIFF = 6
+CROP_AREA_DIFF = 20
+CROP_COVER = 0.3
+CROP_CONTRAST = 12  # grey levels, standard deviation
+# Of a crop and the whole picture, the whole one is kept (the poster's date and place are on it) unless it has under
+# this many pixels for each of the crop's along the side both keep.
+CROP_SHARPER = 0.5
 
 
 class _Look:
@@ -137,21 +151,101 @@ class _Look:
             for x in range(_HASH_SIDE):
                 self.hash = self.hash << 1 | (row[x] < row[x + 1])
         self.areas = grey.resize((_AREA_SIDE, _AREA_SIDE), Image.Resampling.BOX).filter(ImageFilter.GaussianBlur(1.5))
+        grey.thumbnail((4 * _CROP_SIDE, 4 * _CROP_SIDE), Image.Resampling.BOX)
+        self.grey = grey
 
     @property
     def pixels(self) -> int:
         return self.size[0] * self.size[1]
 
+    @property
+    def ratio(self) -> float:
+        return self.size[0] / self.size[1]
+
     def same(self, other: _Look) -> bool:
+        """The same picture: the same frame, or one a crop of the other."""
         (w, h), (ow, oh) = self.size, other.size
-        if abs(w * oh / (h * ow) - 1) > SAME_RATIO or (self.hash ^ other.hash).bit_count() > SAME_HASH_BITS:
+        if abs(w * oh / (h * ow) - 1) > SAME_RATIO:
+            return self.crop_of(other) is not None or other.crop_of(self) is not None
+        if (self.hash ^ other.hash).bit_count() > SAME_HASH_BITS:
             return False
         diff = ImageChops.difference(self.areas, other.areas)
         side = _AREA_SIDE // _AREA
         return max(diff.resize((side, side), Image.Resampling.BOX).tobytes()) <= SAME_AREA_DIFF
 
+    def _scaled(self, across: bool) -> Image.Image:
+        """The picture _CROP_SIDE px wide (across) or high, blurred a little: crops cut at any pixel."""
+        w, h = self.size
+        size = (_CROP_SIDE, max(1, round(_CROP_SIDE * h / w))) if across else (max(1, round(_CROP_SIDE * w / h)), _CROP_SIDE)
+        return self.grey.resize(size, Image.Resampling.BOX).filter(ImageFilter.GaussianBlur(0.7))
+
+    def crop_of(self, other: _Look) -> float | None:
+        """This picture is the other with its top and bottom (or its sides) cut off: how many of the other's pixels
+        stand for one of this one's along the side both keep whole. None: not a crop of it."""
+        across = self.ratio > other.ratio * (1 + SAME_RATIO)  # wider: the top and bottom were cut
+        if not across and self.ratio >= other.ratio * (1 - SAME_RATIO):
+            return None
+        a, b = self._scaled(across), other._scaled(across)
+        length, room = (a.height, b.height) if across else (a.width, b.width)
+        if length < CROP_COVER * room or ImageStat.Stat(a).stddev[0] < CROP_CONTRAST:
+            return None
+        best: tuple[float, Image.Image] | None = None
+        for at in range(room - length + 1):
+            window = b.crop((0, at, _CROP_SIDE, at + length) if across else (at, 0, at + length, _CROP_SIDE))
+            diff = ImageChops.difference(a, window)
+            mean = ImageStat.Stat(diff).mean[0]
+            if best is None or mean < best[0]:
+                best = (mean, diff)
+        assert best is not None
+        mean, diff = best
+        if mean > CROP_MEAN_DIFF:
+            return None
+        areas = diff.resize((max(1, diff.width // _CROP_AREA), max(1, diff.height // _CROP_AREA)), Image.Resampling.BOX)
+        if max(areas.tobytes()) > CROP_AREA_DIFF:
+            return None
+        return other.size[0] / self.size[0] if across else other.size[1] / self.size[1]
+
+    def better_copy(self, other: _Look) -> bool:
+        """Of two copies of one picture, this one is to be kept: the larger one of the same frame; of a crop and the
+        whole, the whole one unless it is much less sharp."""
+        if (scale := other.crop_of(self)) is not None:  # the other is cut out of this one
+            return scale >= CROP_SHARPER
+        if (scale := self.crop_of(other)) is not None:  # this one is cut out of the other
+            return scale < CROP_SHARPER
+        return self.pixels > other.pixels
+
+
+# The main picture, chosen from an event's pictures by how it looks, not only by which source gave it: the theatre's
+# web banner (600×399) stood over the play's poster (980×1400) that a city portal gave, a city calendar's 240×157
+# over the museum's 1024×576 (21.12.2026). A small banner gives way to a poster at least as long; a small picture to
+# one twice its pixels and BIG_PICTURE long.
+BANNER = 1.3  # width over height: a banner
+POSTER = 1.1  # at most: a poster, portrait or near-square
+SMALL_BANNER = 1000  # px, longer side: a banner this small gives way to a poster
+SMALL_PICTURE = 800  # px, longer side
+BIG_PICTURE = 900
+# One picture on this many events of one source, each of another title: the source's stock picture or its mark (a
+# school's office stock photo on all of its 13 courses), never an event's main picture while it has
+# another; kept when it has none.
+STOCK_EVENTS = 4
+
+
+def _better_main(new: _Look, main: _Look) -> bool:
+    longer, main_longer = max(new.size), max(main.size)
+    if main.ratio >= BANNER and new.ratio <= POSTER and main_longer < SMALL_BANNER and longer >= main_longer:
+        return True
+    return main_longer < SMALL_PICTURE and new.pixels >= 2 * main.pixels and longer >= BIG_PICTURE
+
 
 def _download(url: str) -> bytes:
+    # A site only the proxy can reach (it refuses or times out here) has its pictures copied from the proxy's copy:
+    # a portal's five pictures stayed on its site, which visitors' browsers loaded from there (21.12.2026). Not in
+    # the copy yet: on the proxy's next list, and tried directly meanwhile.
+    if http._on_proxied_host(url) and (resp := http.from_proxy(url, render=False)) is not None:
+        resp.raise_for_status()
+        if len(resp.content) > MAX_BYTES:
+            raise ValueError("too large")
+        return resp.content
     with http.client().stream("GET", url, headers=_ACCEPT, timeout=httpx.Timeout(30.0, connect=15.0)) as r:
         r.raise_for_status()
         if int(r.headers.get("Content-Length") or 0) > MAX_BYTES:
@@ -174,12 +268,23 @@ SIZE_FOLDER = re.compile(r"(/mfiles/(?:\d+/)+i)/\d{1,4}-\d{1,4}(?=/[^/]+$)")
 # eZ Publish (tarnow.pl) names a resized copy by a folder: /storage/images/_aliases/heighten_200_filter/8/5/3/2/… is a
 # 133×200 px copy of /storage/images/8/5/3/2/… (1024×1536); a news list's thumbnail stood as the poster (21.12.2026).
 EZ_ALIAS = re.compile(r"(/storage/images)/_aliases/[\w-]+(?=/)")
+# Symfony's LiipImagine serves a filtered copy under /media/cache/<filter>/ (or /media/cache/resolve/<filter>/) and
+# the upload itself at the path after it: a culture centre's listing gave /media/cache/widen_768/media/event/79/x.jpg
+# (768×432) for its /media/event/79/x.jpg (1672×941, 21.12.2026).
+LIIP_CACHE = re.compile(r"/media/cache/(?:resolve/)?[\w-]+(?=/)")
+# Facebook's CDN names the size a page shows a picture at in ctp= (s173x172 on a Page's list of events), outside
+# the address's signature: without it the picture comes at its largest (the list's 173×119 card is 1590×1096).
+FB_CDN = re.compile(r"(?:^|\.)fbcdn\.net$")
+_CLIENT_SIZE = re.compile(r"(?:^|&)ctp=[^&]*")
 
 
 def unsized(url: str) -> str | None:
     parts = urlsplit(url)
-    path = EZ_ALIAS.sub(r"\1", SIZE_FOLDER.sub(r"\1", SIZED.sub("", parts.path)))
-    return parts._replace(path=path).geturl() if path != parts.path else None
+    path = LIIP_CACHE.sub("", EZ_ALIAS.sub(r"\1", SIZE_FOLDER.sub(r"\1", SIZED.sub("", parts.path))))
+    query = parts.query
+    if FB_CDN.search(parts.hostname or ""):
+        query = _CLIENT_SIZE.sub("", query).lstrip("&")
+    return parts._replace(path=path, query=query).geturl() if (path, query) != (parts.path, parts.query) else None
 
 
 def _fetch(url: str) -> bytes:
@@ -197,6 +302,18 @@ def _fetch(url: str) -> bytes:
         if fragment.endswith(embedded_hash(payload)):
             return base64.b64decode(re.sub(rb"\s|&#\w+;", b"", payload))
     raise ValueError("the inline picture is no longer on the page")
+
+
+def stock_pictures(events: list[Event]) -> set[str]:
+    """The pictures one source puts on STOCK_EVENTS or more events of other titles (each title once: a play's
+    performances share its poster)."""
+    titles: dict[tuple[str, str], set[str]] = {}
+    for e in events:
+        title = " ".join(unidecode(e.title or "").lower().split())
+        for url in {u for u in (e.image, *e.images) if u}:
+            for sid in {r.source_id for r in e.all_sources()}:
+                titles.setdefault((sid, url), set()).add(title)
+    return {url for (_, url), seen in titles.items() if len(seen) >= STOCK_EVENTS}
 
 
 def _is_webp(data: bytes) -> bool:
@@ -255,7 +372,13 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         # A resized copy (-272x175) taken before the original was tried first: copied once more.
         if entry and have(entry.get("f")) and not (unsized(url) and not entry.get("o")):
             continue
-        if (entry is None or entry.get("f") or now - entry.get("t", 0) > RETRY_AFTER) and len(todo) < max_downloads:
+        # A picture on a site only the proxy reaches: again as soon as the proxy's copy has it, and kept on its list
+        # until then.
+        proxied = entry is not None and not entry.get("f") and http._on_proxied_host(url)
+        if proxied and not http.proxy_has(url):
+            http.want(url)
+        if (entry is None or entry.get("f") or now - entry.get("t", 0) > RETRY_AFTER
+                or (proxied and http.proxy_has(url))) and len(todo) < max_downloads:
             todo.append(url)
 
     lost = not urls  # no index: a lost cache (or the first build), so the site may already have our copies
@@ -296,9 +419,21 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         copied = list(pool.map(copy, todo))
         restored = sum(pool.map(fetch_back, restore))
     for url, name in copied:
+        if name is None and have((urls.get(url) or {}).get("f")):
+            urls[url]["o"] = 1  # its original, tried once more, cannot be had (an expired address): the copy stays
+            continue
         urls[url] = {"f": name, "t": now, **({"o": 1} if unsized(url) else {})}
         if url in sizes:
             urls[url]["size"] = sizes[url]
+    # Every copy's size, those made before sizes were recorded too (three in four had none, so images.py's tiny()
+    # never knew a 240×157 picture for one): measured from our file, which is the source's size up to MAX_SIDE.
+    for entry in urls.values():
+        if not entry.get("size") and have(entry.get("f")):
+            try:
+                with Image.open(store / entry["f"]) as im:
+                    entry["size"] = list(im.size)
+            except Exception:  # noqa: BLE001 - unreadable: treated as unmeasured
+                pass
 
     published: set[str] = set()
 
@@ -345,40 +480,50 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
                 theirs = look(other) if mine else None
                 if theirs and mine.same(theirs):
                     same += 1
-                    if mine.pixels > theirs.pixels:
+                    if mine.better_copy(theirs):
                         kept[i] = pic
                     break
             else:
                 kept.append(pic)
         return kept
 
-    def localize(image: str | None, images: list[str]) -> tuple[str | None, list[str]]:
+    def main_first(pics: list[str], poor: set[str]) -> list[str]:
+        """The event's pictures with the best one first: not a stock picture or a placeholder (`poor`) while there is
+        another; a poster or a larger picture over a small banner (_better_main)."""
+        good = [p for p in pics if p not in poor] or pics
+        main = good[0]
+        if (mine := look(main)) is not None:
+            better = [(p, theirs) for p in good[1:] if (theirs := look(p)) is not None and _better_main(theirs, mine)]
+            if better:
+                main = max(better, key=lambda pl: (pl[1].ratio <= POSTER, pl[1].pixels))[0]
+        return [main, *(p for p in pics if p != main)]
+
+    def localize(image: str | None, images: list[str], stock: set[str] = frozenset()) -> tuple[str | None, list[str]]:
+        poor = {p for u in [image, *images] if u and (u in stock or named_placeholder(u)) and (p := local(u))}
         pics = distinct([p for p in map(local, [image, *images]) if p])
+        if image and len(pics) > 1:
+            pics = main_first(pics, poor)
         published.update(p[len(prefix):] for p in pics if p.startswith(prefix))
         return (pics[0], pics[1:]) if image and pics else (None, pics)
 
+    stock = stock_pictures(events)
+    if stock:
+        log.info("pictures: %d stock pictures (each on %d+ events of one source): not an event's main picture "
+                 "while it has another", len(stock), STOCK_EVENTS)
     for e in events:
-        e.image, e.images = localize(e.image, e.images)
+        e.image, e.images = localize(e.image, e.images, stock)
     for r in records:
         r["image"], r["images"] = localize(r.get("image"), r.get("images") or [])
     # The owner's promotion pictures must be large enough for the banner. Decided here, on use, not when
     # copying: the same picture may already be an event's poster (copied in an earlier build), and an event
-    # keeps a picture that is only too small for the banner. A copy measured before sizes were recorded is
-    # measured from our file: it is the source's size, up to MAX_SIDE.
+    # keeps a picture that is only too small for the banner.
     too_small = 0
     for url in extra:
         pic = local(url) if url.startswith("http") else None
         extra[url] = pic if pic and pic.startswith(prefix) else None
         if not extra[url]:
             continue
-        entry = urls.get(url)
-        if entry is not None and not entry.get("size"):
-            try:
-                with Image.open(store / entry["f"]) as im:
-                    entry["size"] = list(im.size)
-            except Exception:  # noqa: BLE001 - unreadable: treated as unmeasured
-                pass
-        size = (entry or {}).get("size")
+        size = (urls.get(url) or {}).get("size")
         if size and max(size) < extra_min_side:
             log.info("pictures: obraz promocji za mały (%d×%d): %s", *size, shown(url))
             extra[url] = None
