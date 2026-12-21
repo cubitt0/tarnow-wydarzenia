@@ -376,12 +376,14 @@ def page_hints(html: str) -> dict:
 
 # 2: the time of the page's one structured event (14.12.2026). 3: English "at 06:30 pm" (17.12.2026).
 # 4: a section's name in <h1> ("Aktualności") is no heading: the <title> is (20.12.2026).
-HINTS_VERSION = 4
+# 5: an unpadded structured time ("2027-1-7T18:00+1:00", 21.12.2026).
+HINTS_VERSION = 5
 # The site's section, not the page's heading: gminaradlow.pl's articles have <h1>Aktualności</h1>, the article's title
 # in <title>; read as "Aktualności", the page was about no event and its text, hour and pictures went unused.
 _SECTION = re.compile(r"^(aktualno[sś]ci|wydarzenia|kalendarz\w*|kalendarium|imprezy|og[lł]oszenia|komunikaty|"
                       r"wiadomo[sś]ci|news|blog|artyku[lł]y|strona g[lł][oó]wna|informacje)$", re.I)
-_ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}[T ](\d{2}):(\d{2})")
+# EventON writes month, day and hour unpadded: "2027-1-7T18:00+1:00" (an event page's 18:00 was lost, 21.12.2026).
+_ISO_TIME = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})[T ](\d{1,2}):(\d{2})")
 
 
 def stated_time(html: str) -> list[str]:
@@ -391,15 +393,20 @@ def stated_time(html: str) -> list[str]:
     events = extract_jsonld_events(html)
     if len(events) != 1:
         return []
-    start = _ISO_TIME.match(str(events[0].get("startDate") or "").strip())
-    if not start or start.group(1, 2) == ("00", "00"):
+    start = _iso_time(events[0].get("startDate"))
+    if not start or start[1] == (0, 0):
         return []
-    value = f"{start.group(1)}:{start.group(2)}"
-    end_raw = str(events[0].get("endDate") or "").strip()
-    end = _ISO_TIME.match(end_raw)
-    if end and end_raw[:10] == str(events[0]["startDate"]).strip()[:10] and end.group(1, 2) > start.group(1, 2):
-        value += f"-{end.group(1)}:{end.group(2)}"
+    value = "%02d:%02d" % start[1]
+    end = _iso_time(events[0].get("endDate"))
+    if end and end[0] == start[0] and end[1] > start[1]:
+        value += "-%02d:%02d" % end[1]
     return [value]
+
+
+def _iso_time(value) -> tuple[tuple[int, int, int], tuple[int, int]] | None:
+    """((year, month, day), (hour, minute)) of a structured date and time, padded or not."""
+    m = _ISO_TIME.match(str(value or "").strip())
+    return (tuple(map(int, m.group(1, 2, 3))), tuple(map(int, m.group(4, 5)))) if m else None
 
 
 # The place an event's page names under a label, for events whose source names none: the diocese's listing
