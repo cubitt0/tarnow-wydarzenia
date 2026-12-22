@@ -61,6 +61,10 @@ class Event:
     image: str | None = None
     # More pictures from the description (a festival's programme, a price list): shown under it, the poster excluded.
     images: list[str] = field(default_factory=list)
+    # Pictures from a page of the event's place, not of the event (a museum branch's page an exhibition links: the
+    # building's photo, 22.12.2026): shown with the others, never the main one while there is another (mirror.py).
+    # Not published (events.json, archive).
+    place_pictures: list[str] = field(default_factory=list)
     # A listing card's thumbnail (html_ai): the poster only when no source and no page has a picture,
     # since the same event's poster elsewhere is usually larger (CSM's 260×380 vs kultura.tarnow.pl's 753×1065).
     listing_image: str | None = None

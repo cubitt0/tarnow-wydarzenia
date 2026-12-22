@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import time
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -216,9 +217,10 @@ class _Look:
 
 
 # The main picture, chosen from an event's pictures by how it looks, not only by which source gave it: the theatre's
-# web banner (600×399) stood over the play's poster (980×1400) that a city portal gave, a city calendar's 240×157
-# over the museum's 1024×576 (21.12.2026). A small banner gives way to a poster at least as long; a small picture to
-# one twice its pixels and BIG_PICTURE long.
+# web banner (600×399) stood over the play's poster (980×1400) that a city portal gave (21.12.2026). A small banner
+# gives way to a poster at least as long; a small picture to one twice its pixels and BIG_PICTURE long. Not to the
+# place's picture: a city calendar's 240×157 painting of a permanent exhibition gave way to the museum branch's
+# 1024×576 photo of its building (22.12.2026; Event.place_pictures).
 BANNER = 1.3  # width over height: a banner
 POSTER = 1.1  # at most: a poster, portrait or near-square
 SMALL_BANNER = 1000  # px, longer side: a banner this small gives way to a poster
@@ -470,9 +472,10 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
                 looks[name] = None
         return looks[name]
 
-    def distinct(pics: list[str]) -> list[str]:
+    def distinct(pics: list[str], poor: set[str]) -> list[str]:
         """Each picture once: a later copy of an earlier one is left out, and the larger of the two is kept
-        in the earlier one's place."""
+        in the earlier one's place. A picture is `poor` only when each of its copies is (the place's page showing
+        the exhibition's poster too: still the poster)."""
         nonlocal same
         kept: list[str] = []
         for pic in pics:
@@ -483,6 +486,9 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
                 theirs = look(other) if mine else None
                 if theirs and mine.same(theirs):
                     same += 1
+                    if not (pic in poor and other in poor):
+                        poor.discard(pic)
+                        poor.discard(other)
                     if mine.better_copy(theirs):
                         kept[i] = pic
                     break
@@ -491,9 +497,12 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         return kept
 
     def main_first(pics: list[str], poor: set[str]) -> list[str]:
-        """The event's pictures with the best one first: not a stock picture or a placeholder (`poor`) while there is
-        another; a poster or a larger picture over a small banner (_better_main)."""
+        """The event's pictures with the best one first: not a stock picture, a placeholder or the place's
+        (`poor`) while there is another; one we have a copy of over one still on its site (a venue's renamed upload
+        404s, and its site may refuse others' pages: a card showed no picture, its copies under it, 22.12.2026);
+        a poster or a larger picture over a small banner (_better_main)."""
         good = [p for p in pics if p not in poor] or pics
+        good = [p for p in good if p.startswith(prefix)] or good
         main = good[0]
         if (mine := look(main)) is not None:
             better = [(p, theirs) for p in good[1:] if (theirs := look(p)) is not None and _better_main(theirs, mine)]
@@ -501,9 +510,11 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
                 main = max(better, key=lambda pl: (pl[1].ratio <= POSTER, pl[1].pixels))[0]
         return [main, *(p for p in pics if p != main)]
 
-    def localize(image: str | None, images: list[str], stock: set[str] = frozenset()) -> tuple[str | None, list[str]]:
-        poor = {p for u in [image, *images] if u and (u in stock or named_placeholder(u)) and (p := local(u))}
-        pics = distinct([p for p in map(local, [image, *images]) if p])
+    def localize(image: str | None, images: list[str], stock: set[str] = frozenset(),
+                 place: Iterable[str] = ()) -> tuple[str | None, list[str]]:
+        poor = {p for u in [image, *images] if u and (u in stock or named_placeholder(u) or u in place)
+                and (p := local(u))}
+        pics = distinct([p for p in map(local, [image, *images]) if p], poor)
         if image and len(pics) > 1:
             pics = main_first(pics, poor)
         published.update(p[len(prefix):] for p in pics if p.startswith(prefix))
@@ -514,7 +525,7 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         log.info("pictures: %d stock pictures (each on %d+ events of one source): not an event's main picture "
                  "while it has another", len(stock), STOCK_EVENTS)
     for e in events:
-        e.image, e.images = localize(e.image, e.images, stock)
+        e.image, e.images = localize(e.image, e.images, stock, e.place_pictures)
     for r in records:
         r["image"], r["images"] = localize(r.get("image"), r.get("images") or [])
     # The owner's promotion pictures must be large enough for the banner. Decided here, on use, not when

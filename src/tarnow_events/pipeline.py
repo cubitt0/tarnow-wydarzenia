@@ -886,6 +886,7 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         d.pop("source")
         d.pop("source_texts")  # input for describe.py, not data to publish
         d.pop("listing_image")  # already the poster when it is used
+        d.pop("place_pictures")  # which pictures are the place's: for choosing the poster (mirror.py)
         d.pop("priority")  # how sources rank is not published
         return d
 

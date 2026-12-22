@@ -812,6 +812,7 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
             if img and len(primary.images) < MAX_IMAGES \
                     and not any(same_picture(img, i) for i in [primary.image, *primary.images]):
                 primary.images.append(img)
+        primary.place_pictures += [p for p in other.place_pictures if p not in primary.place_pictures]
     majority_hour(primary, cluster)
     cats = primary.categories
     final = CONTESTS in cats and cats[0] != CONTESTS  # a contest's final (categorize.contest_final): "konkursy" last
@@ -1028,5 +1029,7 @@ def share_productions(events: list[Event]) -> int:
                             e.images.append(img)
                         else:
                             e.image = img
+                        if img in o.place_pictures and img not in e.place_pictures:
+                            e.place_pictures.append(img)
             gained += len(e.images) + bool(e.image) > before
     return gained

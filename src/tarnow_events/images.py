@@ -773,6 +773,14 @@ def named_by(ev: Event, heading: str | None) -> bool:
     return len(common) >= 2 and 2 * len(common) >= len(words)
 
 
+def place_page(ev: Event, heading: str | None) -> bool:
+    """The page is the event's place's, not the event's: its heading names the place and nothing else ('Galeria
+    "Panorama"' for an exhibition at "Galeria „Panorama” - Oddział Muzeum Ziemi Tarnowskiej"). Its pictures are the
+    building's photos (22.12.2026). Not when the title is the place's name too (a fair named like its square)."""
+    words, place = _stems(heading or ""), _stems(ev.location_name or "")
+    return bool(words) and words <= place and bool(_stems(ev.title) - place)
+
+
 def names_each(titles: set[str], heading: str | None) -> bool:
     """The heading names every one of these titles by what sets it apart from the others: "LADY STYLING SALSA/BACHATA"
     names "Lady Styling Bachata od podstaw" (bachata) and "Lady Styling Salsa" (salsa). A series' name over its days
@@ -1146,6 +1154,9 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 continue
             if documents.is_document(ref.url):  # a form's preview is a screenshot of the form, a PDF has no picture
                 entry = {**entry, "i": None, "i2": None, "c": None, "x": []}
+            # A page of the event's place (a museum branch's): its pictures are the building's, never the poster
+            # while the event has another (mirror.py).
+            before = {ev.image, *ev.images} if place_page(ev, entry.get("n")) else None
             # A page that is not about this event (the organiser's front page a short link led to) shows
             # several posters: the one named like the event, not simply the first (another concert's).
             named = matching_picture(ev, entry["c"]) if need_img and not ev.image and entry.get("c") \
@@ -1160,6 +1171,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             elif need_img and not ev.image and (pic := own_picture(ref.url, entry)):
                 ev.image = pic
                 filled += 1
+            if before is not None and ev.image not in before:
+                ev.place_pictures.append(ev.image)
             if need_tk and not ev.tickets and entry.get("k"):
                 ev.tickets = choose_ticket(ev, entry["k"])
                 found += bool(ev.tickets)
@@ -1179,6 +1192,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 added = [p for p in [own, *article]
                          if p and not any(same_picture(p, q) for q in [ev.image, *ev.images])]
                 ev.images += added[:max(0, MAX_IMAGES - len(ev.images))]
+                if before is not None:
+                    ev.place_pictures += [p for p in ev.images if p not in before and p not in ev.place_pictures]
                 pictured += bool(added)
                 if linked[ref.url] > 1:  # a play's page, its performances' hours and prices of their own
                     continue

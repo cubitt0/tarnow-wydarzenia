@@ -37,6 +37,7 @@ MAX_OLD_PATHS = 5
 def dump(e: Event) -> dict:
     d = asdict(e)
     d.pop("source_texts")  # only needed while building
+    d.pop("place_pictures")  # only needed while building (mirror.py)
     d.pop("size")  # the feeds' score, worked out again every build
     d.pop("priority")  # how sources rank is not published (the archive is on the site)
     d["start"] = e.start.isoformat()
