@@ -112,3 +112,19 @@ def test_a_picture_not_copied_stays_when_it_is_the_only_one(tmp_path, site):  # 
     e = event("Kolędowanie", gone)
     mirror.mirror_pictures([e], {}, tmp_path / "out", tmp_path / "cache", BASE)
     assert e.image == gone
+
+
+# --- a month with no day stays a month (a driving school's Zakliczyn course) ---
+
+def test_weekends_in_a_course_offer_name_no_day():
+    from datetime import date
+
+    from tarnow_events.sources.base import month_only, says_day
+    text = "Szkoła jazdy Zakliczyn\n styczeń 2027 r.\nGodzina 15:30\nul. Browarki 7\nJazdy także w weekendy\nWeekendowy 4100 zł"
+    assert not says_day(text, date(2027, 1, 1))
+    assert month_only("2027-01-01T15:30:00", text)
+    assert says_day("Zapraszamy w ten weekend", date(2027, 1, 2))
+    assert says_day("w najbliższym weekendzie", date(2027, 1, 2))
+    calls = "Najbliższy kurs: 08 stycznia. Zacznij naukę jazdy już dzisiaj. Zapisz się na kurs już dziś!"
+    assert not says_day(calls, date(2027, 1, 1))
+    assert says_day("Koncert już dziś o 19:00", date(2027, 1, 1))

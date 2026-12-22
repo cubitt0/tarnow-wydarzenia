@@ -320,7 +320,8 @@ class HtmlAiSource(Source):
         """The price lists of `price_pages`, as one block for the AI; a page not read is left out (the events
         come without a price rather than not at all)."""
         parts = []
-        for spec in self.cfg.options.get("price_pages") or []:
+        specs = self.cfg.options.get("price_pages") or []
+        for spec in specs:
             spec = {"url": spec} if isinstance(spec, str) else spec
             try:
                 html = http.get(spec["url"], insecure=bool(self.cfg.options.get("insecure_tls"))).text
@@ -328,7 +329,9 @@ class HtmlAiSource(Source):
                 log.info("%s: price page %s not read: %s", self.cfg.id, spec["url"], e)
                 continue
             if text := html_to_text(html, spec["url"], spec.get("selector"))[:PRICE_PAGE_CHARS].strip():
-                parts.append(text)
+                # Several lists (a driving school's Tarnów and Zakliczyn branches): each under its page's address,
+                # which the note names for the course's town.
+                parts.append(f"Strona {spec['url']}:\n{text}" if len(specs) > 1 else text)
         if not parts:
             return ""
         return ("Cennik organizatora (tylko do pola price wydarzeń z tekstu niżej; to nie są wydarzenia):\n"

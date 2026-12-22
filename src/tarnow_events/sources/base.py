@@ -344,7 +344,12 @@ _ROMAN = ("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xi
 _WEEKDAYS = ("poniedzialek|poniedzialku|poniedzialki", "wtorek|wtorku|wtorki", "sroda|srode|srody|srodzie",
              "czwartek|czwartku|czwartki", "piatek|piatku|piatki", "sobota|sobote|soboty|sobocie",
              "niedziela|niedziele|niedzieli")
-_RELATIVE = re.compile(r"\bdzis\b|\bdzisiaj|\bdzisiejsz|\bweekend|\bnajblizsz|\btego dnia|\bjuz trwa|\btrwa\b|\bcodziennie")
+# Not a call to sign up ("Zapisz się już dziś", "Zacznij naukę jazdy już dzisiaj"), "weekendy" or "weekendowy"
+# ("Jazdy także w weekendy") or "najbliższy kurs": a driving school's front page said all of them, and its
+# "Zakliczyn – styczeń 2027 r." course was published for New Year's Day (22.12.2026).
+_RELATIVE = re.compile(r"\bdzis\b|\bdzisiaj|\bdzisiejsz|\bweekend(?:zie)?\b|\btego dnia|\bjuz trwa|\btrwa\b|\bcodziennie"
+                       r"|\bnajblizsz\w*\s+(?:weekend|sobot|niedziel|piat|czwart|srod|wtor|poniedzial|dni)")
+_CALL = re.compile(r"\b(?:zapisz|zacznij|zadzwon|rozpocznij|dolacz|zarezerwuj|kup)\b[^.!?\n]{0,40}")
 AROUND = 700  # characters of a listing's text around the event's title that may name its day
 
 
@@ -357,7 +362,7 @@ def says_day(text: str | None, day: date) -> bool:
     near = rf"(?<!\d)0?{d}(?:\s*[-–]\s*\d{{1,2}})?"
     return bool(re.search(rf"{near}\s*(?:[.\-/ ]\s*0?{m}(?!\d)|(?:{_MONTHS[m - 1]})|[.\-/ ]\s*{_ROMAN[m - 1]}\b)", t)
                 or day.isoformat() in t or re.search(rf"\b(?:{_WEEKDAYS[day.weekday()]})\b", t)
-                or _RELATIVE.search(t))
+                or _RELATIVE.search(_CALL.sub(" ", t)))
 
 
 def around_title(text: str | None, title: str | None, chars: int = AROUND) -> str:
