@@ -31,9 +31,17 @@ class Source:
         self.settings = settings
         # Items the source left out before reading them ({title, url, reason}), for the owner's quality report.
         self.skipped: list[dict] = []
-        cfg.url = expand_url(cfg.url)
+        # A listing's address as configured, by its address today: one with a date in it ("?start={today}")
+        # is another address every day, and what is stored for it goes by the configured one.
+        self.url_templates: dict[str, str] = {}
+        cfg.url = self._expand(cfg.url)
         if cfg.options.get("pages"):
-            cfg.options["pages"] = [expand_url(u) for u in cfg.options["pages"]]
+            cfg.options["pages"] = [self._expand(u) for u in cfg.options["pages"]]
+
+    def _expand(self, url: str) -> str:
+        today = expand_url(url)
+        self.url_templates.setdefault(today, url)
+        return today
 
     def fetch(self) -> Iterable[Event]:  # pragma: no cover - interface
         raise NotImplementedError
@@ -218,9 +226,10 @@ def _place_words(name: str) -> set[str]:
     return words - {"tarnów", "tarnowie", "tarnowa", "ul", "al", "im", "pl"}
 
 
-def expand_url(url: str) -> str:
-    """Date placeholders for listing URLs: {today}, {today+60}, {year}, {month}, {next_month}, {next_year}."""
-    today = date.today()
+def expand_url(url: str, on: date | None = None) -> str:
+    """Date placeholders for listing URLs: {today}, {today+60}, {year}, {month}, {next_month}, {next_year}
+    (as on the day given, else today)."""
+    today = on or date.today()
     nm_year, nm = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
 
     def repl(m: re.Match) -> str:

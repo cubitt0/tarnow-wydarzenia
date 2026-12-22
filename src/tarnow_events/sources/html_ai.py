@@ -4,7 +4,7 @@ import hashlib
 import logging
 import time
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlsplit
 
 from rapidfuzz import fuzz
@@ -15,8 +15,8 @@ from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
 from ..dedup import norm_title, norm_url
 from .articles import read_articles
-from .base import (CONTEST_HINT, Source, absolutize, apply_stated_end, around_title, is_machine_url, says_day, to_datetime,
-                   undated)
+from .base import (CONTEST_HINT, Source, absolutize, apply_stated_end, around_title, expand_url, is_machine_url, says_day,
+                   to_datetime, undated)
 from .jsonld import JsonLdSource, extract_jsonld_events
 
 log = logging.getLogger(__name__)
@@ -118,12 +118,25 @@ class HtmlAiSource(Source):
     type = "html_ai"
 
     def _page_key(self, page: str, version: str) -> str:
+        # A listing goes by its configured address: one with today's date in it is the same listing tomorrow.
+        page = self.url_templates.get(page, page)
         return hashlib.sha256(f"{version}|{self.cfg.id}|{page}".encode()).hexdigest()[:24]
+
+    def _keys(self, page: str, version: str) -> list[str]:
+        """Where this listing's answer may be stored: under its configured address, then (stored before 22.12.2026)
+        under its dated address of each of the last two weeks."""
+        keys = [self._page_key(page, version)]
+        template = self.url_templates.get(page)
+        if template and template != page:
+            for back in range(1, 15):
+                dated = expand_url(template, on=date.today() - timedelta(days=back))
+                keys.append(hashlib.sha256(f"{version}|{self.cfg.id}|{dated}".encode()).hexdigest()[:24])
+        return keys
 
     def forget_ai(self) -> int:
         pages = [self.cfg.url, *self.cfg.options.get("pages", [])]
         return gemini(self.settings).forget_pages(
-            {self._page_key(p, v) for p in pages for v in (PROMPT_VERSION, *LEGACY_PROMPT_VERSIONS)})
+            {k for p in pages for v in (PROMPT_VERSION, *LEGACY_PROMPT_VERSIONS) for k in self._keys(p, v)})
 
     def fetch(self):
         ai = gemini(self.settings)
@@ -154,7 +167,7 @@ class HtmlAiSource(Source):
             # unchanged, re-read under the new prompt (when allowed) once it changes. A stale prompt's answer
             # (STALE_PROMPT_VERSIONS) only stands in until the day's budget allows reading the page again.
             version, state = next(((v, st) for v in (PROMPT_VERSION, *LEGACY_PROMPT_VERSIONS)
-                                   if (st := ai.page_state(key(v)))), (None, None))
+                                   for k in self._keys(page, v) if (st := ai.page_state(k))), (None, None))
             previous = ai.load(state["result"]) if state else None
             stale = version in STALE_PROMPT_VERSIONS or (version != PROMPT_VERSION and bool(CONTEST_HINT.search(text)))
 
