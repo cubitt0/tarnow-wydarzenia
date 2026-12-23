@@ -37,7 +37,7 @@ from .tickets import drop_promo_price, free_ticket, infer_free
 from .seo import USUAL, home_list, write_seo
 from .ads import apply_ads
 from .site import render_index
-from .timeinfer import apply_time, departure_time, eligible, infer_time, session_hours, weekday_time
+from .timeinfer import apply_time, departure_time, eligible, infer_time, midnight_mass, session_hours, weekday_time
 from .places import holiday_note, place
 from .prices import price_parts
 from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
@@ -444,6 +444,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         ev.town = correct_tarnow(canonical_town(ev.town), " ".join(p for p in (ev.location_name, ev.address) if p))
         if not own:
             infer_time(ev)
+            midnight_mass(ev)  # a Pasterka at 00:00 on 24.12 is the night to the 25th
             if cfg.options.get("trips") and eligible(ev) and (leaves := departure_time(ev.description)):
                 apply_time(ev, leaves)  # a trip's programme of hours: the one it leaves at
             drop_promo_price(ev)

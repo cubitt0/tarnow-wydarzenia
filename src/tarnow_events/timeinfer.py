@@ -11,7 +11,7 @@ import re
 from datetime import timedelta
 
 from .categorize import TRIPS, is_trip_title
-from .models import Event
+from .models import TZ, Event
 
 H, M = r"([01]?\d|2[0-3])", r"([0-5]\d)"
 GODZ = r"(?:godz\.?|godzin(?:ie|ach|ami|a|ę|y|i)\b)"  # "o godzinie 17:00" (Evenea, 11.12.2026)
@@ -151,6 +151,24 @@ def apply_time(ev: Event, value: str) -> bool:
         h2, m2 = map(int, end.split(":"))
         e = ev.start.replace(hour=h2, minute=m2)
         ev.end = e if e > ev.start else e + timedelta(days=1)
+    return True
+
+
+PASTERKA = re.compile(r"\bpasterk", re.I)
+
+
+def midnight_mass(ev: Event) -> bool:
+    """A Pasterka at 00:00-03:00 on 24 December is the night of the 24th to the 25th: "24 grudnia Mszy św. o północy"
+    read as the midnight that begins the 24th (RDN's Niedzieliska, 24.12.2026). One held on the 24th itself (Kopalnia
+    Soli Bochnia's at 8:30 and 11:00, a 22:00 one) stays where it is."""
+    if ev.all_day or not PASTERKA.search(ev.title or ""):
+        return False
+    start = ev.start.astimezone(TZ)
+    if (start.month, start.day) != (12, 24) or start.hour >= 3:
+        return False
+    ev.start += timedelta(days=1)
+    if ev.end and ev.end.astimezone(TZ).date() <= start.date():
+        ev.end += timedelta(days=1)
     return True
 
 
