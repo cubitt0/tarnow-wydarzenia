@@ -44,6 +44,8 @@ class Settings:
     ai_desc_daily_limit: int = 15  # Gemini requests/day for merged events' descriptions (describe.py)
     gemini_desc_models: list[str] = field(default_factory=list)  # for descriptions; empty: gemini_models
     gemini_desc_fallback: list[str] = field(default_factory=list)  # descriptions once every writer is used up
+    # Informacje only, once every model above is used up for the day: slower open models with a large daily allowance
+    gemini_info_fallback: list[str] = field(default_factory=list)
     ai_aud_daily_limit: int = 40  # Gemini requests/day for the events' audiences (audience.py), ~25 events each
     ai_info_daily_limit: int = 40  # Gemini requests/day for Informacje (informacje/): road works read and filled
     # Share of ai_desc_daily_limit kept for events with no description yet: rewrites of texts an earlier prompt (or
@@ -94,6 +96,7 @@ class Settings:
             gemini_desc_fallback=os.environ.get(
                 "GEMINI_DESC_FALLBACK", "gemini-3-flash-preview,gemini-3.5-flash-lite,gemini-3.1-flash-lite"
             ).split(","),
+            gemini_info_fallback=[m for m in os.environ.get("GEMINI_INFO_FALLBACK", "gemma-4-31b-it").split(",") if m.strip()],
             radius_km=float(os.environ.get("TE_RADIUS_KM", "50")),
             days_back=int(os.environ.get("TE_DAYS_BACK", "7")),
             days_ahead=int(os.environ.get("TE_DAYS_AHEAD", "365")),

@@ -117,8 +117,10 @@ jobs:
       group: pages-build
       cancel-in-progress: false
     # 120: a build with every AI allowance in use (sources 250 a build, descriptions 15 minutes) and many pages to read
-    # again ran past 60 and was cancelled before publishing (20.12.2026).
-    timeout-minutes: 120
+    # again ran past 60 and was cancelled before publishing (20.12.2026). 330 (23.12.2026): the road works' AI may take
+    # up to 150 minutes of a build, 270 in mode informacje (its open fallback model is slow); the owner would rather a
+    # build take longer than leave work for the next day. GitHub's hosted runners stop at 360.
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -192,6 +194,8 @@ jobs:
           TE_AI_AUD_DAILY_LIMIT: ${{ vars.TE_AI_AUD_DAILY_LIMIT || '40' }}
           # Separate cap for the road works (src/tarnow_events/informacje/); a manual run may raise it once.
           TE_AI_INFO_DAILY_LIMIT: ${{ inputs.informacje_limit || vars.TE_AI_INFO_DAILY_LIMIT || '40' }}
+          # Minutes of road works' AI per build (its open fallback model is slow and uncounted): longer in mode informacje
+          TE_INFO_MINUTES: ${{ inputs.mode == 'informacje' && '270' || '150' }}
           TE_PUBLIC_BASE_URL: ${{ steps.pages.outputs.base_url }}
           # Sources marked `proxy:` are fetched through the proxy: its copy (the zips above) first, the live
           # proxy (proxy/gcp/) only for a page it has no copy of.

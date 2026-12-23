@@ -131,8 +131,22 @@ class Informacje:
         self.streets = Streets(settings.cache_dir)
         self.fixes: dict = self.cfg.get("poprawki") or {}
         self.busy: set[str] = set()  # news sites that asked us to slow down in this run
+        # Minutes of AI work per build: the open fallback model takes ~30 s an answer and is not counted against the
+        # daily allowance, so time is what bounds a build (the rest waits whole for the next one)
+        import os
+        import time as _time
+        self._clock = _time.monotonic
+        self.deadline = self._clock() + float(os.environ.get("TE_INFO_MINUTES", "150")) * 60
         self.stats = {"board_texts": 0, "linked": 0, "new_works": 0, "news_found": 0, "judged": 0, "filled": 0,
                       "ai_waiting": 0}
+
+    def _ai_ok(self) -> bool:
+        if self._clock() > self.deadline:
+            if not self.stats.get("out_of_time"):
+                log.info("informacje: czas na AI w tej aktualizacji minął, reszta w następnej")
+            self.stats["out_of_time"] = True
+            return False
+        return self.ai.info_budget_left()
 
     # ── 1. the road authorities' posts ───────────────────────────────────────────────────────
     def read_boards(self) -> None:
@@ -161,7 +175,7 @@ class Informacje:
                        and self.state.link.get(t["url"], {}).get("v") != prompts.LINK_VERSION),
                       key=lambda t: (t["date"], t["url"]))
         for t in todo:
-            if not self.ai.info_budget_left():
+            if not self._ai_ok():
                 self.stats["ai_waiting"] += 1
                 continue
             hint = next((b.get("hint", "") for b in self.cfg.get("boards", []) if b.get("id") == t["src"]), "")
@@ -260,7 +274,7 @@ class Informacje:
         made: dict[str, str] = {}  # a new work's name in this batch → its id
         for i in range(0, len(todo), DISCOVER_BATCH):
             batch = todo[i:i + DISCOVER_BATCH]
-            if not self.ai.info_budget_left():
+            if not self._ai_ok():
                 self.stats["ai_waiting"] += len(batch)
                 break
             arts = "\n\n".join(f"[A{n}] {t['date']} · {t['name']}: {t['title']}\n{t['body'][:RELEVANT_CHARS]}"
@@ -397,7 +411,7 @@ class Informacje:
                                  f"{self.state.texts[u]['body'][:900]}" for u in w["posts"][:4] if u in self.state.texts)
             for i in range(0, len(todo), RELEVANT_BATCH):
                 batch = todo[i:i + RELEVANT_BATCH]
-                if not self.ai.info_budget_left():
+                if not self._ai_ok():
                     self.stats["ai_waiting"] += len(batch)
                     break
                 arts = "\n\n".join(f"[A{n}] {self.state.texts[u]['date']} · {self.state.texts[u]['name']}: "
@@ -439,7 +453,7 @@ class Informacje:
             key = _h(f"{prompts.FILL_VERSION}|" + "|".join(f"{t['url']}#{t['h']}" for t in texts))
             if w.get("fill_key") == key and w.get("fill"):
                 continue
-            if not self.ai.info_budget_left():
+            if not self._ai_ok():
                 self.stats["ai_waiting"] += 1
                 continue
             ids = {f"T{n}": t["url"] for n, t in enumerate(texts, 1)}

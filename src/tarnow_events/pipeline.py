@@ -458,7 +458,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             town_from_text(ev)
         if cfg.options.get("trips") and cfg.location:
             # A week touring Romania with a club is a holiday, not a day out from Tarnów.
-            if ev.end and (ev.end.date() - ev.start.date()).days + 1 > int(cfg.options.get("max_days", 3)):
+            if ev.end and (ev.last_day - ev.day).days + 1 > int(cfg.options.get("max_days", 3)):
                 dropped["window"] += 1
                 continue
             depart_from(ev, cfg.location)
@@ -637,6 +637,7 @@ def finish(settings: Settings, merged: list[Event], configs: list[SourceConfig],
         "ai_desc_calls": ai.desc_calls,
         "ai_aud_calls": ai.aud_calls,
         "ai_info_calls": getattr(ai, "info_calls", 0),
+        "ai_info_open_calls": getattr(ai, "info_open_calls", 0),
         **pic_stats,
         "seconds": round(time.monotonic() - t0, 1),
         **({"proxy_pages": {**http.load_bundle(), "wanted": http.write_wanted(out / "proxy-wanted.json")}}

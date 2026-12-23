@@ -348,3 +348,47 @@ def test_a_work_from_the_news_only_in_tarnow(run, monkeypatch):
     ai = FakeAI()
     out = run(ai, [])
     assert "discover" not in ai.asked and out["all"] == []  # filtered before any AI: not a town news works may start in
+
+
+def test_open_model_is_the_road_works_last_resort_and_counts_apart(tmp_path, monkeypatch):
+    import httpx
+    from tarnow_events import ai as ai_mod
+    from tarnow_events.config import Settings
+    asked = []
+
+    class Resp:
+        def __init__(self, code, text='{"road": true, "why": "ok"}'):
+            self.status_code, self.text, self.headers = code, text, {}
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": self.text}]}}]}
+
+    def post(url, json, **kw):
+        model = url.split("/models/")[1].split(":")[0]
+        asked.append((model, "responseJsonSchema" in json["generationConfig"]))
+        return Resp(429 if model == "lite" else 200)
+    monkeypatch.setattr(ai_mod.httpx, "post", post)
+    monkeypatch.setattr(ai_mod.time, "sleep", lambda s: None)
+    s = Settings(root=tmp_path, out_dir=tmp_path, cache_dir=tmp_path, sources_file=tmp_path / "s", gemini_api_key="k",
+                 gemini_models=["lite"], ai_max_calls=9, ai_daily_limit=9, radius_km=50, days_back=7, days_ahead=365,
+                 public_base_url="https://x.pl", ai_info_daily_limit=1, gemini_info_fallback=["gemma-x"])
+    g = ai_mod.Gemini(s)
+    assert g.ask_info("p", prompts.LINK_SCHEMA) == {"road": True, "why": "ok"}
+    assert asked == [("lite", False), ("gemma-x", True)]  # the open model with plain JSON Schema
+    assert g._usage().get("info_open") == 1 and g.info_open_calls == 1
+    # the lite allowance spent (1 a day here): the open model still answers, uncounted against it
+    asked.clear()
+    for _ in range(3):
+        assert g.ask_info("p", prompts.LINK_SCHEMA)
+    assert [m for m, _ in asked] == ["gemma-x"] * 3 and g.info_budget_left()
+    # the sources never reach it
+    asked.clear()
+    assert g.classify("p", prompts.LINK_SCHEMA) is None and all(m == "lite" for m, _ in asked)
+    assert ai_mod.json_schema({"type": "string", "nullable": True}) == {"type": ["string", "null"]}
+
+
+def test_out_of_time_the_rest_waits(run, monkeypatch):
+    monkeypatch.setenv("TE_INFO_MINUTES", "0")
+    ai = FakeAI()
+    out = run(ai, _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta")))
+    assert ai.asked == [] and out["stats"]["out_of_time"] and out["items"] == []

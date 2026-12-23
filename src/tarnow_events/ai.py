@@ -7,6 +7,7 @@ yesterday costs nothing. That is what keeps the daily run inside the free tier.
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 import logging
 import threading
@@ -561,7 +562,12 @@ class Gemini:
         # Informacje (informacje/): road works read, linked and filled, on an allowance of their own; the first year
         # is read once by a run with a raised allowance (TE_AI_INFO_DAILY_LIMIT).
         self.info_daily_limit = getattr(settings, "ai_info_daily_limit", 40)
+        # Its last resort (gemma-4-31b-it): asked only once the lite models are used up or unavailable. Measured
+        # 23.12.2026: as good on a road notice, 26 s an answer against 1, often "high demand" (503) for minutes, and
+        # the JSON format only through responseJsonSchema (plain JSON Schema). Patient: longer waits, more tries.
+        self.info_fallback = [m.strip() for m in getattr(settings, "gemini_info_fallback", []) if m.strip()]
         self.info_calls = 0
+        self.info_open_calls = 0
         self._usage_path = self.cache_dir / "usage.json"
         self._pages_path = self.cache_dir / "pages.json"
         try:
@@ -603,7 +609,15 @@ class Gemini:
         return self.enabled and self._usage().get("aud", 0) < self.aud_daily_limit
 
     def info_budget_left(self) -> bool:
-        return self.enabled and self._usage().get("info", 0) < self.info_daily_limit
+        """Room for one more Informacje request: on the lite models within their allowance, or on the open models'
+        (which is not counted against it: ~14 000 a day; INFO_FALLBACK_DAILY only guards against a loop)."""
+        return self.enabled and (self._info_lite_left() or self._info_fallback_left())
+
+    def _info_lite_left(self) -> bool:
+        return self._usage().get("info", 0) < self.info_daily_limit
+
+    def _info_fallback_left(self) -> bool:
+        return bool(self.info_fallback) and self._usage().get("info_open", 0) < INFO_FALLBACK_DAILY
 
     def _add(self, kind: str, n: int) -> None:
         """One request more (or less, n=-1) in this run and in today's count."""
@@ -611,6 +625,8 @@ class Gemini:
             self.aud_calls += n
         elif kind == "info":
             self.info_calls += n
+        elif kind == "info_open":
+            self.info_open_calls += n
         else:
             self.calls += n
         with self._count_lock:
@@ -774,6 +790,8 @@ class Gemini:
 
     def _post(self, model: str, prompt: str, extra_parts: list[dict] | None, schema: dict,
               timeout: float = 120) -> httpx.Response:
+        # The open models (Gemma) take the format only as plain JSON Schema; the Gemini models as their own schema.
+        fmt = {"responseJsonSchema": json_schema(schema)} if model in self.info_fallback else {"responseSchema": schema}
         return httpx.post(
             BASE.format(model=model),
             # Header, not ?key=: URLs end up in exception messages and proxy logs.
@@ -783,10 +801,10 @@ class Gemini:
                 "generationConfig": {
                     "temperature": 0,
                     "responseMimeType": "application/json",
-                    "responseSchema": schema,
+                    **fmt,
                 },
             },
-            timeout=timeout,
+            timeout=max(timeout, 300) if model in self.info_fallback else timeout,
         )
 
     @staticmethod
@@ -807,29 +825,40 @@ class Gemini:
         if not self.key:
             return None
         left = {"aud": self.aud_budget_left, "info": self.info_budget_left}.get(kind, self.budget_left)
+        # Informacje's open models count apart ("info_open"), never against its allowance: each model checks its own
+        def room(model: str) -> bool:
+            if kind != "info":
+                return left()
+            return self._info_fallback_left() if model in self.info_fallback else self._info_lite_left()
+
+        def count(model: str) -> str:
+            return "info_open" if kind == "info" and model in self.info_fallback else kind
         with self._lock:  # serialise: the free tier is ~15 requests/minute per project
             if not left():
                 if kind == "calls":
                     log.warning("AI budget exhausted (run %d/%d, today %d/%d); reusing previous answers",
                                 self.calls, self.max_calls, self.calls_today(), self.daily_limit)
                 return None
-            for attempt, model in ((a, m) for m in self.models for a in range(3)):
+            models = self.models + (self.info_fallback if kind == "info" else [])
+            for attempt, model in ((a, m) for m in models for a in range(6 if m in self.info_fallback else 3)):
                 if model in self._exhausted:
                     continue
-                if not left():  # retries count too
+                if not room(model):  # retries count too; the lite allowance spent: the open models still may
+                    if kind == "info":
+                        continue
                     return None
                 wait = 4.5 - (time.monotonic() - self._last_call)
                 if wait > 0:
                     time.sleep(wait)
                 self._last_call = time.monotonic()
-                self._add(kind, 1)
+                self._add(count(model), 1)
                 try:
                     resp = self._post(model, prompt, extra_parts, schema)
                 except httpx.HTTPError as e:
                     log.warning("Gemini %s transport error: %s", model, e)
                     continue
                 if resp.status_code == 503:  # "high demand": Google did no work, the day's allowance is not spent
-                    self._add(kind, -1)
+                    self._add(count(model), -1)
                 if resp.status_code == 429 and attempt < 2 and (delay := per_minute(resp)) is not None:
                     log.info("Gemini %s: per-minute limit, %.0f s", model, delay)
                     time.sleep(delay)
@@ -838,9 +867,10 @@ class Gemini:
                     log.info("Gemini %s unavailable (%s), next model", model, resp.status_code)
                     self._exhausted.add(model)
                     continue
-                if resp.status_code in (500, 503) and attempt < 2:
-                    # "Model overloaded" spikes pass within seconds; retry the same model.
-                    time.sleep(10 * (attempt + 1))
+                slow = model in self.info_fallback
+                if resp.status_code in (500, 503) and attempt < (5 if slow else 2):
+                    # "Model overloaded" spikes pass within seconds (the open models' within minutes); retry it.
+                    time.sleep((20 if slow else 10) * (attempt + 1))
                     continue
                 if resp.status_code != 200:
                     log.warning("Gemini %s HTTP %s: %s", model, resp.status_code, resp.text[:300])
@@ -923,6 +953,21 @@ class Gemini:
 
 DESC_TIMEOUT = 150  # seconds for one description request (300 kept a build waiting 5 minutes a time, 15.12.2026)
 DESC_MINUTES = 15  # minutes of description writing per run (a build takes ~30 of its 60)
+
+
+INFO_FALLBACK_DAILY = int(os.environ.get("TE_AI_INFO_OPEN_DAILY_LIMIT", "10000"))  # a loop guard only
+
+
+def json_schema(schema):
+    """Our response schema (OpenAPI's subset: "nullable") as plain JSON Schema (a type list with "null")."""
+    if isinstance(schema, list):
+        return [json_schema(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {k: json_schema(v) for k, v in schema.items() if k != "nullable"}
+    if schema.get("nullable") and "type" in out:
+        out["type"] = [out["type"], "null"]
+    return out
 
 
 def per_minute(resp: httpx.Response) -> float | None:
