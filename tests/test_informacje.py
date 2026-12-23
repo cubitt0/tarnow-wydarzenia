@@ -568,3 +568,69 @@ def test_a_change_says_when_it_came(run):
     out = run(FakeAI(), _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta od 1.10")))
     [r] = out["items"]
     assert r["changes"][0]["since"] == "2026-10-01"  # its newest text (T9, made up, is dropped)
+
+
+@pytest.mark.parametrize("rec, end", [
+    ({"to": "2027-08-31"}, "2027-08-31"),
+    ({"milestones": [{"t": "koniec_plan", "d": "2027-06-04"}], "to_text": "czerwiec 2027"}, "2027-06-04"),
+    ({"to_text": "listopad 2026"}, "2026-11-30"),
+    ({"to_text": "do końca lutego 2027 r."}, "2027-02-28"),
+    ({"to_text": "grudzień 2026"}, "2026-12-31"),
+    ({"to_text": "2027"}, "2027-12-31"),
+    ({"to_text": "przełom 2026 i 2027"}, "2027-12-31"),
+    ({"to_text": "do odwołania"}, None),
+    ({}, None),
+])
+def test_planned_end(rec, end):
+    assert informacje._planned_end(rec) == end
+
+
+@pytest.mark.parametrize("rec, quiet", [
+    # a water main from September, detour "until revoked": nothing since → off the lists
+    ({"status": "trwa", "timeline": [{"d": "2026-09-23"}, {"d": "2026-09-11"}]}, "2026-09-23"),
+    # named three weeks ago: still on
+    ({"status": "trwa", "timeline": [{"d": "2026-12-02"}], "to_text": "listopad 2026"}, None),
+    # quiet, but its planned end is ahead (a year-long rebuild): still on
+    ({"status": "trwa", "timeline": [{"d": "2026-11-13"}], "to": "2027-09-30"}, None),
+    ({"status": "trwa", "timeline": [{"d": "2026-09-04"}], "milestones": [{"t": "koniec_plan", "d": "2027-06-04"}]}, None),
+    # quiet and its planned end passed
+    ({"status": "konczy", "timeline": [{"d": "2026-10-01"}], "to": "2026-11-30"}, "2026-10-01"),
+    ({"status": "planowane", "timeline": [{"d": "2026-10-06"}]}, "2026-10-06"),
+    # finished ones keep their own list
+    ({"status": "zakonczone", "timeline": [{"d": "2026-09-01"}]}, None),
+])
+def test_quiet_works(rec, quiet):
+    from datetime import date
+    assert informacje._quiet(rec, date(2026, 12, 23)) == quiet
+
+
+class RoundaboutStreets(FakeStreets):
+    """Główna and Wschodnia meet at a roundabout nobody named; elsewhere in town a named one ("Rondo Fieldorfa") that a
+    name search or the geocoder would take for "rondo"."""
+
+    def __init__(self):
+        super().__init__()
+        self.all.append(_way(4, "Rondo Generała Fieldorfa", [(50.01, 20.0), (50.011, 20.0)], [40, 41]))
+        # Północna ends 30 m short of Główna's node at Wschodnia (drawn apart, as a roundabout under construction is)
+        self.all.append(_way(5, "Północna", [(50.003, 20.0042), (50.00027, 20.0042)], [50, 51]))
+
+
+@pytest.mark.parametrize("said, junction", [
+    ("rondo", True), ("ronda", True), ("rondzie", True), ("tymczasowe rondo", True), ("skrzyżowanie", True),
+    ("Rondo Fieldorfa", False), ("rondo Owintar", False), ("Krakowska", False), (None, False),
+])
+def test_junction_words(said, junction):
+    from tarnow_events.informacje.streets import is_junction_word
+    assert is_junction_word(said) is junction
+
+
+def test_a_roundabout_without_a_name_is_where_the_works_streets_meet():
+    """Owintar: "Sikorskiego od Mościckiego do ronda" was drawn up to another roundabout in town (the geocoder's)."""
+    r = Resolver(RoundaboutStreets(), "Miasto", 50.0, 20.004, ["Główna"], hub=["Wschodnia", "Północna", "Główna"],
+                 place=lambda name: [20.0, 50.01])  # the geocoder: the named roundabout, the wrong one
+    assert r.stretch("Główna", "Zachodniego", "rondo") == [[20.002, 50.0], [20.004, 50.0]]
+    assert r.point("Główna", "rondo") == [20.004, 50.0]
+    assert r.between("Zachodniego", "rondo") is None
+    # no other street of the work's place: nothing, not a guess
+    lone = Resolver(RoundaboutStreets(), "Miasto", 50.0, 20.004, ["Główna"], hub=["Główna"])
+    assert lone.point("Główna", "rondo") is None

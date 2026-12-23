@@ -30,6 +30,16 @@ FRESH_DAYS = 30  # streets change slowly: an answer is asked again after a month
 STALE_DAYS = 120  # a mirror whose data is older than this is not trusted
 MAX_BETWEEN_M = 8000  # a road drawn from village to village only this long
 EDGE_WORDS = ("granica miasta", "granicy miasta", "granica", "koniec miasta")
+# "rondo", "skrzyżowanie" with no name: no place of its own (a geocoder or a name search finds some other town's roundabout,
+# Owintar's "Sikorskiego od Mościckiego do ronda" drawn to Rondo Fieldorfa); it is where the work's streets meet
+_JUNCTION = re.compile(r"(?i)^\s*(?:(?:nowe|nowego|nowym|tymczasowe|tymczasowego|tymczasowym|turbinowe|turbinowego|"
+                       r"duże|dużego|budowane|budowanego|przebudowywane|przebudowywanego)\s+)*"
+                       r"(?:rond\w*|skrzyżowani\w*|węz\w*)(?:\s+(?:turbinow\w*|tymczasow\w*|budowan\w*))?\s*$")
+
+
+def is_junction_word(said: str | None) -> bool:
+    """A roundabout or junction said without its name ("rondo", "skrzyżowania", "tymczasowe rondo")."""
+    return bool(said and _JUNCTION.match(said))
 
 
 def _key(name: str) -> str:
@@ -228,15 +238,19 @@ class Resolver:
     """A work's places on its town's streets: one question to OpenStreetMap for every name the work mentions."""
 
     def __init__(self, streets: Streets, town: str, lat: float, lon: float, names: list[str], radius: int = 6000,
-                 place=None):
+                 place=None, hub: list[str] | None = None):
         self.streets, self.town, self.lat, self.lon, self.radius = streets, town, lat, lon, radius
         self.place = place  # name → [lon, lat] for an end that is no street (a village), or None
-        self.names = sorted({n for n in names if n and not any(w in n.lower() for w in EDGE_WORDS)})
+        # the streets the work's place names ("Krakowska / Narutowicza / Sikorskiego"): where they meet is its "rondo"
+        self.hub = [h for h in hub or [] if h and not is_junction_word(h) and not ref_of(h)]
+        self.names = sorted({n for n in [*names, *self.hub] if n and not is_junction_word(n)
+                             and not any(w in n.lower() for w in EDGE_WORDS)})
         self._the_net: Net | None = None
 
     def _net(self, names: list[str]) -> Net:
-        if any(n not in self.names for n in names if n and not any(w in n.lower() for w in EDGE_WORDS)):
-            self.names = sorted(set(self.names) | {n for n in names if n and not any(w in n.lower() for w in EDGE_WORDS)})
+        names = [n for n in names if n and not is_junction_word(n) and not any(w in n.lower() for w in EDGE_WORDS)]
+        if any(n not in self.names for n in names):
+            self.names = sorted(set(self.names) | set(names))
             self._the_net = None
         if self._the_net is None:
             self._the_net = Net(self.streets.ways(self.names, self.lat, self.lon, self.radius))
@@ -247,6 +261,8 @@ class Resolver:
         if not said:
             return None
         sn = net.nodes(street)
+        if is_junction_word(said):
+            return self._hub(net, street)
         if any(w in said.lower() for w in EDGE_WORDS):
             rings = self.streets.boundary(self.town)
             if not rings:
@@ -273,6 +289,28 @@ class Resolver:
                 return {a}
         return None
 
+    def _hub(self, net: Net, street: list[dict]) -> set[int] | None:
+        """The street's node where most of the work's other streets meet it (shared, or within 60 m: a roundabout
+        drawn apart): the "rondo" of "Sikorskiego od Mościckiego do ronda" at Krakowska / Narutowicza."""
+        sn, own = net.nodes(street), {id(w) for w in street}
+        votes: collections.Counter = collections.Counter()
+        for h in self.hub:
+            ways = [w for w in net.named(h) if id(w) not in own]
+            cross = net.nodes(ways) - sn
+            if not ways:
+                continue
+            both = sn & net.nodes(ways)
+            near = both or {n for n in sn if cross and min(_dist(net.coord[n], net.coord[m]) for m in cross) < 60}
+            for n in near:
+                votes[n] += 1
+        if not votes:
+            return None
+        top = max(votes.values())
+        best = [n for n, v in votes.items() if v == top]
+        # several nodes as good: the one nearest to all of them (the middle of the junction)
+        mid = (sum(net.coord[n][0] for n in best) / len(best), sum(net.coord[n][1] for n in best) / len(best))
+        return {min(best, key=lambda n: _dist(net.coord[n], mid))}
+
     def stretch(self, street: str, frm: str | None, to: str | None) -> list[list[float]] | None:
         """[[lon, lat], ...] of the street between two places; None when the street or an end is not found."""
         names = [street] + [p for p in (frm, to) if p and not any(w in p.lower() for w in EDGE_WORDS)]
@@ -293,7 +331,7 @@ class Resolver:
     def between(self, frm: str, to: str) -> list[list[float]] | None:
         """[[lon, lat], ...] by road from one place (a village) to another: the way a numbered road OSM does not number
         most likely runs. Approximate: the caller says so."""
-        if not self.place:
+        if not self.place or is_junction_word(frm) or is_junction_word(to):
             return None
         a, b = self.place(frm), self.place(to)
         if not a or not b:

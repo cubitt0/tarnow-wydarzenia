@@ -27,7 +27,7 @@ import yaml
 from unidecode import unidecode
 
 from . import fetch, prompts
-from .streets import Resolver, Streets, ref_of
+from .streets import Resolver, Streets, is_junction_word, ref_of
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +35,7 @@ HISTORY_DAYS = 370  # how far back the texts are read: the first build reads a w
 NEWS_EVERY_DAYS = 1  # a work's news is searched again after this many days
 NEWS_OVERLAP_DAYS = 3  # each new search starts this many days before the last one ended
 DONE_KEEP_DAYS = 60  # a finished work is listed under "Zakończone" this long, its page stays for good
+QUIET_DAYS = 30  # a work no text has named this long, its planned end not ahead, leaves the lists (its page stays)
 RELEVANT_BATCH = 10
 DISCOVER_BATCH = 8
 MERGE_MIN_SHARED = 3  # a work from the news sharing this many of its articles, half or more, with an authority's work is it
@@ -68,6 +69,47 @@ def _h(text: str) -> str:
 def _stem(word: str) -> str:
     w = unidecode(word).lower()
     return w[:-2] if len(w) > 6 else w[:-1] if len(w) > 4 else w
+
+
+_MONTHS = {"stycz": 1, "luty": 2, "lute": 2, "lut ": 2, "marz": 3, "marc": 3, "kwie": 4, "maj": 5, "czerw": 6, "lip": 7,
+           "sierp": 8, "wrze": 9, "pazdz": 10, "listop": 11, "grud": 12}
+
+
+def _planned_end(rec: dict) -> str | None:
+    """When the work is to end, as far as anything says: its "to", its latest planned-end milestone, else the end of the
+    month or year its words name ("listopad 2026" → 2026-11-30, "2027" → 2027-12-31)."""
+    iso = re.compile(r"\d{4}-\d\d-\d\d")
+    if iso.fullmatch(str(rec.get("to") or "")):
+        return rec["to"]
+    plan = max((m["d"] for m in rec.get("milestones") or [] if m.get("t") == "koniec_plan" and iso.fullmatch(str(m.get("d") or ""))),
+               default=None)
+    if plan:
+        return plan
+    words = unidecode(str(rec.get("to_text") or "")).lower()
+    years = re.findall(r"\b(20\d\d)\b", words)
+    if not years:
+        return None
+    year = int(years[-1])
+    month = max((n for stem, n in _MONTHS.items() if stem in words + " "), default=None) if len(set(years)) == 1 else None
+    if not month:
+        return f"{year}-12-31"
+    nxt = date(year + (month == 12), month % 12 + 1, 1)
+    return (nxt - timedelta(days=1)).isoformat()
+
+
+def _quiet(rec: dict, today: date) -> str | None:
+    """The owner's rule (23.12.2026): a work no text has named for QUIET_DAYS, whose planned end is not still ahead, is
+    most likely over (a water main fixed in September, its detour "until revoked" never revoked in a notice): it leaves the
+    lists and the map, its page stays. Returns the date of its newest text then. A new text about it brings it back."""
+    if rec.get("status") == "zakonczone":
+        return None
+    last = max((t["d"] for t in rec.get("timeline") or [] if t.get("d")), default=None)
+    if not last or last >= (today - timedelta(days=QUIET_DAYS)).isoformat():
+        return None
+    end = _planned_end(rec)
+    if end and end >= today.isoformat():
+        return None
+    return last
 
 
 def _drawn(changes: list[dict], marker: dict | None) -> bool:
@@ -570,7 +612,8 @@ class Informacje:
             names += re.split(r"\s*/\s*|\s*,\s*", f.get("place") or w.get("place") or "")
         # a stretch's end that is no street (a village on a numbered road): the geocoder's point, near the work's town
         res = Resolver(self.streets, town, pt[0], pt[1], [n for n in names if n], radius=6000,
-                       place=lambda name: self._place_point(name, "", town, pt, km=8))
+                       place=lambda name: self._place_point(name, "", town, pt, km=8),
+                       hub=re.split(r"\s*/\s*|\s*,\s*", f.get("place") or w.get("place") or ""))
         missing, approx, changes = [], [], []
         for c in f.get("changes", []):
             lines = []
@@ -636,8 +679,11 @@ class Informacje:
         return re.split(r"\s+i\s+|\s*/\s*|,\s*", place.strip())[0] if place and place.strip() else None
 
     def _place_point(self, place: str, street: str, town: str, near: tuple[float, float], km: float = 4) -> list[float] | None:
-        """A place that is no street (a viaduct, a footbridge, a hospital) by the geocoder, if it is in the town."""
+        """A place that is no street (a viaduct, a footbridge, a hospital) by the geocoder, if it is in the town. Not a
+        roundabout without its name: the geocoder gives the town's first one."""
         from ..geo import haversine_km
+        if is_junction_word(place):
+            return None
         try:
             hit = (self.geo.query(", ".join(x for x in (place, street, town) if x))
                    or self.geo.query(f"{place}, {town}" if street else place))
@@ -785,11 +831,14 @@ class Informacje:
         records = [r for r in every if r["drawn"]]
         unshown = [r for r in every if not r["drawn"]]
         cut = (self.today - timedelta(days=DONE_KEEP_DAYS)).isoformat()
-        active = [r for r in records if r.get("status") != "zakonczone"]
+        for r in records:
+            if last := _quiet(r, self.today):
+                r["quiet"] = last
+        active = [r for r in records if r.get("status") != "zakonczone" and not r.get("quiet")]
         done = [r for r in records if r.get("status") == "zakonczone"
                 and (r.get("to") or (r["timeline"][0]["d"] if r["timeline"] else "")) >= cut]
         active.sort(key=lambda r: (r.get("status") == "planowane", r.get("from") or "9999"), reverse=False)
-        self.stats.update({"works": len(records), "active": len(active), "not_drawn": len(unshown), "streets_asked": self.streets.asked})
+        self.stats.update({"works": len(records), "active": len(active), "quiet": sum(1 for r in records if r.get("quiet")), "not_drawn": len(unshown), "streets_asked": self.streets.asked})
         self.stats["sites_slowed"] = len(self.busy)
         # Numbers only: the build's log is public (which texts were read and why is in the owner's private report).
         log.info("informacje: %s", self.stats)

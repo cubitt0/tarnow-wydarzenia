@@ -40,6 +40,7 @@
 .dot{width:9px;height:9px;border-radius:50%;flex:none;background:#e8650c;box-shadow:0 0 0 3px color-mix(in srgb,#e8650c 22%,transparent)}
 .dot.konczy{background:#2f9e57;box-shadow:0 0 0 3px color-mix(in srgb,#2f9e57 22%,transparent)}
 .dot.done{background:var(--outline);box-shadow:none}
+.dot.quiet{background:transparent;box-shadow:inset 0 0 0 2px var(--outline)}
 .ut{font:750 17px/1.25 var(--font)}
 .up{font-size:12.5px;color:var(--on-surface-var);margin-top:-3px}
 .unow{font-size:13.5px;line-height:1.4}

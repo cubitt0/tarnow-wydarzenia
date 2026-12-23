@@ -46,6 +46,8 @@ const activeIn = (it, a, b) => startOf(it) <= b && endOf(it) >= a;
 const period = () => state.q ? [todayKey(), todayKey()] : periodRange();
 
 function statusTxt(it) {
+  // nothing new about it for a month (the build's rule): off the lists, its page says since when
+  if (it.quiet && it.status !== "zakonczone") return ["quiet", "Brak wieści od " + fd(it.quiet)];
   if (it.status === "konczy") return ["konczy", "Kończy się"];
   if (it.status === "zakonczone") return ["done", "Zakończone"];
   if (it.status === "planowane") return ["plan", "Wkrótce"];

@@ -196,6 +196,8 @@ def write_report(path: Path, data: dict) -> None:
         media = " · **z mediów** (bez komunikatu zarządcy; `ukryj: true`, jeśli zbędna)" if w.get("media") else ""
         if w["id"] in unshown:
             media += " · **niepokazana: nic do narysowania na mapie**"
+        elif r.get("quiet"):
+            media += f" · **zdjęta z listy: nic nowego od {md(r['quiet'])}** (wraca z nowym artykułem)"
         out.append(f"## {md(w['name'])}\n\n`{w['id']}` · {md(w.get('town'))} · {state}{media} · wypełniona {md(w.get('filled') or 'nigdy')}"
                    f" · słowa: {md(', '.join(w.get('keywords') or []))}\n")
         out += [f"- ⚠ {md(f)}" for f in r.get("flags", [])]
