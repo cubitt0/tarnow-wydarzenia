@@ -272,9 +272,11 @@
 .sipc{font-size:24px;padding:1px 5px;border-radius:2px;background-color:#0d1f12}
 .sipcol{display:flex;justify-content:space-between;padding:0 12px 3px;font-weight:700;font-size:12px}
 .sipm{margin:0 8px 9px;padding:6px 8px 7px;background:radial-gradient(circle,#1d1f22 0 .9px,transparent 1.3px) 0 0/3px 3px,#060708;border-radius:2px}
-.sipr{display:flex;align-items:baseline;gap:10px;padding:2px 0}
+.sipr{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;padding:2px 0}
 .sips{margin-left:auto;white-space:nowrap;flex:none}
-.sipf{flex:none;min-width:16px}
+.sipf{flex:0 1 auto;min-width:16px;max-width:100%}
+/* many lines and a long stop: the stop goes under the lines whole, never squeezed to a few letters a row */
+.sipr>.sipst{flex:1 1 24ch;min-width:min(24ch,100%)}
 .sipx{color:#fff;font-size:13px;opacity:.85}
 .sipi{display:flex;align-items:baseline;gap:9px;margin-top:6px;padding-top:6px;border-top:1px dashed rgb(255 255 255 / .18)}
 .sipi .led{font-size:16px;line-height:1.3}

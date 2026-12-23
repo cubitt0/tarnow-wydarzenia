@@ -541,3 +541,16 @@ def test_every_icon_the_section_draws_is_in_the_font():
     from tarnow_events.informacje.site import icons
     js = (Path(informacje.__file__).parent.parent / "web" / "informacje.js").read_text()
     assert {"timeline", "sports_score", "fork_right", "info", "construction"} <= icons(js)
+
+
+def test_a_work_whose_fill_names_no_street_is_drawn_by_its_place(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+
+    def bare(s):
+        f = s["works"]["2026-10-01/przebudowa-ronda"]["fill"]
+        f["changes"], f["marker"], f["status"] = [], None, "zakonczone"
+    _edit_state(tmp_path, bare)
+    out = run(FakeAI(), posts)
+    [r] = out["done"]
+    assert r["marker"].get("from_place") and not r["marker"].get("approx") and r["drawn"]

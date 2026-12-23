@@ -27,7 +27,7 @@ import yaml
 from unidecode import unidecode
 
 from . import fetch, prompts
-from .streets import Resolver, Streets
+from .streets import Resolver, Streets, ref_of
 
 log = logging.getLogger(__name__)
 
@@ -566,6 +566,8 @@ class Informacje:
         names = [g.get(k) for c in f.get("changes", []) for g in c.get("geo") or [] for k in ("street", "from", "to", "at")]
         mk = f.get("marker") or {}
         names += [mk.get("street"), mk.get("at")]
+        if not mk.get("street"):  # the place may be all there is to draw by (asked in the same question)
+            names += re.split(r"\s*/\s*|\s*,\s*", f.get("place") or w.get("place") or "")
         # a stretch's end that is no street (a village on a numbered road): the geocoder's point, near the work's town
         res = Resolver(self.streets, town, pt[0], pt[1], [n for n in names if n], radius=6000,
                        place=lambda name: self._place_point(name, "", town, pt, km=8))
@@ -607,6 +609,16 @@ class Informacje:
                     break
                 if marker:
                     break
+        if marker is None:  # the fill named no street: the work's place ("Batorego / Krakowska": their junction)
+            parts = [x for x in re.split(r"\s*/\s*|\s*,\s*", f.get("place") or w.get("place") or "") if x.strip()]
+            p = None
+            if parts and not ref_of(parts[0]):
+                try:
+                    p = res.point(parts[0], parts[1] if len(parts) > 1 else None) or (res.point(parts[0], None) if len(parts) > 1 else None)
+                except Exception:  # noqa: BLE001 - a map server's hiccup: the town, as before
+                    p = None
+            if p:
+                marker = {"at": p, "t": mk.get("t", ""), "from_place": True}
         if marker is None:
             marker = {"at": [pt[1], pt[0]], "t": mk.get("t", ""), "approx": True}
         return changes, marker, missing + [f"~{a}" for a in approx]
