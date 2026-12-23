@@ -508,7 +508,14 @@ def test_ticket_link_belongs_to_the_event():
                 "https://kabaretowebilety.pl/nowy-sacz/polska-noc-kabaretowa-2027/wydarzenie/10048"):
         assert is_ticket_url(url), url
     assert not is_ticket_url("https://penderecki-center.pl/news/372")  # the centre's news, not its box office
-    html = """<html><body><header><a href="https://www.ebilet.pl/teatr/inny-spektakl/">Kup</a></header>
+    # Any host with "bilet" in it sells tickets; a venue's own box office even at its front page: Blue Velvet's
+    # Sylwester said "Kupić online bilety.bluevelvet.pl/" and had no button (23.12.2026). A shop's front page still not.
+    assert is_ticket_url("https://bilety.bluevelvet.pl/") and is_ticket_url("https://kupbilety.klub.pl")
+    assert is_ticket_url("https://mojbilet.pl/wydarzenie/sylwester-2026")
+    assert not is_ticket_url("https://mojbilet.pl/") and not is_ticket_url("https://tarnow.biletyna.pl/")
+    e = ev("Sylwester klubowy", T); e.description = "Kupić online bilety.bluevelvet.pl/ lub https://bilety.bluevelvet.pl/."
+    assert free_ticket(e) == "https://bilety.bluevelvet.pl/"
+    html ="""<html><body><header><a href="https://www.ebilet.pl/teatr/inny-spektakl/">Kup</a></header>
       <article><h1>Dziady</h1><p>Bilety: <a href="https://biletyna.pl/teatr/Dziady/Tarnow">kup bilet</a></p></article>
       <footer><a href="https://www.bilety24.pl/wydarzenie/cos-innego-123">Polecamy</a></footer></body></html>"""
     cands = page_ticket_candidates(html, "https://teatr.pl/dziady")

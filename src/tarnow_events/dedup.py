@@ -133,11 +133,23 @@ def same_article_twice(a: Event, b: Event) -> bool:
     slug = ua.rsplit("/", 1)[-1] if "/" in ua else ""
     # An article's own address ("aktualnosci/kolejny-raz-gramy-razem-z-…", "artykul,1,476"), not a listing's
     # ("/wydarzenia", "/kalendarz"), which every event read from it shares.
-    if ua != ub or not (len(slug) >= 20 or re.search(r"\d", slug)) or not a.venue or a.venue != b.venue:
+    if ua != ub or not (len(slug) >= 20 or re.search(r"\d", slug)):
         return False
     if a.all_day != b.all_day or (not a.all_day and a.start != b.start):
         return False
-    return bool((_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS - SLOT_GENERIC)
+    if (_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS - SLOT_GENERIC:
+        if a.venue and a.venue == b.venue:
+            return True
+    # No drawn venue, but one written place, at one minute: one parish's Sunday notices read twice gave "Msza św. w
+    # intencji małżeństw jubilatów" (ul. Zbylitowska 5) and "Msza św. z okazji 25-lecia, 50-lecia i 60-lecia ślubu"
+    # (no address, the town's centre), both "Kościół NMP Królowej Polski w Tarnowie-Mościcach" at 10:00 on 27.12
+    # (23.12.2026). A church holds no two masses at once: a word in common ("msza") or each description naming the
+    # other's title is enough.
+    if a.all_day or (a.venue and b.venue and a.venue != b.venue) or not same_venue_text(a, b):
+        return False
+    return bool((_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS - SLOT_GENERIC
+                or _short_words(a.title) & _short_words(b.title)
+                or len(_named_in_description(a, b) | _named_in_description(b, a)) >= 2)
 
 
 def same_event(a: Event, b: Event) -> bool:

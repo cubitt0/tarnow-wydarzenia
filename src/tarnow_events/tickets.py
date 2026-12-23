@@ -32,8 +32,10 @@ TICKET_DOMAINS = (
 )
 # Venues' own box offices: bilety.teatr.pl, ticket.mck.pl, …
 TICKET_SUBDOMAIN = re.compile(r"^(?:bilety?|tickets?|kasa-?biletowa|e-?bilety?)\.", re.I)
+# Any part of the address's host with "bilet" in it: bilety.bluevelvet.pl, kupbilety.klub.pl, mojbilet.pl…
+TICKET_LABEL = re.compile(r"bilet", re.I)
 # Changes with the list of shops: pages read for their ticket links under another list are read again (images.py).
-SHOPS_VERSION = hashlib.sha256(f"{TICKET_DOMAINS}{TICKET_SUBDOMAIN.pattern}".encode()).hexdigest()[:8]
+SHOPS_VERSION = hashlib.sha256(f"{TICKET_DOMAINS}{TICKET_SUBDOMAIN.pattern}{TICKET_LABEL.pattern}/root".encode()).hexdigest()[:8]
 CHROME = re.compile(r"footer|header|menu|nav|sidebar|widget|cookie|breadcrumb|related|polecane|social", re.I)
 MAX_CANDIDATES = 30
 # Title words too common to identify an event in a ticket address.
@@ -93,15 +95,26 @@ def drop_promo_price(ev: Event) -> bool:
     return True
 
 
+def _box_office(host: str) -> bool:
+    """A venue's own ticket site, a subdomain of its address: bilety.bluevelvet.pl, ticket.mck.pl. Not a shop
+    selling everyone's tickets (biletyna.pl, its subdomains), whose front page says nothing about this event."""
+    if host.endswith(TICKET_DOMAINS):
+        return False
+    sub = host.split(".")[:-2]  # the labels before the venue's own name: "bilety" of bilety.bluevelvet.pl
+    return bool(TICKET_SUBDOMAIN.match(host)) or any(TICKET_LABEL.search(label) for label in sub)
+
+
 def is_ticket_url(url: str | None) -> bool:
     try:
         parts = urlsplit(url or "")
     except ValueError:
         return False
     host = (parts.hostname or "").removeprefix("www.")
-    if not host or len(parts.path.strip("/")) < 2:  # a shop's front page does not sell this event
+    if not host:
         return False
-    return host.endswith(TICKET_DOMAINS) or bool(TICKET_SUBDOMAIN.match(host))
+    if len(parts.path.strip("/")) < 2:  # a shop's front page does not sell this event; a venue's own box office does
+        return _box_office(host)
+    return host.endswith(TICKET_DOMAINS) or bool(TICKET_SUBDOMAIN.match(host)) or bool(TICKET_LABEL.search(host))
 
 
 def free_ticket(ev: Event) -> str | None:

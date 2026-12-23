@@ -286,3 +286,22 @@ def test_a_source_that_leads_fewer_events_but_stays_is_not_worse():
     before, _ = quality.build([concert(n, "shop-a") for n in range(1, 13)], now, quality.Pictures(None))
     after, _ = quality.build([concert(n, "shop-b") for n in range(1, 13)], now, quality.Pictures(None), previous=before)
     assert "shop-a" not in (after["changes"].get("sources_worse") or {})
+
+
+def test_one_parish_notice_read_twice_is_one_mass():
+    # Parafia Mościce's Sunday notices gave two entries for one mass: both "Kościół NMP Królowej Polski w
+    # Tarnowie-Mościcach" at 10:00 on 27.12, one with its address, one at the town's centre (23.12.2026).
+    from tarnow_events.dedup import same_event
+    notices = "https://www.parafiamoscice.pl/iv-niedziela-adwentu-20-12-2026-r/"
+    church = "Kościół NMP Królowej Polski w Tarnowie-Mościcach"
+
+    def mass(title, desc, hour=10, address=None, lat=50.0121, lon=20.9858):
+        return Event(title=title, start=datetime(2026, 12, 27, hour, tzinfo=TZ), location_name=church, address=address,
+                     town="Tarnów", lat=lat, lon=lon, description=desc, source=SourceRef("parafia", "Parafia", notices))
+    a = mass("Msza św. w intencji małżeństw jubilatów", "W intencji par świętujących 25-lecie, 50-lecie i 60-lecie ślubu.",
+             address="ul. Zbylitowska 5", lat=50.0095017, lon=20.9196081)
+    b = mass("Msza św. z okazji 25-lecia, 50-lecia i 60-lecia ślubu",
+             "Msza w intencji małżeństw świętujących jubileusz. Zapraszamy Czcigodnych Jubilatów.")
+    assert same_event(a, b)
+    # The same notices' mass at another hour is another mass.
+    assert not same_event(a, mass("Msza św. dla dzieci", "Msza z udziałem dzieci.", hour=12))
