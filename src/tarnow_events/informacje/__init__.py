@@ -593,6 +593,13 @@ class Informacje:
                         c.setdefault("points", []).append(p)
                     else:
                         missing.append(f"{street} / {g.get('at') or g.get('from') or g.get('to')}")
+                else:  # the street alone: all of it, or its middle when it is not one line
+                    if line := res.whole(street):
+                        lines.append(line)
+                    elif p := res.point(street, None):
+                        c.setdefault("points", []).append(p)
+                    else:
+                        missing.append(street)
             changes.append({**c, "lines": lines})
         marker = None
         if mk.get("street"):

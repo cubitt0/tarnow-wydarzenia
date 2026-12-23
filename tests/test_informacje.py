@@ -554,3 +554,11 @@ def test_a_work_whose_fill_names_no_street_is_drawn_by_its_place(run, tmp_path):
     out = run(FakeAI(), posts)
     [r] = out["done"]
     assert r["marker"].get("from_place") and not r["marker"].get("approx") and r["drawn"]
+
+
+def test_a_change_on_a_street_without_a_stretch_draws_the_whole_street():
+    res = Resolver(FakeStreets(), "Miasto", 50.0, 20.004, ["Główna"])
+    line = res.whole("Główna")
+    assert line[0] in ([20.0, 50.0], [20.008, 50.0]) and len(line) == 5
+    res.WHOLE_MAX_M = 100  # longer than that: not one street
+    assert res.whole("Główna") is None and res.point("Główna", None)

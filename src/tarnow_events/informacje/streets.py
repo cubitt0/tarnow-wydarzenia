@@ -320,6 +320,23 @@ class Resolver:
             return None
         return [[round(net.coord[n][1], 6), round(net.coord[n][0], 6)] for n in p]
 
+    WHOLE_MAX_M = 4000  # a whole street longer than this is a same-named one elsewhere joined in: not drawn whole
+
+    def whole(self, street: str) -> list[list[float]] | None:
+        """[[lon, lat], ...] of the whole street, end to end (a work on "ul. Batorego" with no stretch said)."""
+        net = self._net([street])
+        ways = net.named(street)
+        if not ways:
+            return None
+        ns = list(net.nodes(ways))
+        mid = (sum(net.coord[n][0] for n in ns) / len(ns), sum(net.coord[n][1] for n in ns) / len(ns))
+        a = max(ns, key=lambda n: _dist(net.coord[n], mid))
+        b = max(ns, key=lambda n: _dist(net.coord[n], net.coord[a]))
+        p = net.path(ways, {a}, {b})
+        if not p or len(p) < 2 or sum(_dist(net.coord[x], net.coord[y]) for x, y in zip(p, p[1:])) > self.WHOLE_MAX_M:
+            return None
+        return [[round(net.coord[n][1], 6), round(net.coord[n][0], 6)] for n in p]
+
     def point(self, street: str, at: str | None) -> list[float] | None:
         """[lon, lat] where the street meets the place said (a junction), or the street's middle without one."""
         net = self._net([street] + ([at] if at else []))
