@@ -153,10 +153,7 @@ class Informacje:
         for w in self.state.works.values():
             if w.get("merged_into") or w.get("hidden"):
                 continue
-            f = w.get("fill") or {}
-            aka = ", ".join(f.get("aka") or [])
-            rows.append(f"{w['id']}: {f.get('title') or w['name']} · {f.get('place') or w.get('place', '')}"
-                        f"{' · ' + aka if aka else ''} ({w.get('town', '')})")
+            rows.append(f"{w['id']}: {w['name']} · {w.get('place', '')} ({w.get('town', '')})")
         return "\n".join(rows) or "(brak)"
 
     def link_posts(self) -> None:
@@ -245,6 +242,17 @@ class Informacje:
                 self.state.put(t)
                 found.append(self.state.texts[t.url])
             self.state.disc_checked[site["id"]] = self.today.isoformat()
+        # an article each known work's search found and judged as not its own: maybe another work on the same street
+        judged: dict[str, list[bool]] = {}
+        for rel in self.state.rel.values():
+            for u, r in rel.items():
+                if "about" in r:
+                    judged.setdefault(u, []).append(bool(r["about"]))
+        for u, verdicts in judged.items():
+            t = self.state.texts.get(u)
+            if (not any(verdicts) and u not in self.state.disc and t and t["kind"] == "news"
+                    and DISCOVER_TITLE.search(t["title"]) and self._near_town(t["title"] + "\n" + t["body"])):
+                found.append(t)
         todo = [t for u, t in self.state.texts.items() if u in self.state.disc and self.state.disc[u].get("v") != prompts.DISCOVER_VERSION]
         todo += [t for t in found if t["url"] not in self.state.disc]
         todo.sort(key=lambda t: (t["date"], t["url"]))
@@ -282,15 +290,13 @@ class Informacje:
             self.state.save()
 
     def _near_town(self, text: str) -> bool:
+        """The text names a town a work from the news may be in (the owner's choice: Tarnów)."""
         from ..geo import town_named
-        town = town_named(text)
-        pt = self._town_point(town) if town else None
-        return bool(pt) and not self._far(pt)
+        return town_named(text) in self._media_towns()
 
     def _media_work(self, t: dict, new: dict) -> str | None:
         town = (new.get("town") or "Tarnów").strip()
-        pt = self._town_point(town)
-        if pt is None or self._far(pt):
+        if town not in self._media_towns():
             return None
         base = f"{t['date']}/{slugify(new['name'])}"
         wid, n = base, 2
@@ -318,8 +324,13 @@ class Informacje:
             if fx.get("slowa"):
                 w["keywords"] = list(fx["slowa"])
 
+    def _media_towns(self) -> set[str]:
+        return set(self.cfg.get("discover", {}).get("towns") or ["Tarnów"])
+
     def _live(self) -> list[dict]:
-        return [w for w in self.state.works.values() if not w.get("merged_into") and not w.get("hidden")]
+        towns = self._media_towns()
+        return [w for w in self.state.works.values() if not w.get("merged_into") and not w.get("hidden")
+                and not (w.get("media") and w.get("town") not in towns)]
 
     # ── 3. news ──────────────────────────────────────────────────────────────────────────────
     def _searchable(self, w: dict) -> bool:
@@ -373,8 +384,7 @@ class Informacje:
         for o in self._live():
             if o["id"] == w["id"]:
                 continue
-            f = o.get("fill") or {}
-            rows.append(f"- {f.get('title') or o['name']} · {f.get('place') or o.get('place', '')} ({o.get('town', '')})")
+            rows.append(f"- {o['name']} · {o.get('place', '')} ({o.get('town', '')})")
         return "\n".join(rows) or "(brak)"
 
     def judge_news(self, works: list[dict] | None = None) -> None:
@@ -394,8 +404,10 @@ class Informacje:
                                    f"{self.state.texts[u]['title']}\n{self.state.texts[u]['body'][:RELEVANT_CHARS]}"
                                    for n, u in enumerate(batch, 1))
                 ans = self.ai.ask_info(prompts.RELEVANT_PROMPT.format(
-                    name=f.get("title") or w["name"], place=f.get("place") or w.get("place", ""), town=w.get("town", ""),
-                    aka=", ".join(f.get("aka") or w.get("keywords") or []) or "brak", summary=summary or "brak",
+                    # what the authority's post (or, for a work from the news, the article that started it) says it is:
+                    # never the fill's title, which an article judged wrongly once could have turned into another work's
+                    name=w["name"], place=w.get("place", ""), town=w.get("town", ""),
+                    aka=", ".join(w.get("keywords") or []) or "brak", summary=summary or "brak",
                     others=self._others(w), articles=arts), prompts.RELEVANT_SCHEMA)
                 if ans is None:
                     self.stats["ai_waiting"] += len(batch)
@@ -439,7 +451,7 @@ class Informacje:
                 total += len(body)
                 who = "komunikat zarządcy dróg" if t["kind"] == "board" else "artykuł"
                 parts.append(f"[T{n}] {t['date']} · {t['name']} ({who}): {t['title']}\n{body}")
-            prev = w.get("fill")
+            prev = w.get("fill") if w.get("fill_v") == prompts.FILL_VERSION else None  # a new prompt starts afresh
             prev_json = json.dumps({k: v for k, v in prev.items() if k not in ("diff", "kinds")}, ensure_ascii=False) if prev else "null"
             ans = self.ai.ask_info(prompts.FILL_PROMPT.format(today=self.today.isoformat(), previous=prev_json,
                                                               texts="\n\n".join(parts)), prompts.FILL_SCHEMA)
@@ -447,7 +459,7 @@ class Informacje:
                 self.stats["ai_waiting"] += 1
                 continue
             ans = _no_dashes(self._resolve_refs(ans, ids))
-            w["fill"], w["fill_key"], w["filled"] = ans, key, self.today.isoformat()
+            w["fill"], w["fill_key"], w["filled"], w["fill_v"] = ans, key, self.today.isoformat(), prompts.FILL_VERSION
             w.setdefault("history", []).insert(0, {"d": self.today.isoformat(), "diff": ans.get("diff", []),
                                                    "texts": len(texts)})
             del w["history"][20:]
@@ -609,6 +621,14 @@ class Informacje:
             self.search_news([w])
             self.judge_news([w])
             self.fill([w])
+        if self.cfg.get("discover", {}).get("enabled", True):
+            # what the works' searches found and none of them took: maybe another work on the same street
+            before = set(self.state.works)
+            self.discover()
+            for w in [w for w in self._live() if w["id"] not in before]:
+                self.search_news([w])
+                self.judge_news([w])
+                self.fill([w])
         self.state.save()
         records = [r for w in self._live() if (r := self.record(w))]
         cut = (self.today - timedelta(days=DONE_KEEP_DAYS)).isoformat()

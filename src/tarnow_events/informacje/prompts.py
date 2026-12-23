@@ -15,9 +15,9 @@ Bump a *_VERSION when its prompt changes: answers of an older prompt are asked a
 from __future__ import annotations
 
 LINK_VERSION = 1
-DISCOVER_VERSION = 1
-RELEVANT_VERSION = 3
-FILL_VERSION = 2
+DISCOVER_VERSION = 2
+RELEVANT_VERSION = 4
+FILL_VERSION = 3
 
 _S = {"type": "string"}
 _SN = {"type": "string", "nullable": True}
@@ -144,7 +144,8 @@ Dla każdego artykułu poniżej odpowiedz:
   praca). ty: rodzaj wpisu (zmiana, opoznienie, zapowiedz, komunikacja, postep, ogolne).
 - new: tylko gdy artykuł opisuje pracę drogową, której NIE MA na liście, a przy tym DUŻĄ i JASNO OKREŚLONĄ: przebudowa,
   remont lub budowa nazwanej ulicy, jej odcinka, skrzyżowania, wiaduktu, mostu, trwająca tygodnie lub miesiące, z
-  konkretem (zakres, odcinek, daty, utrudnienia). Podaj name (krótka nazwa strony, bez dat i myślników, np. „Remont
+  konkretem (zakres, odcinek, daty, utrudnienia). Tylko roboty na drodze publicznej (jezdnia, chodnik, rondo,
+  skrzyżowanie, most, wiadukt) w Tarnowie; nie budynki, targowiska, parkingi, sieci pod ziemią bez utrudnień w ruchu. Podaj name (krótka nazwa strony, bez dat i myślników, np. „Remont
   Lwowskiej przy wiadukcie”), place (ulice oddzielone „ / ”), town, keywords (2–5 fraz do wyszukiwania: ulica zawsze
   z ulicą poprzeczną, miejscem albo nazwą projektu). NIE zakładaj dla: jednodniowych zamknięć i wydarzeń, wypadków,
   awarii trwających godziny, planów bez terminu, dyskusji i petycji, budżetów, prac poza drogami.

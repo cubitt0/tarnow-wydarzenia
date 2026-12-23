@@ -326,3 +326,25 @@ def test_a_large_work_from_the_news_alone(run, monkeypatch):
     ai = FakeAI()
     run(ai, [])
     assert "discover" not in ai.asked  # an article is put to the AI once
+
+
+def test_an_article_another_work_rejected_goes_to_discovery(run, monkeypatch):
+    from tarnow_events.informacje import DISCOVER_PHRASES
+    wiadukt = fetch.Text("https://news.example/wiadukt", "2026-10-03", "Remont przy wiadukcie dobiega końca",
+                         "Prace przy wiadukcie w Tarnowie, Miasto, inny odcinek niż rondo Główna.", "news", "Gazeta", "news")
+    # the work's own search finds it; the general search for road works does not
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: ([] if words == DISCOVER_PHRASES else [wiadukt], True))
+    ai = FakeAI()
+    out = run(ai, _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta")))
+    assert ai.asked.index("relevant") < ai.asked.index("discover") and ai.asked.count("discover") == 1
+    ids = {r["id"] for r in out["all"]}
+    assert "2026-10-03/remont-przy-wiadukcie" in ids
+
+
+def test_a_work_from_the_news_only_in_tarnow(run, monkeypatch):
+    elsewhere = fetch.Text("https://news.example/sacz", "2026-09-10", "Remont przy wiadukcie w Nowym Sączu",
+                           "Przebudowa ulicy pod wiaduktem w Nowym Sączu.", "news", "Gazeta", "news")
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: ([elsewhere], True))
+    ai = FakeAI()
+    out = run(ai, [])
+    assert "discover" not in ai.asked and out["all"] == []  # filtered before any AI: not a town news works may start in
