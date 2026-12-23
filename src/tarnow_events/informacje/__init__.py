@@ -36,6 +36,12 @@ NEWS_EVERY_DAYS = 1  # a work's news is searched again after this many days
 NEWS_OVERLAP_DAYS = 3  # each new search starts this many days before the last one ended
 DONE_KEEP_DAYS = 60  # a finished work is listed under "Zakończone" this long, its page stays for good
 RELEVANT_BATCH = 10
+DISCOVER_BATCH = 8
+# The words a road work's article has in its title (discovery's first sieve, before any AI): a stem each
+DISCOVER_TITLE = re.compile(r"(?i)remont|przebudow|rozbudow|budow|objazd|zamkni|zamyka|utrudnie|organizacj\w* ruchu|"
+                            r"wiadukt|rondo|ronda|skrzyżowani|asfalt|drogowc|jezdni|nawierzchni")
+DISCOVER_PHRASES = ["remont ulicy", "przebudowa ulicy", "utrudnienia w ruchu", "objazd", "zamknięta ulica",
+                    "zmiana organizacji ruchu", "przebudowa skrzyżowania", "remont drogi"]
 RELEVANT_CHARS = 2500  # enough to tell what an article is about; the fill reads it whole
 FILL_TEXT_CHARS = 6000
 FILL_TOTAL_CHARS = 90000
@@ -93,6 +99,8 @@ class State:
         except (OSError, ValueError):
             raw = {}
         self.texts: dict[str, dict] = raw.get("texts", {})
+        self.disc: dict[str, dict] = raw.get("disc", {})  # news articles found by discovery: what the AI said
+        self.disc_checked: dict[str, str] = raw.get("disc_checked", {})
         self.link: dict[str, dict] = raw.get("link", {})
         self.rel: dict[str, dict[str, dict]] = raw.get("rel", {})
         self.works: dict[str, dict] = raw.get("works", {})
@@ -100,8 +108,8 @@ class State:
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"texts": self.texts, "link": self.link, "rel": self.rel, "works": self.works},
-                                  ensure_ascii=False))
+        tmp.write_text(json.dumps({"texts": self.texts, "link": self.link, "rel": self.rel, "works": self.works,
+                                   "disc": self.disc, "disc_checked": self.disc_checked}, ensure_ascii=False))
         tmp.replace(self.path)
 
     def put(self, t: fetch.Text) -> None:
@@ -209,6 +217,91 @@ class Informacje:
     def _far(self, pt: tuple[float, float]) -> bool:
         from ..geo import distance_from_tarnow
         return distance_from_tarnow(*pt) > self.settings.radius_km
+
+    # ── 2b. works the authorities never posted about, from the news (large, clearly identified ones) ─────
+    def discover(self) -> None:
+        """The news sites searched for road works in general; each article that names a town within the radius and a
+        road work in its title is put to the AI: about a known work (joined to it), a new large and clearly identified
+        one (a work of its own, marked as from the media), or neither. Never asked twice."""
+        phrases = self.cfg.get("discover", {}).get("phrases") or DISCOVER_PHRASES
+        found: list[dict] = []
+        for site in self.cfg.get("news", []):
+            if site.get("type", "wordpress") != "wordpress" or site["id"] in self.busy:
+                continue  # sites through the proxy are searched per work only (their pages cost a round each)
+            last = self.state.disc_checked.get(site["id"])
+            if last and last >= self.today.isoformat():
+                continue
+            since = self.since if not last else max(self.since, datetime.fromisoformat(last) - timedelta(days=NEWS_OVERLAP_DAYS))
+            try:
+                texts, _ = fetch.news_search(site, phrases, since)
+            except fetch.Busy:
+                self.busy.add(site["id"])
+                continue
+            for t in texts:
+                if t.url in self.state.disc or (t.url in self.state.texts and self.state.texts[t.url]["kind"] == "board"):
+                    continue
+                if not DISCOVER_TITLE.search(t.title) or not self._near_town(t.title + "\n" + t.body):
+                    continue
+                self.state.put(t)
+                found.append(self.state.texts[t.url])
+            self.state.disc_checked[site["id"]] = self.today.isoformat()
+        todo = [t for u, t in self.state.texts.items() if u in self.state.disc and self.state.disc[u].get("v") != prompts.DISCOVER_VERSION]
+        todo += [t for t in found if t["url"] not in self.state.disc]
+        todo.sort(key=lambda t: (t["date"], t["url"]))
+        self.stats["discover_found"] = len(todo)
+        made: dict[str, str] = {}  # a new work's name in this batch → its id
+        for i in range(0, len(todo), DISCOVER_BATCH):
+            batch = todo[i:i + DISCOVER_BATCH]
+            if not self.ai.info_budget_left():
+                self.stats["ai_waiting"] += len(batch)
+                break
+            arts = "\n\n".join(f"[A{n}] {t['date']} · {t['name']}: {t['title']}\n{t['body'][:RELEVANT_CHARS]}"
+                                for n, t in enumerate(batch, 1))
+            ans = self.ai.ask_info(prompts.DISCOVER_PROMPT.format(works=self._works_list(), articles=arts), prompts.DISCOVER_SCHEMA)
+            if ans is None:
+                self.stats["ai_waiting"] += len(batch)
+                break
+            for item in ans.get("items", []):
+                m = re.fullmatch(r"A?(\d+)", str(item.get("id", "")).strip())
+                if not m or not 1 <= int(m.group(1)) <= len(batch):
+                    continue
+                t = batch[int(m.group(1)) - 1]
+                entry = {"v": prompts.DISCOVER_VERSION, "why": item.get("why", "")}
+                wid = item.get("work") if item.get("work") in self.state.works else None
+                new = item.get("new") if not wid else None
+                if new and new.get("name"):
+                    wid = made.get(new["name"].strip().lower()) or self._media_work(t, new)
+                    if wid:
+                        made[new["name"].strip().lower()] = wid
+                        entry["new"] = True
+                if wid:
+                    entry["work"] = wid
+                    self.state.rel.setdefault(wid, {})[t["url"]] = {"v": prompts.RELEVANT_VERSION, "about": True,
+                                                                     "ty": item.get("ty") or "ogolne", "why": item.get("why", "")}
+                self.state.disc[t["url"]] = entry
+            self.state.save()
+
+    def _near_town(self, text: str) -> bool:
+        from ..geo import town_named
+        town = town_named(text)
+        pt = self._town_point(town) if town else None
+        return bool(pt) and not self._far(pt)
+
+    def _media_work(self, t: dict, new: dict) -> str | None:
+        town = (new.get("town") or "Tarnów").strip()
+        pt = self._town_point(town)
+        if pt is None or self._far(pt):
+            return None
+        base = f"{t['date']}/{slugify(new['name'])}"
+        wid, n = base, 2
+        while wid in self.state.works:
+            wid, n = f"{base}-{n}", n + 1
+        self.state.works[wid] = {"id": wid, "name": new["name"].strip(), "place": new.get("place") or "", "town": town,
+                                 "keywords": [k for k in new.get("keywords") or [] if len(k) > 2][:6],
+                                 "created": self.today.isoformat(), "posts": [], "news_checked": {}, "media": True}
+        self.stats["new_works"] += 1
+        self.stats["media_works"] = self.stats.get("media_works", 0) + 1
+        return wid
 
     # ── the owner's corrections that change which texts a work has ───────────────────────────
     def _apply_structure_fixes(self) -> None:
@@ -329,7 +422,7 @@ class Informacje:
     def fill(self, works: list[dict] | None = None) -> None:
         for w in works if works is not None else self._live():
             texts = self.texts_of(w)
-            if not any(t["kind"] == "board" for t in texts):
+            if not texts or not (w.get("media") or any(t["kind"] == "board" for t in texts)):
                 continue
             key = _h(f"{prompts.FILL_VERSION}|" + "|".join(f"{t['url']}#{t['h']}" for t in texts))
             if w.get("fill_key") == key and w.get("fill"):
@@ -461,7 +554,7 @@ class Informacje:
         last = boards[-1] if boards else None
         rec = {k: v for k, v in f.items() if k not in ("diff", "kinds", "changes", "marker")}
         rec.update({
-            "id": w["id"], "slug": w["id"], "town": w.get("town", "Tarnów"),
+            "id": w["id"], "slug": w["id"], "town": w.get("town", "Tarnów"), **({"media": True} if w.get("media") else {}),
             "changes": changes, "marker": marker,
             "official": {"t": last["title"], "url": last["url"], "name": last["name"]} if last else None,
             "timeline": [{"d": t["date"], "s": t["name"], "title": t["title"], "u": t["url"],
@@ -489,7 +582,7 @@ class Informacje:
             rows.append({
                 "id": w["id"], "name": (w.get("fill") or {}).get("title") or w["name"], "town": w.get("town"),
                 "status": (w.get("fill") or {}).get("status"), "hidden": w.get("hidden"), "merged_into": w.get("merged_into"),
-                "keywords": w.get("keywords"), "filled": w.get("filled"),
+                "keywords": w.get("keywords"), "filled": w.get("filled"), "media": w.get("media"),
                 "posts": [{"u": u, "title": self.state.texts.get(u, {}).get("title"), "d": self.state.texts.get(u, {}).get("date"),
                            "why": self.state.link.get(u, {}).get("why")} for u in w["posts"]],
                 "articles": [{"u": u, "title": self.state.texts.get(u, {}).get("title"), "d": self.state.texts.get(u, {}).get("date"),
@@ -505,10 +598,12 @@ class Informacje:
     def run(self) -> dict:
         self.read_boards()
         self.link_posts()
+        if self.cfg.get("discover", {}).get("enabled", True):
+            self.discover()
         self._apply_structure_fixes()
         # One work at a time, newest first, through to its fill: what the day's allowance reaches is finished, the
         # rest waits whole for the next build (no work half-read: all its news judged, none filled).
-        order = sorted(self._live(), key=lambda w: max((self.state.texts[u]["date"] for u in w["posts"]
+        order = sorted(self._live(), key=lambda w: max((self.state.texts[u]["date"] for u in [*w["posts"], *self.state.rel.get(w["id"], {})]
                                                         if u in self.state.texts), default=""), reverse=True)
         for w in order:
             self.search_news([w])

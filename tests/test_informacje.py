@@ -114,6 +114,13 @@ class FakeAI:
             known = "2026-10-01/przebudowa-ronda" in prompt.split("Znane inwestycje")[1].split("Wpis (")[0]
             return {"road": True, "work": "2026-10-01/przebudowa-ronda" if known else None, "name": "Przebudowa ronda",
                     "place": "Główna / Wschodnia", "town": "Miasto", "keywords": ["rondo Główna"], "why": "ruch"}
+        if schema is prompts.DISCOVER_SCHEMA:
+            self.asked.append("discover")
+            arts = prompt.split("Artykuły:")[1]
+            if "wiadukcie" in arts:
+                return {"items": [{"id": "A1", "new": {"name": "Remont przy wiadukcie", "place": "Lwowa / Torowa", "town": "Tarnów",
+                                                       "keywords": ["Lwowa wiadukt"]}, "ty": "postep", "why": "duży remont"}]}
+            return {"items": [{"id": "A1", "why": "nie o pracy drogowej"}]}
         if schema is prompts.RELEVANT_SCHEMA:
             self.asked.append("relevant")
             return {"items": [{"id": "A1", "about": "rondzie" in prompt, "ty": "zmiana", "why": "o rondzie"}]}
@@ -303,3 +310,19 @@ def test_our_text_without_dashes():
     assert f["title"] == "Roboty budowlane: ul. Komunalna" and f["what"] == "Rondo, etap II"
     assert f["changes"][0] == {"w": "A: B", "d": "x, y"}
     assert Informacje._one("Narutowicza i Sikorskiego") == "Narutowicza" and Informacje._one(" ") is None
+
+
+def test_a_large_work_from_the_news_alone(run, monkeypatch):
+    news = [fetch.Text("https://news.example/wiadukt", "2026-09-10", "Remont przy wiadukcie potrwa do grudnia",
+                       "Przebudowa ulicy Lwowa pod wiaduktem w Tarnowie, jeden pas, do 20 grudnia.", "news", "Gazeta", "news")]
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: (list(news), True))
+    ai = FakeAI()
+    out = run(ai, [])
+    assert "discover" in ai.asked and "fill" in ai.asked
+    [r] = out["items"]
+    assert r["id"] == "2026-09-10/remont-przy-wiadukcie" and r["media"] is True and r["official"] is None
+    assert [t["u"] for t in r["timeline"]] == ["https://news.example/wiadukt"]
+    assert out["report"]["works"][0]["media"] is True
+    ai = FakeAI()
+    run(ai, [])
+    assert "discover" not in ai.asked  # an article is put to the AI once

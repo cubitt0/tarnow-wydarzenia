@@ -245,7 +245,7 @@ function infoCard(it) {
 const CONE = (w = 64) => `<svg class="cone" width="${w}" viewBox="0 0 64 80" aria-hidden="true"><path d="M6 78h52l-7-9H13z" fill="#3b3f45"/>
   <path d="M15 69 28 6h8l13 63z" fill="#f36f21"/><path d="M20 46h24l-2.4-11H22.4zM24.6 24h14.8l-1.7-8H26.3z" fill="#fff"/>
   <path d="M28 6h4l-9 63h-6z" fill="#ff9a52" opacity=".5"/></svg>`;
-const posterHead = it => `<header class="pst ha"><span class="ha-cone">${CONE(70)}</span><div class="ptx"><span class="pk">Utrudnienie w ruchu</span>
+const posterHead = it => `<header class="pst ha"><span class="ha-cone">${CONE(70)}</span><div class="ptx"><span class="pk">Utrudnienie w ruchu${it.media ? " · według doniesień mediów" : ""}</span>
   <h2>${H(it.title)}</h2><p class="pp">${H(it.place)}${it.town && it.town !== "Tarnów" ? " · " + H(it.town) : ""}</p></div></header>`;
 const W = {};
 const sec = (ic, t, n) => `<div class="whd"><span class="ms">${ic}</span><span>${t}</span>${n ? `<span class="cnt">${n}</span>` : ""}</div>`;

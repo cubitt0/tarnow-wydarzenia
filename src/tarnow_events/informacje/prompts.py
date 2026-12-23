@@ -15,6 +15,7 @@ Bump a *_VERSION when its prompt changes: answers of an older prompt are asked a
 from __future__ import annotations
 
 LINK_VERSION = 1
+DISCOVER_VERSION = 1
 RELEVANT_VERSION = 3
 FILL_VERSION = 2
 
@@ -113,6 +114,51 @@ Artykuły:
 {articles}
 """
 
+DISCOVER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": _S,
+                    "work": _SN,
+                    "new": {"type": "object", "nullable": True, "properties": {
+                        "name": _S, "place": _S, "town": _S, "keywords": _SL}, "required": ["name", "place", "town", "keywords"]},
+                    "ty": {"type": "string", "enum": ["zmiana", "opoznienie", "zapowiedz", "komunikacja", "postep", "ogolne"]},
+                    "why": _S,
+                },
+                "required": ["id", "why"],
+            },
+        }
+    },
+    "required": ["items"],
+}
+
+DISCOVER_PROMPT = """Prowadzimy w kalendarzu Tarnowa (i okolic do 50 km) dział „Informacje”: strony inwestycji drogowych.
+Strony zakładamy z komunikatów zarządców dróg; z artykułów tylko wtedy, gdy praca jest DUŻA i JASNO OKREŚLONA.
+
+Dla każdego artykułu poniżej odpowiedz:
+- work: id znanej inwestycji z listy, gdy artykuł jest głównie o niej (ten sam odcinek lub skrzyżowanie, ta sama
+  praca). ty: rodzaj wpisu (zmiana, opoznienie, zapowiedz, komunikacja, postep, ogolne).
+- new: tylko gdy artykuł opisuje pracę drogową, której NIE MA na liście, a przy tym DUŻĄ i JASNO OKREŚLONĄ: przebudowa,
+  remont lub budowa nazwanej ulicy, jej odcinka, skrzyżowania, wiaduktu, mostu, trwająca tygodnie lub miesiące, z
+  konkretem (zakres, odcinek, daty, utrudnienia). Podaj name (krótka nazwa strony, bez dat i myślników, np. „Remont
+  Lwowskiej przy wiadukcie”), place (ulice oddzielone „ / ”), town, keywords (2–5 fraz do wyszukiwania: ulica zawsze
+  z ulicą poprzeczną, miejscem albo nazwą projektu). NIE zakładaj dla: jednodniowych zamknięć i wydarzeń, wypadków,
+  awarii trwających godziny, planów bez terminu, dyskusji i petycji, budżetów, prac poza drogami.
+- Gdy ani jedno, ani drugie: work i new puste.
+- why: krótko, dlaczego.
+Nowa praca z kilku artykułów naraz: daj ją przy pierwszym, a przy kolejnych o tej samej pracy powtórz to samo „name”.
+
+Znane inwestycje (id: nazwa · miejsce):
+{works}
+
+Artykuły:
+{articles}
+"""
+
 _CHANGE = {
     "type": "object",
     "properties": {
@@ -176,7 +222,8 @@ wiedzieć: kiedy, co się zmieniło na drodze DZIŚ, jak dojechać, jak jeżdż�
 
 Dzisiaj jest {today}. Poniżej wszystkie teksty o tej pracy (komunikaty zarządcy dróg i artykuły), od najstarszego.
 Czym jest ta praca (title, place, what, miejsce na mapie) mówią komunikaty zarządcy dróg; artykuły tylko dopowiadają
-(daty, objazdy, autobusy, opóźnienia). Artykuł, który mówi głównie o innej pracy, pomijasz.
+(daty, objazdy, autobusy, opóźnienia). Gdy komunikatów nie ma, mówią to artykuły. Artykuł, który mówi głównie o innej
+pracy, pomijasz.
 Zbuduj stan strony NA DZIŚ:
 - Późniejszy tekst ma pierwszeństwo przed wcześniejszym. Co późniejszy tekst odwołał, zakończył albo zmienił, zmień
   lub usuń: zamknięcie, które się skończyło, znika ze „changes” (albo staje się k = good, gdy to ważna, gotowa część,

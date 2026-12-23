@@ -185,7 +185,8 @@ def write_report(path: Path, data: dict) -> None:
     for w in rep["works"]:
         r = recs.get(w["id"], {})
         state = "ukryta" if w.get("hidden") else f"połączona z `{w['merged_into']}`" if w.get("merged_into") else (w.get("status") or "nie wypełniona")
-        out.append(f"## {md(w['name'])}\n\n`{w['id']}` · {md(w.get('town'))} · {state} · wypełniona {md(w.get('filled') or 'nigdy')}"
+        media = " · **z mediów** (bez komunikatu zarządcy; `ukryj: true`, jeśli zbędna)" if w.get("media") else ""
+        out.append(f"## {md(w['name'])}\n\n`{w['id']}` · {md(w.get('town'))} · {state}{media} · wypełniona {md(w.get('filled') or 'nigdy')}"
                    f" · słowa: {md(', '.join(w.get('keywords') or []))}\n")
         out += [f"- ⚠ {md(f)}" for f in r.get("flags", [])]
         out.append("\n**Komunikaty**\n")
