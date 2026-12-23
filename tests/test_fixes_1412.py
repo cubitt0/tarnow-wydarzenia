@@ -70,6 +70,30 @@ def test_midnight_copy_from_a_source_already_in_the_concert_joins_it():
     assert out[0].start.hour == 22
 
 
+def test_midnight_copy_with_no_place_joins_the_concert_in_its_town():
+    # 23.12.2026: wrotatarnowa's list gave the De Mono write-up 00:00 and no place, only "Tarnów" (pinned to the town's
+    # centre); its other write-up (22:00, no place either) joined TCK's by its title, this one stood apart.
+    day = datetime(2026, 12, 31, 0, 0, tzinfo=TZ)
+    copy = ev("Koncert Sylwestrowy 2026 – De Mono", day, "wrotatarnowa", 50.0121, 20.9858, prio=30)
+    show = ev("Sylwester na tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!", day.replace(hour=22), "tck", *RYNEK,
+              venue="rynek", prio=80)
+    other = ev("Sylwester 2026 na tarnowskim rynku", day.replace(hour=22), "wrotatarnowa", prio=30)
+    out = deduplicate([copy, show, other], {})
+    assert len(out) == 1
+    assert out[0].start.hour == 22
+
+
+def test_placeless_copy_needs_a_name_in_common_and_the_same_town():
+    day = datetime(2026, 12, 31, 0, 0, tzinfo=TZ)
+    show = ev("Sylwester na tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!", day.replace(hour=22), "tck", *RYNEK,
+              venue="rynek", prio=80)
+    party = ev("Sylwester 2026", day, "fb-leprikon", 50.0121, 20.9858)  # only the holiday in common
+    elsewhere = ev("Koncert Sylwestrowy 2026 – De Mono", day, "wrotatarnowa")
+    elsewhere.town = "Dębica"
+    assert len(deduplicate([show, party], {})) == 2
+    assert len(deduplicate([show, elsewhere], {})) == 2
+
+
 def test_new_years_eve_all_day_to_new_year_ends_with_the_night():
     # 21.12.2026: TCK's all-day 31.12–1.01 and the timed 22:00–0:30 ran to 2 January 00:00.
     day = datetime(2026, 12, 31, 0, 0, tzinfo=TZ)

@@ -347,15 +347,28 @@ def same_venue_day(a: Event, b: Event) -> bool:
     tarnowskim Rynku. De Mono gwiazdą nocy sylwestrowej!" at 22:00 (14.12.2026).
     Without a time is also a bare midnight (_midnight): the portal's list gives 00:00 for the day it has no hour for
     (21.12.2026). One source on both sides keeps them apart (an exhibition all day and its opening at 17:00), but not
-    for a midnight: wrotatarnowa wrote the concert up twice, once at 22:00 (merged into TCK's) and once at 00:00."""
-    if not (a.in_main and b.in_main) or not (a.venue and a.venue == b.venue or same_street_number(a, b)):
+    for a midnight: wrotatarnowa wrote the concert up twice, once at 22:00 (merged into TCK's) and once at 00:00.
+    The copy with no hour may also name no place (_placeless): wrotatarnowa's list gave the De Mono write-up neither,
+    only its town, and it stood apart from the Rynek's concert again (23.12.2026). Then the other side is at a drawn
+    venue in that town, and a town's name in both titles is no name in common."""
+    if not (a.in_main and b.in_main):
         return False
     hourless = [e for e in (a, b) if e.all_day or _midnight(e)]
     if len(hourless) != 1:
         return False
-    if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()} and hourless[0].all_day:
+    copy = hourless[0]
+    other = b if copy is a else a
+    placeless = False
+    if not (a.venue and a.venue == b.venue or same_street_number(a, b)):
+        town = norm_town(copy.town)
+        if not (other.venue and _placeless(copy) and town and town == norm_town(other.town)):
+            return False
+        placeless = True
+    if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()} and copy.all_day:
         return False
     shared = (_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS - SLOT_GENERIC
+    if placeless:
+        shared = {w for w in shared if not _town_stem(w)}
     return bool(shared or _short_words(a.title) & _short_words(b.title) or _acronyms(a.title) & _acronyms(b.title))
 
 
