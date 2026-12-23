@@ -15,8 +15,8 @@ from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
 from ..dedup import norm_title, norm_url
 from .articles import read_articles
-from .base import (CONTEST_HINT, Source, absolutize, apply_stated_end, around_title, expand_url, is_machine_url, says_day,
-                   to_datetime, undated)
+from .base import (CONTEST_HINT, Source, absolutize, apply_stated_end, around_title, as_linked, expand_url,
+                   is_machine_url, says_day, to_datetime, undated)
 from .jsonld import JsonLdSource, extract_jsonld_events
 
 log = logging.getLogger(__name__)
@@ -197,6 +197,9 @@ class HtmlAiSource(Source):
                 log.info("%s: no AI budget and no previous answer for %s", self.cfg.id, page)
                 continue
 
+            for item in items:  # a link to another site, answered with its path only (as_linked)
+                if isinstance(item, dict):
+                    item["url"] = as_linked(item.get("url"), text)
             # The AI reads text only; the cards' posters are matched to its events by their alt text.
             posters = listing_images(html, page, opts.get("selector"))
             # Else the picture over its section of the page (a banner over each kind of course)

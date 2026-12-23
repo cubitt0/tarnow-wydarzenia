@@ -294,6 +294,21 @@ def absolutize(url: str | None, base: str) -> str | None:
     return urljoin(base, url)
 
 
+def as_linked(url: str | None, text: str) -> str | None:
+    """The address as the page's text links it, when the AI gave only its path: Lusławice's ticket page links its
+    tours at bilety24.pl ("https://www.bilety24.pl/inne/1155-dwor-w-luslawicach-zwiedzanie-172312?id=1032874"), the
+    AI answered "/inne/1155-…?id=1032874", and joined to the page's own address it was a page that does not exist
+    (23.12.2026). Kept as given when no link or several of different sites end that way."""
+    if not url or not (url := url.strip()).startswith("/") or url.startswith("//"):
+        return url
+    hits = set()
+    for link in _TEXT_URL.findall(text or ""):
+        parts = urlsplit(link)
+        if parts.path + (f"?{parts.query}" if parts.query else "") == url:
+            hits.add(link)
+    return hits.pop() if len(hits) == 1 else url
+
+
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
 MACHINE_URL = re.compile(
     r"\.(?:ics|xml|json|rss|atom)(?:[?#]|$)|/(?:rss|feed|atom|ical|ics|wp-json|api)(?:/|[?#]|$)"

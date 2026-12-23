@@ -596,6 +596,24 @@ def _near(a: Event, b: Event) -> bool:
     return None not in (a.lat, a.lon, b.lat, b.lon) and haversine_km(a.lat, a.lon, b.lat, b.lon) <= PLACE_TOLERANCE_KM
 
 
+def _day_within(e: Event, s: Event) -> bool:
+    """A one-day entry that may be a day of the longer event s: within its days, in its town, and its title saying
+    nothing the longer one does not, but for the day ("sobota", "dzień 2", a date) or a part's number."""
+    first, last = _first_last(e)
+    sf, sl = _first_last(s)
+    return first == last and sl > sf and len(words := _title_words(e.title)) >= 2 \
+        and sf <= first <= sl and _near(e, s) and words <= _title_words(s.title)
+
+
+def series_parts(s: Event, events: list[Event]) -> list[Event]:
+    """The numbered parts of a series that the longer event s announces, first first: "I Koncert Finałowy…" to "VI
+    Koncert Finałowy…" within the news item's 22.01–26.02. None unless at least two different numbers: an edition
+    number looks the same, and the days of one fair share theirs or have none."""
+    parts = sorted((e for e in events if e is not s and _day_within(e, s) and _part_number(e.title)),
+                   key=lambda e: e.start)
+    return parts if len({_part_number(e.title) for e in parts}) >= 2 else []
+
+
 def absorb_days(events: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset(),
         resellers: Set[str] = frozenset()) -> list[Event]:
     """A one-day entry that is only one day of a longer event joins it: a portal's "Dębickie Miasteczko
@@ -608,18 +626,14 @@ def absorb_days(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
     in_series: set[int] = set()
 
     def within(e: Event, s: Event) -> bool:
-        first, last = _first_last(e)
-        sf, sl = _first_last(s)
-        return first == last and all(e is not x for x in spans) and len(words := _title_words(e.title)) >= 2 \
-            and sf <= first <= sl and _near(e, s) and words <= _title_words(s.title)
+        return all(e is not x for x in spans) and _day_within(e, s)
 
     # Numbered parts of a series are events of their own: the winter academy's "I Koncert Finałowy…" to "VI Koncert
     # Finałowy…", weekly from 22.01 to 26.02, each with its own page, became one five-week "Koncerty Finałowe…" of
     # the news item that announced them (21.12.2026). Days of one fair share their edition number or have none.
     # The announcement joins the first part (its link and text); that part keeps its own day and title.
     for s in list(spans):
-        parts = sorted((e for e in events if within(e, s) and _part_number(e.title)), key=lambda e: e.start)
-        if len({_part_number(e.title) for e in parts}) < 2:
+        if not (parts := series_parts(s, events)):
             continue
         head = parts[0]
         keep = head.title, head.start, head.end, head.all_day, head.uid, head.source, head.priority
@@ -940,6 +954,13 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
     of sources that retell others' announcements (sources.yaml: secondhand), last in every merge. ai_titled: ids of
     sources whose titles the AI wrote from a text (their words' endings are corrected from a source's own title)."""
     events = merge_same_page(events, secondhand, ai_titled, resellers)
+    # A series' announcement and its numbered parts stay apart here: absorb_days gives the announcement to the first
+    # part. Joined on the first part's day, by a title close enough ("Koncert finałowy uczestników Zimowej Akademii
+    # Muzyki 2027" and "I Koncert Finałowy Zimowej Akademii Muzyki 2027", one hall at 19:00), the part was inside the
+    # announcement and absorb_days gave both to the second part: the 22.01 concert was gone (23.12.2026).
+    numbered = [e for e in events if _part_number(e.title)]
+    apart = {frozenset((id(s), id(p))) for s in events if numbered and _first_last(s)[1] > _first_last(s)[0]
+             for p in series_parts(s, numbered)}
     by_day: dict = defaultdict(list)
     for e in events:
         by_day[ident_day(e)].append(e)
@@ -960,7 +981,9 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
         pairs.sort(key=lambda p: day_events[p[0]].all_day or day_events[p[1]].all_day)
         for i, j in pairs:
             ri, rj = find(i), find(j)
-            if ri != rj and not _two_showings(members_of[ri], members_of[rj]) and same_event(day_events[i], day_events[j]):
+            if ri != rj and not _two_showings(members_of[ri], members_of[rj]) \
+                    and not any(frozenset((id(x), id(y))) in apart for x in members_of[ri] for y in members_of[rj]) \
+                    and same_event(day_events[i], day_events[j]):
                 parent[rj] = ri
                 members_of[ri] += members_of.pop(rj)
 

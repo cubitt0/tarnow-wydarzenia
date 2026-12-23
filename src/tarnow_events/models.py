@@ -98,6 +98,17 @@ class Event:
         return self.start.astimezone(TZ).date()
 
     @property
+    def last_day(self) -> date:
+        """Its last day. A timed end at midnight is the night after that day: a club's trip of "26-28 lutego" read as
+        26.02 5:00 to 1.03 0:00 lasts three days, not four, and the rule for trips of at most three dropped it
+        (23.12.2026)."""
+        end = (self.end or self.start).astimezone(TZ)
+        last = end.date()
+        if not self.all_day and self.end and end.time() == time() and self.end > self.start:
+            last -= timedelta(days=1)
+        return max(last, self.day)
+
+    @property
     def over_at(self) -> datetime:
         """When it is over: an all-day event at the midnight after its last day (an all-day end is that day itself,
         the 19-20 December fair ends "2026-12-20"), a timed one at its end, else at its start. Counted from its start,
