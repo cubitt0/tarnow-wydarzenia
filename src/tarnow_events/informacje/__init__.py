@@ -273,16 +273,9 @@ class Informacje:
                 found.append(self.state.texts[t.url])
             self.state.disc_checked[site["id"]] = self.today.isoformat()
         # an article each known work's search found and judged as not its own: maybe another work on the same street
-        judged: dict[str, list[bool]] = {}
-        for rel in self.state.rel.values():
-            for u, r in rel.items():
-                if "about" in r:
-                    judged.setdefault(u, []).append(bool(r["about"]))
         again: dict[str, str] = {}  # an article discovery once gave a work that has since judged it not its own → that work
-        for u, verdicts in judged.items():
-            t = self.state.texts.get(u)
-            if (any(verdicts) or not t or t["kind"] != "news"
-                    or not DISCOVER_TITLE.search(t["title"]) or not self._near_town(t["title"] + "\n" + t["body"])):
+        for u, (_, t) in self._rejected_by_all().items():
+            if self._why_not_discovered(t):
                 continue
             d = self.state.disc.get(u)
             if d is None:
@@ -529,9 +522,6 @@ class Informacje:
                 self.stats["ai_waiting"] += 1
                 continue
             ans = _no_dashes(self._resolve_refs(ans, ids))
-            if w["posts"] and not _same_subject(ans.get("title"), [w["name"], w.get("place", ""), *(w.get("keywords") or []),
-                                                                   *(self.state.texts[u]["title"] for u in w["posts"] if u in self.state.texts)]):
-                ans["title"] = w["name"]  # a title from an article about something else: the work is what its posts say
             w["fill"], w["fill_key"], w["filled"], w["fill_v"] = ans, key, self.today.isoformat(), prompts.FILL_VERSION
             if ans.get("diff") or not w.get("history"):
                 w.setdefault("history", []).insert(0, {"d": self.today.isoformat(), "diff": ans.get("diff", []),
@@ -629,6 +619,17 @@ class Informacje:
         return None
 
     # ── 6. the page's record ─────────────────────────────────────────────────────────────────
+    def _title(self, w: dict) -> str:
+        """The fill's title, unless it names nothing the work's posts and words name (taken from an article about
+        something else): then the work's own name, what its posts say it is."""
+        title = (w.get("fill") or {}).get("title")
+        if not title:
+            return w["name"]
+        if w["posts"] and not _same_subject(title, [w["name"], w.get("place", ""), *(w.get("keywords") or []),
+                                                    *(self.state.texts[u]["title"] for u in w["posts"] if u in self.state.texts)]):
+            return w["name"]
+        return title
+
     def record(self, w: dict) -> dict | None:
         f = w.get("fill")
         if not f:
@@ -640,7 +641,8 @@ class Informacje:
         last = boards[-1] if boards else None
         rec = {k: v for k, v in f.items() if k not in ("diff", "kinds", "changes", "marker")}
         rec.update({
-            "id": w["id"], "slug": w["id"], "town": w.get("town", "Tarnów"), **({"media": True} if w.get("media") else {}),
+            "id": w["id"], "slug": w["id"], "title": self._title(w), "town": w.get("town", "Tarnów"),
+            **({"media": True} if w.get("media") else {}),
             "changes": changes, "marker": marker,
             "official": {"t": last["title"], "url": last["url"], "name": last["name"]} if last else None,
             "timeline": [{"d": t["date"], "s": t["name"], "title": t["title"], "u": t["url"],
@@ -666,7 +668,7 @@ class Informacje:
         for w in sorted(self.state.works.values(), key=lambda w: w["id"], reverse=True):
             rel = self.state.rel.get(w["id"], {})
             rows.append({
-                "id": w["id"], "name": (w.get("fill") or {}).get("title") or w["name"], "town": w.get("town"),
+                "id": w["id"], "name": self._title(w), "town": w.get("town"),
                 "status": (w.get("fill") or {}).get("status"), "hidden": w.get("hidden"), "merged_into": w.get("merged_into"), "auto_merged": w.get("auto_merged"),
                 "keywords": w.get("keywords"), "filled": w.get("filled"), "media": w.get("media"),
                 "posts": [{"u": u, "title": self.state.texts.get(u, {}).get("title"), "d": self.state.texts.get(u, {}).get("date"),
@@ -678,7 +680,38 @@ class Informacje:
             })
         skipped = [{"u": u, "title": self.state.texts.get(u, {}).get("title"), "d": self.state.texts.get(u, {}).get("date"),
                     "why": r.get("why")} for u, r in self.state.link.items() if not r.get("road")]
-        return [{"works": rows, "not_road": sorted(skipped, key=lambda r: r.get("d") or "", reverse=True)}]
+        orphans = []
+        for u, (by, t) in self._rejected_by_all().items():
+            d = self.state.disc.get(u)
+            if d:
+                said = (f"nowa praca `{d['work']}`" if d.get("new") else f"przypisany do `{d['work']}`" if d.get("work")
+                        else "ani znana, ani nowa") + (" (zapytany ponownie)" if d.get("again") else "")
+            else:
+                said = self._why_not_discovered(t) or "czeka na odkrywanie"
+            orphans.append({"u": u, "title": t.get("title"), "d": t.get("date"), "src": t.get("name"), "by": by,
+                            "said": said, "why": (d or {}).get("why")})
+        return [{"works": rows, "not_road": sorted(skipped, key=lambda r: r.get("d") or "", reverse=True),
+                 "orphans": sorted(orphans, key=lambda r: r.get("d") or "", reverse=True)}]
+
+    def _rejected_by_all(self) -> dict[str, tuple[list[str], dict]]:
+        """News articles some work's search found and every work that judged them said were not its own."""
+        judged: dict[str, list[tuple[str, bool]]] = {}
+        for wid, rel in self.state.rel.items():
+            for u, r in rel.items():
+                if "about" in r:
+                    judged.setdefault(u, []).append((wid, bool(r["about"])))
+        return {u: ([wid for wid, _ in v], self.state.texts[u]) for u, v in judged.items()
+                if not any(ok for _, ok in v) and u in self.state.texts and self.state.texts[u]["kind"] == "news"}
+
+    def _why_not_discovered(self, t: dict) -> str | None:
+        """Why discovery's sieve (before any AI) lets an article by: no road work in its title, or another town."""
+        from ..geo import town_named
+        if not DISCOVER_TITLE.search(t["title"]):
+            return "tytuł bez słowa o robotach (sito przed AI)"
+        town = town_named(t["title"] + "\n" + t["body"])
+        if town not in self._media_towns():
+            return f"miejscowość: {town or 'żadna'} (sito przed AI)"
+        return None
 
     # ── all of it ────────────────────────────────────────────────────────────────────────────
     def run(self) -> dict:

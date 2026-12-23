@@ -471,3 +471,25 @@ def test_an_article_a_work_took_back_is_put_to_discovery_once_more(run, tmp_path
 ])
 def test_a_fills_title_must_be_the_works(title, known, ok):
     assert informacje._same_subject(title, known) is ok
+
+
+def test_a_wrong_title_already_given_gives_way_without_a_new_fill(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo Główna", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    _edit_state(tmp_path, lambda s: s["works"]["2026-10-01/przebudowa-ronda"]["fill"].__setitem__(
+        "title", "Modernizacja linii kolejowej nr 115"))
+    ai = FakeAI()
+    out = run(ai, posts)
+    assert "fill" not in ai.asked
+    assert out["items"][0]["title"] == "Przebudowa ronda" and out["report"]["works"][0]["name"] == "Przebudowa ronda"
+
+
+def test_the_report_says_what_became_of_articles_every_work_rejected(run, monkeypatch):
+    from tarnow_events.informacje import DISCOVER_PHRASES
+    sacz = fetch.Text("https://news.example/sacz", "2026-10-03", "Remont przy wiadukcie w Nowym Sączu",
+                      "Przebudowa pod wiaduktem w Nowym Sączu, objazd przez rondo Główna w Miasto.", "news", "Gazeta", "news")
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: ([] if words == DISCOVER_PHRASES else [sacz], True))
+    out = run(FakeAI(), _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta")))
+    [o] = out["report"]["orphans"]
+    assert o["u"] == "https://news.example/sacz" and o["by"] == ["2026-10-01/przebudowa-ronda"]
+    assert o["said"].startswith("miejscowość: Nowy Sącz")

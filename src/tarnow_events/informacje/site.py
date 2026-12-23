@@ -198,6 +198,12 @@ def write_report(path: Path, data: dict) -> None:
         out += [f"- {h['d']} ({h.get('texts')} tekstów): " + "; ".join(f"{x.get('op')}: {md(x.get('what'))} ({md(x.get('why'))})" for x in h.get("diff", []))
                 for h in w["history"] if h.get("diff")] or ["- brak"]
         out.append("")
+    out.append("## Artykuły odrzucone przez każdą pracę\n")
+    out.append("Co z nimi zrobiło odkrywanie nowych prac (tylko duże i jasno określone, tylko w wybranych miastach).\n")
+    out += [f"- {o.get('d') or ''} {md(o.get('src'))} {link(o.get('title'), o['u'])} · odrzucony przez: "
+            f"{', '.join(f'`{b}`' for b in o['by'])} · **{md(o['said'])}**" + (f" _{md(o.get('why'))}_" if o.get("why") else "")
+            for o in rep.get("orphans", [])] or ["- brak"]
+    out.append("")
     out.append("## Wpisy uznane za niedotyczące ruchu\n")
     out += [f"- {s.get('d') or ''} {link(s.get('title'), s['u'])} · _{md(s.get('why'))}_" for s in rep["not_road"]] or ["- brak"]
     path.parent.mkdir(parents=True, exist_ok=True)
