@@ -350,3 +350,69 @@ def test_timetable_pictures_read_when_the_text_gives_no_events(source, monkeypat
     ai = FakeAi(lambda p, img: {"needs_image": False, "events": one if img else []})  # "pictures not needed"
     monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
     assert [(e.title, e.image) for e in source.fetch()] == [("Zajęcia A", photos[1])]  # the captions say "tekst"
+
+
+CONCERT_TEXT = "A my widzimy się już 26 grudnia! Świąteczne spotkanie rozpoczniemy koncertem Wojciecha Jackowca!"
+
+
+def _concert_wall(monkeypatch):
+    text = wall(story("1", CONCERT_TEXT, NOW - DAY, photos=["https://scontent/plakat.jpg"]))
+    monkeypatch.setattr(http, "get", lambda url, **kw: httpx.Response(
+        200, text=text, headers={"X-Proxy-Day": date.today().isoformat()}))
+    monkeypatch.setattr(facebook_posts, "_images", lambda post: [(u, "image/jpeg", b"jpg") for u, _ in post["photos"]])
+
+
+DAY_ONLY = [{"title": "Koncert Wojciecha Jackowca", "start": "2026-12-26", "category": "koncerty", "public_event": True}]
+AT_1830 = [{**DAY_ONLY[0], "start": "2026-12-26T18:30", "picture": 1}]
+
+
+def test_an_event_without_an_hour_is_read_again_with_its_poster(source, monkeypatch):
+    # Szczęście, 23.12.2026: the text gave the day, the poster "Koncert Wojciech Jackowiec 18:30"; the AI did not
+    # ask for the picture.
+    _concert_wall(monkeypatch)
+    ai = FakeAi(lambda p, img: {"needs_image": False, "events": AT_1830 if img else DAY_ONLY})
+    monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
+    assert [(e.title, e.start.hour, e.start.minute, e.all_day) for e in source.fetch()] == [
+        ("Koncert Wojciecha Jackowca", 18, 30, False)]
+    assert ai.asked == [(["1"], False), (["1"], True)]
+    list(source.fetch())
+    assert len(ai.asked) == 2  # never a third time
+
+
+def test_waiting_for_its_poster_the_event_is_listed_as_the_text_gave_it(source, monkeypatch):
+    _concert_wall(monkeypatch)
+    monkeypatch.setattr(WallReader, "image_calls", WallReader.IMAGE_CALLS_PER_BUILD)  # this build's pictures used up
+    ai = FakeAi(lambda p, img: {"needs_image": False, "events": AT_1830 if img else DAY_ONLY})
+    monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
+    assert [(e.title, e.start.day) for e in source.fetch()] == [("Koncert Wojciecha Jackowca", 26)]
+    assert [(e.title, e.start.hour) for e in source.fetch()] == [("Koncert Wojciecha Jackowca", 0)]  # still waiting
+    monkeypatch.setattr(WallReader, "image_calls", 0)  # the next build
+    assert [(e.title, e.start.hour) for e in source.fetch()] == [("Koncert Wojciecha Jackowca", 18)]
+    assert ai.asked == [(["1"], False), (["1"], True)]
+
+
+def test_a_post_answered_before_is_read_again_once_with_its_poster(source, monkeypatch):
+    # Answered all day by the earlier rule; the poster read once, its answer kept even when it finds nothing.
+    _concert_wall(monkeypatch)
+    ai = FakeAi(lambda p, img: {"needs_image": False, "events": DAY_ONLY})
+    monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
+    monkeypatch.setattr(facebook_posts, "hour_on_picture", lambda events, post: False)
+    list(source.fetch())
+    monkeypatch.undo()
+    _concert_wall(monkeypatch)
+    monkeypatch.setattr(WallReader, "calls", 0)
+    monkeypatch.setattr(WallReader, "image_calls", 0)
+    monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
+    ai.answers = lambda p, img: {"needs_image": False, "events": [] if img else DAY_ONLY}  # the poster: nothing
+    assert [e.title for e in source.fetch()] == ["Koncert Wojciecha Jackowca"]
+    assert ai.asked == [(["1"], False), (["1"], True)]
+    assert [e.title for e in source.fetch()] == ["Koncert Wojciecha Jackowca"] and len(ai.asked) == 2
+
+
+def test_a_contest_is_not_read_again_for_an_hour():
+    from tarnow_events.sources.facebook_posts import hour_on_picture
+    post = {"photos": [("a.jpg", "Może być zdjęciem przedstawiającym tekst")]}
+    assert not hour_on_picture([{"title": "Konkurs: voucher", "start": "2026-12-23", "category": "konkursy"}], post)
+    assert hour_on_picture(DAY_ONLY, post)
+    assert not hour_on_picture(AT_1830, post)
+    assert not hour_on_picture(DAY_ONLY, {"photos": [("a.jpg", "Może być zdjęciem przedstawiającym choinka")]})

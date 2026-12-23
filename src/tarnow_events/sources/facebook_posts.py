@@ -595,6 +595,15 @@ def posters(post: dict) -> bool:
     return sum("tekst" in (c or "").lower() for _, c in post["photos"]) >= POSTERS_MIN
 
 
+def hour_on_picture(events: list[dict], post: dict) -> bool:
+    """An event the text gives no hour for, from a post with a picture with text on it: the poster may say it.
+    Szczęście's "widzimy się już 26 grudnia… koncertem Wojciecha Jackowca" came out all day; its holiday poster says
+    "Koncert Wojciech Jackowiec 18:30", and the AI, though asked to, did not ask for the picture (23.12.2026). A
+    contest has no hour (its days are when to enter)."""
+    return any(len(str(e.get("start") or "")) <= 10 and e.get("category") != "konkursy" for e in events) \
+        and any("tekst" in (c or "").lower() for _, c in post["photos"])
+
+
 def post_hash(post: dict, legacy: bool = False) -> str:
     """What tells a post read before from a new or changed one: its text, with its photos' descriptions (what the
     AI reads); a post of a few words by its pictures too (every poster posted without text would otherwise be "the
@@ -695,7 +704,8 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
         if rec and rec.get("h") in (h, h_before) and rec.get("ev") is not None and not rec.get("more") and not again:
             if rec.get("sent"):
                 p["sent"] = rec["sent"]
-            elif (len(rec["ev"]) > 1 or rec.get("why") == "no picture") and len(p["photos"]) > 1:
+            elif ((len(rec["ev"]) > 1 or rec.get("why") == "no picture") and len(p["photos"]) > 1) \
+                    or hour_on_picture(rec["ev"], p):
                 # Several events, several pictures, read before the AI said which picture is whose (a month's
                 # timetable gave every event its cover, 17.12.2026), or its pictures could not be read: once more with
                 # them; its answer stays until then.
@@ -728,7 +738,10 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             continue
         day = _day(p["t"]).isoformat() if p["t"] else f"nieznany (w ostatnich dniach przed {fetched.isoformat()})"
         ask.append({"post": p, "id": p["id"], "day": day, "text": text, "h": h,
-                    "more": bool(rec and rec.get("more"))})
+                    "more": bool(rec and rec.get("more")),
+                    # waiting for its picture for the hour only: listed meanwhile, as the text gave it
+                    **({"fallback": rec["ev"]} if rec and rec.get("more") and rec.get("h") in (h, h_before)
+                       and rec.get("ev") and hour_on_picture(rec["ev"], p) else {})})
 
     # New posts, several to a request
     for i in range(0, len(ask), POSTS_PER_CALL):
@@ -744,9 +757,12 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             break
         for a in batch:
             r = got.get(a["id"]) or {"needs_image": False, "events": []}
-            more = (r["needs_image"] or (not r["events"] and posters(a["post"]))) and bool(a["post"]["photos"])
+            more = (r["needs_image"] or (not r["events"] and posters(a["post"]))
+                    or hour_on_picture(r["events"], a["post"])) and bool(a["post"]["photos"])
             remember(a["post"], a["h"], r["events"], "ai", more=more)
             a["more"] = more
+            if more and not r["needs_image"] and hour_on_picture(r["events"], a["post"]):
+                a["fallback"] = r["events"]  # listed without its hour until its picture is read
             if not more:
                 answered.append((a["post"], r["events"]))
 
@@ -768,7 +784,11 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
         if got is None:
             break
         events = (got.get(a["id"]) or {}).get("events") or []
-        if not events and a.get("fallback"):  # asked again and found nothing: what it found before stays
+        if not events and a.get("fallback"):  # asked again and found nothing: what it found before stays,
+            # read with the pictures (not asked again every build, each time one of the few picture requests)
+            remember(a["post"], a["h"], a["fallback"], "ai+img", pictures=True, sent=a["post"]["sent"])
+            answered.append((a["post"], a["fallback"]))
+            a["done"] = True
             continue
         remember(a["post"], a["h"], events, "ai+img", pictures=True, sent=a["post"]["sent"])
         answered.append((a["post"], events))
