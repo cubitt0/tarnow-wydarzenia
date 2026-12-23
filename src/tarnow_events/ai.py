@@ -558,6 +558,10 @@ class Gemini:
         # Audiences (audience.py): an allowance of their own on the sources' models.
         self.aud_daily_limit = settings.ai_aud_daily_limit
         self.aud_calls = 0
+        # Informacje (informacje/): road works read, linked and filled, on an allowance of their own; the first year
+        # is read once by a run with a raised allowance (TE_AI_INFO_DAILY_LIMIT).
+        self.info_daily_limit = getattr(settings, "ai_info_daily_limit", 40)
+        self.info_calls = 0
         self._usage_path = self.cache_dir / "usage.json"
         self._pages_path = self.cache_dir / "pages.json"
         try:
@@ -598,10 +602,15 @@ class Gemini:
     def aud_budget_left(self) -> bool:
         return self.enabled and self._usage().get("aud", 0) < self.aud_daily_limit
 
+    def info_budget_left(self) -> bool:
+        return self.enabled and self._usage().get("info", 0) < self.info_daily_limit
+
     def _add(self, kind: str, n: int) -> None:
         """One request more (or less, n=-1) in this run and in today's count."""
         if kind == "aud":
             self.aud_calls += n
+        elif kind == "info":
+            self.info_calls += n
         else:
             self.calls += n
         with self._count_lock:
@@ -610,6 +619,10 @@ class Gemini:
     def classify(self, prompt: str, schema: dict) -> dict | None:
         """One audience request (audience.py), on the sources' models within the audiences' allowance."""
         return self._generate(prompt, schema=schema, kind="aud")
+
+    def ask_info(self, prompt: str, schema: dict) -> dict | None:
+        """One Informacje request (informacje/), on the sources' models within its own allowance."""
+        return self._generate(prompt, schema=schema, kind="info")
 
     def _count_call(self, kind: str = "calls", n: int = 1) -> None:
         u = self._usage()
@@ -793,7 +806,7 @@ class Gemini:
         or the audiences' (kind "aud", audience.py)."""
         if not self.key:
             return None
-        left = self.aud_budget_left if kind == "aud" else self.budget_left
+        left = {"aud": self.aud_budget_left, "info": self.info_budget_left}.get(kind, self.budget_left)
         with self._lock:  # serialise: the free tier is ~15 requests/minute per project
             if not left():
                 if kind == "calls":

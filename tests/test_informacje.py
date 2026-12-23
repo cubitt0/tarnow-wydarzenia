@@ -1,0 +1,247 @@
+"""Informacje (road works): street lines from OSM ways, the AI's steps in order, rebuilding a work from all its texts,
+the site's files and pages. Neutral names throughout; no network (fake ways, a fake AI)."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tarnow_events import informacje
+from tarnow_events.informacje import Informacje, fetch, mentions, prompts, site
+from tarnow_events.informacje.streets import Net, Resolver, name_matches
+
+
+# ── street names and lines ─────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("osm,said,ok", [
+    ("Zygmunta Krasińskiego", "Krasińskiego", True),
+    ("Generała Józefa Bema", "Bema", True),
+    ("Rondo Zesłańców Sybiru", "rondo Zesłańców Sybiru", True),
+    ("Krakowska", "ul. Krakowska", True),
+    ("Krakowska", "Krakowskiej Wsi", False),
+    ("Lwowska", "Lwowskiego", False),
+    ("Narutowicza", "", False),
+])
+def test_name_matches(osm, said, ok):
+    assert name_matches(osm, said) is ok
+
+
+def _way(i, name, pts, nodes):
+    return {"type": "way", "id": i, "tags": {"name": name, "highway": "secondary"}, "nodes": nodes,
+            "geometry": [{"lat": a, "lon": b} for a, b in pts]}
+
+
+class FakeStreets:
+    """A main street running east with two cross streets, and a town border between them and the east end."""
+
+    def __init__(self):
+        main = _way(1, "Główna", [(50.0, 20.000), (50.0, 20.002), (50.0, 20.004), (50.0, 20.006), (50.0, 20.008)], [1, 2, 3, 4, 5])
+        west = _way(2, "Józefa Zachodniego", [(50.001, 20.002), (50.0, 20.002), (49.999, 20.002)], [20, 2, 21])
+        east = _way(3, "Wschodnia", [(50.001, 20.004), (50.0, 20.004)], [30, 3])
+        self.all = [main, west, east]
+        self.asked = 0
+
+    def ways(self, names, lat, lon, radius):
+        return self.all
+
+    def boundary(self, town):
+        return [[(49.99, 19.99), (50.01, 19.99), (50.01, 20.005), (49.99, 20.005)]]
+
+
+def test_stretch_between_cross_streets():
+    r = Resolver(FakeStreets(), "Miasto", 50.0, 20.004, ["Główna", "Zachodniego", "Wschodnia"])
+    line = r.stretch("Główna", "Zachodniego", "Wschodnia")
+    assert line == [[20.002, 50.0], [20.004, 50.0]]
+
+
+def test_stretch_to_town_border_ends_inside():
+    r = Resolver(FakeStreets(), "Miasto", 50.0, 20.004, [])
+    line = r.stretch("Główna", "Zachodniego", "granica miasta")
+    assert line[0] == [20.002, 50.0] and line[-1] == [20.004, 50.0]  # 20.006 is past the border
+
+
+def test_unknown_street_or_end_gives_nothing():
+    r = Resolver(FakeStreets(), "Miasto", 50.0, 20.004, [])
+    assert r.stretch("Boczna", "Zachodniego", "Wschodnia") is None
+    assert r.stretch("Główna", "Zachodniego", "Północna") is None
+    assert r.point("Główna", "Wschodnia") == [20.004, 50.0]
+
+
+def test_net_path_prefers_own_street():
+    net = Net(FakeStreets().all)
+    assert net.path(net.named("Główna"), {1}, {5}) == [1, 2, 3, 4, 5]
+
+
+# ── finding the news ─────────────────────────────────────────────────────────────────────────
+
+def test_mentions_any_case_form():
+    assert mentions("Remont ulicy Lwowskiej w Tarnowie", "Lwowska")
+    assert mentions("Remont ulicy Lwowskiej w Tarnowie", "Tarnów")
+    assert mentions("Na skrzyżowaniu Krakowskiej z Dworcową", "Krakowska Dworcowa")
+    assert not mentions("Na Krakowskiej znów korek", "Krakowska Dworcowa")
+
+
+def test_wordpress_post_becomes_whole_text():
+    t = fetch._wp_text({"link": "https://board.example/x/", "date": "2026-10-01T09:00:00",
+                        "title": {"rendered": "Zmiana &#8211; organizacji"},
+                        "content": {"rendered": "<p>Od <a href='/a'>1 października</a></p><p>Główna zamknięta.</p>"}},
+                       {"id": "board", "name": "Zarząd"}, "board")
+    assert t.title == "Zmiana – organizacji" and t.date == "2026-10-01"
+    assert "Od 1 października" in t.body and "Główna zamknięta." in t.body and "](" not in t.body
+
+
+# ── the AI's steps ───────────────────────────────────────────────────────────────────────────
+
+class FakeAI:
+    def __init__(self, budget=99):
+        self.budget, self.asked = budget, []
+
+    def info_budget_left(self):
+        return self.budget > 0
+
+    def ask_info(self, prompt, schema):
+        if self.budget <= 0:
+            return None
+        self.budget -= 1
+        if schema is prompts.LINK_SCHEMA:
+            self.asked.append("link")
+            if "kasy biletowe" in prompt:
+                return {"road": False, "why": "kasy"}
+            known = "2026-10-01/przebudowa-ronda" in prompt.split("Znane inwestycje")[1].split("Wpis (")[0]
+            return {"road": True, "work": "2026-10-01/przebudowa-ronda" if known else None, "name": "Przebudowa ronda",
+                    "place": "Główna / Wschodnia", "town": "Miasto", "keywords": ["rondo Główna"], "why": "ruch"}
+        if schema is prompts.RELEVANT_SCHEMA:
+            self.asked.append("relevant")
+            return {"items": [{"id": "A1", "about": "rondzie" in prompt, "ty": "zmiana", "why": "o rondzie"}]}
+        self.asked.append("fill")
+        texts = prompt.split("Teksty:")[1]
+        closed = "znów otwarta" not in texts
+        return {"title": "Przebudowa ronda", "place": "Główna / Wschodnia", "short": "Główna · Wschodnia", "what": "Rondo.",
+                "status": "trwa", "from": "2026-10-01", "to": None,
+                "changes": [{"k": "closed", "w": "Wschodnia zamknięta", "d": "Objazd Główną.", "src": ["T1", "T9"],
+                             "geo": [{"street": "Wschodnia", "at": "Główna"}]}] if closed else [],
+                "milestones": [{"d": "2026-10-01", "t": "start", "n": "Start", "src": ["T1"]}],
+                "kinds": [{"id": "T1", "ty": "oficjalne"}],
+                "diff": [] if closed else [{"op": "usunieto", "what": "Wschodnia zamknięta", "why": "otwarta", "src": ["T3"]}]}
+
+
+def _texts(*items):
+    return [fetch.Text(u, d, t, b, "board", "Zarząd", "board") for u, d, t, b in items]
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch):
+    settings = SimpleNamespace(cache_dir=tmp_path, sources_file=tmp_path / "s.yaml", radius_km=50)
+    geo = SimpleNamespace(town=lambda town: (50.0121, 20.9858), query=lambda q: None)
+    cfg = {"boards": [{"id": "board"}], "news": [{"id": "news", "name": "Gazeta"}]}
+    board = []
+    news = [fetch.Text("https://news.example/1", "2026-10-02", "Utrudnienia przy rondzie", "Na rondzie Główna w Miasto korki.",
+                       "news", "Gazeta", "news")]
+    monkeypatch.setattr(fetch, "board_texts", lambda src, since: list(board))
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: list(news))
+    monkeypatch.setattr(informacje, "Streets", lambda cache: FakeStreets())
+
+    def go(ai, posts, today="2026-10-05"):
+        board[:] = posts
+        return Informacje(settings, ai, geo, datetime.fromisoformat(today + "T12:00"), dict(cfg)).run()
+    return go
+
+
+def test_a_work_from_its_post_with_its_news(run):
+    ai = FakeAI()
+    out = run(ai, _texts(("https://board.example/kasy", "2026-09-30", "Kasy", "kasy biletowe nieczynne"),
+                         ("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta od 1.10")))
+    assert ai.asked == ["link", "link", "relevant", "fill"]
+    [r] = out["items"]
+    assert r["id"] == "2026-10-01/przebudowa-ronda" and r["slug"] == r["id"]
+    assert r["changes"][0]["src"] == ["https://board.example/rondo"]  # T9 was made up: dropped
+    assert r["changes"][0]["points"] == [[20.004, 50.0]]
+    assert [t["u"] for t in r["timeline"]] == ["https://news.example/1", "https://board.example/rondo"]
+    assert r["official"]["url"] == "https://board.example/rondo"
+    assert out["report"]["not_road"][0]["u"] == "https://board.example/kasy"
+
+
+def test_a_later_post_rebuilds_the_work_and_says_what_changed(run):
+    first = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta od 1.10"))
+    run(FakeAI(), first)
+    ai = FakeAI()
+    out = run(ai, first + _texts(("https://board.example/rondo-2", "2026-10-04", "Rondo 2", "Wschodnia znów otwarta")))
+    assert ai.asked == ["link", "fill"]  # the old post and the article are not asked again
+    [r] = out["items"]
+    assert r["changes"] == []
+    hist = out["report"]["works"][0]["history"]
+    assert hist[0]["diff"][0]["op"] == "usunieto" and hist[0]["diff"][0]["src"] == ["https://board.example/rondo-2"]
+
+
+def test_nothing_is_asked_twice(run):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    ai = FakeAI()
+    run(ai, posts, today="2026-10-05")
+    assert ai.asked == []
+
+
+def test_out_of_allowance_the_rest_waits(run):
+    ai = FakeAI(budget=1)
+    out = run(ai, _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta")))
+    assert out["items"] == [] and out["stats"]["ai_waiting"] >= 1
+    out = run(FakeAI(), _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta")))
+    assert len(out["items"]) == 1
+
+
+def test_owner_corrections_win(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    settings = SimpleNamespace(cache_dir=tmp_path, sources_file=tmp_path / "s.yaml", radius_km=50)
+    geo = SimpleNamespace(town=lambda town: (50.0121, 20.9858), query=lambda q: None)
+    cfg = {"boards": [{"id": "board"}], "news": [], "poprawki": {"2026-10-01/przebudowa-ronda": {"ustaw": {"title": "Rondo przy Głównej"}}}}
+    out = Informacje(settings, FakeAI(), geo, datetime(2026, 10, 5, 12), cfg).run()
+    assert out["items"][0]["title"] == "Rondo przy Głównej"
+    cfg["poprawki"] = {"2026-10-01/przebudowa-ronda": {"ukryj": True}}
+    out = Informacje(settings, FakeAI(), geo, datetime(2026, 10, 5, 12), cfg).run()
+    assert out["items"] == []
+
+
+# ── the site ─────────────────────────────────────────────────────────────────────────────────
+
+def _data():
+    r = {"id": "2026-10-01/przebudowa-ronda", "slug": "2026-10-01/przebudowa-ronda", "title": "Przebudowa <ronda>",
+         "place": "Główna / Wschodnia", "town": "Miasto", "what": "Rondo.", "status": "trwa", "from": "2026-10-01",
+         "changes": [{"k": "closed", "w": "Wschodnia zamknięta", "d": "Objazd.", "lines": []}], "timeline": [
+             {"d": "2026-10-01", "s": "Zarząd", "title": "Rondo", "u": "https://board.example/rondo", "ty": "oficjalne"}],
+         "updated": "2026-10-05", "flags": ["nie znaleziono na mapie: X"]}
+    return {"updated": "2026-10-05T12:00", "items": [r], "done": [], "all": [r],
+            "report": {"works": [{"id": r["id"], "name": r["title"], "posts": [], "articles": [], "history": []}], "not_road": []},
+            "stats": {"works": 1}}
+
+
+def test_site_files_and_pages(tmp_path):
+    data = _data()
+    assets = site.write_assets(tmp_path, data)
+    assert "--k-informacje" in assets["chip_css"] and "/*" not in assets["chip_css"]
+    assert assets["crest"].startswith('<svg class="sipe"') and "sodipodi" not in assets["crest"]
+    assert {"construction", "sports_score"} <= assets["icons"]
+    assert "flags" not in json.loads((tmp_path / "informacje.json").read_text())["items"][0]
+    calendar = ('<html><head><meta charset="utf-8"><title>K</title><link rel="canonical" href="https://x/">'
+                '<link href="https://fonts.googleapis.com/css2?icon_names=close,info&display=block"></head><body>'
+                '<section class="static-list">lista</section><!--INFO-LOADER--><script src="data.js"></script></body></html>')
+    page = site.calendar_page(calendar, assets, data)
+    assert 'id="info-head"' in page and '"n":1' in page
+    names = page.split("icon_names=")[1].split("&")[0].split(",")
+    assert names == sorted(names) and {"close", "info", "construction"} <= set(names)
+    urls = site.write_pages(tmp_path, "https://site.example", data, assets, page)
+    work = (tmp_path / "informacje/2026-10-01/przebudowa-ronda/index.html").read_text()
+    assert 'window.INFO_OPEN="2026-10-01/przebudowa-ronda"' in work
+    assert "Przebudowa &lt;ronda&gt;" in work and "<ronda>" not in work.split("<body>")[1]
+    assert 'href="https://site.example/informacje/2026-10-01/przebudowa-ronda/"' in work
+    assert 'src="/data.js"' in work
+    assert urls[0][0] == "https://site.example/informacje/2026-10-01/przebudowa-ronda/"
+    assert not (tmp_path / "informacje/raport.html").exists()  # the report is never on the site
+    site.write_report(tmp_path / "cache/raport.md", data)
+    report = (tmp_path / "cache/raport.md").read_text()
+    assert report.startswith("# Informacje: raport") and "⚠ nie znaleziono na mapie: X" in report
+    assert "## Przebudowa \\<ronda\\>" in report

@@ -105,6 +105,9 @@ def main() -> None:
                                     "pages (the events' own pages: pictures, hours, texts), ai (the AI's answers)")
 
     sub.add_parser("render", help="write the site again from the last build's events (no fetching, no AI)")
+    sub.add_parser("informacje", help="read the road works (informacje/: the authorities' posts, the news, the AI), then "
+                                      "write the site again from the last build's events; for the first year's run "
+                                      "with a raised TE_AI_INFO_DAILY_LIMIT")
 
     c = sub.add_parser("check", help="run one source and print what it returns (no output files)")
     c.add_argument("source_id")
@@ -183,6 +186,15 @@ def main() -> None:
                 else ev.image or ev.listing_image,
             }, ensure_ascii=False))
     elif args.cmd == "render":
+        render(settings)
+    elif args.cmd == "informacje":
+        from datetime import datetime
+
+        from .ai import gemini
+        from .geo import Geocoder
+        from .models import TZ
+        from .pipeline import build_informacje
+        print(build_informacje(settings, gemini(settings), Geocoder(settings.cache_dir), datetime.now(TZ)))
         render(settings)
     elif args.cmd == "promo-check":
         promo_check(settings, args.site.rstrip("/"))

@@ -586,6 +586,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         "raw_events": len(events), "kept": len(kept), "published": len(merged), "at_drawn_venues": venue_events,
         "dropped": dropped, **desc_stats, **aud_stats, **pic_stats, "geocoder_lookups": geo.lookups, **img_stats,
     }
+    if not only:  # Informacje (informacje/): road works, read and filled by the AI; the site is written from its file
+        partial["informacje"] = build_informacje(settings, ai, geo, now)
     if not only:  # render (below) writes the site again from these, without fetching
         snapshot.save_final(settings.cache_dir, merged, stats, partial)
         quality.save_dropped(settings.cache_dir, dropped_items, now, keep_from=set(reused))
@@ -634,6 +636,7 @@ def finish(settings: Settings, merged: list[Event], configs: list[SourceConfig],
         "ai_stale_reuses": ai.stale_reuses,
         "ai_desc_calls": ai.desc_calls,
         "ai_aud_calls": ai.aud_calls,
+        "ai_info_calls": getattr(ai, "info_calls", 0),
         **pic_stats,
         "seconds": round(time.monotonic() - t0, 1),
         **({"proxy_pages": {**http.load_bundle(), "wanted": http.write_wanted(out / "proxy-wanted.json")}}
@@ -647,6 +650,27 @@ def finish(settings: Settings, merged: list[Event], configs: list[SourceConfig],
     log.info("published %d events (raw %s, dropped %s) in %.0fs", len(merged), partial.get("raw_events"),
              partial.get("dropped"), summary["seconds"])
     return summary
+
+
+INFO_FILE = "informacje/site.json"
+INFO_REPORT = "informacje/raport.md"  # the owner's report: private, the cache and the private repository only
+
+
+def build_informacje(settings: Settings, ai, geo, now: datetime) -> dict:
+    """The road works section's data (informacje/), kept in the cache for write_outputs and for render(); never breaks
+    the build: on any error the last data stays."""
+    from . import informacje
+    try:
+        data = informacje.build(settings, ai, geo, now)
+    except Exception:  # noqa: BLE001
+        log.exception("informacje: pominięte w tej aktualizacji")
+        return {"error": True}
+    if data is None:
+        return {}
+    f = settings.cache_dir / INFO_FILE
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(data, ensure_ascii=False))
+    return data.get("stats", {})
 
 
 def render(settings: Settings) -> dict:
@@ -939,6 +963,24 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     if fb_form:  # the button takes the place of ‹ Dziś › (keyboard ←/t/→ still works)
         a, b = page.index("<!--NAV-->"), page.index("<!--/NAV-->") + len("<!--/NAV-->")
         page = page[:a] + FB_ADD_BUTTON.replace("{href}", escape(fb_form, quote=True)) + page[b:]
+    # Informacje (informacje/site.py): the chip's colours, its icons and the loader; its files and pages after.
+    info, info_assets = None, None
+    try:
+        info = json.loads((settings.cache_dir / INFO_FILE).read_text())
+        from .informacje import site as info_site
+        # The owner's report: in the build's cache only (private), never on the site.
+        info_site.write_report(settings.cache_dir / INFO_REPORT, info)
+        if info.get("show", True):
+            info_assets = info_site.write_assets(out, info)
+            page = info_site.calendar_page(page, info_assets, info)
+        else:  # not shown yet: read and filled, nothing published
+            page = page.replace("<!--INFO-LOADER-->", "", 1)
+    except (OSError, ValueError):
+        page = page.replace("<!--INFO-LOADER-->", "", 1)
+    except Exception:  # noqa: BLE001
+        log.exception("informacje: strona bez działu w tej aktualizacji")
+        info = None
+        page = page.replace("<!--INFO-LOADER-->", "", 1)
     calendar = apply_ads(page, out, settings.adsense_client, settings.adsense_slot)
     (out / "index.html").write_text(calendar, encoding="utf-8")
     # The /co-robic/ pages are this calendar with the planner over it (in the sitemap); 404.html hands on the rest.
@@ -947,6 +989,12 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         planer.patch_404(out)
     except Exception:  # noqa: BLE001
         log.exception("planer: strony /co-robic/ pominięte w tej aktualizacji")
+    if info and info_assets:  # each work's page (the calendar with its detail open) and the sitemap
+        try:
+            from .informacje import site as info_site
+            planer.add_to_sitemap(out, info_site.write_pages(out, settings.public_base_url, info, info_assets, calendar))
+        except Exception:  # noqa: BLE001
+            log.exception("informacje: strony /informacje/ pominięte w tej aktualizacji")
     return pic_stats
 
 

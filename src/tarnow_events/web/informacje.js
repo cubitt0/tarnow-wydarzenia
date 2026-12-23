@@ -1,0 +1,457 @@
+// Informacje: road works under the calendar, on the map and with their own pages (src/tarnow_events/informacje/).
+// Loaded after the calendar is drawn (kalendarz.html: window.INFO): nothing here holds up the first paint. The cards'
+// maps are pictures one hidden map draws in turn, only as they scroll into view; the main map gets the lines when opened.
+(() => {
+const INFO = window.INFO || {};
+const TODAY = new Date(todayKey() + "T12:00:00");
+let DATA = {items: [], done: [], updated: ""}, BYID = {};
+
+const KIND = {
+  closed: {ic: "block", lab: "Zamknięta", line: "closed"},
+  oneway: {ic: "arrow_right_alt", lab: "Jeden kierunek", line: "restr"},
+  narrow: {ic: "compress", lab: "Zwężenie / jedna jezdnia", line: "restr"},
+  turn: {ic: "do_not_disturb_on", lab: "Zakaz skrętu", line: "restr"},
+  detour: {ic: "alt_route", lab: "Objazd", line: "detour"},
+  ban: {ic: "local_shipping", lab: "Ograniczenie tonażu", line: "restr"},
+  walk: {ic: "directions_walk", lab: "Piesi i rowery", line: "restr"},
+  taxi: {ic: "local_taxi", lab: "Taksówki"},
+  info: {ic: "info", lab: "Informacja"},
+  good: {ic: "check_circle", lab: "Już gotowe", line: "good"},
+  bus: {ic: "directions_bus", lab: "Autobusy"},
+};
+const LINE = {closed: {c: "#d23b2f", lab: "zamknięte"}, restr: {c: "#ef8f00", lab: "utrudnienia"}, detour: {c: "#3b5bdb", lab: "objazd", dash: 1},
+              good: {c: "#2f9e57", lab: "już gotowe", thin: 1}};
+const TL = {oficjalne: {ic: "verified"}, zmiana: {ic: "fork_right"}, opoznienie: {ic: "hourglass_bottom"}, zapowiedz: {ic: "event_upcoming"},
+            komunikacja: {ic: "directions_bus"}, postep: {ic: "construction"}, ogolne: {ic: "newspaper"}};
+const MS = {plan: {ic: "edit_note"}, umowa: {ic: "handshake"}, start: {ic: "construction"}, zmiana: {ic: "fork_right"}, opoznienie: {ic: "hourglass_bottom"},
+            koniec_plan: {ic: "sports_score"}, koniec: {ic: "flag"}};
+const MON = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+const MONN = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień"];
+const H = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const D = s => new Date(s + "T12:00:00");
+const isDate = s => /^\d{4}-\d\d-\d\d$/.test(s || "");
+const fd = (s, y) => { if (!isDate(s)) return s || "?"; const d = D(s); return `${d.getDate()} ${MON[d.getMonth()]}${y || d.getFullYear() !== TODAY.getFullYear() ? " " + d.getFullYear() : ""}`; };
+const longDate = s => { const d = D(s); return `${d.getDate()} ${MONTHS_GEN[d.getMonth()]} ${d.getFullYear()}`; };
+const months = (a, b) => Math.max(1, Math.round((b - a) / (30.44 * 864e5)));
+const urlOf = it => "informacje/" + it.slug + "/";
+const isOn = () => !state.off.has("informacje");
+const artykuly = n => n + " " + (n === 1 ? "artykuł" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "artykuły" : "artykułów");
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+
+// ---------- what is on in a period ----------
+// A work not confirmed finished stays on after its planned end ("planowany termin minął").
+const startOf = it => isDate(it.from) ? it.from : (it.timeline?.at(-1)?.d || todayKey());
+const endOf = it => it.status === "zakonczone" ? (isDate(it.to) ? it.to : it.timeline?.[0]?.d || startOf(it)) : "9999-12-31";
+const activeIn = (it, a, b) => startOf(it) <= b && endOf(it) >= a;
+const period = () => state.q ? [todayKey(), todayKey()] : periodRange();
+
+function statusTxt(it) {
+  if (it.status === "konczy") return ["konczy", "Kończy się"];
+  if (it.status === "zakonczone") return ["done", "Zakończone"];
+  if (it.status === "planowane") return ["plan", "Wkrótce"];
+  return ["trwa", "Trwa"];
+}
+function glyphs(it, max = 5) {
+  const seen = new Set(), out = [];
+  for (const c of it.changes || []) if (KIND[c.k] && !seen.has(c.k) && !["info", "good"].includes(c.k)) { seen.add(c.k); out.push([KIND[c.k], `${c.w}. ${c.d}`]); }
+  if (it.bus) out.push([KIND.bus, "Linie " + it.bus.lines.join(", ")]);
+  return `<span class="ugl">${out.slice(0, max).map(([k, t]) =>
+    `<span class="ug" tabindex="0" data-tip="${H(k.lab + ": " + t)}" aria-label="${H(k.lab + ": " + t)}"><span class="ms">${k.ic}</span></span>`).join("")}</span>`;
+}
+
+// ---------- map drawing ----------
+function featsOf(items) {
+  const F = [], mk = [];
+  for (const it of items) {
+    for (const c of it.changes || []) for (const ln of c.lines || []) {
+      const L = LINE[KIND[c.k]?.line] || LINE.restr;
+      F.push({type: "Feature", properties: {id: it.id, c: L.c, dash: L.dash ? 1 : 0, thin: L.thin ? 1 : 0}, geometry: {type: "LineString", coordinates: ln}});
+    }
+    if (it.marker?.at) mk.push({at: it.marker.at, it});
+  }
+  return {F, mk};
+}
+function bboxOf(items) {
+  const {F, mk} = featsOf(items); let a = [99, 99, -99, -99];
+  const add = ([x, y]) => { a = [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)]; };
+  F.forEach(f => f.geometry.coordinates.forEach(add)); mk.forEach(m => add(m.at));
+  if (a[0] === 99) return null;
+  const pad = .0012;  // a lone point still shows its streets
+  return [[a[0] - pad, a[1] - pad], [a[2] + pad, a[3] + pad]];
+}
+function addLines(m, items, pre = "u") {
+  const {F} = featsOf(items);
+  for (const id of [`${pre}-good`, `${pre}-case`, `${pre}-line`, `${pre}-dash`]) if (m.getLayer(id)) m.removeLayer(id);
+  if (m.getSource(pre)) m.removeSource(pre);
+  m.addSource(pre, {type: "geojson", data: {type: "FeatureCollection", features: F}});
+  const z = (a, b) => ["interpolate", ["linear"], ["zoom"], 11, a, 17, b];
+  m.addLayer({id: `${pre}-good`, type: "line", source: pre, filter: ["==", ["get", "thin"], 1], layout: {"line-cap": "round"}, paint: {"line-color": ["get", "c"], "line-width": z(2, 6)}});
+  m.addLayer({id: `${pre}-case`, type: "line", source: pre, filter: ["==", ["get", "thin"], 0], layout: {"line-cap": "round", "line-join": "round"},
+    paint: {"line-color": "#fff", "line-width": z(5, 16), "line-opacity": .9}});
+  m.addLayer({id: `${pre}-line`, type: "line", source: pre, filter: ["all", ["==", ["get", "dash"], 0], ["==", ["get", "thin"], 0]], layout: {"line-cap": "round", "line-join": "round"},
+    paint: {"line-color": ["get", "c"], "line-width": z(3, 11)}});
+  m.addLayer({id: `${pre}-dash`, type: "line", source: pre, filter: ["==", ["get", "dash"], 1], layout: {"line-join": "round"},
+    paint: {"line-color": ["get", "c"], "line-width": z(2.5, 8), "line-dasharray": [1.2, 1]}});
+}
+function signEl(it, big) {
+  const e = document.createElement("div"); e.className = "usign" + (big ? " big" : "");
+  e.innerHTML = `<span class="ms">construction</span>`; e.title = it.title; return e;
+}
+function tune(m) {
+  if (!isDark()) for (const [id, paint] of Object.entries(SPRING)) if (m.getLayer(id)) for (const [k, v] of Object.entries(paint)) m.setPaintProperty(id, k, v);
+  if (m.getLayer("poi_transit")) m.setLayoutProperty("poi_transit", "visibility", "none");
+}
+
+// The cards' maps: one hidden map draws each card's view in turn and hands it over as a picture (one WebGL context for
+// any number of cards); a card asks only when it comes near the screen. Pictures are kept per theme for this page view.
+let snapMap = null, snapQueue = [], snapBusy = false;
+const snaps = new Map();
+function snapKey(it, w, h) { return [it.id, isDark() ? "d" : "l", it.updated || "", w, h].join("|"); }
+async function snapNext() {
+  if (snapBusy || !snapQueue.length) return;
+  snapBusy = true;
+  const {it, w, h, done} = snapQueue.shift();
+  try {
+    const ml = await loadMapLib();
+    const dark = isDark();
+    if (!snapMap || snapMap._dark !== dark) {
+      snapMap?.remove();
+      const el = Object.assign(document.createElement("div"), {className: "usnap"});
+      el.style.cssText = `position:fixed;left:-10000px;top:0;width:${w}px;height:${h}px`;
+      document.body.append(el);
+      snapMap = new ml.Map({container: el, style: mapStyle(dark), interactive: false, attributionControl: false, preserveDrawingBuffer: true,
+                            pixelRatio: Math.min(2, devicePixelRatio || 1), fadeDuration: 0});
+      snapMap._dark = dark;
+      await new Promise(r => snapMap.once("load", r));
+      tune(snapMap);
+    }
+    const c = snapMap.getContainer();  // drawn at the card's own size: no cropping, the sign stays on its road
+    if (c.offsetWidth !== w || c.offsetHeight !== h) { c.style.width = w + "px"; c.style.height = h + "px"; snapMap.resize(); }
+    const box = bboxOf([it]);
+    if (box) snapMap.fitBounds(box, {padding: {top: 44, bottom: 16, left: 22, right: 22}, maxZoom: 16.5, animate: false});
+    addLines(snapMap, [it]);
+    await new Promise(r => snapMap.once("idle", r));
+    const pins = featsOf([it]).mk.map(m => { const p = snapMap.project(m.at); return [p.x / w * 100, p.y / h * 100]; });
+    const url = snapMap.getCanvas().toDataURL("image/jpeg", .82);
+    snaps.set(snapKey(it, w, h), {url, pins});
+    done(snaps.get(snapKey(it, w, h)));
+  } catch (e) { done(null); }
+  snapBusy = false;
+  snapNext();
+}
+function drawSnap(el, it) {
+  const put = s => { if (!s) { el.classList.add("nomap"); return; }
+    el.innerHTML = `<img src="${s.url}" alt="" draggable="false">${s.pins.map(([x, y]) => `<span class="usign" style="left:${x}%;top:${y}%"><span class="ms">construction</span></span>`).join("")}`; };
+  const w = Math.round(el.clientWidth) || 320, h = Math.round(el.clientHeight) || 150;
+  const have = snaps.get(snapKey(it, w, h));
+  if (have) return put(have);
+  snapQueue.push({it, w, h, done: put});
+  snapNext();
+}
+const lazy = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { lazy.unobserve(e.target); e.target._draw(); } }), {rootMargin: "300px"});
+function cardMap(it) {
+  const id = "um" + Math.random().toString(36).slice(2, 8);
+  queueMicrotask(() => { const el = document.getElementById(id); if (!el) return; el._draw = () => drawSnap(el, it); lazy.observe(el); });
+  return `<div class="umap umsnap" id="${id}"></div>`;
+}
+// The detail's map is live (one at a time): moved and zoomed by hand.
+function liveMap(el, it) {
+  loadMapLib().then(ml => {
+    const box = bboxOf([it]);
+    const m = new ml.Map({container: el, style: mapStyle(isDark()), bounds: box || undefined, center: box ? undefined : [20.9858, 50.0121], zoom: box ? undefined : 13,
+      fitBoundsOptions: {padding: 50, maxZoom: 16.5}, attributionControl: {compact: true}, cooperativeGestures: true});
+    m.on("style.load", () => { tune(m); addLines(m, [it]); });
+    for (const k of featsOf([it]).mk) new ml.Marker({element: signEl(k.it)}).setLngLat(k.at).addTo(m);
+    m.addControl(new ml.NavigationControl({showCompass: false}), "top-right");
+  });
+}
+function legend(it) {
+  const ls = [...new Set((it.changes || []).filter(c => c.lines?.length).map(c => KIND[c.k]?.line || "restr"))];
+  return `<div class="ulegend">${ls.map(l => `<span><i style="--c:${LINE[l].c}" class="${LINE[l].dash ? "d" : ""}"></i>${LINE[l].lab}</span>`).join("")}</div>`;
+}
+
+// ---------- the chip (kalendarz.html draws it from the first paint; here its number per period) ----------
+function chip() {
+  const b = document.querySelector('#cats [data-c="informacje"]');
+  if (!b) return;
+  const [a, z] = period(), n = DATA.items.filter(it => activeIn(it, a, z)).length;
+  b.setAttribute("aria-pressed", String(isOn()));
+  b.querySelector(".n").textContent = n;
+  b.classList.toggle("zero", !n);
+}
+
+// ---------- the section ----------
+function card(it) {
+  const [st, sl] = statusTxt(it);
+  const end = isDate(it.to) ? (it.status === "konczy" ? "plan " + fd(it.to) : "do " + fd(it.to)) : "";
+  return `<a class="ucard" href="/${urlOf(it)}" data-info="${H(it.id)}" style="${catVars("informacje")}">${cardMap(it)}
+    <span class="lbl"><span class="ms f">construction</span><span class="t">Utrudnienia w ruchu</span></span>
+    <span class="ubody"><span class="ust"><i class="dot ${st}"></i>${sl}${end ? `<span class="dd">${H(end)}</span>` : ""}</span>
+    <span class="ut">${H(it.title)}</span><span class="up">${H(it.short || it.place)}</span><span class="ufoot">${glyphs(it)}</span></span></a>`;
+}
+function section() {
+  const box = document.getElementById("utr");
+  if (!box) return;
+  const [a, b] = period();
+  const live = DATA.items.filter(it => activeIn(it, a, b)), done = DATA.done.filter(d => activeIn(d, a, b));
+  if (!isOn() || !live.length && !done.length) { box.hidden = true; box.innerHTML = ""; box.dataset.key = ""; return; }
+  box.hidden = false;
+  const key = live.map(i => i.id).join() + "|" + done.map(i => i.id).join() + "|" + (isDark() ? "d" : "l");
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.innerHTML = `<div class="sec"><span class="ms">info</span>Informacje<span class="cnt">${live.length + done.length}</span><span class="line"></span></div>
+    <div class="ugrid">${live.map(card).join("")}</div>` +
+    (done.length ? `<div class="udone"><span class="plab">Zakończone w tym okresie</span>${done.map(d => `<a href="/${urlOf(d)}" data-info="${H(d.id)}" class="udl"><span class="ms">check</span>
+      <b>${H(d.title)}</b><span>${H(d.what || d.place)}${isDate(d.to) ? " · do " + fd(d.to) : ""}</span></a>`).join("")}</div>` : "");
+}
+window.infoRefresh = () => { chip(); section(); };
+
+// ---------- the main map ----------
+let infoMarkers = [];
+const liveNow = () => { const [a, b] = period(); return DATA.items.filter(it => activeIn(it, a, b)); };
+window.infoMapLayers = () => {
+  if (!map?.getStyle()) return;
+  try { addLines(map, isOn() ? liveNow() : [], "info"); } catch { map.once("idle", window.infoMapLayers); }  // the style is still loading
+};
+window.infoMapPins = () => {
+  if (!map) return;
+  infoMarkers.forEach(m => m.remove()); infoMarkers = [];
+  window.infoMapLayers();
+  if (!isOn()) return;
+  for (const it of liveNow()) {
+    if (!it.marker?.at) continue;
+    const el = signEl(it, true); el.setAttribute("role", "button"); el.setAttribute("aria-label", "Utrudnienie: " + it.title);
+    el.addEventListener("click", ev => { ev.stopPropagation(); infoCard(it); });
+    infoMarkers.push(new window.maplibregl.Marker({element: el}).setLngLat(it.marker.at).addTo(map));
+  }
+  if (!map._infoClick) { map._infoClick = 1;
+    for (const l of ["info-line", "info-dash"]) {
+      map.on("click", l, e => { const id = e.features?.[0]?.properties.id; if (id && BYID[id]) setTimeout(() => infoCard(BYID[id])); });
+      map.on("mouseenter", l, () => map.getCanvas().style.cursor = "pointer"); map.on("mouseleave", l, () => map.getCanvas().style.cursor = "");
+    } }
+};
+function infoCard(it) {
+  mapPins.forEach(m => m.getElement().firstChild?.classList.remove("on"));
+  const [st, sl] = statusTxt(it), c = it.changes?.[0];
+  mapCard.innerHTML = `<div class="mc-h"><span class="usign mc"><span class="ms">construction</span></span><div><b>${H(it.title)}</b><small>Utrudnienie w ruchu · ${H(it.place)}</small></div>
+    <button class="icon-btn sl" data-act="cardclose" aria-label="Zamknij"><span class="ms">close</span></button></div>
+    <div class="umc"><span class="ust"><i class="dot ${st}"></i>${sl}${isDate(it.to) ? `<span class="dd">do ${H(fd(it.to, true))}</span>` : ""}</span>
+    ${c ? `<p><b>${H(c.w)}</b> ${H(c.d)}</p>` : ""}${glyphs(it)}</div>
+    <a class="mc-vlink" href="/${urlOf(it)}" data-info="${H(it.id)}"><span class="ms">info</span>Szczegóły<span class="ms">arrow_forward</span></a>`;
+  mapCard.hidden = false; mapCard.scrollTop = 0;
+}
+
+// ---------- the detail ----------
+const CONE = (w = 64) => `<svg class="cone" width="${w}" viewBox="0 0 64 80" aria-hidden="true"><path d="M6 78h52l-7-9H13z" fill="#3b3f45"/>
+  <path d="M15 69 28 6h8l13 63z" fill="#f36f21"/><path d="M20 46h24l-2.4-11H22.4zM24.6 24h14.8l-1.7-8H26.3z" fill="#fff"/>
+  <path d="M28 6h4l-9 63h-6z" fill="#ff9a52" opacity=".5"/></svg>`;
+const posterHead = it => `<header class="pst ha"><span class="ha-cone">${CONE(70)}</span><div class="ptx"><span class="pk">Utrudnienie w ruchu</span>
+  <h2>${H(it.title)}</h2><p class="pp">${H(it.place)}${it.town && it.town !== "Tarnów" ? " · " + H(it.town) : ""}</p></div></header>`;
+const W = {};
+const sec = (ic, t, n) => `<div class="whd"><span class="ms">${ic}</span><span>${t}</span>${n ? `<span class="cnt">${n}</span>` : ""}</div>`;
+// "od początek 2025" → "od początku 2025": a rough start date after "od" takes the genitive.
+const odText = s => (s || "").replace(/^początek /, "początku ").replace(/^koniec /, "końca ").replace(/^połowa /, "połowy ");
+function progressTxt(it) {
+  if (!isDate(it.from)) return "";
+  if (!isDate(it.to)) return `trwa ${months(D(it.from), TODAY)} mies.`;
+  const left = Math.round((D(it.to) - TODAY) / 864e5);
+  return left < 0 ? `planowany termin minął ${-left} ${-left === 1 ? "dzień" : "dni"} temu` : left < 45 ? `${left} dni do planowanego końca` : `zostało ok. ${months(TODAY, D(it.to))} mies.`;
+}
+// Termin, built like an event's "Kiedy" box (.wbox): date tiles, one big line, one small line, the status where events say "za 8 dni".
+W.termin = it => {
+  const [st, sl] = statusTxt(it);
+  const tile = s => { if (!isDate(s)) return `<div class="wtile q"><span>koniec</span><b>?</b><span>&nbsp;</span></div>`; const d = D(s);
+    return `<div class="wtile"><span>${MON[d.getMonth()]}</span><b>${d.getDate()}</b><span>${d.getFullYear()}</span></div>`; };
+  const fromKnown = isDate(it.from) && !(it.from_text && it.from.endsWith("-01"));
+  const from = fromKnown ? "od " + longDate(it.from) : it.from_text ? "od " + odText(it.from_text) : "";
+  const big = isDate(it.to) ? (it.status === "konczy" ? "plan: " + longDate(it.to) : "do " + longDate(it.to)) : from || "termin nieznany";
+  const endTxt = isDate(it.to) ? "" : !it.to_text || /nieznany|nie podano/.test(it.to_text) ? "końca nie podano" : "koniec: " + it.to_text;
+  const small = [isDate(it.to) ? from : endTxt, progressTxt(it)].filter(Boolean).join(" · ");
+  const startTile = isDate(it.from) && fromKnown ? tile(it.from)
+    : `<div class="wtile q"><span>start</span><b>?</b><span>${H((it.from_text || "").split(" ").pop() || "")}</span></div>`;
+  return `<section class="wbox wterm" style="${catVars("informacje")}"><div class="wtiles">${startTile}<span class="ms warr">arrow_forward</span>${tile(it.to)}</div>
+    <div class="wtx"><span class="plab">Termin</span><div class="wtime">${H(big)}</div><div class="wdate">${H(small)}</div></div>
+    <span class="wrel st-${st}">${sl}</span></section>`;
+};
+W.mapa = it => bboxOf([it]) ? `<section class="wg wmap"><div class="umap big"><div class="mm" data-live></div>${legend(it)}</div></section>` : "";
+// Each change wears the Polish road sign it stands for: bans round with a red ring, orders and information blue squares,
+// warnings yellow triangles, temporary detours yellow boards.
+const RING = inner => `<circle cx="20" cy="20" r="16" fill="#fff" stroke="#d32f2f" stroke-width="5"/>${inner}`;
+const SQ = (inner, c = "#1f5fbf") => `<rect x="3" y="3" width="34" height="34" rx="5" fill="${c}"/>${inner}`;
+const SIGNS = {
+  closed: RING(""),
+  turn: RING(`<path d="M24 29V19h-7" stroke="#111" stroke-width="3" fill="none"/><path d="M17 14l-6 5 6 5z" fill="#111"/><path d="M11 30 29 10" stroke="#d32f2f" stroke-width="3.5"/>`),
+  ban: RING(`<text x="20" y="24.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="12" font-weight="800" fill="#111">16t</text>`),
+  narrow: `<path d="M20 4 37 34H3z" fill="#ffd23f" stroke="#d32f2f" stroke-width="3.5" stroke-linejoin="round"/><path d="M15.5 31v-5l3.2-4V14M24.5 31v-5l-3.2-4V14" stroke="#111" stroke-width="2.2" fill="none"/>`,
+  oneway: SQ(`<path d="M20 31V13" stroke="#fff" stroke-width="4"/><path d="M12.5 16 20 7.5l7.5 8.5z" fill="#fff"/>`),
+  detour: `<rect x="2" y="8" width="36" height="24" rx="3" fill="#ffd23f" stroke="#111" stroke-width="2"/><path d="M10 27v-7h13" stroke="#111" stroke-width="3" fill="none"/><path d="M23 14.5 30 20l-7 5.5z" fill="#111"/>`,
+  good: SQ(`<path d="M11 20.5l6 6 12-12.5" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>`, "#2f9e57"),
+  info: SQ(`<text x="20" y="28" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="800" fill="#fff">i</text>`),
+  taxi: SQ(`<text x="20" y="24" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" font-weight="800" fill="#fff">TAXI</text>`),
+};
+const PICTO = {local_hospital: `<rect x="2" y="2" width="36" height="36" rx="4" fill="#1f5fbf"/><rect x="8" y="8" width="24" height="24" rx="2" fill="#fff"/><path d="M17 11h6v6h6v6h-6v6h-6v-6h-6v-6h6z" fill="#d32f2f"/>`,
+  directions_walk: `<rect x="2" y="2" width="36" height="36" rx="4" fill="#1f5fbf"/><circle cx="17" cy="9.5" r="3" fill="#fff"/><path d="M15.5 14l-4 4.5 1.6 1.4 2.9-3 .6 5.4-3.8 8.7 2.3 1 3.6-7.8 3 3.6.6 4.2h2.4l-.9-5.4-3.4-4.3-.6-4.7 1.9 1.8 3.8 1 .5-2.2-3.2-.9-3.5-3.6c-.6-.6-1.4-.8-2.2-.7z" fill="#fff"/>`};
+const sign = k => SIGNS[k] ? `<svg class="rs" viewBox="0 0 40 40" aria-hidden="true">${SIGNS[k]}</svg>`
+  : `<span class="rs rsq"><span class="ms">${KIND[k]?.ic || "info"}</span></span>`;
+// Co się zmieniło: every change in one place, all as the same tiles: the changes (the detour too), the way to a key place, what comes next.
+W.zmiany = it => {
+  const tile = (icon, a, b, tip, lead) => `<div class="ch${lead ? " lead" : ""}"><span class="chs" data-tip="${H(tip)}">${icon}</span><p><b>${H(a)}</b>${b ? `<span>${H(b)}</span>` : ""}</p></div>`;
+  const tiles = (it.changes || []).map((c, i) => tile(sign(c.k), c.w, c.d, KIND[c.k]?.lab || "", !i));
+  const acc = it.access;
+  if (acc) tiles.push(tile(`<svg class="rs" viewBox="0 0 40 40" aria-hidden="true">${PICTO[acc.ic] || PICTO.directions_walk}</svg>`, acc.title, acc.t, "Dojazd"));
+  if (it.next?.t) { const when = isDate(it.next.d) ? (d => `Od ${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`)(D(it.next.d)) : "Wkrótce";
+    tiles.push(tile(`<span class="rs rsq"><span class="ms">event_upcoming</span></span>`, `${when}: zmiana organizacji ruchu`, it.next.t, "Zapowiedź")); }
+  if (!tiles.length) return "";
+  return `<section class="wg wbx wchgw zm-b">${sec("fork_right", "Co się zmieniło")}<div class="wchg">${tiles.join("")}</div></section>`;
+};
+// Komunikacja miejska: the city's passenger display at a stop (black panel in a grey frame, the arms, a green clock;
+// dot-matrix rows: line numbers green, stops blue, states red, replacements green, detours amber; one white info line).
+const CREST = INFO.crest || "";
+const clockNow = () => new Date().toTimeString().slice(0, 5);
+setInterval(() => document.querySelectorAll("[data-clock]").forEach(c => { const t = clockNow(); if (c.textContent !== t) c.textContent = t; }), 5000);
+W.komunikacja = it => { const b = it.bus; if (!b?.lines?.length) return "";
+  const ST = {nieczynny: "#ff4a3d", "zastępczy": "#3ee86a", dodatkowy: "#3ee86a", objazd: "#ffb020"};
+  const row = (first, name, st) => `<div class="sipr"><span class="sipf">${first}</span><span class="led sipst" style="--c:#59a8ff">${H(name)}</span><span class="led sips" style="--c:${ST[st] || "#ff4a3d"}">${H(st)}</span></div>`;
+  const lines = l => `<span class="led" style="--c:#3ee86a">${l.map(H).join(" ")}</span>`;
+  const said = [`Zmiany na liniach ${b.lines.join(", ")}`, ...(b.closed_stops || []).map(s => `${s}: nieczynny`),
+                ...(b.rows || []).map(r => `${r.s}: ${r.st}`), b.info || ""].filter(Boolean).join(". ");
+  return `<section class="wg bus-b" aria-label="Komunikacja miejska"><div class="sip" role="img" aria-label="${H(said)}">
+    <div class="siph">${CREST}<b>Zmiany w komunikacji</b><span class="sipc led" style="--c:#3ee86a" data-clock>${clockNow()}</span></div>
+    <div class="sipcol"><span>Linia</span><span>Stan</span></div>
+    <div class="sipm"><div class="sipr"><span class="led sipn1" style="--c:#3ee86a">${b.lines.map(H).join(" ")}</span><span class="led sips" style="--c:#ff4a3d">zmiany</span></div>
+      ${(b.closed_stops || []).map(c => row(`<span class="sipx">✕</span>`, c, "nieczynny")).join("")}
+      ${(b.rows || []).map(r => row(r.l?.length ? lines(r.l) : `<span class="sipx">➜</span>`, r.s, r.st)).join("")}
+      ${b.info ? `<div class="sipi"><span class="sipii">i</span><span class="led" style="--c:#f2f2f2">${H(b.info)}</span></div>` : ""}</div></div></section>`; };
+// ---------- Oś czasu: the stages as stops on a striped route, "dziś" a red tick, the planned end a finish flag ----------
+function osStops(it) {
+  const ms = it.milestones || [], known = ms.filter(m => isDate(m.d)).sort((a, b) => a.d < b.d ? -1 : 1), open = ms.filter(m => !isDate(m.d));
+  const tk = todayKey(), stops = [];
+  for (const m of known) { if (!stops.some(s => s.now) && m.d > tk) stops.push({now: true, d: tk}); stops.push({...m, past: m.d <= tk}); }
+  if (!stops.some(s => s.now)) stops.push({now: true, d: tk});
+  for (const m of open) stops.push({...m, unknown: true});
+  return stops;
+}
+function gapTxt(a, b) {
+  const d = Math.round((D(b) - D(a)) / 864e5);
+  if (d < 14) return d + (d === 1 ? " dzień" : " dni");
+  if (d < 60) return Math.round(d / 7) + " tyg.";
+  const m = Math.round(d / 30.44);
+  if (m < 12) return m + " mies.";
+  const y = Math.floor(m / 12), r = m % 12;
+  return (y === 1 ? "1 rok" : y + (y < 5 ? " lata" : " lat")) + (r ? " " + r + " mies." : "");
+}
+W.os = it => {
+  if (!(it.milestones || []).length) return "";
+  const st = osStops(it);
+  const body = `<ol class="ln" style="--n:${st.length}">${st.map((s, i) => { const nx = st[i + 1];
+    const seg = nx ? `<i class="lseg ${nx.unknown ? "unk" : (s.past || s.now) && (nx.past || nx.now) ? "done" : ""}"><em>${nx.d && s.d ? gapTxt(s.d, nx.d) : "?"}</em></i>` : "";
+    const fin = /koniec/.test(s.t || "");
+    const dot = s.now ? `<span class="lnow"></span>`
+      : `<span class="lst ${s.past ? "p" : s.unknown ? "q" : "f"}${fin ? " fin" : ""}"><span class="ms">${fin ? "sports_score" : MS[s.t]?.ic || "fork_right"}</span></span>`;
+    const lab = s.now ? `<b>${fd(s.d, true)}</b>dziś` : `<b>${s.d ? fd(s.d, true) : "?"}</b>${H(s.n)}`;
+    return `<li class="${s.now ? "now" : ""}"${s.now ? " data-now" : ""}>${seg}${dot}<span class="lt">${lab}</span></li>`; }).join("")}</ol>`;
+  return `<section class="wg wbx wos">${sec("timeline", "Oś czasu")}<div class="osx">${body}</div></section>`;
+};
+// Opened where "dziś" is: on a phone the line starts scrolled so today sits two thirds across.
+function fitOs(root = document) {
+  root.querySelectorAll(".osx").forEach(x => { const t = x.querySelector("[data-now]"); if (!t || x.scrollWidth <= x.clientWidth) return;
+    const r = t.getBoundingClientRect(), xr = x.getBoundingClientRect(); x.scrollLeft += r.left + r.width / 2 - xr.left - x.clientWidth * .66; });
+}
+// Kronika: a newspaper page; months as black section bars, each text a whole-row link to its author.
+W.kronika = it => {
+  const tl = it.timeline || [];
+  if (!tl.length) return "";
+  const byM = {}; for (const t of tl) (byM[t.d.slice(0, 7)] ||= []).push(t);
+  const ms = Object.keys(byM).sort().reverse(), first = tl.at(-1).d;
+  const DOW = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
+  const mast = `<header class="kmast"><div class="kmt"><span class="kear">${H(it.town || "Tarnów")}<br>i okolice</span><b>Kronika</b><span class="kear">${artykuly(tl.length)}</span></div>
+    <div class="kml"><span>${DOW[TODAY.getDay()]}, ${fd(todayKey(), true)}</span><span>Utrudnienia w ruchu</span><span>od ${fd(first, true)}</span></div></header>`;
+  return `<section class="wg wbx wkr kr-a">${mast}<div><ol class="ktl">
+    ${ms.map(m => `<li class="kmh"><span>${MONN[+m.slice(5) - 1]} ${m.slice(0, 4)}</span></li>${byM[m].map(t => `<li class="k-${H(t.ty)}"><a class="kr" href="${H(t.u)}" target="_blank" rel="noopener"
+      title="Otwórz u autora: ${H(host(t.u))}"><span class="kd"><span class="ms">${(TL[t.ty] || TL.ogolne).ic}</span></span><span class="kx"><span class="km1">${fd(t.d)} · <b>${H(t.s)}</b>${t.ty === "oficjalne" ? " · komunikat" : ""}</span>
+      <span class="kt">${H(t.title)}</span></span><span class="ko">${favHTML(t.u, t.s, "fav kof")}<span class="kh">${H(host(t.u))}</span><span class="ms">open_in_new</span></span></a></li>`).join("")}`).join("")}
+    <li class="kend"><span class="ms">flag</span>Pierwsza wzmianka · ${fd(first, true)}</li></ol></div></section>`;
+};
+// The construction-site board (tablica informacyjna budowy): yellow, black lettering, numbered fields.
+W.tablica = it => {
+  const v = it.invest || {}, from = it.from_text && isDate(it.from) && it.from.endsWith("-01") ? odText(it.from_text) : isDate(it.from) ? fd(it.from, true) : it.from_text;
+  const rows = [["Rodzaj robót", it.what || it.title], ["Adres", it.place + (it.town && it.town !== "Tarnów" ? ", " + it.town : "")], ["Zakres", v.Zakres], ["Inwestor", v.Inwestor],
+    ["Wykonawca", v.Wykonawca], ["Finansowanie", v.Finansowanie], ["Wartość", v["Wartość"]],
+    ["Termin", from || isDate(it.to) ? `od ${from || "?"} do ${isDate(it.to) ? fd(it.to, true) + (it.status === "konczy" ? " (plan)" : "") : it.to_text || "?"}` : ""],
+    ["Uwagi", v["Opóźnienie"] && "opóźnienie: " + v["Opóźnienie"]], ["Znane też jako", it.aka?.length && it.aka.join(", ")]].filter(r => r[1]);
+  return `<section class="wg wtb" aria-label="Tablica informacyjna inwestycji"><div class="tb"><i class="sc s1"></i><i class="sc s2"></i><i class="sc s3"></i><i class="sc s4"></i>
+    <div class="tb-h">Tablica informacyjna</div><ol>${rows.map(([k, x]) => `<li><span>${H(k)}:</span><b>${H(x)}</b></li>`).join("")}</ol>
+    <div class="tb-f">stan na ${fd(it.updated || todayKey(), true)}</div></div></section>`;
+};
+const ORDER = ["termin", "zmiany", "mapa", "os", "komunikacja", "kronika", "tablica"];
+// The popup is the page's own event sheet (#dlg/#sheet): the same close button, swipe down, Esc, backdrop click,
+// closing animation, address handling and action bar as every event; only the content between differs.
+const bodyHTML = it => `<div class="isheet">${posterHead(it)}<div class="ibody">${ORDER.map(k => W[k](it)).join("")}</div></div>
+  <div class="actions keys" style="${catVars("informacje")}"><button class="key" data-icopy="${H(urlOf(it))}"><span class="ms">link</span>Kopiuj link</button>${it.marker?.at ? `<button class="key" data-imap="${H(it.id)}"><span class="ms">map</span>Na mapie</button>` : ""}
+  ${it.official ? `<a class="key pri" href="${H(it.official.url)}" target="_blank" rel="noopener"><span class="ms">open_in_new</span>Komunikat ${H(it.official.name || "")}</a>` : ""}</div>`;
+// Kronika's nameplate: a textura font, only the letters of "Kronika" (a few KB), fetched the first time a detail opens.
+let fontAsked = false;
+function nameplateFont() {
+  if (fontAsked) return; fontAsked = true;
+  document.head.append(Object.assign(document.createElement("link"), {rel: "stylesheet",
+    href: "https://fonts.googleapis.com/css2?family=Manufacturing+Consent&text=Kronika&display=swap"}));
+}
+function openInfo(id) {
+  const it = BYID[id]; if (!it) return;
+  nameplateFont();
+  lastFocus = document.activeElement;
+  sheet.innerHTML = `<div class="handle"></div><button class="closex sl" data-act="close" aria-label="Zamknij"><span class="ms">close</span></button>${bodyHTML(it)}`;
+  sheet.dataset.id = "";
+  dlg.classList.remove("closing");
+  sheet.style.transform = sheet.style.transition = "";
+  if (!dlg.open) dlg.showModal();
+  const live = sheet.querySelector("[data-live]"); if (live) liveMap(live, it);
+  sheet.scrollTop = 0; fitOs(sheet);
+  requestAnimationFrame(() => { sheet.scrollTop = 0; });  // the map and the fonts settle after the first frame
+  // As openEvent: the address bar shows the work's own page; closing puts the calendar's address back (writeHash).
+  if (location.protocol.startsWith("http")) history.replaceState(null, "", "/" + urlOf(it));
+}
+window.infoOpen = openInfo;
+
+// ---------- tooltips (one, fixed to the window: never clipped, never scrolls a card) ----------
+let tip = null;
+function tipShow(el) {
+  tip ||= Object.assign(document.createElement("div"), {className: "utip", role: "tooltip"});
+  (el.closest("dialog") || document.body).append(tip);
+  tip.textContent = el.dataset.tip; tip.hidden = false;
+  const r = el.getBoundingClientRect(), w = Math.min(260, innerWidth - 16);
+  tip.style.maxWidth = w + "px";
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  const left = Math.max(8, Math.min(innerWidth - tw - 8, r.left + r.width / 2 - tw / 2)), up = r.top - th - 10 > 8;
+  tip.style.left = left + "px"; tip.style.top = (up ? r.top - th - 10 : r.bottom + 10) + "px";
+  tip.style.setProperty("--ax", (r.left + r.width / 2 - left) + "px"); tip.classList.toggle("dn", !up);
+}
+function tipHide() { if (tip) tip.hidden = true; }
+document.addEventListener("pointerover", e => { const g = e.target.closest?.("[data-tip]"); g ? tipShow(g) : tipHide(); });
+document.addEventListener("focusin", e => { const g = e.target.closest?.("[data-tip]"); g ? tipShow(g) : tipHide(); });
+addEventListener("scroll", tipHide, true);
+dlg.addEventListener("close", tipHide);
+
+// ---------- events ----------
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-info]");
+  if (a && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button)) { e.preventDefault(); e.stopPropagation(); tipHide(); return openInfo(a.dataset.info); }
+  const cp = e.target.closest("[data-icopy]");
+  if (cp) return copyText(new URL("/" + cp.dataset.icopy, location.href).href, "Skopiowano link do informacji");
+  const im = e.target.closest("[data-imap]");
+  if (im) { closeDlg(); openMap().then(() => setTimeout(() => { const it = BYID[im.dataset.imap]; infoCard(it);
+    const box = bboxOf([it]); if (box) map.fitBounds(box, {padding: 80, maxZoom: 16}); }, 300)); }
+}, true);
+
+// ---------- start ----------
+function start(data) {
+  DATA = {items: data.items || [], done: data.done || [], updated: data.updated || ""};
+  if (window.INFO_REC) DATA.extra = [window.INFO_REC];  // a page of a work no longer listed (archive)
+  BYID = Object.fromEntries([...DATA.items, ...DATA.done, ...(DATA.extra || [])].map(i => [i.id, i]));
+  window.infoRefresh();
+  if (map && mapDlg.open) window.infoMapPins();
+  const open = window.INFO_OPEN;
+  if (open && BYID[open]) openInfo(open);
+}
+fetch(INFO.json || "informacje.json").then(r => r.ok ? r.json() : {}).catch(() => ({})).then(start);
+})();

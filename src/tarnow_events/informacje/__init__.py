@@ -1,0 +1,493 @@
+"""Informacje: road works around Tarnów, each with its own page, built from the road authorities' posts and the local
+news, by the AI, in every build.
+
+1. The road authorities' posts of the last year (sources.yaml, informacje: boards).
+2. Each post not seen yet: about traffic or not, and which work it is about, or a new work (prompts.LINK).
+3. Each work's news: the news sites searched for its words (informacje: news), each article found read whole and
+   judged: about this work or not (prompts.RELEVANT).
+4. Each work whose texts changed: everything its page shows, rebuilt from all its texts as things stand today, with
+   what changed against the last time (prompts.FILL).
+5. Lines and points on the map from OpenStreetMap (streets.py).
+6. The owner's corrections (informacje: poprawki) over everything the AI said.
+
+What the AI answered is kept (cache/informacje/state.json): a build asks only about what is new, and what the day's
+allowance did not reach waits for the next build. A work's address never changes once given.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import yaml
+from unidecode import unidecode
+
+from . import fetch, prompts
+from .streets import Resolver, Streets
+
+log = logging.getLogger(__name__)
+
+HISTORY_DAYS = 370  # how far back the texts are read: the first build reads a whole year
+NEWS_EVERY_DAYS = 1  # a work's news is searched again after this many days
+NEWS_OVERLAP_DAYS = 3  # each new search starts this many days before the last one ended
+DONE_KEEP_DAYS = 60  # a finished work is listed under "Zakończone" this long, its page stays for good
+RELEVANT_BATCH = 10
+RELEVANT_CHARS = 2500  # enough to tell what an article is about; the fill reads it whole
+FILL_TEXT_CHARS = 6000
+FILL_TOTAL_CHARS = 90000
+
+
+def load_config(sources_file: Path) -> dict:
+    try:
+        raw = yaml.safe_load(sources_file.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    return raw.get("informacje") or {}
+
+
+def slugify(text: str, max_len: int = 60) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", unidecode(text or "").lower()).strip("-")
+    return s[:max_len].rstrip("-") or "utrudnienie"
+
+
+def _h(text: str) -> str:
+    return hashlib.sha1(text.encode()).hexdigest()[:12]
+
+
+def _stem(word: str) -> str:
+    w = unidecode(word).lower()
+    return w[:-2] if len(w) > 6 else w[:-1] if len(w) > 4 else w
+
+
+def mentions(text: str, phrase: str) -> bool:
+    """Every word of the phrase in the text, in any case form ("Lwowska" finds "Lwowskiej")."""
+    t = unidecode(text or "").lower()
+    return all(_stem(w) in t for w in re.findall(r"\w+", phrase) if len(w) > 2)
+
+
+class State:
+    def __init__(self, path: Path):
+        self.path = path
+        try:
+            raw = json.loads(path.read_text())
+        except (OSError, ValueError):
+            raw = {}
+        self.texts: dict[str, dict] = raw.get("texts", {})
+        self.link: dict[str, dict] = raw.get("link", {})
+        self.rel: dict[str, dict[str, dict]] = raw.get("rel", {})
+        self.works: dict[str, dict] = raw.get("works", {})
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"texts": self.texts, "link": self.link, "rel": self.rel, "works": self.works},
+                                  ensure_ascii=False))
+        tmp.replace(self.path)
+
+    def put(self, t: fetch.Text) -> None:
+        old = self.texts.get(t.url)
+        d = t.as_dict()
+        d["h"] = _h(t.title + "\n" + t.body)
+        if old and old.get("h") != d["h"]:
+            log.debug("informacje: tekst zmieniony: %s", t.url)
+        self.texts[t.url] = {**(old or {}), **d}
+
+
+class Informacje:
+    def __init__(self, settings, ai, geo, now: datetime, cfg: dict | None = None):
+        self.settings, self.ai, self.geo, self.now = settings, ai, geo, now
+        self.cfg = cfg if cfg is not None else load_config(settings.sources_file)
+        self.today = now.date()
+        self.since = fetch.since_days(int(self.cfg.get("history_days", HISTORY_DAYS)), now)
+        self.state = State(settings.cache_dir / "informacje" / "state.json")
+        self.streets = Streets(settings.cache_dir)
+        self.fixes: dict = self.cfg.get("poprawki") or {}
+        self.busy: set[str] = set()  # news sites that asked us to slow down in this run
+        self.stats = {"board_texts": 0, "linked": 0, "new_works": 0, "news_found": 0, "judged": 0, "filled": 0,
+                      "ai_waiting": 0}
+
+    # ── 1. the road authorities' posts ───────────────────────────────────────────────────────
+    def read_boards(self) -> None:
+        for b in self.cfg.get("boards", []):
+            texts = fetch.board_texts(b, self.since)
+            self.stats["board_texts"] += len(texts)
+            for t in texts:
+                self.state.put(t)
+
+    # ── 2. which work each post is about ─────────────────────────────────────────────────────
+    def _works_list(self) -> str:
+        rows = []
+        for w in self.state.works.values():
+            if w.get("merged_into") or w.get("hidden"):
+                continue
+            f = w.get("fill") or {}
+            aka = ", ".join(f.get("aka") or [])
+            rows.append(f"{w['id']}: {f.get('title') or w['name']} · {f.get('place') or w.get('place', '')}"
+                        f"{' · ' + aka if aka else ''} ({w.get('town', '')})")
+        return "\n".join(rows) or "(brak)"
+
+    def link_posts(self) -> None:
+        todo = sorted((t for t in self.state.texts.values() if t["kind"] == "board"
+                       and self.state.link.get(t["url"], {}).get("v") != prompts.LINK_VERSION),
+                      key=lambda t: (t["date"], t["url"]))
+        for t in todo:
+            if not self.ai.info_budget_left():
+                self.stats["ai_waiting"] += 1
+                continue
+            ans = self.ai.ask_info(prompts.LINK_PROMPT.format(
+                works=self._works_list(), source=t["name"], date=t["date"], title=t["title"],
+                body=t["body"][:FILL_TEXT_CHARS]), prompts.LINK_SCHEMA)
+            if ans is None:
+                self.stats["ai_waiting"] += 1
+                continue
+            self.stats["linked"] += 1
+            entry = {"v": prompts.LINK_VERSION, "road": bool(ans.get("road")), "why": ans.get("why", "")}
+            if entry["road"]:
+                wid = ans.get("work")
+                if wid not in self.state.works:
+                    wid = self._new_work(t, ans)
+                if wid:
+                    entry["work"] = wid
+                    w = self.state.works[wid]
+                    if t["url"] not in w["posts"]:
+                        w["posts"].append(t["url"])
+                else:
+                    entry["road"] = False
+            self.state.link[t["url"]] = entry
+            self.state.save()
+
+    def _new_work(self, t: dict, ans: dict) -> str | None:
+        town = (ans.get("town") or "Tarnów").strip()
+        pt = self._town_point(town)
+        if pt is None or self._far(pt):
+            log.debug("informacje: %s: %s poza zasięgiem", t["url"], town)
+            return None
+        name = (ans.get("name") or t["title"]).strip()
+        base = f"{t['date']}/{slugify(name)}"
+        wid, n = base, 2
+        while wid in self.state.works:
+            wid, n = f"{base}-{n}", n + 1
+        self.state.works[wid] = {"id": wid, "name": name, "place": ans.get("place") or "", "town": town,
+                                 "keywords": [k for k in ans.get("keywords") or [] if len(k) > 2][:6],
+                                 "created": self.today.isoformat(), "posts": [], "news_checked": {}}
+        self.stats["new_works"] += 1
+        log.debug("informacje: nowa inwestycja %s (%s)", wid, t["url"])
+        return wid
+
+    def _town_point(self, town: str) -> tuple[float, float] | None:
+        try:
+            return self.geo.town(town)
+        except Exception:  # noqa: BLE001 - a geocoder hiccup leaves the work for the next build
+            return None
+
+    def _far(self, pt: tuple[float, float]) -> bool:
+        from ..geo import distance_from_tarnow
+        return distance_from_tarnow(*pt) > self.settings.radius_km
+
+    # ── the owner's corrections that change which texts a work has ───────────────────────────
+    def _apply_structure_fixes(self) -> None:
+        for wid, fx in self.fixes.items():
+            w = self.state.works.get(wid)
+            if not w or not isinstance(fx, dict):
+                continue
+            w["hidden"] = bool(fx.get("ukryj"))
+            into = fx.get("polacz_z")
+            if into and into in self.state.works and into != wid:
+                w["merged_into"] = into
+                target = self.state.works[into]
+                target["posts"] = list(dict.fromkeys(target["posts"] + w["posts"]))
+            if fx.get("slowa"):
+                w["keywords"] = list(fx["slowa"])
+
+    def _live(self) -> list[dict]:
+        return [w for w in self.state.works.values() if not w.get("merged_into") and not w.get("hidden")]
+
+    # ── 3. news ──────────────────────────────────────────────────────────────────────────────
+    def _searchable(self, w: dict) -> bool:
+        f = w.get("fill") or {}
+        if f.get("status") != "zakonczone":
+            return True
+        end = f.get("to") or max((self.state.texts[u]["date"] for u in w["posts"] if u in self.state.texts), default="")
+        return bool(end) and end >= (self.today - timedelta(days=DONE_KEEP_DAYS)).isoformat()
+
+    def search_news(self, works: list[dict] | None = None) -> None:
+        sites = [s for s in self.cfg.get("news", []) if s["id"] not in self.busy]
+        for w in works if works is not None else self._live():
+            if not self._searchable(w):
+                continue
+            words = list(dict.fromkeys((w.get("keywords") or []) + ((w.get("fill") or {}).get("aka") or [])))[:8]
+            if not words:
+                continue
+            for site in sites:
+                last = w["news_checked"].get(site["id"])
+                if last and last >= (self.today - timedelta(days=NEWS_EVERY_DAYS - 1)).isoformat():
+                    continue
+                since = self.since if not last else max(
+                    self.since, datetime.fromisoformat(last) - timedelta(days=NEWS_OVERLAP_DAYS))
+                try:
+                    found = fetch.news_search(site, words, since)
+                except fetch.Busy:
+                    log.debug("informacje: %s asked to slow down", site["id"])
+                    self.busy.add(site["id"])
+                    sites = [s for s in sites if s["id"] != site["id"]]
+                    continue
+                for t in found:
+                    if t.url in self.state.texts and self.state.texts[t.url]["kind"] == "board":
+                        continue
+                    text = t.title + "\n" + t.body
+                    if not any(mentions(text, k) for k in words):
+                        continue
+                    if w.get("town") and not mentions(text, w["town"]):  # the same street name elsewhere
+                        continue
+                    self.state.put(t)
+                    self.state.rel.setdefault(w["id"], {}).setdefault(t.url, {})
+                    self.stats["news_found"] += 1
+                w["news_checked"][site["id"]] = self.today.isoformat()
+            self.state.save()
+
+    def judge_news(self, works: list[dict] | None = None) -> None:
+        for w in works if works is not None else self._live():
+            rel = self.state.rel.get(w["id"], {})
+            todo = [u for u, r in rel.items() if r.get("v") != prompts.RELEVANT_VERSION and u in self.state.texts]
+            todo.sort(key=lambda u: self.state.texts[u]["date"])
+            f = w.get("fill") or {}
+            summary = "\n".join(f"{self.state.texts[u]['date']} · {self.state.texts[u]['name']}: {self.state.texts[u]['title']}\n"
+                                 f"{self.state.texts[u]['body'][:900]}" for u in w["posts"][:4] if u in self.state.texts)
+            for i in range(0, len(todo), RELEVANT_BATCH):
+                batch = todo[i:i + RELEVANT_BATCH]
+                if not self.ai.info_budget_left():
+                    self.stats["ai_waiting"] += len(batch)
+                    break
+                arts = "\n\n".join(f"[A{n}] {self.state.texts[u]['date']} · {self.state.texts[u]['name']}: "
+                                   f"{self.state.texts[u]['title']}\n{self.state.texts[u]['body'][:RELEVANT_CHARS]}"
+                                   for n, u in enumerate(batch, 1))
+                ans = self.ai.ask_info(prompts.RELEVANT_PROMPT.format(
+                    name=f.get("title") or w["name"], place=f.get("place") or w.get("place", ""), town=w.get("town", ""),
+                    aka=", ".join(f.get("aka") or w.get("keywords") or []) or "brak", summary=summary or "brak",
+                    articles=arts), prompts.RELEVANT_SCHEMA)
+                if ans is None:
+                    self.stats["ai_waiting"] += len(batch)
+                    break
+                for item in ans.get("items", []):
+                    m = re.fullmatch(r"A?(\d+)", str(item.get("id", "")).strip())
+                    if m and 1 <= int(m.group(1)) <= len(batch):
+                        rel[batch[int(m.group(1)) - 1]] = {"v": prompts.RELEVANT_VERSION, "about": bool(item.get("about")),
+                                                           "ty": item.get("ty", "ogolne"), "why": item.get("why", "")}
+                        self.stats["judged"] += 1
+                self.state.save()
+
+    # ── 4. everything a work's page shows ────────────────────────────────────────────────────
+    def texts_of(self, w: dict) -> list[dict]:
+        drop = set((self.fixes.get(w["id"]) or {}).get("usun_teksty") or [])
+        urls = [u for u in w["posts"] if u in self.state.texts]
+        urls += [u for u, r in self.state.rel.get(w["id"], {}).items() if r.get("about") and u in self.state.texts]
+        for other in self.state.works.values():  # a work merged into this one brings its articles
+            if other.get("merged_into") == w["id"]:
+                urls += [u for u, r in self.state.rel.get(other["id"], {}).items() if r.get("about") and u in self.state.texts]
+        out = [self.state.texts[u] for u in dict.fromkeys(urls) if u not in drop]
+        return sorted(out, key=lambda t: (t["date"], t["kind"] != "board", t["url"]))
+
+    def fill(self, works: list[dict] | None = None) -> None:
+        for w in works if works is not None else self._live():
+            texts = self.texts_of(w)
+            if not any(t["kind"] == "board" for t in texts):
+                continue
+            key = _h(f"{prompts.FILL_VERSION}|" + "|".join(f"{t['url']}#{t['h']}" for t in texts))
+            if w.get("fill_key") == key and w.get("fill"):
+                continue
+            if not self.ai.info_budget_left():
+                self.stats["ai_waiting"] += 1
+                continue
+            ids = {f"T{n}": t["url"] for n, t in enumerate(texts, 1)}
+            parts, total = [], 0
+            for n, t in enumerate(texts, 1):
+                body = t["body"][:FILL_TEXT_CHARS]
+                if total + len(body) > FILL_TOTAL_CHARS:  # the oldest articles' bodies give way first
+                    body = body[:600]
+                total += len(body)
+                who = "komunikat zarządcy dróg" if t["kind"] == "board" else "artykuł"
+                parts.append(f"[T{n}] {t['date']} · {t['name']} ({who}): {t['title']}\n{body}")
+            prev = w.get("fill")
+            prev_json = json.dumps({k: v for k, v in prev.items() if k not in ("diff", "kinds")}, ensure_ascii=False) if prev else "null"
+            ans = self.ai.ask_info(prompts.FILL_PROMPT.format(today=self.today.isoformat(), previous=prev_json,
+                                                              texts="\n\n".join(parts)), prompts.FILL_SCHEMA)
+            if ans is None:
+                self.stats["ai_waiting"] += 1
+                continue
+            ans = self._resolve_refs(ans, ids)
+            w["fill"], w["fill_key"], w["filled"] = ans, key, self.today.isoformat()
+            w.setdefault("history", []).insert(0, {"d": self.today.isoformat(), "diff": ans.get("diff", []),
+                                                   "texts": len(texts)})
+            del w["history"][20:]
+            self.stats["filled"] += 1
+            self.state.save()
+
+    @staticmethod
+    def _resolve_refs(obj, ids: dict):
+        """The AI's text ids (T3) as the texts' addresses; ids it made up are dropped."""
+        if isinstance(obj, dict):
+            out = {}
+            for k, v in obj.items():
+                if k in ("src", "id") and k == "src" and isinstance(v, list):
+                    out[k] = [ids[x] for x in v if x in ids]
+                elif k == "id" and isinstance(v, str) and v in ids:
+                    out[k] = ids[v]
+                else:
+                    out[k] = Informacje._resolve_refs(v, ids)
+            return out
+        if isinstance(obj, list):
+            return [Informacje._resolve_refs(x, ids) for x in obj]
+        return obj
+
+    # ── 5. the map ───────────────────────────────────────────────────────────────────────────
+    def geometry(self, w: dict) -> tuple[list[dict], dict | None, list[str]]:
+        """The changes with their lines ([[lon, lat], …] each), the marker's point, and what could not be found."""
+        f = w["fill"]
+        town = w.get("town") or "Tarnów"
+        pt = self._town_point(town) or (50.0121, 20.9858)
+        names = [g.get(k) for c in f.get("changes", []) for g in c.get("geo") or [] for k in ("street", "from", "to", "at")]
+        mk = f.get("marker") or {}
+        names += [mk.get("street"), mk.get("at")]
+        res = Resolver(self.streets, town, pt[0], pt[1], [n for n in names if n],
+                       radius=6000 if town == "Tarnów" else 2500)
+        missing, changes = [], []
+        for c in f.get("changes", []):
+            lines = []
+            for g in c.get("geo") or []:
+                street = g.get("street")
+                if not street:
+                    continue
+                if g.get("from") and g.get("to"):
+                    line = res.stretch(street, g["from"], g["to"])
+                    if line:
+                        lines.append(line)
+                    else:
+                        missing.append(f"{street} od {g['from']} do {g['to']}")
+                elif g.get("at") or g.get("from") or g.get("to"):
+                    place = g.get("at") or g.get("from") or g.get("to")
+                    p = res.point(street, place) or self._place_point(place, street, town, pt)
+                    if p:
+                        c.setdefault("points", []).append(p)
+                    else:
+                        missing.append(f"{street} / {g.get('at') or g.get('from') or g.get('to')}")
+            changes.append({**c, "lines": lines})
+        marker = None
+        if mk.get("street"):
+            p = res.point(mk["street"], mk.get("at")) or (self._place_point(mk["at"], mk["street"], town, pt) if mk.get("at") else None)
+            if p:
+                marker = {"at": p, "t": mk.get("t", "")}
+            else:
+                missing.append(f"znacznik: {mk['street']} / {mk.get('at') or ''}")
+        if marker is None:  # the first line's middle, or a point; else the town
+            for c in changes:
+                for ln in c["lines"]:
+                    marker = {"at": ln[len(ln) // 2], "t": mk.get("t") or c.get("w", "")}
+                    break
+                if marker:
+                    break
+        if marker is None:
+            marker = {"at": [pt[1], pt[0]], "t": mk.get("t", ""), "approx": True}
+        return changes, marker, missing
+
+    def _place_point(self, place: str, street: str, town: str, near: tuple[float, float]) -> list[float] | None:
+        """A place that is no street (a viaduct, a footbridge, a hospital) by the geocoder, if it is in the town."""
+        from ..geo import haversine_km
+        try:
+            hit = self.geo.query(f"{place}, {street}, {town}") or self.geo.query(f"{place}, {town}")
+        except Exception:  # noqa: BLE001
+            return None
+        if hit and haversine_km(hit[0], hit[1], near[0], near[1]) < 4:
+            return [round(hit[1], 6), round(hit[0], 6)]
+        return None
+
+    # ── 6. the page's record ─────────────────────────────────────────────────────────────────
+    def record(self, w: dict) -> dict | None:
+        f = w.get("fill")
+        if not f:
+            return None
+        texts = self.texts_of(w)
+        kinds = {k.get("id"): k.get("ty") for k in f.get("kinds", []) if isinstance(k, dict)}
+        changes, marker, missing = self.geometry(w)
+        boards = [t for t in texts if t["kind"] == "board"]
+        last = boards[-1] if boards else None
+        rec = {k: v for k, v in f.items() if k not in ("diff", "kinds", "changes", "marker")}
+        rec.update({
+            "id": w["id"], "slug": w["id"], "town": w.get("town", "Tarnów"),
+            "changes": changes, "marker": marker,
+            "official": {"t": last["title"], "url": last["url"], "name": last["name"]} if last else None,
+            "timeline": [{"d": t["date"], "s": t["name"], "title": t["title"], "u": t["url"],
+                          "ty": "oficjalne" if t["kind"] == "board" else kinds.get(t["url"]) or
+                          (self.state.rel.get(w["id"], {}).get(t["url"], {}).get("ty") or "ogolne"),
+                          **({"official": True} if t["kind"] == "board" else {})} for t in reversed(texts)],
+            "updated": w.get("filled"),
+            "flags": [f"nie znaleziono na mapie: {m}" for m in missing],
+        })
+        # the owner's corrections over the AI's answer
+        for k, v in ((self.fixes.get(w["id"]) or {}).get("ustaw") or {}).items():
+            rec[k] = v
+        if rec.get("status") != "zakonczone" and rec.get("to"):
+            days = (date.fromisoformat(rec["to"]) - self.today).days if re.fullmatch(r"\d{4}-\d\d-\d\d", rec["to"]) else 99
+            if days <= 30 and rec.get("status") == "trwa":
+                rec["status"] = "konczy"
+        return rec
+
+    def report(self) -> list[dict]:
+        """For the owner's check: each work, its texts, the articles judged and why, what changed, what is doubtful."""
+        rows = []
+        for w in sorted(self.state.works.values(), key=lambda w: w["id"], reverse=True):
+            rel = self.state.rel.get(w["id"], {})
+            rows.append({
+                "id": w["id"], "name": (w.get("fill") or {}).get("title") or w["name"], "town": w.get("town"),
+                "status": (w.get("fill") or {}).get("status"), "hidden": w.get("hidden"), "merged_into": w.get("merged_into"),
+                "keywords": w.get("keywords"), "filled": w.get("filled"),
+                "posts": [{"u": u, "title": self.state.texts.get(u, {}).get("title"), "d": self.state.texts.get(u, {}).get("date"),
+                           "why": self.state.link.get(u, {}).get("why")} for u in w["posts"]],
+                "articles": [{"u": u, "title": self.state.texts.get(u, {}).get("title"), "d": self.state.texts.get(u, {}).get("date"),
+                              "src": self.state.texts.get(u, {}).get("name"), **r} for u, r in sorted(
+                                  rel.items(), key=lambda x: self.state.texts.get(x[0], {}).get("date", ""), reverse=True)],
+                "history": w.get("history", [])[:5],
+            })
+        skipped = [{"u": u, "title": self.state.texts.get(u, {}).get("title"), "d": self.state.texts.get(u, {}).get("date"),
+                    "why": r.get("why")} for u, r in self.state.link.items() if not r.get("road")]
+        return [{"works": rows, "not_road": sorted(skipped, key=lambda r: r.get("d") or "", reverse=True)}]
+
+    # ── all of it ────────────────────────────────────────────────────────────────────────────
+    def run(self) -> dict:
+        self.read_boards()
+        self.link_posts()
+        self._apply_structure_fixes()
+        # One work at a time, newest first, through to its fill: what the day's allowance reaches is finished, the
+        # rest waits whole for the next build (no work half-read: all its news judged, none filled).
+        order = sorted(self._live(), key=lambda w: max((self.state.texts[u]["date"] for u in w["posts"]
+                                                        if u in self.state.texts), default=""), reverse=True)
+        for w in order:
+            self.search_news([w])
+            self.judge_news([w])
+            self.fill([w])
+        self.state.save()
+        records = [r for w in self._live() if (r := self.record(w))]
+        cut = (self.today - timedelta(days=DONE_KEEP_DAYS)).isoformat()
+        active = [r for r in records if r.get("status") != "zakonczone"]
+        done = [r for r in records if r.get("status") == "zakonczone"
+                and (r.get("to") or (r["timeline"][0]["d"] if r["timeline"] else "")) >= cut]
+        active.sort(key=lambda r: (r.get("status") == "planowane", r.get("from") or "9999"), reverse=False)
+        self.stats.update({"works": len(records), "active": len(active), "streets_asked": self.streets.asked})
+        self.stats["sites_slowed"] = len(self.busy)
+        # Numbers only: the build's log is public (which texts were read and why is in the owner's private report).
+        log.info("informacje: %s", self.stats)
+        return {"updated": self.now.isoformat(timespec="minutes"), "items": active, "done": done, "all": records,
+                "report": self.report()[0], "stats": self.stats,
+                # pokaz: false: everything is read and filled, nothing is published (the owner's first check)
+                "show": bool(self.cfg.get("pokaz", True))}
+
+
+def build(settings, ai, geo, now: datetime) -> dict | None:
+    """Everything for the section; None when sources.yaml has no informacje: boards."""
+    cfg = load_config(settings.sources_file)
+    if not cfg.get("boards"):
+        return None
+    return Informacje(settings, ai, geo, now, cfg).run()

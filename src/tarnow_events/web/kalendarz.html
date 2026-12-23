@@ -1237,6 +1237,7 @@ dialog.lb.multi .lb-arrow{display:grid}
   <div class="host" id="host"></div>
   <!--STATIC-LIST-->
   <!--AD-SLOT-->
+  <section class="utr" id="utr" hidden aria-label="Informacje"></section>
   <footer class="foot-page">
     <span class="herb" role="img" aria-label="Tarnów, od 1330"></span>
     <span id="gen"></span>
@@ -1906,6 +1907,10 @@ function renderChips(first) {
   if (first) {
     box.innerHTML = list.map(([c, n, , col]) => `<button class="chip sl" data-c="${c}" style="${catVars(col)}" title="${esc(c === "wystawy" ? "Wystawy oraz wydarzenia trwające ponad tydzień" : CAL.categories[c] || n)}">
       <span class="ms ci" aria-hidden="true">${ICONS[c] || "event"}</span><span class="lbl">${esc(n)}</span><span class="n"></span></button>`).join("");
+    // Informacje (road works): its chip from the first paint, its number until informacje.js counts per period
+    if (window.INFO) box.insertAdjacentHTML("beforeend", `<button class="chip sl uchip" data-c="informacje" style="${catVars("informacje")}"
+      title="Informacje: utrudnienia w ruchu (pod kalendarzem i na mapie)" aria-pressed="${!state.off.has("informacje")}"><span class="ms ci" aria-hidden="true">info</span>
+      <span class="lbl">Informacje</span><span class="n">${INFO.n}</span></button>`);
   }
   for (const [c, , n] of list) {
     const btn = box.querySelector(`[data-c="${c}"]`);
@@ -1934,6 +1939,7 @@ function render(dir = "zoom") {
   titleFor(total);
   renderStrip();
   renderChips(false);
+  window.infoRefresh?.();  // Informacje (informacje.js): its chip's number and its section for this period
   document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state.view)));
   writeHash();
 }
@@ -2878,6 +2884,7 @@ const SPRING = {
 };
 function tuneMap() {
   addRegions();
+  window.infoMapLayers?.();  // Informacje: the road works' lines
   if (map.getLayer("poi_transit")) map.setLayoutProperty("poi_transit", "visibility", "none");  // bus stops compete with the pins
   if (mapDark) return;
   for (const [id, paint] of Object.entries(SPRING))
@@ -3059,6 +3066,7 @@ function drawPins(d) {
   if (d.places.length) map.fitBounds(bounds, {padding: {top: 64, bottom: 64, left: 56, right: 56}, maxZoom: 14, duration: 0});
   else map.jumpTo({center: TARNOW, zoom: 9.5});
   zoomClass();
+  window.infoMapPins?.();  // Informacje: the road works' signs
 }
 async function openMap() {
   const d = mapData();
@@ -3264,5 +3272,6 @@ applyTheme();
   if (openId) { suppressHash = true; openEvent(openId, true); suppressHash = false; }
 }
 </script>
+<!--INFO-LOADER-->
 </body>
 </html>

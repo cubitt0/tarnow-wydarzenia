@@ -20,9 +20,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "full: every source. sources: only those below, the rest from the last build. frontend: the site written again from the last build's events (no fetching, no AI)"
+        description: "full: every source. sources: only those below, the rest from the last build. frontend: the site written again from the last build's events (no fetching, no AI). informacje: only the road works read (their own AI allowance below), then the site written again"
         type: choice
-        options: [full, sources, frontend]
+        options: [full, sources, frontend, informacje]
         default: full
       sources:
         description: "For mode sources: source ids, type:<type>, group:<group> or via:proxy (every source the proxy fetches for), comma-separated"
@@ -36,6 +36,10 @@ on:
         description: "Deploy even if the build lost many upcoming events against the live site (a change made on purpose)"
         type: boolean
         default: false
+      informacje_limit:
+        description: "Gemini requests for the road works in this run (empty: the usual daily allowance). The first year needs ~250, once"
+        type: string
+        default: ""
       after_upload:
         description: "Started by the proxy after it uploaded new copies: the sources it fetches for only (mode sources, via:proxy; mode and sources are ignored)"
         type: boolean
@@ -164,7 +168,7 @@ jobs:
       # Pages fetched by the proxy (it reads proxy-wanted.json from the site): zips in a private repository's
       # release, each signed with TE_PROXY_KEY and checked before use (src/tarnow_events/http.py).
       - name: Pages from the proxy
-        if: inputs.mode != 'frontend'
+        if: inputs.mode != 'frontend' && inputs.mode != 'informacje'
         env:
           GH_TOKEN: ${{ secrets.TE_PROXY_CACHE_TOKEN }}
           REPO: ${{ secrets.TE_PROXY_REPO }}
@@ -186,6 +190,8 @@ jobs:
           TE_AI_DESC_DAILY_LIMIT: ${{ vars.TE_AI_DESC_DAILY_LIMIT || '75' }}
           # Separate cap for who an event is for (src/tarnow_events/audience.py), ~25 events a request.
           TE_AI_AUD_DAILY_LIMIT: ${{ vars.TE_AI_AUD_DAILY_LIMIT || '40' }}
+          # Separate cap for the road works (src/tarnow_events/informacje/); a manual run may raise it once.
+          TE_AI_INFO_DAILY_LIMIT: ${{ inputs.informacje_limit || vars.TE_AI_INFO_DAILY_LIMIT || '40' }}
           TE_PUBLIC_BASE_URL: ${{ steps.pages.outputs.base_url }}
           # Sources marked `proxy:` are fetched through the proxy: its copy (the zips above) first, the live
           # proxy (proxy/gcp/) only for a page it has no copy of.
@@ -210,6 +216,7 @@ jobs:
         run: |
           case "$MODE" in
             frontend) tarnow-events render ;;
+            informacje) tarnow-events informacje ;;
             sources)
               [ -n "$SOURCES" ] || { echo "::error::mode sources needs the sources input"; exit 1; }
               tarnow-events run --sources "$SOURCES" ${FORGET:+--forget "$FORGET"} ;;
@@ -264,7 +271,7 @@ jobs:
           git -C quality-repo config http.extraheader "$auth"
           git -C quality-repo config user.name "github-actions[bot]"  # also for a retry's rebase
           git -C quality-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git -C quality-repo sparse-checkout set jakosc >/dev/null 2>&1; then
+          if ! git -C quality-repo sparse-checkout set jakosc informacje >/dev/null 2>&1; then
             echo "::warning::quality report skipped (the report's folder could not be read)"; rm -rf quality-repo; exit 0
           fi
           mkdir -p quality-repo/jakosc/historia
@@ -275,8 +282,12 @@ jobs:
           cp quality-out/quality.md quality-repo/jakosc/README.md
           cp quality-out/quality.md "quality-repo/jakosc/historia/$(TZ=Europe/Warsaw date +%Y-%m-%d-%H%M).md"
           cp quality-out/quality.json quality-out/first_seen.json.gz quality-repo/jakosc/
+          # The road works' report (src/tarnow_events/informacje/): private, here and in the cache only, never on the site.
+          if [ -f cache/informacje/raport.md ]; then
+            mkdir -p quality-repo/informacje && cp cache/informacje/raport.md quality-repo/informacje/README.md
+          fi
           cd quality-repo
-          git add jakosc >/dev/null 2>&1 || { echo "::warning::quality report not stored (could not be added)"; cd ..; rm -rf quality-repo; exit 0; }
+          git add jakosc $([ -d informacje ] && echo informacje) >/dev/null 2>&1 || { echo "::warning::quality report not stored (could not be added)"; cd ..; rm -rf quality-repo; exit 0; }
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -qm "quality report $(TZ=Europe/Warsaw date '+%Y-%m-%d %H:%M')" >/dev/null 2>&1 || true
           branch=$(git rev-parse --abbrev-ref HEAD)

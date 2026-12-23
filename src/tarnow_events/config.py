@@ -45,6 +45,7 @@ class Settings:
     gemini_desc_models: list[str] = field(default_factory=list)  # for descriptions; empty: gemini_models
     gemini_desc_fallback: list[str] = field(default_factory=list)  # descriptions once every writer is used up
     ai_aud_daily_limit: int = 40  # Gemini requests/day for the events' audiences (audience.py), ~25 events each
+    ai_info_daily_limit: int = 40  # Gemini requests/day for Informacje (informacje/): road works read and filled
     # Share of ai_desc_daily_limit kept for events with no description yet: rewrites of texts an earlier prompt (or
     # earlier texts) wrote use only the rest (describe.py).
     ai_desc_reserve: float = 0.3
@@ -77,6 +78,7 @@ class Settings:
             ai_desc_daily_limit=int(os.environ.get("TE_AI_DESC_DAILY_LIMIT", "75")),
             # Who an event is for (audience.py): ~25 events a request on the lite models, only new or changed texts.
             ai_aud_daily_limit=int(os.environ.get("TE_AI_AUD_DAILY_LIMIT", "40")),
+            ai_info_daily_limit=int(os.environ.get("TE_AI_INFO_DAILY_LIMIT", "40")),
             # A prompt change sent ~500 answers back to the queue and took a whole day's allowance, the day's new
             # events waiting till the next (21.12.2026): "0.3" or "30" (%).
             ai_desc_reserve=share(os.environ.get("TE_AI_DESC_RESERVE", "0.3")),
