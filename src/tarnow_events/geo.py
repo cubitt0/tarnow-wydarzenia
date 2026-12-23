@@ -132,6 +132,15 @@ _FAR_INFLECTED = [(n, _inflected(n)) for n in FAR_CITIES]
 def town_named(text: str | None) -> str | None:
     """The town an event's title or text names in any grammatical form (local towns first, then far cities).
     For sources that give no place at all (rdn.pl's events: a poster, a title and a date)."""
+    return next(_towns_named(text), None)
+
+
+def towns_named(text: str | None) -> set[str]:
+    """Every town the text names (an article on a road from Tarnów to Skrzyszów names both)."""
+    return set(_towns_named(text))
+
+
+def _towns_named(text: str | None):
     t = unidecode(text or "").lower()
     for far, table in ((False, _INFLECTED), (True, _FAR_INFLECTED)):
         for name, rx in table:
@@ -140,8 +149,8 @@ def town_named(text: str | None) -> str | None:
                     continue  # "ul. Krakowska 2", "ul. Tarnowska": a street, not the town
                 if far and re.search(r"(sk|ck)(i|a|ie|iego|iej|im|ich|imi|iemu|ą)$", m.group(0)):
                     continue  # "krakowski", "Rzeszowska": an adjective; only the city itself is far ("w Gdańsku")
-                return name
-    return None
+                yield name
+                break
 
 
 _STREET_BEFORE = re.compile(r"\b(ul|ulica|ulicy|al|aleja|alei|os|osiedle)\.?\s*$")

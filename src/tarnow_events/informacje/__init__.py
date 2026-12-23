@@ -325,9 +325,10 @@ class Informacje:
             self.state.save()
 
     def _near_town(self, text: str) -> bool:
-        """The text names a town a work from the news may be in (the owner's choice: Tarnów)."""
-        from ..geo import town_named
-        return town_named(text) in self._media_towns()
+        """The text names a town a work from the news may be in (the owner's choice: Tarnów), among any others: the
+        AI then says which town the work is in, and a work is made only in a chosen one."""
+        from ..geo import towns_named
+        return bool(towns_named(text) & self._media_towns())
 
     def _media_work(self, t: dict, new: dict) -> str | None:
         town = (new.get("town") or "Tarnów").strip()
@@ -708,9 +709,8 @@ class Informacje:
         from ..geo import town_named
         if not DISCOVER_TITLE.search(t["title"]):
             return "tytuł bez słowa o robotach (sito przed AI)"
-        town = town_named(t["title"] + "\n" + t["body"])
-        if town not in self._media_towns():
-            return f"miejscowość: {town or 'żadna'} (sito przed AI)"
+        if not self._near_town(t["title"] + "\n" + t["body"]):
+            return f"miejscowość: {town_named(t['title'] + chr(10) + t['body']) or 'żadna'} (sito przed AI)"
         return None
 
     # ── all of it ────────────────────────────────────────────────────────────────────────────

@@ -493,3 +493,12 @@ def test_the_report_says_what_became_of_articles_every_work_rejected(run, monkey
     [o] = out["report"]["orphans"]
     assert o["u"] == "https://news.example/sacz" and o["by"] == ["2026-10-01/przebudowa-ronda"]
     assert o["said"].startswith("miejscowość: Nowy Sącz")
+
+
+def test_an_article_naming_tarnow_and_another_town_reaches_discovery():
+    from tarnow_events.geo import towns_named
+    text = "Przestój za miliony. Przebudowa Lwowskiej od wiaduktu w Tarnowie w stronę Skrzyszowa stoi."
+    assert {"Tarnów", "Skrzyszów"} <= towns_named(text)
+    me = Informacje.__new__(Informacje)
+    me.cfg = {}
+    assert me._near_town(text) and not me._near_town("Remont w Nowym Sączu przy Grunwaldzkiej.")
