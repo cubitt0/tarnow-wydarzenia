@@ -35,6 +35,7 @@ class Venue:
     credit: str = ""                         # the photo the drawing follows (shown on the venue's page)
     big: bool = False                        # a large hall or stage: its events are big ones (size.py)
     small_rooms: str = ""                    # ...except in these rooms of the building (regex, normalised)
+    museum: bool = False                     # a museum or gallery: on holidays its exhibitions may be closed (places.py)
 
 
 VENUES: tuple[Venue, ...] = (
@@ -65,23 +66,23 @@ VENUES: tuple[Venue, ...] = (
     Venue("katedra", "Bazylika katedralna", "Katedra", "pl. Katedralny, Tarnów", 50.01306, 20.98714,
           names=r"\bkatedra\b|bazylika katedraln", not_names=r"muzeum", credit="Marcin Konsek i Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
     Venue("dworzec", "Galeria „Panorama” – Dworzec PKP", "Dworzec / Panorama", "pl. Dworcowy 4, Tarnów", 50.00567, 20.97426,
-          names=r"galeria .?panorama|dworzec (pkp|kolejowy)", streets=(("dworcowy", "4"),), near_m=40, credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0"),
+          names=r"galeria .?panorama|dworzec (pkp|kolejowy)", streets=(("dworcowy", "4"),), near_m=40, credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0", museum=True),
     Venue("zsm", "Sala koncertowa ZSM", "ZSM", "ul. Lippóczy'ego 4, Tarnów", 50.02385, 20.98406,
           names=r"szkol muzycznych|sala koncertowa zsm", streets=(("lippoczyego", "4"),), near_m=40, credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
     Venue("odk-westerplatte", "Dom Kultury Westerplatte", "DK Westerplatte", "ul. Westerplatte 8a, Tarnów", 50.02734, 21.00868,
           names=r"dom kultury westerplatte|dom\.?ku westerplatte|\bfilia nr 17\b",
           streets=(("westerplatte", "8a"),), near_m=40),
     Venue("bwa", "BWA – Pałacyk Strzelecki", "BWA", "ul. Słowackiego 1, Tarnów", 50.01821, 20.98404,
-          names=r"\bbwa\b|palacyk(u|iem)? strzeleck", streets=(("slowackiego", "1"),), credit="Aparat.tarnowski, Wikimedia Commons, CC BY-SA 4.0"),
+          names=r"\bbwa\b|palacyk(u|iem)? strzeleck", streets=(("slowackiego", "1"),), credit="Aparat.tarnowski, Wikimedia Commons, CC BY-SA 4.0", museum=True),
     Venue("muzeum-etnograficzne", "Muzeum Etnograficzne", "Muzeum Etnograficzne", "ul. Krakowska 10, Tarnów", 50.01084, 20.98329,
-          names=r"muzeum etnograficzne", streets=(("krakowska", "10"),), credit="Michał Bulsa, Wikimedia Commons, CC0"),
+          names=r"muzeum etnograficzne", streets=(("krakowska", "10"),), credit="Michał Bulsa, Wikimedia Commons, CC0", museum=True),
     Venue("palac-mlodziezy", "Pałac Młodzieży", "Pałac Młodzieży", "ul. Piłsudskiego 24, Tarnów", 50.01723, 20.98624,
           names=r"palac(u)? mlodziezy", not_names=r"\bhal[ia]\b|gumniska", streets=(("pilsudskiego", "24"),)),
     Venue("mca", "MCA – Multimedialne Centrum Artystyczne", "MCA", "ul. Wałowa 25, Tarnów", 50.01381, 20.98784,
           names=r"multimedialne centrum artystyczne|\bmca\b", streets=(("walowa", "25"),), credit="Jamnik z Tarnowa, Wikimedia Commons, CC BY-SA 4.0"),
     # Oddział Muzeum Okręgowego w dawnej wartowni koszar; pod tym samym 27A jest też gabinet weterynaryjny.
     Venue("rcep", "Regionalne Centrum Edukacji o Pamięci", "Centrum Edukacji o Pamięci", "ul. Mościckiego 27A, Tarnów", 50.01209, 20.97437,
-          names=r"centrum edukacji o pamieci|\brcep\b", not_names=r"weteryn|zwierzat", streets=(("moscickiego", "27a"),)),
+          names=r"centrum edukacji o pamieci|\brcep\b", not_names=r"weteryn|zwierzat", streets=(("moscickiego", "27a"),), museum=True),
     # Dawny gmach Kasy Oszczędności: sala na piętrze od Wałowej; pod tym samym 10 jest Centrum Przedsiębiorczości.
     Venue("sala-lustrzana", "Sala Lustrzana", "Sala Lustrzana", "ul. Wałowa 10, Tarnów", 50.01322, 20.98600,
           names=r"\bsala lustrzan|\bsali lustrzanej\b", streets=(("walowa", "10"),), credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0"),
@@ -96,13 +97,13 @@ VENUES: tuple[Venue, ...] = (
     # (Rynek 3) i Galeria „Panorama” to inne budynki.
     Venue("muzeum-historii", "Muzeum Historii Tarnowa i Regionu", "Muzeum Historii Tarnowa", "Rynek 20–21, Tarnów", 50.01291, 20.98840,
           names=r"muzeum historii tarnowa", streets=(("rynek", "20"), ("rynek", "21")),
-          credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0"),
+          credit="Andrzej Otrębski, Wikimedia Commons, CC BY-SA 4.0", museum=True),
     # Siedziba Muzeum Ziemi Tarnowskiej (dawniej Muzeum Okręgowe): żółta kamienica z podcieniami i napisem MUZEUM.
     # Sama nazwa muzeum nie wystarcza (to też Ratusz, Muzeum Etnograficzne, RCEP, Galeria „Panorama”…): tylko
     # „siedziba” albo adres Rynek 3.
     Venue("muzeum-ziemi", "Muzeum Ziemi Tarnowskiej – siedziba", "Muzeum Ziemi Tarnowskiej", "Rynek 3, Tarnów", 50.01244, 20.98761,
           names=r"\bsiedzib\w* muzeum\b|\bmuzeum (ziemi tarnowskiej|okregowe\w*)( w tarnowie)? siedzib",
-          streets=(("rynek", "3"),), credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0"),
+          streets=(("rynek", "3"),), credit="Kacper Szymański, Wikimedia Commons, CC BY-SA 4.0", museum=True),
     # Park z pałacem Sanguszków w Gumniskach (rysunek: pałac); inny „pałac Sanguszków” bywa w mieście – stąd not_names.
     Venue("park-sanguszkow", "Park Sanguszków", "Park Sanguszków", "ul. Sanguszków 28, Tarnów", 50.00528, 21.00699,
           names=r"\bpark(u|iem)? sanguszk|\bpalac(u|em)? sanguszk", not_names=r"sobieskiego|starostw",
@@ -138,7 +139,7 @@ VENUES: tuple[Venue, ...] = (
     # TCK liczy się tylko bez innego adresu; galeria i piwnice TCK – zawsze.
     Venue("galeria-tck", "Galeria TCK – Tarnowskie Centrum Kultury", "Galeria TCK", "Rynek 5, Tarnów", 50.01215, 20.98768,
           names=r"\b(galeri\w*|piwnic\w*) (tck|tarnowskiego centrum kultury)\b|^(tarnow )?(tck|tarnowskie centrum kultury)( tarnow)?$",
-          streets=(("rynek", "5"),), credit="Aktron, Wikimedia Commons, CC BY-SA 3.0"),
+          streets=(("rynek", "5"),), credit="Aktron, Wikimedia Commons, CC BY-SA 3.0", museum=True),
     # Klub w ceglanej piwnicy (rysunek: tunel do sceny, wg zdjęć wnętrza bez wolnej licencji). „Pub Przepraszam” przy
     # Rynku 17 to inny lokal; pod Krakowską 2 jest też bank.
     Venue("piwnica-przepraszam", "Piwnica „Przepraszam”", "Piwnica „Przepraszam”", "ul. Krakowska 2, Tarnów", 50.01151, 20.98464,

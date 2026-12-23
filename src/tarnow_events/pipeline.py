@@ -37,7 +37,7 @@ from .seo import USUAL, home_list, write_seo
 from .ads import apply_ads
 from .site import render_index
 from .timeinfer import apply_time, departure_time, eligible, infer_time, session_hours, weekday_time
-from .places import place
+from .places import holiday_note, place
 from .prices import price_parts
 from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
 from .sources import REGISTRY
@@ -1045,7 +1045,8 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
 
     rows = []
     for e in events:
-        pn, pa, pk = place(e, BY_KEY.get(e.venue or ""))  # the "Miejsce" box (places.py)
+        venue = BY_KEY.get(e.venue or "")
+        pn, pa, pk = place(e, venue)  # the "Miejsce" box (places.py)
         pb = price_parts(e.price, e.tickets, can_buy=not e.cancelled)  # the "Bilety" box (prices.py)
         rows.append({
             "id": e.uid,
@@ -1055,6 +1056,7 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
             "ad": e.all_day,
             "loc": e.location_line(),
             "pn": pn, "pa": pa, "pk": pk,
+            "mu": holiday_note(e, venue),  # an exhibition at a museum or gallery: "may be closed" on holidays
             "pb": pb.compact() if pb else None,
             "geo": [round(e.lat, 5), round(e.lon, 5)] if e.lat is not None else None,
             "c": e.categories,

@@ -85,3 +85,12 @@ def place(e: Event, venue: Venue | None = None) -> tuple[str, str | None, str | 
         if p and not _says(name, p) and not any(_says(r, p) for r in rest):
             rest.append(p)
     return name, ", ".join(rest) or None, kind_of(name, e.address)
+
+
+def holiday_note(e: Event, venue: Venue | None = None) -> bool:
+    """An exhibition at a museum or gallery: a drawn venue marked so (venues.py), any other place of the kind
+    "muzeum". On holidays (Wigilia, Sylwester, 1 and 11 November…) such a place may be closed, and "Kiedy" says so
+    on the days the visitor looks (holidayNote() in kalendarz.html; only for several days, as the page decides)."""
+    if "wystawy" not in e.categories:
+        return False
+    return venue.museum if venue else place(e)[2] == "muzeum"

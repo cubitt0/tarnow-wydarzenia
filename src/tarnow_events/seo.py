@@ -28,7 +28,7 @@ from .ical_out import event_ics
 from .mdtext import LINK, _contacts as md_contacts, desc_html as md_desc, plain as md_plain
 from . import fbpages
 from .models import CATEGORIES, TZ, Event
-from .places import place
+from .places import holiday_note, place
 from .prices import Price, price_parts
 from .pictures import is_svg
 from .series import is_long
@@ -536,6 +536,8 @@ document.querySelectorAll(".wbox[data-s]").forEach(b => {{
   const [t, c] = whenLabel({{s: +d.s, e: +d.e, sk: d.sk, ek: d.ek, ad: d.ad === "1", now: Date.now(), today}});
   const r = b.querySelector(".wrel");
   if (t && r) {{ r.textContent = t; r.className = "wrel " + c; r.hidden = false; }}
+  const h = b.querySelector(".hline"), n = h ? holidayNote(d.sk, d.ek, today) : "";  // a museum's exhibition on holidays
+  if (n) {{ h.innerHTML = n; h.hidden = false; }}
 }});
 // "Terminy" of a contest: how long entries stay open, the bars and the days gone, at the visitor's time.
 document.querySelectorAll(".tbox[data-ek]").forEach(b => {{
@@ -705,9 +707,10 @@ USUAL = re.compile(r"^Trwa [^\n]*?, zwykle (\d{2}:\d{2}(?:–\d{2}:\d{2})?(?: i 
 USUAL_LINE = re.compile(USUAL.pattern + r"\s*")
 
 
-def when_box(e: Event, cat: str) -> str:
+def when_box(e: Event, cat: str, museum: bool = False) -> str:
     """"Kiedy", as in the calendar's whenHTML(): the day as tiles in the category's colour (two for several days),
-    the hours big beside them; the label (dziś, jutro, trwa…) is filled in by the page's script."""
+    the hours big beside them; the label (dziś, jutro, trwa…) is filled in by the page's script. A museum's exhibition
+    (places.holiday_note) gets a line for the holidays near the visitor's day, filled in by the script too."""
     s = e.start.astimezone(TZ)
     end = e.end.astimezone(TZ) if e.end else None
     if e.all_day:  # the model's all-day end is the last day itself
@@ -735,7 +738,7 @@ def when_box(e: Event, cat: str) -> str:
     return (f'<section class="wbox" style="{cat_vars(cat)}" data-s="{ms(s)}" data-e="{ms(end_dt)}" data-sk="{s.date().isoformat()}" '
             f'data-ek="{last.isoformat()}" data-ad="{int(e.all_day)}"><div class="wtiles">{tiles}</div>'
             f'<div class="wtx"><span class="plab">Kiedy</span><div class="wtime">{escape(tm)}</div><div class="wdate">{escape(date)}</div></div>'
-            '<span class="wrel" hidden></span></section>')
+            '<span class="wrel" hidden></span>' + ('<div class="hline" hidden></div>' if multi and museum else "") + '</section>')
 
 
 _MON3 = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]
@@ -1004,7 +1007,7 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     # "Kiedy", "Miejsce" and "Bilety" right under the title, as in the calendar's event sheet. The ticket shop's
     # button is in "Bilety"; an archived or cancelled event's tickets are not for sale.
     contest = is_contest(e)  # "Terminy" for "Kiedy", the prize box for "Bilety" (contest.py)
-    boxes = ((timeline_box(e, links) if contest else when_box(e, main_cat))
+    boxes = ((timeline_box(e, links) if contest else when_box(e, main_cat, holiday_note(e, v)))
              + (place_box(e, v, (venue_counts or {}).get(v.key, 0) if v else 0) if v or e.location_name or e.address or e.town else "")
              + (prize_box(e) if contest else ticket_box(price_parts(e.price, e.tickets, can_buy=not (status or e.cancelled)), e.tickets))
              + aud_box(e))

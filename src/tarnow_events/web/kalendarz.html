@@ -528,6 +528,13 @@ dialog:focus,dialog:focus-visible,.sheet:focus{outline:none}
 .wdate{color:var(--on-surface-var);font-size:13.5px;margin-top:3px}
 .wrel{flex:none;align-self:flex-start;font:750 12px/1 var(--font);padding:6px 10px;border-radius:999px;background:var(--k);color:var(--ko);white-space:nowrap}
 .wrel.now,.wrel.soon{background:var(--live);color:var(--on-live)}
+/* An exhibition at a museum or gallery on holidays (holidayNote): one line across the bottom of "Kiedy". */
+.wbox:has(.hline:not([hidden])){flex-wrap:wrap}
+.hline{order:9;flex-basis:100%;display:flex;gap:8px;align-items:center;margin:4px 0 0;padding:9px 12px;border-radius:14px;font-size:13px;
+  line-height:1.35;background:color-mix(in srgb,var(--ka) 22%,var(--surface))}
+.hline[hidden]{display:none}
+.hline .ms{font-size:18px;color:var(--ka)}
+.hline b{font-weight:750}
 .plab{display:block;font:750 11.5px/1 var(--font);letter-spacing:1.4px;text-transform:uppercase;color:var(--on-surface-var);margin-bottom:6px}
 .pbox{position:relative;display:flex;align-items:flex-end;gap:12px;min-height:170px;margin:0 0 20px;padding:18px 20px;border-radius:24px;overflow:hidden;
   color:var(--on-surface);background:linear-gradient(180deg,#e4edf4 0%,#f3eee6 80%,#e6dfd2 80%,#e6dfd2 100%)}
@@ -2167,6 +2174,38 @@ function whenLabel(o) {
   }
   return n === 1 ? ["jutro", ""] : n <= 30 ? [`za ${n} dni`, ""] : ["", ""];
 }
+// The days a museum or gallery may be closed: the public holidays, and Holy Saturday and New Year's Eve. [day, name]
+function holidaysOf(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),  // Easter:
+    g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), l = (32 + 2 * e + 2 * i - h - c % 4) % 7,
+    m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;  // Meeus/Jones/Butcher, as planer.js
+  const ea = Date.UTC(y, Math.floor(n / 31) - 1, n % 31 + 1), ez = k => new Date(ea + k * 864e5).toISOString().slice(0, 10);
+  const md = (mo, dy) => `${y}-${String(mo).padStart(2, "0")}-${String(dy).padStart(2, "0")}`;
+  return [[md(1, 1), "Nowy Rok"], [md(1, 6), "Trzech Króli"], [ez(-1), "Wielka Sobota"], [ez(0), "Wielkanoc"], [ez(1), "Poniedziałek Wielkanocny"],
+    [md(5, 1), "Święto Pracy"], [md(5, 3), "Święto Konstytucji 3 Maja"], [ez(49), "Zielone Świątki"], [ez(60), "Boże Ciało"],
+    [md(8, 15), "Wniebowzięcie NMP"], [md(11, 1), "Wszystkich Świętych"], [md(11, 11), "Święto Niepodległości"], [md(12, 24), "Wigilia"],
+    [md(12, 25), "Boże Narodzenie"], [md(12, 26), "drugi dzień świąt"], [md(12, 31), "Sylwester"]];
+}
+// An exhibition at a museum or gallery (places.holiday_note): the holidays of the next two weeks among its days,
+// "24–26 gru, 31 gru – 1 sty, 6 sty: w święta obiekt może być nieczynny", on the day itself "Dziś Wigilia – …".
+// The inside of "Kiedy"'s .hline, or "" (no holiday near).
+function holidayNote(sk, ek, today) {
+  const dn = k => Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) / 864e5;
+  const MON = ["sty", "lut", "mar", "kwi", "maja", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];  // in a sentence: "16 maja"
+  const t = dn(today), from = Math.max(dn(sk), t), to = Math.min(dn(ek), t + 14), y = +today.slice(0, 4);
+  const days = [...holidaysOf(y), ...holidaysOf(y + 1)].filter(([k]) => dn(k) >= from && dn(k) <= to);
+  if (!days.length) return "";
+  const icon = '<span class="ms">event_busy</span>', check = " Sprawdź komunikaty na stronie obiektu.";
+  if (days[0][0] === today) return `${icon}<span><b>Dziś ${days[0][1]}</b> – obiekt może być nieczynny.${check}</span>`;
+  const runs = [];  // consecutive days as one run
+  for (const [k] of days) {
+    const last = runs[runs.length - 1];
+    if (last && dn(k) - dn(last[1]) === 1) last[1] = k; else runs.push([k, k]);
+  }
+  const dm = k => `${+k.slice(8, 10)} ${MON[+k.slice(5, 7) - 1]}`;
+  const text = runs.map(([a, b]) => a === b ? dm(a) : a.slice(5, 7) === b.slice(5, 7) ? `${+a.slice(8, 10)}–${dm(b)}` : `${dm(a)} – ${dm(b)}`);
+  return `${icon}<span><b>${text.join(", ")}</b>: w ${days.length > 1 ? "święta" : "święto"} obiekt może być nieczynny.${check}</span>`;
+}
 // A contest's "Terminy" label (contest.py): how long entries stay open. o: sk/ek first and last day of entries, today.
 function contestLabel(o) {
   const day = k => Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) / 864e5;
@@ -2221,9 +2260,10 @@ function whenHTML(e) {
     date = full(e.sk);
   }
   const [rel, cls] = whenLabel({s: e.sMs, e: e.eMs, sk: e.sk, ek: e.ek, ad: e.ad, now: Date.now(), today: todayKey()});
+  const note = e.mu && e.multi ? holidayNote(e.sk, e.ek, todayKey()) : "";  // a museum's exhibition on holidays
   return `<section class="wbox" style="${catVars(e.cat)}"><div class="wtiles">${tile(e.sk)}${e.multi ? `<span class="ms warr">arrow_forward</span>${tile(e.ek)}` : ""}</div>
     <div class="wtx"><span class="plab">Kiedy</span><div class="wtime">${esc(time)}</div><div class="wdate">${esc(date)}</div></div>
-    ${rel ? `<span class="wrel ${cls}">${rel}</span>` : ""}</section>`;
+    ${rel ? `<span class="wrel ${cls}">${rel}</span>` : ""}${note ? `<div class="hline">${note}</div>` : ""}</section>`;
 }
 // Miejsce: name, address, the map apps and a drawing: the venue's own (venues.py), else its kind of place
 // (places.py). Google Maps finds a named place's card (hours, directions); a town alone is our geocoded pin.
