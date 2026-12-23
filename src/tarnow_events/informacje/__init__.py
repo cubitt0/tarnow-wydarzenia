@@ -37,6 +37,7 @@ NEWS_OVERLAP_DAYS = 3  # each new search starts this many days before the last o
 DONE_KEEP_DAYS = 60  # a finished work is listed under "Zakończone" this long, its page stays for good
 RELEVANT_BATCH = 10
 DISCOVER_BATCH = 8
+MERGE_MIN_SHARED = 3  # a work from the news sharing this many of its articles, half or more, with an authority's work is it
 # The words a road work's article has in its title (discovery's first sieve, before any AI): a stem each
 DISCOVER_TITLE = re.compile(r"(?i)remont|przebudow|rozbudow|budow|objazd|zamkni|zamyka|utrudnie|organizacj\w* ruchu|"
                             r"wiadukt|rondo|ronda|skrzyżowani|asfalt|drogowc|jezdni|nawierzchni")
@@ -67,6 +68,21 @@ def _h(text: str) -> str:
 def _stem(word: str) -> str:
     w = unidecode(word).lower()
     return w[:-2] if len(w) > 6 else w[:-1] if len(w) > 4 else w
+
+
+# Words any road work's title has: no sign two titles name the same work
+_GENERIC = {_w for _w in ("remont przebudowa rozbudowa budowa modernizacja naprawa zmiana organizacji ruchu ulicy ulica "
+                          "drogi droga powiatowej powiatowa krajowej gminnej prace roboty drogowe zamkniecie utrudnienia "
+                          "objazd nawierzchni skrzyzowania tarnowie tarnow").split()}
+
+
+def _same_subject(title: str | None, known: list[str]) -> bool:
+    """The title shares a word that is not generic (a street, a place, a road's number) with what is known of the work."""
+    def words(text: str) -> set[str]:
+        return {_stem(x) for x in re.findall(r"\w+", text or "")
+                if len(x) > 3 and unidecode(x).lower() not in _GENERIC} | set(re.findall(r"\b\d{3,4}[A-Z]?\b", text or ""))
+    mine = words(title or "")
+    return not mine or bool(mine & set().union(*(words(k) for k in known)))
 
 
 def _no_dashes(f: dict) -> dict:
@@ -262,13 +278,20 @@ class Informacje:
             for u, r in rel.items():
                 if "about" in r:
                     judged.setdefault(u, []).append(bool(r["about"]))
+        again: dict[str, str] = {}  # an article discovery once gave a work that has since judged it not its own → that work
         for u, verdicts in judged.items():
             t = self.state.texts.get(u)
-            if (not any(verdicts) and u not in self.state.disc and t and t["kind"] == "news"
-                    and DISCOVER_TITLE.search(t["title"]) and self._near_town(t["title"] + "\n" + t["body"])):
+            if (any(verdicts) or not t or t["kind"] != "news"
+                    or not DISCOVER_TITLE.search(t["title"]) or not self._near_town(t["title"] + "\n" + t["body"])):
+                continue
+            d = self.state.disc.get(u)
+            if d is None:
+                found.append(t)
+            elif d.get("work") and not d.get("again") and self.state.rel.get(d["work"], {}).get(u, {}).get("about") is False:
+                again[u] = d["work"]
                 found.append(t)
         todo = [t for u, t in self.state.texts.items() if u in self.state.disc and self.state.disc[u].get("v") != prompts.DISCOVER_VERSION]
-        todo += [t for t in found if t["url"] not in self.state.disc]
+        todo += [t for t in found if t["url"] not in self.state.disc or t["url"] in again]
         todo.sort(key=lambda t: (t["date"], t["url"]))
         self.stats["discover_found"] = len(todo)
         made: dict[str, str] = {}  # a new work's name in this batch → its id
@@ -277,8 +300,9 @@ class Informacje:
             if not self._ai_ok():
                 self.stats["ai_waiting"] += len(batch)
                 break
-            arts = "\n\n".join(f"[A{n}] {t['date']} · {t['name']}: {t['title']}\n{t['body'][:RELEVANT_CHARS]}"
-                                for n, t in enumerate(batch, 1))
+            arts = "\n\n".join(f"[A{n}] {t['date']} · {t['name']}: {t['title']}"
+                                 + (f" (NIE dotyczy: {again[t['url']]})" if t["url"] in again else "")
+                                 + f"\n{t['body'][:RELEVANT_CHARS]}" for n, t in enumerate(batch, 1))
             ans = self.ai.ask_info(prompts.DISCOVER_PROMPT.format(works=self._works_list(), articles=arts), prompts.DISCOVER_SCHEMA)
             if ans is None:
                 self.stats["ai_waiting"] += len(batch)
@@ -290,6 +314,8 @@ class Informacje:
                 t = batch[int(m.group(1)) - 1]
                 entry = {"v": prompts.DISCOVER_VERSION, "why": item.get("why", "")}
                 wid = item.get("work") if item.get("work") in self.state.works else None
+                if wid and wid == again.get(t["url"]):  # the work itself has said no
+                    wid = None
                 new = item.get("new") if not wid else None
                 if new and new.get("name"):
                     wid = made.get(new["name"].strip().lower()) or self._media_work(t, new)
@@ -300,6 +326,8 @@ class Informacje:
                     entry["work"] = wid
                     self.state.rel.setdefault(wid, {})[t["url"]] = {"v": prompts.RELEVANT_VERSION, "about": True,
                                                                      "ty": item.get("ty") or "ogolne", "why": item.get("why", "")}
+                if t["url"] in again:
+                    entry["again"] = True
                 self.state.disc[t["url"]] = entry
             self.state.save()
 
@@ -340,6 +368,34 @@ class Informacje:
 
     def _media_towns(self) -> set[str]:
         return set(self.cfg.get("discover", {}).get("towns") or ["Tarnów"])
+
+    def _drop_out_of_area(self) -> None:
+        """Works from the news in a town the owner did not choose (made before the rule): gone, with their verdicts."""
+        towns = self._media_towns()
+        for wid in [wid for wid, w in self.state.works.items() if w.get("media") and w.get("town") not in towns]:
+            del self.state.works[wid]
+            self.state.rel.pop(wid, None)
+            self.stats["media_dropped"] = self.stats.get("media_dropped", 0) + 1
+
+    def _merge_media_twins(self) -> list[dict]:
+        """A work from the news that is an authority's work under another name (most of its articles are that work's
+        too): joined to it, as poprawki: polacz_z would. The works that gained, for a new fill."""
+        official = [w for w in self._live() if w["posts"]]
+        gained = []
+        for m in [w for w in self._live() if w.get("media")]:
+            mine = {u for u, r in self.state.rel.get(m["id"], {}).items() if r.get("about")}
+            if len(mine) < MERGE_MIN_SHARED:
+                continue
+            best, shared = None, 0
+            for o in official:
+                n = len(mine & {u for u, r in self.state.rel.get(o["id"], {}).items() if r.get("about")})
+                if n > shared:
+                    best, shared = o, n
+            if best and shared >= MERGE_MIN_SHARED and shared * 2 >= len(mine):
+                m["merged_into"], m["auto_merged"] = best["id"], True
+                gained.append(best)
+                self.stats["media_merged"] = self.stats.get("media_merged", 0) + 1
+        return gained
 
     def _live(self) -> list[dict]:
         towns = self._media_towns()
@@ -473,9 +529,13 @@ class Informacje:
                 self.stats["ai_waiting"] += 1
                 continue
             ans = _no_dashes(self._resolve_refs(ans, ids))
+            if w["posts"] and not _same_subject(ans.get("title"), [w["name"], w.get("place", ""), *(w.get("keywords") or []),
+                                                                   *(self.state.texts[u]["title"] for u in w["posts"] if u in self.state.texts)]):
+                ans["title"] = w["name"]  # a title from an article about something else: the work is what its posts say
             w["fill"], w["fill_key"], w["filled"], w["fill_v"] = ans, key, self.today.isoformat(), prompts.FILL_VERSION
-            w.setdefault("history", []).insert(0, {"d": self.today.isoformat(), "diff": ans.get("diff", []),
-                                                   "texts": len(texts)})
+            if ans.get("diff") or not w.get("history"):
+                w.setdefault("history", []).insert(0, {"d": self.today.isoformat(), "diff": ans.get("diff", []),
+                                                       "texts": len(texts)})
             del w["history"][20:]
             self.stats["filled"] += 1
             self.state.save()
@@ -607,7 +667,7 @@ class Informacje:
             rel = self.state.rel.get(w["id"], {})
             rows.append({
                 "id": w["id"], "name": (w.get("fill") or {}).get("title") or w["name"], "town": w.get("town"),
-                "status": (w.get("fill") or {}).get("status"), "hidden": w.get("hidden"), "merged_into": w.get("merged_into"),
+                "status": (w.get("fill") or {}).get("status"), "hidden": w.get("hidden"), "merged_into": w.get("merged_into"), "auto_merged": w.get("auto_merged"),
                 "keywords": w.get("keywords"), "filled": w.get("filled"), "media": w.get("media"),
                 "posts": [{"u": u, "title": self.state.texts.get(u, {}).get("title"), "d": self.state.texts.get(u, {}).get("date"),
                            "why": self.state.link.get(u, {}).get("why")} for u in w["posts"]],
@@ -627,6 +687,8 @@ class Informacje:
         if self.cfg.get("discover", {}).get("enabled", True):
             self.discover()
         self._apply_structure_fixes()
+        self._drop_out_of_area()
+        self._merge_media_twins()
         # One work at a time, newest first, through to its fill: what the day's allowance reaches is finished, the
         # rest waits whole for the next build (no work half-read: all its news judged, none filled).
         order = sorted(self._live(), key=lambda w: max((self.state.texts[u]["date"] for u in [*w["posts"], *self.state.rel.get(w["id"], {})]
@@ -643,6 +705,8 @@ class Informacje:
                 self.search_news([w])
                 self.judge_news([w])
                 self.fill([w])
+        for w in self._merge_media_twins():
+            self.fill([w])
         self.state.save()
         records = [r for w in self._live() if (r := self.record(w))]
         cut = (self.today - timedelta(days=DONE_KEEP_DAYS)).isoformat()

@@ -392,3 +392,82 @@ def test_out_of_time_the_rest_waits(run, monkeypatch):
     ai = FakeAI()
     out = run(ai, _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta")))
     assert ai.asked == [] and out["stats"]["out_of_time"] and out["items"] == []
+
+
+def _state(tmp_path):
+    return tmp_path / "informacje" / "state.json"
+
+
+def _edit_state(tmp_path, change):
+    import json
+    p = _state(tmp_path)
+    s = json.loads(p.read_text())
+    change(s)
+    p.write_text(json.dumps(s, ensure_ascii=False))
+
+
+def test_works_from_the_news_outside_the_chosen_towns_go(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    _edit_state(tmp_path, lambda s: (s["works"].__setitem__("2026-09-01/remont-w-saczu", {
+        "id": "2026-09-01/remont-w-saczu", "name": "Remont w Sączu", "town": "Nowy Sącz", "posts": [], "media": True,
+        "news_checked": {}}), s["rel"].__setitem__("2026-09-01/remont-w-saczu", {})))
+    out = run(FakeAI(), posts)
+    assert [w["id"] for w in out["report"]["works"]] == ["2026-10-01/przebudowa-ronda"]
+    assert out["stats"]["media_dropped"] == 1
+
+
+def test_a_work_from_the_news_that_is_an_authoritys_work_is_joined_to_it(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    arts = [f"https://news.example/a{n}" for n in range(4)]
+
+    def twin(s):
+        for n, u in enumerate(arts):
+            s["texts"][u] = {"url": u, "date": f"2026-10-0{n + 1}", "title": f"Rondo {n}", "body": "Rondo Główna.",
+                             "kind": "news", "name": "Gazeta", "src": "news", "h": "x"}
+        s["works"]["2026-07-01/rondo-przy-kosciele"] = {"id": "2026-07-01/rondo-przy-kosciele", "name": "Rondo przy kościele",
+                                                         "town": "Tarnów", "posts": [], "media": True, "news_checked": {}}
+        v = informacje.prompts.RELEVANT_VERSION
+        s["rel"]["2026-07-01/rondo-przy-kosciele"] = {u: {"v": v, "about": True} for u in arts}
+        s["rel"]["2026-10-01/przebudowa-ronda"].update({u: {"v": v, "about": True} for u in arts[:3]})
+    _edit_state(tmp_path, twin)
+    ai = FakeAI()
+    out = run(ai, posts)
+    [r] = out["items"]
+    assert r["id"] == "2026-10-01/przebudowa-ronda" and "https://news.example/a3" in [t["u"] for t in r["timeline"]]
+    twin_row = next(w for w in out["report"]["works"] if w["id"] == "2026-07-01/rondo-przy-kosciele")
+    assert twin_row["merged_into"] == "2026-10-01/przebudowa-ronda" and twin_row["auto_merged"]
+    assert "fill" in ai.asked  # the work that gained articles is filled again
+
+
+def test_an_article_a_work_took_back_is_put_to_discovery_once_more(run, tmp_path, monkeypatch):
+    from tarnow_events.informacje import DISCOVER_PHRASES
+    wiadukt = fetch.Text("https://news.example/wiadukt", "2026-10-03", "Remont przy wiadukcie dobiega końca",
+                         "Prace przy wiadukcie w Tarnowie, Miasto, inny odcinek niż rondo Główna.", "news", "Gazeta", "news")
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: ([] if words == DISCOVER_PHRASES else [wiadukt], True))
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(budget=3), posts)  # link, relevant, fill: discovery's turn does not come
+
+    def joined_then_rejected(s):
+        s["disc"]["https://news.example/wiadukt"] = {"v": informacje.prompts.DISCOVER_VERSION, "work": "2026-10-01/przebudowa-ronda"}
+        s["rel"]["2026-10-01/przebudowa-ronda"]["https://news.example/wiadukt"] = {
+            "v": informacje.prompts.RELEVANT_VERSION, "about": False, "why": "inny odcinek"}
+    _edit_state(tmp_path, joined_then_rejected)
+    ai = FakeAI()
+    out = run(ai, posts)
+    assert ai.asked.count("discover") == 1
+    assert "2026-10-03/remont-przy-wiadukcie" in {r["id"] for r in out["all"]}
+    ai = FakeAI()
+    run(ai, posts)
+    assert "discover" not in ai.asked  # once more only
+
+
+@pytest.mark.parametrize("title,known,ok", [
+    ("Modernizacja linii kolejowej nr 115", ["Przebudowa ulicy Mościckiego", "Przeniesiony przystanek Mościckiego – Czysta"], False),
+    ("Przebudowa ronda przy kościele Misjonarzy", ["Rozbudowa ronda Krakowska – Narutowicza (OWINTAR)"], True),
+    ("Remont drogi powiatowej 1390K", ["Zamknięcie DP nr 1390K w m. Ciężkowice"], True),
+    ("Remont ulicy", ["Przebudowa ulicy Mościckiego"], True),  # nothing to tell by
+])
+def test_a_fills_title_must_be_the_works(title, known, ok):
+    assert informacje._same_subject(title, known) is ok

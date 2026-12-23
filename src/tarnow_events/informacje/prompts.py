@@ -151,6 +151,8 @@ Dla każdego artykułu poniżej odpowiedz:
   awarii trwających godziny, planów bez terminu, dyskusji i petycji, budżetów, prac poza drogami.
 - Gdy ani jedno, ani drugie: work i new puste.
 - why: krótko, dlaczego.
+Artykuł z dopiskiem „NIE dotyczy: id” został już przez tę inwestycję odrzucony: nie dawaj go jej (może to inna praca
+na tej samej ulicy).
 Nowa praca z kilku artykułów naraz: daj ją przy pierwszym, a przy kolejnych o tej samej pracy powtórz to samo „name”.
 
 Znane inwestycje (id: nazwa · miejsce):

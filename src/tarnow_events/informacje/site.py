@@ -184,7 +184,7 @@ def write_report(path: Path, data: dict) -> None:
            "Poprawki: `sources.yaml`, `informacje: poprawki` (id: `ukryj`, `polacz_z`, `usun_teksty`, `slowa`, `ustaw`).\n"]
     for w in rep["works"]:
         r = recs.get(w["id"], {})
-        state = "ukryta" if w.get("hidden") else f"połączona z `{w['merged_into']}`" if w.get("merged_into") else (w.get("status") or "nie wypełniona")
+        state = "ukryta" if w.get("hidden") else (f"połączona z `{w['merged_into']}`" + (" (samoczynnie: te same artykuły)" if w.get("auto_merged") else "")) if w.get("merged_into") else (w.get("status") or "nie wypełniona")
         media = " · **z mediów** (bez komunikatu zarządcy; `ukryj: true`, jeśli zbędna)" if w.get("media") else ""
         out.append(f"## {md(w['name'])}\n\n`{w['id']}` · {md(w.get('town'))} · {state}{media} · wypełniona {md(w.get('filled') or 'nigdy')}"
                    f" · słowa: {md(', '.join(w.get('keywords') or []))}\n")
@@ -196,7 +196,7 @@ def write_report(path: Path, data: dict) -> None:
                 f"{'✔ ' + md(a.get('ty')) if a.get('about') else '✘' if 'about' in a else 'czeka'} _{md(a.get('why'))}_" for a in w["articles"]] or ["- brak"]
         out.append("\n**Ostatnie zmiany**\n")
         out += [f"- {h['d']} ({h.get('texts')} tekstów): " + "; ".join(f"{x.get('op')}: {md(x.get('what'))} ({md(x.get('why'))})" for x in h.get("diff", []))
-                for h in w["history"]] or ["- brak"]
+                for h in w["history"] if h.get("diff")] or ["- brak"]
         out.append("")
     out.append("## Wpisy uznane za niedotyczące ruchu\n")
     out += [f"- {s.get('d') or ''} {link(s.get('title'), s['u'])} · _{md(s.get('why'))}_" for s in rep["not_road"]] or ["- brak"]
