@@ -89,7 +89,7 @@ def wordpress(src: dict, kind: str, *, since: datetime, search: str | None = Non
     for page in range(1, pages + 1):
         _polite(base)
         try:
-            resp = http.get(f"{base}/wp-json/wp/v2/posts", params={**params, "page": page}, bare=True, retries=1)
+            resp = http.get(f"{base}/wp-json/wp/v2/posts", params={**params, "page": page}, bare=True, retries=1, direct=True)
             posts = resp.json()
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 429:
@@ -118,7 +118,7 @@ def feed(src: dict, kind: str, *, since: datetime, pages: int = 4) -> list[Text]
         url = src["url"] + (("&" if "?" in src["url"] else "?") + f"paged={page}" if page > 1 else "")
         _polite(url)
         try:
-            root = ElementTree.fromstring(http.get(url, bare=True, retries=1).content)
+            root = ElementTree.fromstring(http.get(url, bare=True, retries=1, direct=True).content)
         except (httpx.HTTPError, ElementTree.ParseError) as e:
             if page == 1:
                 log.debug("informacje: %s: %s", src["id"], e)

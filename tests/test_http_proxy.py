@@ -102,3 +102,13 @@ def test_only_the_source_url_is_proxied(proxied, monkeypatch):
     assert http._on_proxied_host("https://gmina.example/x.jpg")  # but gone() still leaves the host alone
     monkeypatch.setattr(http, "PROXY_TOKEN", "")
     assert not http._uses_proxy(SOURCE)
+
+
+def test_direct_get_on_a_proxied_host_is_not_wanted(monkeypatch):
+    from tarnow_events import http as h
+    monkeypatch.setattr(h, "_bundle_mode", lambda: True)
+    monkeypatch.setattr(h, "_proxy_hosts", {"portal.example"})
+    monkeypatch.setattr(h, "_get", lambda url, **kw: "fetched")
+    before = dict(h._wanted)
+    assert h.get("https://portal.example/wp-json/wp/v2/posts?search=x", direct=True) == "fetched"
+    assert h._wanted == before

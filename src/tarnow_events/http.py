@@ -402,11 +402,13 @@ def gone(url: str) -> bool:
 
 def get(
     url: str, *, params: dict | None = None, headers: dict | None = None, retries: int = 2, bare: bool = False,
-    insecure: bool = False,
+    insecure: bool = False, direct: bool = False,
 ) -> httpx.Response:
     """bare=True sends only a User-Agent, for JSON APIs that want no more than that.
     insecure=True skips TLS verification, for public pages of sites with a broken certificate chain."""
-    if not (_bundle_mode() and _on_proxied_host(url) and not _uses_proxy(url)):
+    # direct: fetched here only, never the proxy's copy nor put on its list (an API the site answers directly, on a
+    # host whose pages otherwise go through the proxy)
+    if direct or not (_bundle_mode() and _on_proxied_host(url) and not _uses_proxy(url)):
         return _get(url, params=params, headers=headers, retries=retries, bare=bare, insecure=insecure)
     # An event page on a proxied host: the proxy's copy. Without one it is asked for anyway (a direct
     # answer can look fine and still lack the content), and this time it is tried directly.
