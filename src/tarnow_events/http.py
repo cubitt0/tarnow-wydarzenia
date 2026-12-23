@@ -59,7 +59,9 @@ PROXY_BUNDLE = os.environ.get("TE_PROXY_BUNDLE", "").strip()
 # back, so neither can be forged by anyone else.
 PROXY_KEY = os.environ.get("TE_PROXY_KEY", "").strip()
 BUNDLE_MAX_AGE_DAYS = 3
-BUNDLE_MAX_PAGES = 400
+# A zip holds every page the proxy fetched in its last days (daily rounds, follow-ups after builds, walls): 432 on
+# 23.12.2026 against the old cap of 400, and the whole zip was refused (signed and hashed, so the cap is only a sanity bound).
+BUNDLE_MAX_PAGES = 2000
 BUNDLE_MAX_PAGE = 20 * 1024 * 1024
 BUNDLE_MAX_TOTAL = 200 * 1024 * 1024
 WANTED_MAX = 250  # pages the proxy is asked for at most, the sources' own first
@@ -202,7 +204,7 @@ def _bundle_entries(zf: zipfile.ZipFile) -> tuple[dict, list[tuple[dict, bytes]]
     index = json.loads(raw)
     entries = index.get("entries", [])
     if not isinstance(entries, list) or len(entries) > BUNDLE_MAX_PAGES:
-        raise ValueError("too many pages")
+        raise ValueError(f"too many pages ({len(entries) if isinstance(entries, list) else '?'} > {BUNDLE_MAX_PAGES})")
     out, total = [], 0
     for e in entries:
         url = str(e["url"])
