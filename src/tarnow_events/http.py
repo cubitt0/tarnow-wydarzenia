@@ -63,7 +63,8 @@ BUNDLE_MAX_AGE_DAYS = 3
 # 23.12.2026 against the old cap of 400, and the whole zip was refused (signed and hashed, so the cap is only a sanity bound).
 BUNDLE_MAX_PAGES = 2000
 BUNDLE_MAX_PAGE = 20 * 1024 * 1024
-BUNDLE_MAX_TOTAL = 200 * 1024 * 1024
+# Unpacked: the zip of 23.12.2026 17:07 held 287 MB (79 MB packed) against the old cap of 200 MB, and builds read none of it.
+BUNDLE_MAX_TOTAL = 600 * 1024 * 1024
 WANTED_MAX = 250  # pages the proxy is asked for at most, the sources' own first
 _proxy_hosts: set[str] = set()
 _proxy_urls: set[str] = set()
@@ -218,7 +219,7 @@ def _bundle_entries(zf: zipfile.ZipFile) -> tuple[dict, list[tuple[dict, bytes]]
         body = _read_capped(zf, str(e["file"]), BUNDLE_MAX_PAGE)
         total += len(body)
         if total > BUNDLE_MAX_TOTAL:
-            raise ValueError("pages over the size limit")
+            raise ValueError(f"pages over the size limit ({total // 2**20} MB unpacked so far > {BUNDLE_MAX_TOTAL // 2**20} MB)")
         if hashlib.sha256(body).hexdigest() != e.get("sha256"):
             raise ValueError(f"{url}: page does not match its hash")
         out.append((e, body))
