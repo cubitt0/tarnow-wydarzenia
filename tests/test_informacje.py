@@ -562,3 +562,9 @@ def test_a_change_on_a_street_without_a_stretch_draws_the_whole_street():
     assert line[0] in ([20.0, 50.0], [20.008, 50.0]) and len(line) == 5
     res.WHOLE_MAX_M = 100  # longer than that: not one street
     assert res.whole("Główna") is None and res.point("Główna", None)
+
+
+def test_a_change_says_when_it_came(run):
+    out = run(FakeAI(), _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta od 1.10")))
+    [r] = out["items"]
+    assert r["changes"][0]["since"] == "2026-10-01"  # its newest text (T9, made up, is dropped)

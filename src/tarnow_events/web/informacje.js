@@ -52,9 +52,9 @@ function statusTxt(it) {
   return ["trwa", "Trwa"];
 }
 function glyphs(it, max = 5) {
-  const seen = new Set(), out = [];
-  for (const c of it.changes || []) if (KIND[c.k] && !seen.has(c.k) && !["info", "good"].includes(c.k)) { seen.add(c.k); out.push([KIND[c.k], `${c.w}. ${c.d}`]); }
-  if (it.bus) out.push([KIND.bus, "Linie " + it.bus.lines.join(", ")]);
+  const seen = new Set(), out = [];  // one icon once: a "bus" change and the bus display are one bus
+  for (const c of it.changes || []) if (KIND[c.k] && !seen.has(KIND[c.k].ic) && !["info", "good"].includes(c.k)) { seen.add(KIND[c.k].ic); out.push([KIND[c.k], `${c.w}. ${c.d}`]); }
+  if (it.bus?.lines?.length && !seen.has(KIND.bus.ic)) out.push([KIND.bus, "Linie " + it.bus.lines.join(", ")]);
   return `<span class="ugl">${out.slice(0, max).map(([k, t]) =>
     `<span class="ug" tabindex="0" data-tip="${H(k.lab + ": " + t)}" aria-label="${H(k.lab + ": " + t)}"><span class="ms">${k.ic}</span></span>`).join("")}</span>`;
 }
@@ -296,8 +296,10 @@ const sign = k => SIGNS[k] ? `<svg class="rs" viewBox="0 0 40 40" aria-hidden="t
   : `<span class="rs rsq"><span class="ms">${KIND[k]?.ic || "info"}</span></span>`;
 // Co się zmieniło: every change in one place, all as the same tiles: the changes (the detour too), the way to a key place, what comes next.
 W.zmiany = it => {
-  const tile = (icon, a, b, tip, lead) => `<div class="ch${lead ? " lead" : ""}"><span class="chs" data-tip="${H(tip)}">${icon}</span><p><b>${H(a)}</b>${b ? `<span>${H(b)}</span>` : ""}</p></div>`;
-  const tiles = (it.changes || []).map((c, i) => tile(sign(c.k), c.w, c.d, KIND[c.k]?.lab || "", !i));
+  // a change that came after the start says since when ("od 2 gru"): else it reads as there from the first day
+  const tile = (icon, a, b, tip, lead, since) => `<div class="ch${lead ? " lead" : ""}"><span class="chs" data-tip="${H(tip)}">${icon}</span><p>${since ? `<i class="chd">od ${H(fd(since))}</i>` : ""}<b>${H(a)}</b>${b ? `<span>${H(b)}</span>` : ""}</p></div>`;
+  const later = c => isDate(c.since) && (!isDate(it.from) || c.since > it.from) ? c.since : "";
+  const tiles = (it.changes || []).map((c, i) => tile(sign(c.k), c.w, c.d, KIND[c.k]?.lab || "", !i, later(c)));
   const acc = it.access;
   if (acc) tiles.push(tile(`<svg class="rs" viewBox="0 0 40 40" aria-hidden="true">${PICTO[acc.ic] || PICTO.directions_walk}</svg>`, acc.title, acc.t, "Dojazd"));
   if (it.next?.t) { const when = isDate(it.next.d) ? (d => `Od ${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`)(D(it.next.d)) : "Wkrótce";

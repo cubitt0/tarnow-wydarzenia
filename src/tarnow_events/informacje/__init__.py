@@ -666,6 +666,11 @@ class Informacje:
         texts = self.texts_of(w)
         kinds = {k.get("id"): k.get("ty") for k in f.get("kinds", []) if isinstance(k, dict)}
         changes, marker, missing = self.geometry(w)
+        dated = {t["url"]: t["date"] for t in texts}
+        for c in changes:  # when the change came: its newest text ("the lights work" since December, not since the start)
+            since = max((dated[u] for u in c.get("src") or [] if u in dated), default=None)
+            if since:
+                c["since"] = since
         boards = [t for t in texts if t["kind"] == "board"]
         last = boards[-1] if boards else None
         rec = {k: v for k, v in f.items() if k not in ("diff", "kinds", "changes", "marker")}
