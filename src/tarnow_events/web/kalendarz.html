@@ -710,7 +710,7 @@ summary.aud-sum::-webkit-details-marker{display:none}
 .wxi{display:block;flex:none}
 .wxi .c1{fill:var(--wxc1)}.wxi .c2{fill:var(--wxc2)}.wxi .c3{fill:var(--wxc3)}.wxi .fl{fill:var(--wxfl)}.wxi .fg{stroke:var(--wxfog)}
 .wbox:has(.wxl){flex-wrap:wrap}
-.wxl{order:9;flex-basis:100%;display:flex;flex-direction:column;gap:2px;margin:2px 0 0;padding:6px 10px 6px 6px;border-radius:14px;
+.wxl{order:9;flex-basis:100%;min-width:0;display:flex;flex-direction:column;gap:2px;margin:2px 0 0;padding:6px 10px 6px 6px;border-radius:14px;
   background:var(--surface-c-lowest)}
 .wxl.far{background:transparent;border:1px dashed var(--outline-var)}
 .wxl-r{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-height:32px;min-width:0}
@@ -725,8 +725,8 @@ summary.aud-sum::-webkit-details-marker{display:none}
 .wxm{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;color:var(--on-surface-var);font:650 12.5px/1 var(--font)}
 .wxm .ms{font-size:15px}
 .wxm.rain .ms{color:#4a90e2}
-.wxl-days{flex:1;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
-.wxl-day{flex:1 0 auto;display:flex;align-items:center;gap:5px;padding:2px 8px 2px 2px;border-radius:10px;font-size:13px}
+.wxl-days{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:2px 4px}  /* a week of days: two rows on a phone, never past the box */
+.wxl-day{flex:0 1 auto;display:flex;align-items:center;gap:5px;padding:2px 8px 2px 2px;border-radius:10px;font-size:13px}
 .wxl-day small{font:750 10.5px/1 var(--font);text-transform:uppercase;color:var(--on-surface-var);width:18px;text-align:center}
 .wxl-day b{font:800 14px/1 var(--font);font-variant-numeric:tabular-nums}
 .wxl-day i{font-style:normal;color:var(--on-surface-var)}
