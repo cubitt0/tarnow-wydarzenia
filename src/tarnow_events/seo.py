@@ -170,7 +170,7 @@ SHORT = {"koncerty": "Koncerty", "teatr": "Teatr i stand-up", "kino": "Kino", "s
          "inne": "Inne"}
 DAYS_SHORT = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"]
 # Google Fonts wants the icon names sorted.
-_ICON_NAMES = ",".join(sorted({*ICONS.values(), *AUD_ICONS, "calendar_month", "call", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "download", "event_available", "event_busy",
+_ICON_NAMES = ",".join(sorted({*ICONS.values(), *AUD_ICONS, "calendar_month", "call", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "download", "event_available", "event_busy", "location_off",
                                "arrow_forward", "history", "location_city", "location_on", "mail", "museum",
                                "zoom_in", "zoom_out", "open_in_new", "redeem", "schedule",
                                "share", "featured_seasonal_and_gifts", "edit_note", "sms", "chat", "thumb_up",
@@ -956,8 +956,9 @@ def _card(o: Event, p: str, dated: bool) -> str:
 
 def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]], *, screening: bool = False,
                status: str | None = None, venue_counts: dict[str, int] | None = None,
-               links: dict[str, str] | None = None) -> str:
-    """status PAST or GONE: an archived page; siblings are then upcoming events to go to instead."""
+               links: dict[str, str] | None = None, why: str | None = None) -> str:
+    """status PAST or GONE: an archived page; siblings are then upcoming events to go to instead. why "far": a GONE
+    event the build dropped for its place (archive.py)."""
     from .pipeline import read_more, short_desc  # one cut-off rule for the calendar and these pages
 
     s = e.start.astimezone(TZ)
@@ -1043,9 +1044,15 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
                f'style="--n:{len(acts)}">{"".join(acts)}</div></div>')
 
     note = ""
-    if status == GONE:
-        note = ('<p class="note"><span class="ms">event_busy</span><span>Tego wydarzenia nie ma już w kalendarzu organizatora – '
-                'mogło zostać odwołane albo przeniesione na inny termin. Sprawdź na stronie organizatora.</span></p>')
+    if status == GONE and why == "far":
+        # Nothing says it was cancelled: it is only outside the area this calendar covers.
+        note = ('<p class="note"><span class="ms">location_off</span><span>Nie śledzimy już tego wydarzenia – odbywa się '
+                'poza okolicą Tarnowa. Aktualne informacje znajdziesz na stronie organizatora.</span></p>')
+    elif status == GONE:
+        # Its sources no longer list it: cancelled or moved, or only gone from the listing we read (an aggregator).
+        note = ('<p class="note"><span class="ms">event_busy</span><span>Tego wydarzenia nie ma już w źródłach, z których '
+                'je pobieramy. Mogło zostać odwołane albo przeniesione, ale mogło też po prostu zniknąć z serwisu, '
+                'który je ogłaszał. Aktualne informacje znajdziesz na stronie organizatora.</span></p>')
     elif status == PAST and not e.cancelled:
         note = '<p class="note"><span class="ms">history</span><span>To wydarzenie już się odbyło.</span></p>'
 
@@ -1206,18 +1213,19 @@ NOT_FOUND = """<section class="nf"><h1>Nie znaleziono strony</h1>
 
 
 def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived: dict[str, dict] | None = None,
-              fetched: set[str] | None = None) -> dict[str, str]:
+              fetched: set[str] | None = None, far: set[str] | None = None) -> dict[str, str]:
     """Write event pages, sitemap.xml, robots.txt and 404.html. Returns uid -> path of today's events.
 
     archived: the page archive (archive.py), updated in place; its events that are over or gone keep
-    their pages. fetched: the sources read successfully in this run (None: all)."""
+    their pages. fetched: the sources read successfully in this run (None: all). far: the source pages of events
+    dropped for their place (archive.update)."""
     from .archive import update
 
     archived = {} if archived is None else archived
     upcoming = sorted((e for e in events if e.in_main and e.over_at >= now),
                       key=lambda e: (e.start, e.title))
     paths = page_paths(upcoming, {uid: r["path"] for uid, r in archived.items()})
-    kept = update(archived, events, paths, now, fetched)
+    kept = update(archived, events, paths, now, fetched, far)
     # Screenings are not archived (noindex, hundreds a week), but must not take an archived address.
     shows = sorted((e for e in events if is_screening(e) and e.start >= now), key=lambda e: (e.start, e.title))
     show_paths = screening_paths(shows, {p.rstrip("/") for p in [*paths.values(), *(r["path"] for _, r in kept)]})
@@ -1244,7 +1252,8 @@ def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived
     for e, rec in kept:
         if rec["gone"] or e.over_at < now:
             write(rec["path"], event_page(base, e, rec["path"], related(e, upcoming, paths),
-                                          status=GONE if rec["gone"] else PAST, venue_counts=venue_counts))
+                                          status=GONE if rec["gone"] else PAST, venue_counts=venue_counts,
+                                          why=rec.get("why") if rec["gone"] else None))
         else:  # not listed today, but its source could not be read: the page stays as it was
             write(rec["path"], event_page(base, e, rec["path"], [(o, paths[o.uid]) for o in by_day.get(e.day, [])],
                                           venue_counts=venue_counts), e)

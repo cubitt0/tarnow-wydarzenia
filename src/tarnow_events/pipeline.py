@@ -853,7 +853,9 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # Crawlable page per upcoming event, and for a year per past one (archive.py), sitemap.xml, robots.txt, 404.html.
     # A source that failed or listed nothing today proves nothing about its events having been removed.
     fetched = {sid for sid, s in stats.items() if s.get("ok") and s.get("events")}
-    pages = write_seo(out, settings.public_base_url, events, datetime.now(TZ), arch, fetched)
+    # Events dropped for their place (too far…): their archived pages say so, not "may have been cancelled".
+    pages = write_seo(out, settings.public_base_url, events, datetime.now(TZ), arch, fetched,
+                      far=quality.far_drops(settings.cache_dir))
     archive.save(arch, *arch_files)
 
     feeds: list[dict] = []

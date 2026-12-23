@@ -70,6 +70,15 @@ def save_dropped(cache_dir: Path, items: list[dict], now: datetime, keep_from: s
     path.write_text(json.dumps({"generated_at": now.isoformat(), "items": items}, ensure_ascii=False))
 
 
+FAR_REASONS = ("too_far", "elsewhere", "contest_area")  # dropped for the place, not for being no event
+
+
+def far_drops(cache_dir: Path) -> set[str]:
+    """The source pages of the events the last build dropped for their place."""
+    return {i["url"] for i in load_dropped(cache_dir / DROPPED_FILE).get("items", [])
+            if i.get("reason") in FAR_REASONS and i.get("url")}
+
+
 def load_dropped(path: Path) -> dict:
     try:
         return json.loads(path.read_text())

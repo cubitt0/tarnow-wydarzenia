@@ -6,9 +6,12 @@ for a year after it took place, and its page is rebuilt from that:
 
 - the event took place: the page stays (indexable) and says so;
 - the source marked it cancelled: the page says "Odwołane", as before;
-- it vanished from its sources before its date, while those sources were read fine: it was probably
-  cancelled or moved, so the page says it was removed and asks search engines to forget it (noindex).
-  Vanishing while a source is down proves nothing: the page then stays as it was.
+- it vanished from its sources before its date, while those sources were read fine: it may have been
+  cancelled or moved, or only left the listing we read (an aggregator shows a changing selection), so the
+  page says we no longer have it and asks search engines to forget it (noindex). Vanishing while a source is
+  down proves nothing: the page then stays as it was;
+- the build dropped it for its place (too far from Tarnów, elsewhere, a contest for all of Poland): it still
+  takes place, only not in our area, and the page says so ("why": "far").
 
 An event whose date (and so its address) changes leaves a redirect at the old address.
 
@@ -99,12 +102,14 @@ def _merged_into(e: Event, by_url: dict[str, set[str]], current: dict[str, Event
 
 
 def update(archive: dict[str, dict], events: list[Event], paths: dict[str, str], now: datetime,
-           fetched: set[str] | None = None) -> list[tuple[Event, dict]]:
+           fetched: set[str] | None = None, far: set[str] | None = None) -> list[tuple[Event, dict]]:
     """Record today's pages (paths: uid -> path) in the archive and judge the events that have none today.
 
-    fetched: the sources read successfully in this run (None: all of them). Returns the archived pages
-    to rebuild beside today's, newest first, each address once.
+    fetched: the sources read successfully in this run (None: all of them). far: the source pages of the events
+    this build dropped for their place (quality.far_drops). Returns the archived pages to rebuild beside
+    today's, newest first, each address once.
     """
+    far = far or set()
     stamp = now.astimezone(timezone.utc).isoformat(timespec="seconds")
     current = {e.uid: e for e in events if e.in_main}
     for uid, path in paths.items():
@@ -126,6 +131,7 @@ def update(archive: dict[str, dict], events: list[Event], paths: dict[str, str],
             continue
         if uid in current:  # still listed, already over: keep what the source says now (e.g. cancelled late)
             rec.update(event=dump(current[uid]), gone=False, seen=stamp)
+            rec.pop("why", None)
         e = restore(rec["event"])
         if uid not in current and (into := _merged_into(e, by_url, current)) and rec["path"] not in taken:
             # Merged into another event (21.12.2026: Wrota Tarnowa's De Mono into the town's New Year's Eve, whose
@@ -139,8 +145,14 @@ def update(archive: dict[str, dict], events: list[Event], paths: dict[str, str],
         if (e.end or e.start).astimezone(TZ).date() < cutoff or rec["path"] in taken:
             del archive[uid]  # a year old, or its address belongs to an event listed today (the same one, re-identified)
             continue
-        if uid not in current and e.over_at >= now and (fetched is None or _source_ids(rec) <= fetched):
-            rec["gone"] = True
+        if uid not in current and e.over_at >= now:
+            if any(r.url in far for r in e.all_sources()):
+                # Dropped today for its place (Stary Sącz's festival, 23.12.2026, whose page said "may have been
+                # cancelled"): read fine, so gone whatever the other sources did. Kept once known: the listing
+                # may stop showing it later, which says nothing new.
+                rec.update(gone=True, why="far")
+            elif fetched is None or _source_ids(rec) <= fetched:
+                rec["gone"] = True
         taken.add(rec["path"])
         out.append((e, rec))
     return out

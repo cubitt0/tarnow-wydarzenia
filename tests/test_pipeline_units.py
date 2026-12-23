@@ -1010,6 +1010,45 @@ def test_feeds_per_region_and_kind_for_the_subscribe_wizard(tmp_path):
     assert [a["name"] for a in cal["apps"]][:2] == ["Google Calendar", "Apple Calendar"]
 
 
+def test_archive_tells_dropped_for_its_place_from_vanished(tmp_path):
+    # 23.12.2026: Stary Sącz's festival, dropped as too far, was "maybe cancelled" on its page.
+    import re
+
+    from tarnow_events import archive
+    from tarnow_events.seo import write_seo
+
+    fest = ev("Festiwal", T + timedelta(days=30), src="a")
+    fest.uid, fest.categories, fest.location_name = "fest@x", ["koncerty"], "Rynek"
+    arch: dict = {}
+    first = write_seo(tmp_path, "https://example.pl", [fest], T, arch)
+    url = fest.source.url
+    write_seo(tmp_path, "https://example.pl", [], T + timedelta(days=1), arch, fetched=set(), far={url})
+    page = (tmp_path / first["fest@x"] / "index.html").read_text()
+    note = re.search(r'<p class="note">.*?</p>', page)[0]
+    assert "location_off" in note and "odbywa się poza okolicą Tarnowa. Aktualne" in note and "odwołane" not in note
+    assert 'content="noindex"' in page
+    # Later the listing no longer shows it at all: what we learnt stays.
+    write_seo(tmp_path, "https://example.pl", [], T + timedelta(days=2), arch, fetched={"a"})
+    assert "poza okolicą" in (tmp_path / first["fest@x"] / "index.html").read_text()
+    # Back in the calendar (a closer place found): a live page again, the reason forgotten.
+    write_seo(tmp_path, "https://example.pl", [fest], T + timedelta(days=3), arch)
+    assert "why" not in arch["fest@x"]
+    assert "poza okolicą" not in (tmp_path / first["fest@x"] / "index.html").read_text()
+
+
+def test_far_drops_reads_the_builds_place_drops(tmp_path):
+    import json
+
+    from tarnow_events import quality
+
+    f = tmp_path / quality.DROPPED_FILE
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps({"items": [{"url": "u1", "reason": "too_far", "distance_km": 55.8},
+                                       {"url": "u2", "reason": "elsewhere"}, {"url": "u3", "reason": "junk"}]}))
+    assert quality.far_drops(tmp_path) == {"u1", "u2"}
+    assert quality.far_drops(tmp_path / "none") == set()
+
+
 def test_archive_keeps_past_pages_and_tells_removed_from_source_down(tmp_path):
     import re
 
@@ -1044,7 +1083,8 @@ def test_archive_keeps_past_pages_and_tells_removed_from_source_down(tmp_path):
     assert '"@type":"Event"' in past and "offers" not in past
     assert f'href="/{pages["later@x"]}"' in past and "Nadchodzące wydarzenia" in past  # somewhere to go instead
     gone = (tmp_path / first["dropped@x"] / "index.html").read_text()
-    assert "nie ma już w kalendarzu" in gone and 'content="noindex"' in gone and '"@type":"Event"' not in gone
+    assert "nie ma już w źródłach" in gone and 'content="noindex"' in gone and '"@type":"Event"' not in gone
+    assert "poza okolicą" not in gone
     kept = (tmp_path / first["unread@x"] / "index.html").read_text()
     assert "nie ma już" not in kept and "już się odbyło" not in kept and 'content="noindex"' not in kept
     assert pages["moved@x"] != first["moved@x"]
