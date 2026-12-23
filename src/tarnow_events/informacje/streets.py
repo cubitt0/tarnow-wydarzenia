@@ -28,11 +28,28 @@ OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.private
 USER_AGENT = "tarnow-wydarzenia/0.1 (road works map; https://tarnow-wydarzenia.pl/)"
 FRESH_DAYS = 30  # streets change slowly: an answer is asked again after a month
 STALE_DAYS = 120  # a mirror whose data is older than this is not trusted
+MAX_BETWEEN_M = 8000  # a road drawn from village to village only this long
 EDGE_WORDS = ("granica miasta", "granicy miasta", "granica", "koniec miasta")
 
 
 def _key(name: str) -> str:
     return re.sub(r"[^a-z0-9 ]", "", unidecode(name or "").lower()).strip()
+
+
+REF = re.compile(r"\b(\d{3,4}\s?[A-Z])\b")  # a numbered road: powiat "1390K", voivodeship roads have 3 digits
+
+
+def ref_of(said: str | None) -> str | None:
+    m = REF.search(said or "")
+    return m.group(1).replace(" ", "") if m else None
+
+
+def way_matches(tags: dict, said: str) -> bool:
+    """The way is the street said: by its name, or by its number ("droga powiatowa nr 1390K" is ref 1390K)."""
+    ref = ref_of(said)
+    if ref and ref in (tags.get("ref") or "").replace(" ", "").split(";"):
+        return True
+    return name_matches(tags.get("name", ""), said)
 
 
 def name_matches(osm: str, said: str) -> bool:
@@ -83,12 +100,25 @@ class Streets:
 
     def ways(self, names: list[str], lat: float, lon: float, radius: int) -> list[dict]:
         """Highways (with their geometry) whose names match any of the names, within radius metres of a point."""
-        # OSM's names keep their Polish letters: the last word as written ("Krasińskiego"), any case
-        words = sorted({w for n in names for w in [re.sub(r"[^\w-]", "", (n or "").split()[-1] if (n or "").split() else "")] if len(w) > 2})
-        if not words:
+        # OSM's names keep their Polish letters: the last word as written ("Krasińskiego"), any case; numbered roads by ref
+        refs = sorted({r for n in names if (r := ref_of(n))})
+        words = sorted({w for n in names if not ref_of(n)
+                        for w in [re.sub(r"[^\w-]", "", (n or "").split()[-1] if (n or "").split() else "")] if len(w) > 2})
+        if not words and not refs:
             return []
-        rx = "|".join(re.escape(w) for w in words)
-        q = (f'[out:json][timeout:90];way[highway][name~"({rx})",i](around:{radius},{lat:.5f},{lon:.5f});out geom;')
+        parts = []
+        if words:
+            parts.append(f'way[highway][name~"({"|".join(re.escape(w) for w in words)})",i](around:{radius},{lat:.5f},{lon:.5f});')
+        if refs:
+            parts.append(f'way[highway][ref~"({"|".join(refs)})"](around:{radius},{lat:.5f},{lon:.5f});')
+        q = f'[out:json][timeout:90];({"".join(parts)});out geom;'
+        data = self._query(q) or {}
+        return [w for w in data.get("elements", []) if w.get("type") == "way" and w.get("geometry")]
+
+    def roads(self, south: float, west: float, north: float, east: float) -> list[dict]:
+        """The roads a car takes between villages, in a box (for a numbered road OSM does not number)."""
+        q = (f'[out:json][timeout:90];way[highway~"^(primary|secondary|tertiary|unclassified|residential)$"]'
+             f'({south:.4f},{west:.4f},{north:.4f},{east:.4f});out geom;')
         data = self._query(q) or {}
         return [w for w in data.get("elements", []) if w.get("type") == "way" and w.get("geometry")]
 
@@ -121,7 +151,7 @@ class Net:
                 self.coord[n] = (g["lat"], g["lon"])
 
     def named(self, said: str) -> list[dict]:
-        return [w for w in self.ways if name_matches(w.get("tags", {}).get("name", ""), said)]
+        return [w for w in self.ways if way_matches(w.get("tags", {}), said)]
 
     def nodes(self, ways: list[dict]) -> set[int]:
         return {n for w in ways for n in w["nodes"]}
@@ -162,6 +192,29 @@ class Net:
         return best[1] if best else None
 
 
+def _dijkstra(g: dict, start: set[int], end: set[int]) -> list[int] | None:
+    best: tuple[float, list[int]] | None = None
+    for s in start:
+        dist, prev, pq = {s: 0.0}, {}, [(0.0, s)]
+        while pq:
+            d, u = heapq.heappop(pq)
+            if best and d >= best[0]:
+                break
+            if u in end:
+                p = [u]
+                while p[-1] != s:
+                    p.append(prev[p[-1]])
+                best = (d, p[::-1])
+                break
+            if d > dist.get(u, 1e18):
+                continue
+            for v, w in g[u]:
+                if d + w < dist.get(v, 1e18):
+                    dist[v], prev[v] = d + w, u
+                    heapq.heappush(pq, (d + w, v))
+    return best[1] if best else None
+
+
 def _inside(pt: tuple[float, float], ring: list[tuple[float, float]]) -> bool:
     y, x = pt
     inside = False
@@ -174,8 +227,10 @@ def _inside(pt: tuple[float, float], ring: list[tuple[float, float]]) -> bool:
 class Resolver:
     """A work's places on its town's streets: one question to OpenStreetMap for every name the work mentions."""
 
-    def __init__(self, streets: Streets, town: str, lat: float, lon: float, names: list[str], radius: int = 6000):
+    def __init__(self, streets: Streets, town: str, lat: float, lon: float, names: list[str], radius: int = 6000,
+                 place=None):
         self.streets, self.town, self.lat, self.lon, self.radius = streets, town, lat, lon, radius
+        self.place = place  # name → [lon, lat] for an end that is no street (a village), or None
         self.names = sorted({n for n in names if n and not any(w in n.lower() for w in EDGE_WORDS)})
         self._the_net: Net | None = None
 
@@ -212,6 +267,10 @@ class Resolver:
             a = min(sn, key=lambda n: min(_dist(net.coord[n], net.coord[m]) for m in cross))
             if min(_dist(net.coord[a], net.coord[m]) for m in cross) < 60:
                 return {a}
+        if self.place and (p := self.place(said)):  # a village: the street's node nearest to it
+            a = min(sn, key=lambda n: _dist(net.coord[n], (p[1], p[0])))
+            if _dist(net.coord[a], (p[1], p[0])) < 1500:
+                return {a}
         return None
 
     def stretch(self, street: str, frm: str | None, to: str | None) -> list[list[float]] | None:
@@ -226,6 +285,38 @@ class Resolver:
             return None
         p = net.path(ways, a, b) or net.path(ways, a, b, others_cost=6)
         if not p or len(p) < 2:
+            return None
+        return [[round(net.coord[n][1], 6), round(net.coord[n][0], 6)] for n in p]
+
+    CLASS_COST = {"primary": 1.0, "secondary": 1.0, "tertiary": 1.1, "unclassified": 1.3, "residential": 1.7}
+
+    def between(self, frm: str, to: str) -> list[list[float]] | None:
+        """[[lon, lat], ...] by road from one place (a village) to another: the way a numbered road OSM does not number
+        most likely runs. Approximate: the caller says so."""
+        if not self.place:
+            return None
+        a, b = self.place(frm), self.place(to)
+        if not a or not b:
+            return None
+        pad = 0.02
+        ways = self.streets.roads(min(a[1], b[1]) - pad, min(a[0], b[0]) - pad, max(a[1], b[1]) + pad, max(a[0], b[0]) + pad)
+        if not ways:
+            return None
+        net = Net(ways)
+        near = lambda p: {min(net.coord, key=lambda n: _dist(net.coord[n], (p[1], p[0])))}
+        start, end = near(a), near(b)
+        g: dict[int, list[tuple[int, float]]] = collections.defaultdict(list)
+        for w in ways:
+            f = self.CLASS_COST.get(w.get("tags", {}).get("highway"), 2.0)
+            for x, y in zip(w["nodes"], w["nodes"][1:]):
+                d = _dist(net.coord[x], net.coord[y]) * f
+                g[x].append((y, d))
+                g[y].append((x, d))
+        p = _dijkstra(g, start, end)
+        if not p or len(p) < 2:
+            return None
+        length = sum(_dist(net.coord[x], net.coord[y]) for x, y in zip(p, p[1:]))
+        if length > MAX_BETWEEN_M:  # a long road between two villages: where it is closed is not known, a point says so
             return None
         return [[round(net.coord[n][1], 6), round(net.coord[n][0], 6)] for n in p]
 

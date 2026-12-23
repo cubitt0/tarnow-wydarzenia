@@ -63,6 +63,18 @@ def _stem(word: str) -> str:
     return w[:-2] if len(w) > 6 else w[:-1] if len(w) > 4 else w
 
 
+def _no_dashes(f: dict) -> dict:
+    """Our own text has no dashes as separators (the owner's rule): "Roboty – ul. Komunalna" → "Roboty: ul. Komunalna"."""
+    def fix(text, title=False):
+        return re.sub(r"\s+[–—-]\s+", ": " if title else ", ", text) if isinstance(text, str) else text
+    f["title"] = fix(f.get("title"), True)
+    for k in ("place", "short", "what", "from_text", "to_text"):
+        f[k] = fix(f.get(k))
+    for c in f.get("changes") or []:
+        c["w"], c["d"] = fix(c.get("w"), True), fix(c.get("d"))
+    return f
+
+
 def _title_key(title: str) -> str:
     return re.sub(r"[^a-z0-9]", "", unidecode(title or "").lower())
 
@@ -263,6 +275,15 @@ class Informacje:
                     w["news_checked"][site["id"]] = self.today.isoformat()
             self.state.save()
 
+    def _others(self, w: dict) -> str:
+        rows = []
+        for o in self._live():
+            if o["id"] == w["id"]:
+                continue
+            f = o.get("fill") or {}
+            rows.append(f"- {f.get('title') or o['name']} · {f.get('place') or o.get('place', '')} ({o.get('town', '')})")
+        return "\n".join(rows) or "(brak)"
+
     def judge_news(self, works: list[dict] | None = None) -> None:
         for w in works if works is not None else self._live():
             rel = self.state.rel.get(w["id"], {})
@@ -282,7 +303,7 @@ class Informacje:
                 ans = self.ai.ask_info(prompts.RELEVANT_PROMPT.format(
                     name=f.get("title") or w["name"], place=f.get("place") or w.get("place", ""), town=w.get("town", ""),
                     aka=", ".join(f.get("aka") or w.get("keywords") or []) or "brak", summary=summary or "brak",
-                    articles=arts), prompts.RELEVANT_SCHEMA)
+                    others=self._others(w), articles=arts), prompts.RELEVANT_SCHEMA)
                 if ans is None:
                     self.stats["ai_waiting"] += len(batch)
                     break
@@ -332,7 +353,7 @@ class Informacje:
             if ans is None:
                 self.stats["ai_waiting"] += 1
                 continue
-            ans = self._resolve_refs(ans, ids)
+            ans = _no_dashes(self._resolve_refs(ans, ids))
             w["fill"], w["fill_key"], w["filled"] = ans, key, self.today.isoformat()
             w.setdefault("history", []).insert(0, {"d": self.today.isoformat(), "diff": ans.get("diff", []),
                                                    "texts": len(texts)})
@@ -366,9 +387,10 @@ class Informacje:
         names = [g.get(k) for c in f.get("changes", []) for g in c.get("geo") or [] for k in ("street", "from", "to", "at")]
         mk = f.get("marker") or {}
         names += [mk.get("street"), mk.get("at")]
-        res = Resolver(self.streets, town, pt[0], pt[1], [n for n in names if n],
-                       radius=6000 if town == "Tarnów" else 2500)
-        missing, changes = [], []
+        # a stretch's end that is no street (a village on a numbered road): the geocoder's point, near the work's town
+        res = Resolver(self.streets, town, pt[0], pt[1], [n for n in names if n], radius=6000,
+                       place=lambda name: self._place_point(name, "", town, pt, km=8))
+        missing, approx, changes = [], [], []
         for c in f.get("changes", []):
             lines = []
             for g in c.get("geo") or []:
@@ -377,12 +399,14 @@ class Informacje:
                     continue
                 if g.get("from") and g.get("to"):
                     line = res.stretch(street, g["from"], g["to"])
+                    if not line and (line := res.between(g["from"], g["to"])):  # a road OSM does not name or number
+                        approx.append(f"{street} od {g['from']} do {g['to']}")
                     if line:
                         lines.append(line)
                     else:
                         missing.append(f"{street} od {g['from']} do {g['to']}")
                 elif g.get("at") or g.get("from") or g.get("to"):
-                    place = g.get("at") or g.get("from") or g.get("to")
+                    place = self._one(g.get("at") or g.get("from") or g.get("to"))
                     p = res.point(street, place) or self._place_point(place, street, town, pt)
                     if p:
                         c.setdefault("points", []).append(p)
@@ -391,7 +415,8 @@ class Informacje:
             changes.append({**c, "lines": lines})
         marker = None
         if mk.get("street"):
-            p = res.point(mk["street"], mk.get("at")) or (self._place_point(mk["at"], mk["street"], town, pt) if mk.get("at") else None)
+            at = self._one(mk.get("at"))
+            p = res.point(mk["street"], at) or self._place_point(at or mk["street"], mk["street"] if at else "", town, pt)
             if p:
                 marker = {"at": p, "t": mk.get("t", "")}
             else:
@@ -405,16 +430,22 @@ class Informacje:
                     break
         if marker is None:
             marker = {"at": [pt[1], pt[0]], "t": mk.get("t", ""), "approx": True}
-        return changes, marker, missing
+        return changes, marker, missing + [f"~{a}" for a in approx]
 
-    def _place_point(self, place: str, street: str, town: str, near: tuple[float, float]) -> list[float] | None:
+    @staticmethod
+    def _one(place: str | None) -> str | None:
+        """"Narutowicza i Sikorskiego", "Narutowicza / Sikorskiego": the first."""
+        return re.split(r"\s+i\s+|\s*/\s*|,\s*", place.strip())[0] if place and place.strip() else None
+
+    def _place_point(self, place: str, street: str, town: str, near: tuple[float, float], km: float = 4) -> list[float] | None:
         """A place that is no street (a viaduct, a footbridge, a hospital) by the geocoder, if it is in the town."""
         from ..geo import haversine_km
         try:
-            hit = self.geo.query(f"{place}, {street}, {town}") or self.geo.query(f"{place}, {town}")
+            hit = (self.geo.query(", ".join(x for x in (place, street, town) if x))
+                   or self.geo.query(f"{place}, {town}" if street else place))
         except Exception:  # noqa: BLE001
             return None
-        if hit and haversine_km(hit[0], hit[1], near[0], near[1]) < 4:
+        if hit and haversine_km(hit[0], hit[1], near[0], near[1]) < km:
             return [round(hit[1], 6), round(hit[0], 6)]
         return None
 
@@ -438,7 +469,8 @@ class Informacje:
                           (self.state.rel.get(w["id"], {}).get(t["url"], {}).get("ty") or "ogolne"),
                           **({"official": True} if t["kind"] == "board" else {})} for t in reversed(texts)],
             "updated": w.get("filled"),
-            "flags": [f"nie znaleziono na mapie: {m}" for m in missing],
+            "flags": [f"trasa przybliżona (droga od miejscowości do miejscowości): {m[1:]}" if m.startswith("~")
+                      else f"nie znaleziono na mapie: {m}" for m in missing],
         })
         # the owner's corrections over the AI's answer
         for k, v in ((self.fixes.get(w["id"]) or {}).get("ustaw") or {}).items():

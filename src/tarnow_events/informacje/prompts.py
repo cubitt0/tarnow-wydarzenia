@@ -15,8 +15,8 @@ Bump a *_VERSION when its prompt changes: answers of an older prompt are asked a
 from __future__ import annotations
 
 LINK_VERSION = 1
-RELEVANT_VERSION = 2
-FILL_VERSION = 1
+RELEVANT_VERSION = 3
+FILL_VERSION = 2
 
 _S = {"type": "string"}
 _SN = {"type": "string", "nullable": True}
@@ -106,6 +106,9 @@ Dla każdego artykułu poniżej odpowiedz:
   zapowiedz (co i kiedy będzie), komunikacja (linie i przystanki), postep (postęp prac, odbiory), ogolne (inne).
 - why: krótko, dlaczego tak.
 
+Inne znane inwestycje (artykuł głównie o którejś z nich to false dla tej, nawet na tej samej ulicy):
+{others}
+
 Artykuły:
 {articles}
 """
@@ -172,6 +175,8 @@ FILL_PROMPT = """Prowadzimy w kalendarzu Tarnowa stronę jednej inwestycji drogo
 wiedzieć: kiedy, co się zmieniło na drodze DZIŚ, jak dojechać, jak jeżdżą autobusy, co dalej.
 
 Dzisiaj jest {today}. Poniżej wszystkie teksty o tej pracy (komunikaty zarządcy dróg i artykuły), od najstarszego.
+Czym jest ta praca (title, place, what, miejsce na mapie) mówią komunikaty zarządcy dróg; artykuły tylko dopowiadają
+(daty, objazdy, autobusy, opóźnienia). Artykuł, który mówi głównie o innej pracy, pomijasz.
 Zbuduj stan strony NA DZIŚ:
 - Późniejszy tekst ma pierwszeństwo przed wcześniejszym. Co późniejszy tekst odwołał, zakończył albo zmienił, zmień
   lub usuń: zamknięcie, które się skończyło, znika ze „changes” (albo staje się k = good, gdy to ważna, gotowa część,
@@ -190,9 +195,11 @@ Pola:
 - changes: co się zmieniło dla ruchu teraz, najważniejsze pierwsze. k: closed (zamknięta), oneway (jeden kierunek),
   narrow (zwężenie, jedna jezdnia), turn (zakaz skrętu), detour (objazd: w „d” trasa „Ulica → Ulica → Ulica”), ban
   (tonaż), walk (piesi, rowery, przejścia), taxi, bus, info, good (już gotowe). w: krótki nagłówek (do ~6 słów),
-  d: jedno, dwa krótkie zdania. geo: odcinki na mapę: street = ulica (mianownik, jak w OpenStreetMap, „Krakowska”),
+  d: jedno, dwa krótkie zdania. geo: odcinki na mapę: street = ulica (mianownik, jak w OpenStreetMap, „Krakowska”;
+  droga poza miastem: jej numer, np. „1390K”),
   from / to = ulica poprzeczna lub miejsce, gdzie odcinek się zaczyna i kończy („Krasińskiego”, „granica miasta”,
-  „rondo Zesłańców Sybiru”); at = jedno skrzyżowanie lub miejsce, gdy to punkt. Puste, gdy nie wiadomo, gdzie.
+  „rondo Zesłańców Sybiru”; poza miastem: nazwa miejscowości); at = JEDNA ulica poprzeczna lub miejsce, gdy to punkt
+  (nie „X i Y”). Puste, gdy nie wiadomo, gdzie.
 - marker: główne miejsce budowy na mapę (street + at), t: krótko co tam jest („Budowa ronda”).
 - bus: tylko gdy teksty mówią o liniach lub przystankach. lines: numery linii ze zmianami; closed_stops: nieczynne
   przystanki (nazwa jak na rozkładzie, bez „Tarnów”); rows: przystanki zastępcze („zastępczy”), dodatkowe

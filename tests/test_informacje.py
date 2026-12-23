@@ -282,3 +282,24 @@ def test_search_page_through_proxy_copies(monkeypatch):
     del pages["https://news.example/rondo-korki/ar/c1-1"]
     texts, complete = fetch.news_search(src, ["rondo Główna"], datetime(2026, 1, 1))
     assert texts == [] and not complete  # the article waits for the proxy: the search is asked again next time
+
+
+def test_numbered_road_between_villages():
+    road = {"type": "way", "id": 9, "tags": {"highway": "tertiary", "ref": "1390K"}, "nodes": [1, 2, 3, 4],
+            "geometry": [{"lat": 49.80, "lon": 20.90}, {"lat": 49.81, "lon": 20.91}, {"lat": 49.82, "lon": 20.92}, {"lat": 49.83, "lon": 20.93}]}
+
+    class Roads(FakeStreets):
+        def __init__(self):
+            self.all, self.asked = [road], 0
+    villages = {"Wieś A": [20.9005, 49.8004], "Wieś B": [20.9198, 49.8195]}
+    r = Resolver(Roads(), "Wieś A", 49.80, 20.90, [], place=villages.get)
+    assert r.stretch("droga powiatowa nr 1390K", "Wieś A", "Wieś B") == [[20.9, 49.8], [20.91, 49.81], [20.92, 49.82]]
+    assert r.stretch("droga powiatowa nr 1391K", "Wieś A", "Wieś B") is None
+
+
+def test_our_text_without_dashes():
+    from tarnow_events.informacje import _no_dashes
+    f = _no_dashes({"title": "Roboty budowlane – ul. Komunalna", "what": "Rondo - etap II", "changes": [{"w": "A — B", "d": "x – y"}]})
+    assert f["title"] == "Roboty budowlane: ul. Komunalna" and f["what"] == "Rondo, etap II"
+    assert f["changes"][0] == {"w": "A: B", "d": "x, y"}
+    assert Informacje._one("Narutowicza i Sikorskiego") == "Narutowicza" and Informacje._one(" ") is None
