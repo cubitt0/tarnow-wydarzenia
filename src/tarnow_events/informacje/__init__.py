@@ -286,7 +286,7 @@ class Informacje:
         todo = [t for u, t in self.state.texts.items() if u in self.state.disc and self.state.disc[u].get("v") != prompts.DISCOVER_VERSION]
         todo += [t for t in found if t["url"] not in self.state.disc or t["url"] in again]
         todo.sort(key=lambda t: (t["date"], t["url"]))
-        self.stats["discover_found"] = len(todo)
+        self.stats["discover_found"] = self.stats.get("discover_found", 0) + len(todo)  # both passes of a build
         made: dict[str, str] = {}  # a new work's name in this batch → its id
         for i in range(0, len(todo), DISCOVER_BATCH):
             batch = todo[i:i + DISCOVER_BATCH]
