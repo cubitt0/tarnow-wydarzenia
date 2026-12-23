@@ -242,7 +242,7 @@ def load_bundle() -> dict:
             try:
                 with zipfile.ZipFile(z) as zf:
                     index, entries = _bundle_entries(zf)
-                    pages = fresh = 0
+                    pages = fresh = trimmed = 0
                     for e, body in entries:
                         day = str(e.get("fetched", ""))[:10]
                         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
@@ -256,12 +256,13 @@ def load_bundle() -> dict:
                         _store(e["url"], resp, day=day, via="proxy:" + str(e.get("via", "http")))
                         pages += 1
                         fresh += day == today
-                    _bundle_info = {"made": index.get("made", ""), "pages": pages, "fresh": fresh}
+                        trimmed += bool(e.get("trimmed"))  # sent without the parts no reader here uses (its scripts' code, styles)
+                    _bundle_info = {"made": index.get("made", ""), "pages": pages, "fresh": fresh, "trimmed": trimmed}
             except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as ex:
                 log.warning("proxy: cannot read the proxy's %s: %s", z.name, ex)
         if _bundle_info:
-            log.info("proxy: the proxy's pages from %s: %d (%d fetched today)",
-                     _bundle_info["made"], _bundle_info["pages"], _bundle_info["fresh"])
+            log.info("proxy: the proxy's pages from %s: %d (%d fetched today, %d trimmed)",
+                     _bundle_info["made"], _bundle_info["pages"], _bundle_info["fresh"], _bundle_info.get("trimmed", 0))
         elif PROXY_BUNDLE:
             log.warning("proxy: no pages from the proxy (%s)", PROXY_BUNDLE)
         return _bundle_info
