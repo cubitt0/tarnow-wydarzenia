@@ -87,10 +87,17 @@ def place(e: Event, venue: Venue | None = None) -> tuple[str, str | None, str | 
     return name, ", ".join(rest) or None, kind_of(name, e.address)
 
 
+# The places whose exhibitions may be closed on holidays: museums and galleries, culture centres, libraries, schools.
+HOLIDAY_KINDS = frozenset({"muzeum", "dom-kultury", "biblioteka", "szkola"})
+
+
 def holiday_note(e: Event, venue: Venue | None = None) -> bool:
-    """An exhibition at a museum or gallery: a drawn venue marked so (venues.py), any other place of the kind
-    "muzeum". On holidays (Wigilia, Sylwester, 1 and 11 November…) such a place may be closed, and "Kiedy" says so
-    on the days the visitor looks (holidayNote() in kalendarz.html; only for several days, as the page decides)."""
+    """An exhibition at a museum, gallery, culture centre, library or school (HOLIDAY_KINDS): a drawn venue by its
+    name and address or marked so (venues.py), any other place by its kind. On holidays (Wigilia, Sylwester, 1 and
+    11 November…) such a place may be closed, and "Kiedy" says so on the days the visitor looks (holidayNote() in
+    kalendarz.html; only for several days, as the page decides). Not a church: a living nativity scene is the holiday."""
     if "wystawy" not in e.categories:
         return False
-    return venue.museum if venue else place(e)[2] == "muzeum"
+    if venue:
+        return venue.institution or kind_of(venue.name, venue.address) in HOLIDAY_KINDS
+    return place(e)[2] in HOLIDAY_KINDS

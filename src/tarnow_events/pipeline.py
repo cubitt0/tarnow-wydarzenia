@@ -1057,7 +1057,7 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
             "ad": e.all_day,
             "loc": e.location_line(),
             "pn": pn, "pa": pa, "pk": pk,
-            "mu": holiday_note(e, venue),  # an exhibition at a museum or gallery: "may be closed" on holidays
+            "mu": holiday_note(e, venue),  # an exhibition at a museum, culture centre, library…: "may be closed" on holidays
             "pb": pb.compact() if pb else None,
             "geo": [round(e.lat, 5), round(e.lon, 5)] if e.lat is not None else None,
             "c": e.categories,

@@ -536,7 +536,7 @@ document.querySelectorAll(".wbox[data-s]").forEach(b => {{
   const [t, c] = whenLabel({{s: +d.s, e: +d.e, sk: d.sk, ek: d.ek, ad: d.ad === "1", now: Date.now(), today}});
   const r = b.querySelector(".wrel");
   if (t && r) {{ r.textContent = t; r.className = "wrel " + c; r.hidden = false; }}
-  const h = b.querySelector(".hline"), n = h ? holidayNote(d.sk, d.ek, today) : "";  // a museum's exhibition on holidays
+  const h = b.querySelector(".hline"), n = h ? holidayNote(d.sk, d.ek, today) : "";  // an exhibition at a museum, library… on holidays
   if (n) {{ h.innerHTML = n; h.hidden = false; }}
 }});
 // "Terminy" of a contest: how long entries stay open, the bars and the days gone, at the visitor's time.
@@ -709,8 +709,8 @@ USUAL_LINE = re.compile(USUAL.pattern + r"\s*")
 
 def when_box(e: Event, cat: str, museum: bool = False) -> str:
     """"Kiedy", as in the calendar's whenHTML(): the day as tiles in the category's colour (two for several days),
-    the hours big beside them; the label (dziś, jutro, trwa…) is filled in by the page's script. A museum's exhibition
-    (places.holiday_note) gets a line for the holidays near the visitor's day, filled in by the script too."""
+    the hours big beside them; the label (dziś, jutro, trwa…) is filled in by the page's script. An exhibition at a museum,
+    culture centre or library (places.holiday_note) gets a line for the holidays near the visitor's day, filled in by the script too."""
     s = e.start.astimezone(TZ)
     end = e.end.astimezone(TZ) if e.end else None
     if e.all_day:  # the model's all-day end is the last day itself

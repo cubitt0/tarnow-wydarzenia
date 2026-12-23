@@ -1,4 +1,4 @@
-"""23.12.2026: an exhibition of several days at a museum or gallery says in "Kiedy" that on holidays (Wigilia,
+"""23.12.2026: an exhibition of several days at a museum, gallery, culture centre, library or school says in "Kiedy" that on holidays (Wigilia,
 Sylwester, Easter, 11 November…) the place may be closed, and asks to check the announcements on the place's own site."""
 
 import json
@@ -24,7 +24,12 @@ def test_which_exhibitions_get_the_note():
     assert holiday_note(ev("Muzeum Historii Tarnowa i Regionu"), BY_KEY["muzeum-historii"])
     assert holiday_note(ev("BWA"), BY_KEY["bwa"])
     assert holiday_note(ev("Galeria „Kwintesencja”"))  # any place of the kind "muzeum"
-    assert not holiday_note(ev("Centrum Sztuki Mościce"), BY_KEY["csm"])  # a culture centre's foyer
+    assert holiday_note(ev("Centrum Sztuki Mościce"), BY_KEY["csm"])  # a culture centre (Red Gallery)
+    assert holiday_note(ev("MCA"), BY_KEY["mca"])  # marked: its name does not say
+    assert holiday_note(ev("Biblioteka Pedagogiczna"))  # "Wajda. Uniwersum"
+    assert holiday_note(ev("Państwowe Liceum Sztuk Plastycznych w Tarnowie"))
+    assert not holiday_note(ev("Klasztor OO. Bernardynów"))  # a living nativity scene is the holiday itself
+    assert not holiday_note(ev("Galeria Tarnovia"), BY_KEY["tarnovia"])  # a shopping centre
     assert not holiday_note(ev("Muzeum Etnograficzne", cats=("spotkania",)), BY_KEY["muzeum-etnograficzne"])
     assert not holiday_note(ev("Rynek w Gorlicach"))
 
