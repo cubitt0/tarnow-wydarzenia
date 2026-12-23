@@ -92,6 +92,9 @@ class Event:
     audience: dict | None = None
     # A contest one enters (contest.py): its prize, how to enter, facts and dates, as the AI read them.
     contest: dict | None = None
+    # Where a trip goes (trips.py): [[name, lat, lon], …] in visiting order; its place is the meeting point. The weather
+    # line under "Kiedy" shows the meeting point at departure and these by day.
+    destinations: list | None = None
 
     @property
     def day(self) -> date:

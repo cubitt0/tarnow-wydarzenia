@@ -15,6 +15,7 @@ from . import archive, contest, fbpages, http, planer, promo, quality, snapshot
 from .address_names import name_address
 from .ai import gemini
 from .audience import display as audience_display, tag_audiences
+from .trips import find_destinations
 from .pictures_read import read_pictures
 from .describe import improve_descriptions
 from .mdtext import unstyle
@@ -569,6 +570,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     new = {e.uid for e in merged if e.uid not in published_before} if published_before else set()
     # Who each event is for, read from the sources' own texts before the AI rewrites them (cached).
     aud_stats = tag_audiences(merged, ai, now)
+    aud_stats.update(find_destinations(merged, ai, now))  # a trip's weather is where it goes, not at the bus
     # What a programme or a poster says that the text does not: one more text for the description (cached).
     pic_stats = read_pictures(merged, ai, settings.cache_dir, now, settings.public_base_url,
                               posters_per_run=getattr(settings, "ai_poster_per_build", 40))
@@ -1083,6 +1085,7 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
             "v": e.venue,  # a drawn venue's key (venues.py): its building on the card and the map
             "au": planner_audience(e),  # the line "Dla kogo" (audience.py), or None
             "kn": e.contest,  # a contest's prize box and timeline (contest.py), or None
+            "td": e.destinations,  # where a trip goes (trips.py): the weather line's "Cel" rows, or None
             "z": round(e.size or 0, 1),  # how big it is (size.py): the planner's "Duże czy kameralnie?"
         })
     return {

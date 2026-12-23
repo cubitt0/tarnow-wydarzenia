@@ -34,7 +34,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=accessible,account_balance,add,all_inclusive,arrow_forward,assignment,assignment_ind,bedtime,bloodtype,brightness_auto,cake,calendar_add_on,calendar_month,call,campaign,card_membership,category,chat,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,description,diamond,download,east,edit_note,elderly,emoji_events,escalator_warning,event,event_available,event_busy,event_upcoming,expand_more,family_restroom,favorite,featured_seasonal_and_gifts,festival,forest,forum,groups,handshake,hiking,history,home_pin,hourglass_bottom,how_to_vote,inventory_2,light_mode,link,local_fire_department,local_hospital,location_city,location_on,mail,man,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,pause,person,person_heart,photo_camera,play_arrow,public,radar,radio,redeem,rule,savings,schedule,school,search,skateboarding,sms,sports,sports_soccer,storefront,stroller,theater_comedy,thumb_up,today,toys,visibility,volunteer_activism,weekend,west,woman,work,zoom_in,zoom_out&amp;display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=accessible,account_balance,add,air,all_inclusive,arrow_forward,assignment,assignment_ind,bedtime,bloodtype,brightness_auto,cake,calendar_add_on,calendar_month,call,campaign,card_membership,category,chat,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,description,diamond,download,east,edit_note,elderly,emoji_events,escalator_warning,event,event_available,event_busy,event_upcoming,expand_more,family_restroom,favorite,featured_seasonal_and_gifts,festival,forest,forum,groups,handshake,hiking,history,home_pin,hourglass_bottom,how_to_vote,inventory_2,light_mode,link,local_fire_department,local_hospital,location_city,location_on,mail,man,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,pause,person,person_heart,photo_camera,play_arrow,public,radar,radio,redeem,rule,savings,schedule,school,search,skateboarding,sms,sports,sports_soccer,storefront,stroller,theater_comedy,thermostat,thumb_up,today,toys,visibility,volunteer_activism,water_drop,weekend,west,woman,work,zoom_in,zoom_out&amp;display=block">
 <link rel="stylesheet" href="planer.css">
 <style>
 /* ============================================================
@@ -702,6 +702,35 @@ summary.aud-sum::-webkit-details-marker{display:none}
   .tline.vert .tseg b::after{bottom:auto;left:calc(100% + 6px);top:50%;transform:translateY(-50%)}
   .kw3-pr{font-size:28px}
 }
+/* Pogoda (WX in the script): one line along the bottom of "Kiedy" – the icon (the Android app's), the temperature, the
+   sky; then feels-like, rain and wind (under it on a phone). A trip: a row for the meeting point and each destination. */
+:root{--wxc1:#c3ccd6;--wxc2:#9da9b6;--wxc3:#9aa5b1;--wxfl:#8ec5f0;--wxfog:#9aa5b1}
+:root[data-theme="dark"]{--wxc1:#b7c0c9;--wxc2:#6e7781;--wxc3:#7c8590;--wxfl:#e8f2fb;--wxfog:#b7c0c9}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--wxc1:#b7c0c9;--wxc2:#6e7781;--wxc3:#7c8590;--wxfl:#e8f2fb;--wxfog:#b7c0c9}}
+.wxi{display:block;flex:none}
+.wxi .c1{fill:var(--wxc1)}.wxi .c2{fill:var(--wxc2)}.wxi .c3{fill:var(--wxc3)}.wxi .fl{fill:var(--wxfl)}.wxi .fg{stroke:var(--wxfog)}
+.wbox:has(.wxl){flex-wrap:wrap}
+.wxl{order:9;flex-basis:100%;display:flex;flex-direction:column;gap:2px;margin:2px 0 0;padding:6px 10px 6px 6px;border-radius:14px;
+  background:var(--surface-c-lowest)}
+.wxl.far{background:transparent;border:1px dashed var(--outline-var)}
+.wxl-r{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-height:32px;min-width:0}
+.wxl-r+.wxl-r{border-top:1px solid var(--outline-var);padding-top:4px;margin-top:2px}
+.wxl-r .who{flex-basis:100%;padding:2px 0 0 4px;font:750 10.5px/1.2 var(--font);letter-spacing:.6px;text-transform:uppercase;color:var(--on-surface-var)}
+.wxl-r .who span{font-weight:600;letter-spacing:0;text-transform:none}
+.wxl-r .main{flex:1 1 auto;display:flex;align-items:center;gap:8px;min-width:0}
+.wxl-r .main b{font:800 17px/1 var(--font);font-stretch:90%;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wxl-r .d{flex:1;min-width:0;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wxl.far .d{color:var(--on-surface-var);font-size:13px;white-space:normal}
+.wxl-r .ex{display:flex;flex-wrap:wrap;gap:4px 12px;margin-left:auto}
+.wxm{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;color:var(--on-surface-var);font:650 12.5px/1 var(--font)}
+.wxm .ms{font-size:15px}
+.wxm.rain .ms{color:#4a90e2}
+.wxl-days{flex:1;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.wxl-day{flex:1 0 auto;display:flex;align-items:center;gap:5px;padding:2px 8px 2px 2px;border-radius:10px;font-size:13px}
+.wxl-day small{font:750 10.5px/1 var(--font);text-transform:uppercase;color:var(--on-surface-var);width:18px;text-align:center}
+.wxl-day b{font:800 14px/1 var(--font);font-variant-numeric:tabular-nums}
+.wxl-day i{font-style:normal;color:var(--on-surface-var)}
+@media (max-width:600px){.wxl-r .d{white-space:normal}.wxl-r .ex{flex-basis:100%;margin:0 0 3px;padding-left:38px}}
 /* BOXES-CSS-END */
 /* A contest's prize on its card: a small pill on a line of its own (not a ticket's chip). */
 .kprow{display:flex;margin:8px 0 2px;min-width:0}
@@ -1251,6 +1280,7 @@ dialog.lb.multi .lb-arrow{display:grid}
     <span class="kb">Skróty: <kbd>←</kbd><kbd>→</kbd> przewijanie · <kbd>t</kbd> dziś · <kbd>d</kbd><kbd>w</kbd><kbd>m</kbd> widok · <kbd>/</kbd> szukaj · <kbd>p</kbd> mapa</span>
     <a href="zrodla.html">Źródła wydarzeń</a>
     <a href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Kontakt</a>
+    <a href="https://open-meteo.com/" target="_blank" rel="noopener">Pogoda: Open-Meteo.com</a>
   </footer>
 </main>
 
@@ -2148,6 +2178,9 @@ function openEvent(id, fromHash) {
         : `<a class="key pri" href="${esc(e.src[0][1])}" target="_blank" rel="noopener"><span class="ms">open_in_new</span><span class="lg">Otwórz źródło</span><span class="sh">Źródło</span></a>`}
     </div>`;
   sheet.dataset.id = e.id;
+  // Pogoda under "Kiedy" (WX): fetched now; a sheet closed or showing another event by then is left alone.
+  if (!isContest(e)) WX.fill(sheet.querySelector(".wbox"), {geo: e.geo, s: e.sMs, e: e.eMs, sk: e.sk, ek: e.ek, ad: e.ad, td: e.td, mt: e.town,
+    ok: () => dlg.open && sheet.dataset.id === e.id});
   dlg.classList.remove("closing");
   sheet.style.transform = sheet.style.transition = "";
   if (!dlg.open) dlg.showModal();
@@ -2241,6 +2274,185 @@ function tlGrid(N, i) {
   const c = N === 1 ? 1 : i < N - 1 ? 2 * i + 1 : 2 * N;
   return [cols, c, N === 1 ? "1 / span 2" : i < N - 1 ? `${c} / span 2` : `${c - 1} / span 2`, i < N - 2 ? `${c + 1}` : `${c + 1} / span 2`];
 }
+// Pogoda: one line under "Kiedy" (design/pogoda, variant A), fetched in the visitor's browser from Open-Meteo when the
+// event is at most WX.HORIZON days away (the forecast changes every hour; the site is built a few times a day). The
+// icons are the Android app's (calendar-hub WeatherIcon.java) in SVG, WMO codes for its met.no symbols. A trip
+// (trips.py) gets the meeting point at departure and its destinations by day; further off a dashed "Prognoza pojawi
+// się ok. …". WX.fill(box, o) puts it in a .wbox: o = {geo, s, e, sk, ek, ad, td, mt, ok}; the rest is for the tests.
+const WX = (() => {
+  const TXT = {0: "Bezchmurnie", 1: "Przeważnie pogodnie", 2: "Częściowe zachmurzenie", 3: "Pochmurno", 45: "Mgła", 48: "Mgła, szadź",
+    51: "Lekka mżawka", 53: "Mżawka", 55: "Gęsta mżawka", 56: "Marznąca mżawka", 57: "Marznąca mżawka", 61: "Słaby deszcz", 63: "Deszcz",
+    65: "Ulewny deszcz", 66: "Marznący deszcz", 67: "Marznący deszcz", 71: "Słaby śnieg", 73: "Śnieg", 75: "Intensywny śnieg",
+    77: "Śnieg ziarnisty", 80: "Przelotny deszcz", 81: "Przelotne opady deszczu", 82: "Gwałtowne ulewy", 85: "Przelotny śnieg",
+    86: "Intensywne opady śniegu", 95: "Burza", 96: "Burza z gradem", 99: "Silna burza z gradem"};
+  const HORIZON = 14, TZ = "Europe/Warsaw", TTL = 36e5;
+  const HOURLY = "temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,is_day";
+  const DAILY = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max";
+  const DOW = ["nd", "pn", "wt", "śr", "cz", "pt", "sb"], MON = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+
+  function flags(c, day) {
+    const showers = [80, 81, 82, 85, 86].includes(c), fog = c === 45 || c === 48, thunder = c >= 95;
+    const precip = (c >= 51 && c <= 55) || (c >= 61 && c <= 65) || (c >= 80 && c <= 82) || thunder ? 1
+      : [56, 57, 66, 67].includes(c) ? 2 : (c >= 71 && c <= 77) || c === 85 || c === 86 ? 3 : 0;
+    const level = [51, 56, 61, 66, 71, 77, 80, 85].includes(c) ? 1 : [55, 57, 65, 67, 75, 82, 86, 99].includes(c) ? 3 : 2;
+    const cloud = c !== 0 && !fog;
+    return {night: day === 0, fog, thunder, precip, level, sun: c <= 2 || showers, cloud, big: cloud && c > 2 && !showers};
+  }
+  let seq = 0;
+  function icon(code, day = 1, px = 30) {
+    const f = flags(code, day), s = 64, below = f.precip > 0 || f.thunder, n = v => +v.toFixed(2);
+    let g = "";
+    const cloud = (x, y, w, cls) => { const h = w * .55;
+      return `<g class="${cls}"><circle cx="${n(x + w * .3)}" cy="${n(y + h * .6)}" r="${n(h * .38)}"/><circle cx="${n(x + w * .56)}" cy="${n(y + h * .45)}" r="${n(h * .5)}"/>`
+        + `<circle cx="${n(x + w * .78)}" cy="${n(y + h * .68)}" r="${n(h * .32)}"/><rect x="${n(x + w * .04)}" y="${n(y + h * .4)}" width="${n(w * .94)}" height="${n(h * .6)}" rx="${n(h * .3)}"/></g>`; };
+    if (f.fog) {
+      for (let i = 0; i < 4; i++) { const y = s * (.3 + i * .14), d = (i % 2) * s * .1;
+        g += `<line class="fg" x1="${n(s * .14 + d)}" y1="${n(y)}" x2="${n(s * .86 - (s * .1 - d))}" y2="${n(y)}" stroke-width="${n(s * .07)}" stroke-linecap="round"/>`; }
+    } else {
+      if (f.sun) {
+        const cx = f.cloud ? s * .36 : s * .5, cy = f.cloud ? s * .34 : s * .5, r = f.cloud ? s * .2 : s * .25;
+        if (f.night) { const R = r * 1.1, id = "wxm" + (++seq);
+          g += `<mask id="${id}"><rect width="64" height="64" fill="#fff"/><circle cx="${n(cx + R * .55)}" cy="${n(cy - R * .4)}" r="${n(R * .85)}" fill="#000"/></mask>`
+            + `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R)}" fill="#f2d27a" mask="url(#${id})"/>`;
+        } else {
+          for (let i = 0; i < 8; i++) { const a = Math.PI / 4 * i, r1 = r * 1.35, r2 = r * 1.7;
+            g += `<line x1="${n(cx + Math.cos(a) * r1)}" y1="${n(cy + Math.sin(a) * r1)}" x2="${n(cx + Math.cos(a) * r2)}" y2="${n(cy + Math.sin(a) * r2)}" stroke="#ffc94d" stroke-width="${n(s * .055)}" stroke-linecap="round"/>`; }
+          g += `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r)}" fill="#fdb813"/>`;
+        }
+      }
+      if (f.cloud) {
+        const top = below ? s * .18 : f.big ? s * .26 : s * .36, w = f.big ? s * .84 : s * .66, left = f.big ? s * .08 : s * .28;
+        if (f.big && !below) g += cloud(left + s * .1, top - s * .1, w * .8, "c2");  // overcast: a darker cloud behind
+        g += cloud(left, top, w, f.thunder ? "c3" : "c1");
+      }
+      if (f.precip) {
+        const k = f.level + 1, top = s * .68, step = s * .62 / k, x0 = s * .5 - step * (k - 1) / 2;
+        for (let i = 0; i < k; i++) { const x = x0 + i * step, y = top + (i % 2) * s * .07;
+          g += f.precip === 3 || (f.precip === 2 && i % 2 === 1) ? `<circle class="fl" cx="${n(x)}" cy="${n(y + s * .06)}" r="${n(s * .045)}"/>`
+            : `<line x1="${n(x + s * .03)}" y1="${n(y)}" x2="${n(x - s * .03)}" y2="${n(y + s * .14)}" stroke="#4a90e2" stroke-width="${n(s * .055)}" stroke-linecap="round"/>`; }
+      }
+      if (f.thunder) g += `<path d="M35.84 37.12 26.88 49.92h6.4l-3.84 10.88L40.96 44.8h-6.4l3.84-7.68z" fill="#ffc107"/>`;
+    }
+    return `<svg class="wxi" viewBox="0 0 64 64" width="${px}" height="${px}" aria-hidden="true">${g}</svg>`;
+  }
+
+  // "2026-12-31T22": the hour in Warsaw, as Open-Meteo's local times start
+  function local(ms) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+  }
+  const dn = k => Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) / 864e5;
+  const addDays = (k, d) => new Date((dn(k) + d) * 864e5).toISOString().slice(0, 10);
+  const deg = t => { const r = Math.round(t); return (r < 0 ? "−" + -r : String(r)) + "°"; };
+  const dm = k => `${+k.slice(8, 10)} ${MON[+k.slice(5, 7) - 1]}`;
+  const worst = codes => { const p = codes.filter(c => c >= 51); return p.length ? Math.max(...p) : codes[0]; };  // rain beats sky
+
+  async function forecast(lat, lon) {
+    const key = `twc:wx:${lat.toFixed(2)},${lon.toFixed(2)}`;
+    try { const c = JSON.parse(localStorage.getItem(key)); if (c && Date.now() - c.at < TTL) return c.d; } catch {}
+    try {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&hourly=${HOURLY}`
+        + `&daily=${DAILY}&timezone=Europe%2FWarsaw&forecast_days=16&wind_speed_unit=kmh`, {signal: ctl.signal});
+      clearTimeout(t);
+      const d = await r.json();
+      if (!d.hourly || !d.daily) return null;
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i);  // an hour old: no use
+          if (k && k.startsWith("twc:wx:")) { try { if (Date.now() - JSON.parse(localStorage.getItem(k)).at >= TTL) localStorage.removeItem(k); } catch { localStorage.removeItem(k); } } }
+        localStorage.setItem(key, JSON.stringify({at: Date.now(), d}));
+      } catch {}
+      return d;
+    } catch { return null; }
+  }
+  // n hours from the hour key "YYYY-MM-DDTHH"
+  function hours(fc, from, n) {
+    const H = fc.hourly, i0 = H.time.findIndex(t => t.startsWith(from));
+    if (i0 < 0) return null;
+    const out = [];
+    for (let i = i0; i < Math.min(H.time.length, i0 + n); i++)
+      out.push({code: H.weather_code[i], day: H.is_day[i], t: H.temperature_2m[i], feels: H.apparent_temperature[i],
+        pp: H.precipitation_probability[i] ?? 0, wind: H.wind_speed_10m[i], gust: H.wind_gusts_10m[i]});
+    return out.length && out.every(h => h.t != null) ? out : null;
+  }
+  const sum = (hs, extra) => { const ts = hs.map(h => h.t);
+    return {code: worst(hs.map(h => h.code)), day: hs[0].day, t: hs[0].t, lo: Math.min(...ts), hi: Math.max(...ts), long: hs.length >= 3,
+      feels: hs[0].feels, pp: Math.max(...hs.map(h => h.pp)), wind: Math.max(...hs.map(h => h.wind)), gust: Math.max(...hs.map(h => h.gust)), ...extra}; };
+  // What to show for one place: {kind: "past" | "far" | "none" | "hour" | "days", …}. o: s, e (ms), sk, ek, ad, today; day: the
+  // daytime (10–16) of one day, for an all-day event and a trip's destination.
+  function model(fc, o) {
+    if (dn(o.ek) < dn(o.today)) return {kind: "past"};
+    if (dn(o.sk) - dn(o.today) > HORIZON) return {kind: "far", from: addDays(o.sk, -HORIZON)};
+    if (!fc) return {kind: "none"};
+    const multi = o.sk !== o.ek && (o.ad || o.e - o.s > 20 * 36e5);
+    if (multi) {
+      const D = fc.daily, days = [];
+      for (let k = o.sk < o.today ? o.today : o.sk; k <= o.ek && days.length < 7; k = addDays(k, 1)) {
+        const i = D.time.indexOf(k);
+        if (i >= 0 && D.temperature_2m_max[i] != null) days.push({k, code: D.weather_code[i], hi: D.temperature_2m_max[i], lo: D.temperature_2m_min[i]});
+      }
+      return days.length ? {kind: "days", days} : {kind: "none"};
+    }
+    if (o.ad || o.day) { const hs = hours(fc, o.sk + "T10", 7); return hs ? {kind: "hour", x: sum(hs, {day: 1, feels: Math.min(...hs.map(h => h.feels))})} : {kind: "none"}; }
+    const hs = hours(fc, local(o.s).slice(0, 13), Math.max(1, Math.min(12, Math.ceil((o.e - o.s) / 36e5))));
+    return hs ? {kind: "hour", x: sum(hs)} : {kind: "none"};
+  }
+  // rows: [{who, where, m}] → the line's HTML ("" when nothing is known)
+  function line(rows) {
+    rows = rows.filter(r => r.m.kind === "hour" || r.m.kind === "days");
+    if (!rows.length) return "";
+    return `<div class="wxl">${rows.map(({who, where, m}) => {
+      const head = who ? `<span class="who">${who}<span> · ${where}</span></span>` : "";
+      if (m.kind === "days") return `<div class="wxl-r">${head}<div class="wxl-days">${m.days.map(d => `<span class="wxl-day" title="${dm(d.k)}: ${TXT[d.code] || ""}">`
+        + `<small>${DOW[new Date(dn(d.k) * 864e5).getUTCDay()]}</small>${icon(d.code, 1, 26)}<b>${deg(d.hi)}</b><i>${deg(d.lo)}</i></span>`).join("")}</div></div>`;
+      const x = m.x, t = x.long && Math.round(x.lo) !== Math.round(x.hi) ? `${deg(x.lo).slice(0, -1)}…${deg(x.hi)}` : deg(x.t);
+      return `<div class="wxl-r">${head}<span class="main">${icon(x.code, x.day, 30)}<b>${t}</b><span class="d">${TXT[x.code] || ""}</span></span>`
+        + `<span class="ex"><span class="wxm" title="Temperatura odczuwalna"><span class="ms">thermostat</span>odczuwalna ${deg(x.feels)}</span>`
+        + `<span class="wxm rain" title="Szansa opadów"><span class="ms">water_drop</span>${Math.round(x.pp)}%</span>`
+        + `<span class="wxm" title="Wiatr, w porywach ${Math.round(x.gust)} km/h"><span class="ms">air</span>${Math.round(x.wind)} km/h</span></span></div>`;
+    }).join("")}</div>`;
+  }
+  const farLine = m => `<div class="wxl far"><div class="wxl-r"><span class="main">${icon(2, 1, 26)}<span class="d">Prognoza pogody pojawi się ok. ${dm(m.from)}</span></span></div></div>`;
+
+  async function fill(box, o) {
+    if (!box || !o.geo) return;
+    const today = local(Date.now()).slice(0, 10), ev = {s: o.s, e: o.e || o.s + 2 * 36e5, sk: o.sk, ek: o.ek, ad: !!o.ad, today};
+    if (dn(ev.ek) < dn(today)) return;
+    let html;
+    if (o.td && o.td.length) {
+      const multi = ev.sk !== ev.ek && (ev.ad || ev.e - ev.s > 20 * 36e5);
+      // Places a day trip visits near each other (Kwiatoń and Regietów, 5 km) share one row: the first one's weather, every name.
+      const km = (a, b) => 6371 * 2 * Math.asin(Math.sqrt(Math.sin((b[1] - a[1]) * Math.PI / 360) ** 2
+        + Math.cos(a[1] * Math.PI / 180) * Math.cos(b[1] * Math.PI / 180) * Math.sin((b[2] - a[2]) * Math.PI / 360) ** 2));
+      const dest = [];
+      for (const p of multi ? o.td.slice(0, 1) : o.td) {
+        const near = dest.find(d => km(d, p) < 25);
+        if (near) near[0] += ", " + p[0]; else if (dest.length < 2) dest.push([...p]);
+      }
+      const first = model(null, {...ev, day: true});
+      if (first.kind === "far") html = farLine(first);
+      else {
+        const rows = [];
+        if (!ev.ad) {  // departure: the meeting point at that hour
+          const hm = local(ev.s).slice(11).replace(/^0/, "");
+          rows.push({who: "Zbiórka", where: `${o.mt || "Tarnów"}, o ${hm}`,
+            m: model(await forecast(o.geo[0], o.geo[1]), {...ev, e: ev.s + 36e5, ek: ev.sk})});
+        }
+        for (const [name, lat, lon] of dest)
+          rows.push({who: "Cel", where: multi ? name : `${name}, w dzień`, m: model(await forecast(lat, lon), {...ev, day: !multi})});
+        html = rows.some(r => r.who === "Cel" && (r.m.kind === "hour" || r.m.kind === "days")) ? line(rows) : "";
+      }
+    } else {
+      const m = model(null, ev);
+      html = m.kind === "far" ? farLine(m) : line([{m: model(await forecast(o.geo[0], o.geo[1]), ev)}]);
+    }
+    if (!html || (o.ok && !o.ok())) return;
+    box.querySelector(".wxl")?.remove();
+    box.insertAdjacentHTML("beforeend", html);
+  }
+  return {fill, model, line, icon, flags, worst, HORIZON, TXT};
+})();
 // WHEN-JS-END
 // Kiedy: the day as tiles in the category's colour (two for several days), the hours big beside them.
 // A collapsed exhibition (series.py) says its usual hours at the start of its description.

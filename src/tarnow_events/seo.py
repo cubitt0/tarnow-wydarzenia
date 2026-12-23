@@ -175,7 +175,8 @@ _ICON_NAMES = ",".join(sorted({*ICONS.values(), *AUD_ICONS, "calendar_month", "c
                                "zoom_in", "zoom_out", "open_in_new", "redeem", "schedule",
                                "share", "featured_seasonal_and_gifts", "edit_note", "sms", "chat", "thumb_up",
                                "photo_camera", "storefront", "radio", "link", "assignment", "description", "savings",
-                               "inventory_2", "how_to_vote", "category", "rule", "handshake"}))
+                               "inventory_2", "how_to_vote", "category", "rule", "handshake",
+                               "air", "thermostat", "water_drop"}))  # the weather line (kalendarz.html WX)
 # Logo: bilet z Leliwą (herb Tarnowa), znak z favicon.svg bez kafelka; kafelek to .logo (design/logo/make.py).
 LOGO_SVG = '<svg viewBox="0 0 48 48"><path fill-rule="evenodd" d="M41.9 14.3 41.5 13.6 40.9 13 40.2 12.5 39.4 12.3 8.9 12.3 8.3 12.4 7.5 12.6 7.1 13 6.5 13.6 6.2 14.1 6.1 14.6 6 15.2 6 20.4 6.7 20.5 7.4 20.7 8.1 21.1 8.6 21.5 9 22.1 9.4 22.7 9.6 23.5 9.6 24.2 9.5 24.8 9.3 25.5 8.9 26.1 8.5 26.6 7.9 27 7.3 27.4 6.6 27.5 6 27.6 6 33.1 6.1 33.7 6.3 34.2 6.8 34.9 7.3 35.2 8 35.6 8.9 35.7 39.1 35.7 39.7 35.6 40.5 35.4 40.9 35 41.3 34.6 41.8 33.9 41.9 33.4 42 32.8 42 27.6 41.2 27.5 40.5 27.3 39.9 26.9 39.3 26.4 38.9 25.9 38.6 25.2 38.4 24.4 38.4 23.7 38.5 23.1 38.7 22.5 39.1 21.9 39.6 21.3 40.1 20.9 40.7 20.6 41.3 20.5 42 20.4 42 15.2ZM21.6 19.8 20.1 17.8 20 17.6 20.1 17.5 20.2 17.4 20.3 17.4 22.8 17.7 23.8 15.4 23.9 15.2 24.1 15.2 24.3 15.4 25.2 17.7 27.7 17.4 27.8 17.4 27.9 17.5 28 17.6 27.9 17.8 26.4 19.8 27.9 21.7 28 22 27.9 22.1 27.7 22.2 25.2 21.9 24.2 24.2 24.1 24.3 23.9 24.3 23.7 24.1 22.8 21.9 20.3 22.2 20.2 22.1 20.1 22 20 21.9 20.1 21.8ZM16.3 23.3 16.7 24.6 17.3 25.6 18 26.5 18.8 27.4 19.7 28.1 20.8 28.6 21.9 29 23 29.2 24.4 29.3 25.2 29.2 25.9 29.1 27.2 28.6 27.9 28.3 28.6 27.9 29.6 27 30.5 25.9 30.9 25.3 31.3 24.6 31.7 23.2 31.8 23.1 32 23 32.2 23.1 32.4 23.3 32.4 24.3 32.4 25.4 32.2 26.2 32 27 31.7 27.8 31.3 28.5 30.9 29.2 30.4 29.9 29.8 30.5 29.2 31 28.5 31.5 27.8 31.9 27 32.2 26.2 32.5 25.4 32.7 24.6 32.8 23.8 32.8 23 32.7 22.1 32.6 21.2 32.3 20.4 32 19.7 31.6 19 31.1 18.2 30.5 17.6 29.9 17.1 29.2 16.7 28.5 16.2 27.6 15.9 26.6 15.6 25.6 15.6 24.3 15.6 23.3 15.8 23.1 16 23 16.2 23.1Z"/></svg>'
 FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
@@ -538,6 +539,8 @@ document.querySelectorAll(".wbox[data-s]").forEach(b => {{
   if (t && r) {{ r.textContent = t; r.className = "wrel " + c; r.hidden = false; }}
   const h = b.querySelector(".hline"), n = h ? holidayNote(d.sk, d.ek, today) : "";  // an exhibition at a museum, library… on holidays
   if (n) {{ h.innerHTML = n; h.hidden = false; }}
+  if (d.geo) WX.fill(b, {{geo: d.geo.split(",").map(Number), s: +d.s, e: +d.e, sk: d.sk, ek: d.ek, ad: d.ad === "1",
+    td: d.td ? JSON.parse(d.td) : null, mt: d.mt}});  // the weather line, at the visitor's time
 }});
 // "Terminy" of a contest: how long entries stay open, the bars and the days gone, at the visitor's time.
 document.querySelectorAll(".tbox[data-ek]").forEach(b => {{
@@ -662,7 +665,7 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
 <main class="wrap">
 {body}
 </main>
-<footer><div class="wrap"><span class="herb" role="img" aria-label="Tarnów, od 1330"></span><a href="/">Kalendarz</a><a href="/zrodla.html">Źródła wydarzeń</a><a href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Kontakt</a></div></footer>
+<footer><div class="wrap"><span class="herb" role="img" aria-label="Tarnów, od 1330"></span><a href="/">Kalendarz</a><a href="/zrodla.html">Źródła wydarzeń</a><a href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Kontakt</a><a href="https://open-meteo.com/" target="_blank" rel="noopener">Pogoda: Open-Meteo.com</a></div></footer>
 {_tail_js(base)}
 </body>
 </html>
@@ -735,8 +738,11 @@ def when_box(e: Event, cat: str, museum: bool = False) -> str:
         tm = "cały dzień" if e.all_day else f"{s:%H:%M}" + (f" – {end:%H:%M}" if end and end.date() == s.date() else "")
         date, tiles = long_date(s.date()), tile(s.date())
     ms = lambda d: int(d.timestamp() * 1000)
+    # The weather line (kalendarz.html WX): where, and for a trip where it goes (trips.py) and where it leaves from.
+    wx = (f' data-geo="{e.lat:.4f},{e.lon:.4f}"' + (f' data-td="{escape(json.dumps(e.destinations, ensure_ascii=False))}" '
+          f'data-mt="{escape(e.town or "Tarnów")}"' if e.destinations else "")) if e.lat is not None else ""
     return (f'<section class="wbox" style="{cat_vars(cat)}" data-s="{ms(s)}" data-e="{ms(end_dt)}" data-sk="{s.date().isoformat()}" '
-            f'data-ek="{last.isoformat()}" data-ad="{int(e.all_day)}"><div class="wtiles">{tiles}</div>'
+            f'data-ek="{last.isoformat()}" data-ad="{int(e.all_day)}"{wx}><div class="wtiles">{tiles}</div>'
             f'<div class="wtx"><span class="plab">Kiedy</span><div class="wtime">{escape(tm)}</div><div class="wdate">{escape(date)}</div></div>'
             '<span class="wrel" hidden></span>' + ('<div class="hline" hidden></div>' if multi and museum else "") + '</section>')
 
