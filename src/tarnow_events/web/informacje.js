@@ -158,7 +158,8 @@ function cardMap(it) {
 function liveMap(el, it) {
   loadMapLib().then(ml => {
     const box = bboxOf([it]);
-    const m = new ml.Map({container: el, style: mapStyle(isDark()), bounds: box || undefined, center: box ? undefined : [20.9858, 50.0121], zoom: box ? undefined : 13,
+    // No key with undefined: MapLibre takes {zoom: undefined} over its default, the zoom is NaN and nothing draws
+    const m = new ml.Map({container: el, style: mapStyle(isDark()), ...(box ? {bounds: box} : {center: [20.9858, 50.0121], zoom: 13}),
       fitBoundsOptions: {padding: 50, maxZoom: 16.5}, attributionControl: {compact: true}, cooperativeGestures: true});
     m.on("style.load", () => { tune(m); addLines(m, [it]); });
     for (const k of featsOf([it]).mk) new ml.Marker({element: signEl(k.it)}).setLngLat(k.at).addTo(m);

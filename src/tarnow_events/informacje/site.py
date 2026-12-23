@@ -26,8 +26,15 @@ def _version(text: str) -> str:
 
 
 def icons(js: str) -> set[str]:
-    """Every Material Symbols name informacje.js draws: in its markup and in its tables (ic: "…")."""
-    return set(re.findall(r'class="ms[^"]*">([a-z_]+)<', js)) | set(re.findall(r'\bic: "([a-z_]+)"', js))
+    """Every Material Symbols name informacje.js draws: in its markup, in its tables (ic: "…"), as a section heading's
+    icon (sec("timeline", …)) and as the choice or fallback inside an icon's span (fin ? "sports_score" : … || "info").
+    A name missing here is drawn as its letters ("TIMELINE")."""
+    names = set(re.findall(r'class="ms[^"]*">([a-z_]+)<', js)) | set(re.findall(r'\bic: "([a-z_]+)"', js))
+    names |= set(re.findall(r'\bsec\("([a-z_]+)"', js))
+    for line in js.splitlines():
+        if 'class="ms' in line:
+            names |= set(re.findall(r'(?:\|\||\?|:) "([a-z_]{3,})"', line))
+    return names
 
 
 def with_icons(page: str, names: set[str]) -> str:
@@ -178,7 +185,8 @@ def write_report(path: Path, data: dict) -> None:
     def link(title, url) -> str:
         return f"[{md(title or url)}]({(url or '').replace(')', '%29').replace(' ', '%20')})"
 
-    rep, recs = data["report"], {r["id"]: r for r in data["all"]}
+    rep, recs = data["report"], {r["id"]: r for r in data["all"] + data.get("unshown", [])}
+    unshown = {r["id"] for r in data.get("unshown", [])}
     stats = " · ".join(f"{k}: {v}" for k, v in data.get("stats", {}).items())
     out = [f"# Informacje: raport\n\n{md(data['updated'])} · {md(stats)}\n",
            "Poprawki: `sources.yaml`, `informacje: poprawki` (id: `ukryj`, `polacz_z`, `usun_teksty`, `slowa`, `ustaw`).\n"]
@@ -186,6 +194,8 @@ def write_report(path: Path, data: dict) -> None:
         r = recs.get(w["id"], {})
         state = "ukryta" if w.get("hidden") else (f"połączona z `{w['merged_into']}`" + (" (samoczynnie: te same artykuły)" if w.get("auto_merged") else "")) if w.get("merged_into") else (w.get("status") or "nie wypełniona")
         media = " · **z mediów** (bez komunikatu zarządcy; `ukryj: true`, jeśli zbędna)" if w.get("media") else ""
+        if w["id"] in unshown:
+            media += " · **niepokazana: nic do narysowania na mapie**"
         out.append(f"## {md(w['name'])}\n\n`{w['id']}` · {md(w.get('town'))} · {state}{media} · wypełniona {md(w.get('filled') or 'nigdy')}"
                    f" · słowa: {md(', '.join(w.get('keywords') or []))}\n")
         out += [f"- ⚠ {md(f)}" for f in r.get("flags", [])]

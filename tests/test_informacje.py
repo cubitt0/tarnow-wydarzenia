@@ -131,6 +131,7 @@ class FakeAI:
                 "status": "trwa", "from": "2026-10-01", "to": None,
                 "changes": [{"k": "closed", "w": "Wschodnia zamknięta", "d": "Objazd Główną.", "src": ["T1", "T9"],
                              "geo": [{"street": "Wschodnia", "at": "Główna"}]}] if closed else [],
+                "marker": {"street": "Wschodnia", "at": "Główna", "t": "Rondo"},
                 "milestones": [{"d": "2026-10-01", "t": "start", "n": "Start", "src": ["T1"]}],
                 "kinds": [{"id": "T1", "ty": "oficjalne"}],
                 "diff": [] if closed else [{"op": "usunieto", "what": "Wschodnia zamknięta", "why": "otwarta", "src": ["T3"]}]}
@@ -502,3 +503,41 @@ def test_an_article_naming_tarnow_and_another_town_reaches_discovery():
     me = Informacje.__new__(Informacje)
     me.cfg = {}
     assert me._near_town(text) and not me._near_town("Remont w Nowym Sączu przy Grunwaldzkiej.")
+
+
+@pytest.mark.parametrize("changes,marker,shown", [
+    ([{"lines": [], "points": [[20.0, 50.0]]}], None, True),
+    ([{"lines": [], "geo": [{"street": "Zagumnie", "from": "Klikowska", "to": "łącznik"}]}], {"at": [20.9, 50.0]}, False),
+    ([], {"at": [20.9, 50.0]}, True),  # finished and reopened: its marker where it was found
+    ([], {"at": [20.9858, 50.0121], "approx": True}, False),  # nothing but the town's middle
+])
+def test_what_counts_as_drawn(changes, marker, shown):
+    assert informacje._drawn(changes, marker) is shown
+
+
+def test_a_work_the_map_cannot_draw_is_not_shown(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    _edit_state(tmp_path, lambda s: s["works"]["2026-10-01/przebudowa-ronda"]["fill"].__setitem__("changes", [
+        {"k": "info", "w": "Zmiana", "d": "Coś", "src": [], "geo": [{"street": "Nieznana", "from": "Gdzieś", "to": "Nigdzie"}]}]))
+    out = run(FakeAI(), posts)
+    assert out["items"] == [] and out["all"] == [] and [r["id"] for r in out["unshown"]] == ["2026-10-01/przebudowa-ronda"]
+    assert out["stats"]["not_drawn"] == 1
+    from tarnow_events.informacje.site import write_report
+    write_report(tmp_path / "r.md", out)
+    assert "niepokazana: nic do narysowania na mapie" in (tmp_path / "r.md").read_text()
+
+
+def test_a_start_given_only_as_a_milestone_is_the_start(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    _edit_state(tmp_path, lambda s: s["works"]["2026-10-01/przebudowa-ronda"]["fill"].pop("from"))
+    [r] = run(FakeAI(), posts)["items"]
+    assert r["from"] == "2026-10-01"
+
+
+def test_every_icon_the_section_draws_is_in_the_font():
+    from pathlib import Path
+    from tarnow_events.informacje.site import icons
+    js = (Path(informacje.__file__).parent.parent / "web" / "informacje.js").read_text()
+    assert {"timeline", "sports_score", "fork_right", "info", "construction"} <= icons(js)

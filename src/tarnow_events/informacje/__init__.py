@@ -70,6 +70,15 @@ def _stem(word: str) -> str:
     return w[:-2] if len(w) > 6 else w[:-1] if len(w) > 4 else w
 
 
+def _drawn(changes: list[dict], marker: dict | None) -> bool:
+    """Something of the work is on the map: a change's line or point; for a work that lists no change on a street (one
+    planned, or finished and reopened), its marker where it was found (not the town's middle). A work whose changes
+    name streets the map could not find shows nothing (the owner, 23.12.2026: then it is not shown)."""
+    if any(c["lines"] or c.get("points") for c in changes):
+        return True
+    return not any(g.get("street") for c in changes for g in c.get("geo") or []) and bool(marker) and not marker.get("approx")
+
+
 # Words any road work's title has: no sign two titles name the same work
 _GENERIC = {_w for _w in ("remont przebudowa rozbudowa budowa modernizacja naprawa zmiana organizacji ruchu ulicy ulica "
                           "drogi droga powiatowej powiatowa krajowej gminnej prace roboty drogowe zamkniecie utrudnienia "
@@ -644,7 +653,7 @@ class Informacje:
         rec.update({
             "id": w["id"], "slug": w["id"], "title": self._title(w), "town": w.get("town", "Tarnów"),
             **({"media": True} if w.get("media") else {}),
-            "changes": changes, "marker": marker,
+            "changes": changes, "marker": marker, "drawn": _drawn(changes, marker),
             "official": {"t": last["title"], "url": last["url"], "name": last["name"]} if last else None,
             "timeline": [{"d": t["date"], "s": t["name"], "title": t["title"], "u": t["url"],
                           "ty": "oficjalne" if t["kind"] == "board" else kinds.get(t["url"]) or
@@ -657,6 +666,11 @@ class Informacje:
         # the owner's corrections over the AI's answer
         for k, v in ((self.fixes.get(w["id"]) or {}).get("ustaw") or {}).items():
             rec[k] = v
+        if not rec.get("from"):  # a start the fill put only among the milestones ("start", from the post): the start
+            start = min((m["d"] for m in rec.get("milestones") or [] if m.get("t") == "start"
+                         and re.fullmatch(r"\d{4}-\d\d-\d\d", str(m.get("d") or ""))), default=None)
+            if start:
+                rec["from"] = start
         if rec.get("status") != "zakonczone" and rec.get("to"):
             days = (date.fromisoformat(rec["to"]) - self.today).days if re.fullmatch(r"\d{4}-\d\d-\d\d", rec["to"]) else 99
             if days <= 30 and rec.get("status") == "trwa":
@@ -741,17 +755,21 @@ class Informacje:
         for w in self._merge_media_twins():
             self.fill([w])
         self.state.save()
-        records = [r for w in self._live() if (r := self.record(w))]
+        every = [r for w in self._live() if (r := self.record(w))]
+        # the owner's rule (23.12.2026): a work the map cannot draw (no line, no point of any change; a marker alone does
+        # not count) is not shown at all; the report says so, and it comes back once something can be drawn
+        records = [r for r in every if r["drawn"]]
+        unshown = [r for r in every if not r["drawn"]]
         cut = (self.today - timedelta(days=DONE_KEEP_DAYS)).isoformat()
         active = [r for r in records if r.get("status") != "zakonczone"]
         done = [r for r in records if r.get("status") == "zakonczone"
                 and (r.get("to") or (r["timeline"][0]["d"] if r["timeline"] else "")) >= cut]
         active.sort(key=lambda r: (r.get("status") == "planowane", r.get("from") or "9999"), reverse=False)
-        self.stats.update({"works": len(records), "active": len(active), "streets_asked": self.streets.asked})
+        self.stats.update({"works": len(records), "active": len(active), "not_drawn": len(unshown), "streets_asked": self.streets.asked})
         self.stats["sites_slowed"] = len(self.busy)
         # Numbers only: the build's log is public (which texts were read and why is in the owner's private report).
         log.info("informacje: %s", self.stats)
-        return {"updated": self.now.isoformat(timespec="minutes"), "items": active, "done": done, "all": records,
+        return {"updated": self.now.isoformat(timespec="minutes"), "items": active, "done": done, "all": records, "unshown": unshown,
                 "report": self.report()[0], "stats": self.stats,
                 # pokaz: false: everything is read and filled, nothing is published (the owner's first check)
                 "show": bool(self.cfg.get("pokaz", True))}
