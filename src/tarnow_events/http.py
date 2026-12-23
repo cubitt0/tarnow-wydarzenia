@@ -68,6 +68,7 @@ _proxy_urls: set[str] = set()
 _render_urls: set[str] = set()
 _insecure_urls: set[str] = set()
 _login_urls: set[str] = set()
+_copy_only_urls: set[str] = set()  # pages read only from the proxy's copy (route_via_proxy copy_only)
 _scroll_urls: dict[str, int] = {}
 _wall_urls: dict[str, int] = {}  # a Facebook Page's wall: the proxy reads its posts of this many days back
 _wanted: dict[str, dict] = {}
@@ -81,7 +82,7 @@ class ProxyLimitReached(RuntimeError):
 
 
 def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host: bool = True,
-                    login: bool = False, scroll: int = 0, wall: int = 0) -> None:
+                    login: bool = False, scroll: int = 0, wall: int = 0, copy_only: bool = False) -> None:
     """Fetch this exact URL (a source's own) through the proxy from now on. render: the proxy
     renders it (scripts run) instead of a plain request.
     insecure: the site's certificate chain is broken (sources.yaml insecure_tls)."""
@@ -92,6 +93,8 @@ def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host
         _insecure_urls.add(url)
     if login:  # marked as such on the proxy's list (pages that show only a login form otherwise)
         _login_urls.add(url)
+    if copy_only:  # read only from the proxy's copy: never asked of the live proxy (many pages, none urgent)
+        _copy_only_urls.add(url)
     if scroll:  # the proxy scrolls the page this many times before saving it
         _scroll_urls[url] = scroll
     if wall:  # a Facebook Page's posts: the proxy scrolls back this many days and saves the posts it got (JSON)
@@ -347,7 +350,7 @@ def _proxied_get(url: str, params: dict | None, headers: dict | None, insecure: 
             return resp
         want(target, insecure)
         # A page marked login is only ever read from the proxy's copy, never asked of the live proxy.
-        if not _live_proxy() or target in _login_urls:
+        if not _live_proxy() or target in _login_urls or target in _copy_only_urls:
             raise ProxyLimitReached("proxy: no copy of this page yet (asked for it)")
     cached = _cached(target)
     if cached and cached[0] == f"{datetime.now(WARSAW):%Y-%m-%d}":

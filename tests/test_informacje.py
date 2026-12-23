@@ -142,7 +142,7 @@ def run(tmp_path, monkeypatch):
     news = [fetch.Text("https://news.example/1", "2026-10-02", "Utrudnienia przy rondzie", "Na rondzie Główna w Miasto korki.",
                        "news", "Gazeta", "news")]
     monkeypatch.setattr(fetch, "board_texts", lambda src, since: list(board))
-    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: list(news))
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: (list(news), True))
     monkeypatch.setattr(informacje, "Streets", lambda cache: FakeStreets())
 
     def go(ai, posts, today="2026-10-05"):
@@ -245,3 +245,40 @@ def test_site_files_and_pages(tmp_path):
     report = (tmp_path / "cache/raport.md").read_text()
     assert report.startswith("# Informacje: raport") and "⚠ nie znaleziono na mapie: X" in report
     assert "## Przebudowa \\<ronda\\>" in report
+
+
+def test_one_notice_on_two_boards_is_one_text(run):
+    ai = FakeAI()
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo – zmiana", "Wschodnia zamknięta"),
+                   ("https://other.example/rondo", "2026-10-01", "Rondo - zmiana", "Wschodnia zamknięta"))
+    out = run(ai, posts)
+    assert ai.asked.count("link") == 1 and [t["u"] for t in out["items"][0]["timeline"]][-1] == "https://board.example/rondo"
+
+
+ARTICLE = ('<html><head><meta property="og:title" content="Utrudnienia przy rondzie">'
+           '<meta property="article:published_time" content="2026-10-02T10:00:00+02:00"></head>'
+           '<body><article><p>Na rondzie Główna w Miasto kierowcy stoją w korkach od rana.</p>'
+           '<p>Krótko</p></article></body></html>')
+
+
+def test_search_page_through_proxy_copies(monkeypatch):
+    from tarnow_events import http
+    pages = {"https://news.example/szukaj/?q=rondo+G%C5%82%C3%B3wna":
+             '<a href="/rondo-korki/ar/c1-1">Utrudnienia</a><a href="/inne">x</a><a href="https://elsewhere.example/ar/2">y</a>',
+             "https://news.example/rondo-korki/ar/c1-1": ARTICLE}
+    asked = []
+
+    def get(url, **kw):
+        asked.append(url)
+        if url not in pages:
+            raise http.ProxyLimitReached("no copy yet")
+        return SimpleNamespace(text=pages[url])
+    monkeypatch.setattr(http, "get", get)
+    src = {"id": "nm", "name": "Gazeta", "type": "search_page", "search": "https://news.example/szukaj/?q={q}", "proxy": "render"}
+    texts, complete = fetch.news_search(src, ["rondo Główna"], datetime(2026, 1, 1))
+    assert complete and [t.url for t in texts] == ["https://news.example/rondo-korki/ar/c1-1"]
+    assert texts[0].date == "2026-10-02" and texts[0].title == "Utrudnienia przy rondzie" and "Krótko" not in texts[0].body
+    assert "https://news.example/rondo-korki/ar/c1-1" in http._copy_only_urls
+    del pages["https://news.example/rondo-korki/ar/c1-1"]
+    texts, complete = fetch.news_search(src, ["rondo Główna"], datetime(2026, 1, 1))
+    assert texts == [] and not complete  # the article waits for the proxy: the search is asked again next time

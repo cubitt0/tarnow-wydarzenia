@@ -168,7 +168,7 @@ jobs:
       # Pages fetched by the proxy (it reads proxy-wanted.json from the site): zips in a private repository's
       # release, each signed with TE_PROXY_KEY and checked before use (src/tarnow_events/http.py).
       - name: Pages from the proxy
-        if: inputs.mode != 'frontend' && inputs.mode != 'informacje'
+        if: inputs.mode != 'frontend'
         env:
           GH_TOKEN: ${{ secrets.TE_PROXY_CACHE_TOKEN }}
           REPO: ${{ secrets.TE_PROXY_REPO }}

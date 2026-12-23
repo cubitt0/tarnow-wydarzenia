@@ -63,6 +63,10 @@ def _stem(word: str) -> str:
     return w[:-2] if len(w) > 6 else w[:-1] if len(w) > 4 else w
 
 
+def _title_key(title: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", unidecode(title or "").lower())
+
+
 def mentions(text: str, phrase: str) -> bool:
     """Every word of the phrase in the text, in any case form ("Lwowska" finds "Lwowskiej")."""
     t = unidecode(text or "").lower()
@@ -112,10 +116,15 @@ class Informacje:
 
     # ── 1. the road authorities' posts ───────────────────────────────────────────────────────
     def read_boards(self) -> None:
+        # One authority may post the same notice on two of its sites: the same day and title are one text (the first
+        # board's, as sources.yaml lists them).
+        seen = {(t["date"], _title_key(t["title"])): u for u, t in self.state.texts.items() if t["kind"] == "board"}
         for b in self.cfg.get("boards", []):
             texts = fetch.board_texts(b, self.since)
             self.stats["board_texts"] += len(texts)
             for t in texts:
+                if seen.setdefault((t.date, _title_key(t.title)), t.url) != t.url:
+                    continue
                 self.state.put(t)
 
     # ── 2. which work each post is about ─────────────────────────────────────────────────────
@@ -138,9 +147,10 @@ class Informacje:
             if not self.ai.info_budget_left():
                 self.stats["ai_waiting"] += 1
                 continue
+            hint = next((b.get("hint", "") for b in self.cfg.get("boards", []) if b.get("id") == t["src"]), "")
             ans = self.ai.ask_info(prompts.LINK_PROMPT.format(
                 works=self._works_list(), source=t["name"], date=t["date"], title=t["title"],
-                body=t["body"][:FILL_TEXT_CHARS]), prompts.LINK_SCHEMA)
+                body=t["body"][:FILL_TEXT_CHARS], hint=f"\nO tym źródle: {hint}\n" if hint else ""), prompts.LINK_SCHEMA)
             if ans is None:
                 self.stats["ai_waiting"] += 1
                 continue
@@ -228,8 +238,11 @@ class Informacje:
                     continue
                 since = self.since if not last else max(
                     self.since, datetime.fromisoformat(last) - timedelta(days=NEWS_OVERLAP_DAYS))
+                every = int(site.get("every_days", NEWS_EVERY_DAYS))
+                if last and every > NEWS_EVERY_DAYS and last >= (self.today - timedelta(days=every - 1)).isoformat():
+                    continue
                 try:
-                    found = fetch.news_search(site, words, since)
+                    found, complete = fetch.news_search(site, words, since)
                 except fetch.Busy:
                     log.debug("informacje: %s asked to slow down", site["id"])
                     self.busy.add(site["id"])
@@ -246,7 +259,8 @@ class Informacje:
                     self.state.put(t)
                     self.state.rel.setdefault(w["id"], {}).setdefault(t.url, {})
                     self.stats["news_found"] += 1
-                w["news_checked"][site["id"]] = self.today.isoformat()
+                if complete:  # a search waiting for the proxy's copies is asked again (and its pages taken) next time
+                    w["news_checked"][site["id"]] = self.today.isoformat()
             self.state.save()
 
     def judge_news(self, works: list[dict] | None = None) -> None:

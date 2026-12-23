@@ -155,16 +155,78 @@ def board_texts(src: dict, since: datetime) -> list[Text]:
     return []
 
 
-def news_search(src: dict, words: list[str], since: datetime) -> list[Text]:
-    """A news site's articles that mention any of the words, since a date. Sites without a search (feeds) give their
-    recent items and the caller keeps those that mention the words."""
-    if src.get("type", "wordpress") == "wordpress":
+def news_search(src: dict, words: list[str], since: datetime) -> tuple[list[Text], bool]:
+    """A news site's articles that mention any of the words, since a date, and whether the search is complete (False:
+    some pages wait for the proxy's copy, the search is asked again next time). Sites without a search (feeds) give
+    their recent items and the caller keeps those that mention the words."""
+    kind = src.get("type", "wordpress")
+    if kind == "wordpress":
         seen: dict[str, Text] = {}
         for w in words:
             for t in wordpress(src, "news", since=since, search=w, pages=3):
                 seen.setdefault(t.url, t)
-        return list(seen.values())
-    return feed(src, "news", since=since, pages=3)
+        return list(seen.values()), True
+    if kind == "search_page":
+        return search_page(src, words, since)
+    return feed(src, "news", since=since, pages=3), True
+
+
+def _proxied(url: str, src: dict) -> str | None:
+    """A page of a site read through the proxy (rendered), from its copy only; None while the copy is not there."""
+    http.route_via_proxy(url, render=src.get("proxy") == "render", host=False, copy_only=True)
+    try:
+        return http.get(url, retries=0).text
+    except http.ProxyLimitReached:
+        return None
+    except httpx.HTTPError as e:
+        log.debug("informacje: %s: %s", src["id"], str(e)[:120])
+        return None
+
+
+def search_page(src: dict, words: list[str], since: datetime) -> tuple[list[Text], bool]:
+    """A site's own search page for each word (options: search, the address with {q}; article, a pattern its articles'
+    addresses match), its results' articles read whole. Through the proxy, from its copies only: what is not there
+    yet is asked for and comes with a later build."""
+    from urllib.parse import quote_plus, urljoin
+
+    art = re.compile(src.get("article") or r"/ar/")
+    complete, found, out = True, {}, []
+    for w in words:
+        url = src["search"].replace("{q}", quote_plus(w))
+        page = _proxied(url, src)
+        if page is None:
+            complete = False
+            continue
+        for href, label in re.findall(r'<a[^>]+href="([^"#]+)"[^>]*>(.*?)</a>', page, re.S):
+            href = urljoin(url, html.unescape(href))
+            if art.search(href) and urlparse(href).hostname == urlparse(url).hostname:
+                found.setdefault(href.split("?")[0], re.sub(r"<[^>]+>", " ", label))
+    for href in list(found)[:int(src.get("max_articles", 40))]:
+        page = _proxied(href, src)
+        if page is None:
+            complete = False
+            continue
+        if t := article_text(page, href, src):
+            if t.date >= since.date().isoformat():
+                out.append(t)
+    return out, complete
+
+
+def article_text(page: str, url: str, src: dict) -> Text | None:
+    """A news article's page: its title (og:title or h1), date (article:published_time or <time datetime>) and text."""
+    from selectolax.lexbor import LexborHTMLParser
+
+    tree = LexborHTMLParser(page)
+    meta = lambda prop: (tree.css_first(f'meta[property="{prop}"]') or tree.css_first(f'meta[name="{prop}"]'))
+    title = (meta("og:title").attributes.get("content") if meta("og:title") else None) or \
+            (tree.css_first("h1").text(strip=True) if tree.css_first("h1") else "")
+    when = (meta("article:published_time").attributes.get("content") if meta("article:published_time") else None) or \
+           (tree.css_first("time[datetime]").attributes.get("datetime") if tree.css_first("time[datetime]") else "")
+    if not title or not re.match(r"\d{4}-\d\d-\d\d", when or ""):
+        return None
+    paras = [p.text(strip=True) for p in tree.css("article p, main p")]
+    body = "\n\n".join(p for p in paras if len(p) > 30) or plain(page, url)
+    return Text(url, when[:10], html.unescape(title).strip(), body[:TEXT_CHARS], src["id"], src.get("name", src["id"]), "news")
 
 
 def roadworks_json(src: dict, since: datetime) -> list[Text]:

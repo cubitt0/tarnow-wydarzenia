@@ -63,6 +63,7 @@ Oto nowy wpis zarządcy dróg. Odpowiedz:
 Znane inwestycje (id: nazwa · miejsce · inne nazwy):
 {works}
 
+{hint}
 Wpis ({source}, {date}): {title}
 {body}
 """
