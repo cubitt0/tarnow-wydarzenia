@@ -20,6 +20,7 @@ from .audience import display as audience_display, tag_audiences
 from .trips import find_destinations
 from .pictures_read import read_pictures
 from .describe import improve_descriptions
+from .masses import is_masses, one_a_day, set_mass_hours
 from .mdtext import unstyle
 from .categorize import (COURSES, TRIPS, categorize, contest_out_of_area, is_contest, is_holiday_marker, is_junk,
                          recategorize_unknown)
@@ -439,7 +440,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     geo = Geocoder(settings.cache_dir)
     posters = PosterPlaces(gemini(settings), settings.cache_dir, now)  # a placeless event's place from its poster
     kept: list[Event] = []
-    dropped = {"window": 0, "junk": 0, "no_location": 0, "elsewhere": 0, "too_far": 0, "contest_area": 0}
+    dropped = {"window": 0, "junk": 0, "no_location": 0, "elsewhere": 0, "too_far": 0, "contest_area": 0,
+               "no_hours": 0}
     # Each dropped event by title for the owner's quality report (quality.py), but those outside the dates.
     dropped_items = [{**i, "source": s.cfg.id} for s in fetching for i in getattr(s, "skipped", ())]
 
@@ -473,7 +475,12 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             described_place(ev)
         ev.town = correct_tarnow(canonical_town(ev.town), " ".join(p for p in (ev.location_name, ev.address) if p))
         if not own:
+            if cfg.options.get("own_place"):  # a parish: its feast day's Masses, "jak w każdą niedzielę"
+                set_mass_hours(ev, cfg.options.get("masses"))
             infer_time(ev)
+            if cfg.options.get("own_place") and ev.all_day and is_masses(ev.title):
+                drop(ev, "no_hours")  # Masses on a day, but nobody knows when: no use to anyone (owner, 25.12.2026)
+                continue
             midnight_mass(ev)  # a Pasterka at 00:00 on 24.12 is the night to the 25th
             if cfg.options.get("first_seen"):
                 this_years_start(ev)
@@ -543,6 +550,7 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     resellers = {c.id for c in configs if c.group in RESELLER_GROUPS} | secondhand
     # Places that write only of themselves (sources.yaml: own_place): the same service in two churches is two events.
     homes = {c.id for c in configs if c.options.get("own_place")}
+    kept = one_a_day(kept, homes)
     merged = deduplicate(kept, uid_state, secondhand, ai_titled, resellers, homes)
     venue_events = assign_venues(merged)
     # Pictures and ticket links from the events' own pages (cinema has posters already; skip it).

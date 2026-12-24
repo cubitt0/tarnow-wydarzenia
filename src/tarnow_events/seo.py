@@ -65,9 +65,22 @@ def contest_base(e: Event) -> str:
     return f"konkurs/{slug if _YEAR.search(slug) else f'{slug}-{year}'}"
 
 
+def place_bases(base: str, e: Event) -> list[str]:
+    """A same-day namesake's addresses to try: with its place, then with the town too (two towns' churches of one name)."""
+    if is_contest(e):  # a contest's place says nothing of it
+        return []
+    town = slugify(e.town, 30) if e.town else ""
+    name = re.sub(r"\(.*", "", e.location_name or "").strip()
+    if not name:
+        return []
+    place = re.sub(r"(-(i|w|we|z|ze|na|im|pw|sw|ul))+$", "", slugify(name, 45))  # not cut after "krzyza-i"
+    return [f"{base}-{place}"] + ([f"{base}-{place}-{town}"] if town and not place.endswith(town) else [])
+
+
 def page_paths(events: list[Event], keep: dict[str, str] | None = None) -> dict[str, str]:
     """uid -> site path ("wydarzenie/2026-11-28/koncert-kult/", a contest's "konkurs/tarnow-pelen-blasku-2026/").
-    Same-day namesakes get a uid suffix. keep: uid -> earlier path; an event keeps its address while its date stays
+    Same-day namesakes get their place's name ("pasterka-kosciol-swietego-krzyza"), then its town, only then a uid
+    suffix: the 38 churches' "Pasterka" of 25.12.2026 were "pasterka-e1ee38". keep: uid -> earlier path; an event keeps its address while its date stays
     (a contest: while it is a contest), even if its title is corrected."""
     keep = keep or {}
     paths: dict[str, str] = {}
@@ -81,7 +94,8 @@ def page_paths(events: list[Event], keep: dict[str, str] | None = None) -> dict[
         if e.uid in paths:
             continue
         base = contest_base(e) if is_contest(e) else f"wydarzenie/{e.day.isoformat()}/{slugify(e.title)}"
-        path = base + "/" if base + "/" not in taken else f"{base}-{re.sub(r'[^a-z0-9]', '', e.uid.lower())[:6]}/"
+        path = next((f"{b}/" for b in [base, *place_bases(base, e)] if f"{b}/" not in taken),
+                    f"{base}-{re.sub(r'[^a-z0-9]', '', e.uid.lower())[:6]}/")
         taken.add(path)
         paths[e.uid] = path
     return paths

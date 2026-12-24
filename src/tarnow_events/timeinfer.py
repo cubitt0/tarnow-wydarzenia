@@ -11,6 +11,7 @@ import re
 from datetime import timedelta
 
 from .categorize import TRIPS, is_trip_title
+from .masses import without_cancelled
 from .models import TZ, Event
 
 H, M = r"([01]?\d|2[0-3])", r"([0-5]\d)"
@@ -44,7 +45,7 @@ def time_candidates(text: str, bare: bool = True) -> list[str]:
     """Distinct start times stated in the text: ["18:30"] or ["18:00-21:00"]; several = ambiguous.
     bare=False ignores times without a cue word (a page's "26.11.2026, 10:08" is its publication time).
     Opening hours (OPEN_HOURS) are no event's time."""
-    text = OPEN_HOURS.sub(" ", text)
+    text = OPEN_HOURS.sub(" ", without_cancelled(text))
     ranges = {_hm(h1, m1) + "-" + _hm(h2, m2) for h1, m1, h2, m2 in RANGE.findall(text)}
     ranges |= {_hm(h1, m1) + "-" + _hm(h2, m2) for h1, m1, h2, m2 in SPAN.findall(text)}
     cued = {_hm(h, m) for h, m in CUED.findall(text)} | {_hm(h, m) for h, m in HOUR.findall(text)}
@@ -97,7 +98,7 @@ def session_hours(ev: Event) -> str | None:
     days = (ev.end.date() - ev.start.date()).days
     if not 1 <= days < SESSION_SPAN_DAYS:
         return None
-    text = OPEN_HOURS.sub(" ", ev.description or "")
+    text = OPEN_HOURS.sub(" ", without_cancelled(ev.description))
     if m := SESSIONS.search(text):
         found = sorted({_hm(h, mi) for h, mi in re.findall(rf"{H}[:.]{M}", m.group(1))})
     else:
