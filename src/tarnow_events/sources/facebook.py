@@ -22,7 +22,7 @@ import unicodedata
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from .. import fbpages, http
+from .. import fbpages, http, mirror
 from ..submissions import FILE as LEDGER_FILE
 from ..submissions import Ledger, event_ids_in, host_match, read_csv, whitelist
 from ..models import SourceRef
@@ -551,12 +551,32 @@ class FacebookPagesSource(FacebookSource):
                 # The poster the proxy's copy gave: kept, not asked for again
                 data["image"] = stale["image"]
         self._store[event_id] = {"t": now, "data": data}
+        self._save_store()
+        return data
+
+    def _save_store(self) -> None:
+        path = self.settings.cache_dir / "facebook_pages.json"
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(self._store, ensure_ascii=False))
         except OSError as e:
             log.warning("%s: cannot store %s: %s", self.cfg.id, path, e)
-        return data
+
+    def _living_picture(self, details: dict, card: dict) -> dict:
+        """An event's data is kept long after its picture's address expires (a few days). Expired before we copied the
+        picture, it never showed: a New Year's party had none for ten days while each day's list gave the
+        same photo at a fresh address (24.12.2026). The list's then takes its place and is kept, so it is copied once."""
+        old, new = details.get("image"), card.get("image")
+        if not mirror.expired(old) or not new or mirror.expired(new):
+            return details
+        if not hasattr(self, "_copied"):
+            self._copied = mirror.copied_photos(self.settings.cache_dir)
+        if mirror.fb_photo(old) in self._copied:
+            return details
+        log.info("%s: event %s: its picture's address expired before it was copied: the list's", self.cfg.id, card["id"])
+        details["image"] = new
+        self._save_store()
+        return details
 
     def _reads_count(self) -> int:
         return FacebookPagesSource._reads_total
@@ -616,7 +636,7 @@ class FacebookPagesSource(FacebookSource):
                 when = sentence_dates(card["sentence"], fetched)
                 details = self._details(card["id"])
                 if details:  # the event's own page: exact time, description, the poster in full size
-                    ev = self._event(card["id"], details)
+                    ev = self._event(card["id"], self._living_picture(details, card))
                     if ev:
                         ev.title = unicodedata.normalize("NFKC", ev.title)
                         ev.image = ev.image or card["image"]

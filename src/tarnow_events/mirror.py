@@ -292,6 +292,44 @@ def unsized(url: str) -> str | None:
     return parts._replace(path=path, query=query).geturl() if (path, query) != (parts.path, parts.query) else None
 
 
+# Facebook signs its pictures' addresses for a few days: oe= is when this one ends (hex seconds), after it a 403. The
+# file's name stays the photo's own: one photo comes under a new address on every page and every day.
+_EXPIRES = re.compile(r"(?:^|&)oe=([0-9A-Fa-f]{8})(?:&|$)")
+
+
+def expired(url: str | None, now: float | None = None) -> bool:
+    """A Facebook picture's address past its time: nothing can be fetched from it any more."""
+    parts = urlsplit(url or "")
+    m = _EXPIRES.search(parts.query) if FB_CDN.search(parts.hostname or "") else None
+    return bool(m) and int(m[1], 16) <= (time.time() if now is None else now)
+
+
+def fb_photo(url: str | None) -> str | None:
+    """The Facebook photo's file name, the same in each of its addresses; None for any other picture."""
+    parts = urlsplit(url or "")
+    return parts.path.rpartition("/")[2] or None if FB_CDN.search(parts.hostname or "") else None
+
+
+def photo_copies(urls: dict[str, dict], store: Path) -> dict[str, str]:
+    """{Facebook photo: our copy's file} from the index, the largest copy of each (a list's card is a crop)."""
+    best: dict[str, tuple[int, str]] = {}
+    for url, entry in urls.items():
+        name = entry.get("f")
+        if name and (photo := fb_photo(url)) and (store / name).exists():
+            w, h = entry.get("size") or (0, 0)
+            best[photo] = max(best.get(photo, (-1, "")), (w * h, name))
+    return {photo: name for photo, (_, name) in best.items()}
+
+
+def copied_photos(cache_dir: Path) -> set[str]:
+    """The Facebook photos we have a copy of, under any of their addresses."""
+    store = cache_dir / FOLDER
+    try:
+        return set(photo_copies(json.loads((store / "index.json").read_text()).get("urls", {}), store))
+    except (OSError, ValueError):
+        return set()
+
+
 def _fetch(url: str) -> bytes:
     """The picture behind an event's address: the file, or for a page's "#obraz-<hash>" (pictures.embedded_ref)
     the inline picture with that hash, taken out of the page."""
@@ -366,6 +404,7 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
         if url and url.startswith("http"):
             wanted[url] = None
 
+    lost = not urls  # no index: a lost cache (or the first build), so the site may already have our copies
     restore: list[str] = []
     todo: list[str] = []
     for url in wanted:
@@ -374,6 +413,8 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
                 restore.append(url)
             continue
         entry = urls.get(url)
+        if expired(url, now) and not lost:  # its copy, or another address's of the same photo, or none: local()
+            continue
         # A resized copy (-272x175) taken before the original was tried first: copied once more.
         if entry and have(entry.get("f")) and not (unsized(url) and not entry.get("o")):
             continue
@@ -386,14 +427,14 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
                 or (proxied and http.proxy_has(url))) and len(todo) < max_downloads:
             todo.append(url)
 
-    lost = not urls  # no index: a lost cache (or the first build), so the site may already have our copies
-
     sizes: dict[str, list[int]] = {}  # every downloaded picture's size before shrinking (the promotion minimum)
 
     def copy(url: str) -> tuple[str, str | None]:
         name = file_name(url)
         if lost and fetch_back(prefix + name, quiet=True):
             return url, name
+        if expired(url, now):
+            return url, None
         try:
             data = _fetch(url)
             try:
@@ -441,10 +482,12 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
                 pass
 
     published: set[str] = set()
+    photos = photo_copies(urls, store)
 
     def local(url: str | None) -> str | None:
         """Our address for the picture; the original while it has no copy (an inline one has no address to
-        show then); None for a copy of ours that is lost."""
+        show then); None for a copy of ours that is lost. A Facebook photo without a copy of this address: the
+        copy of another of its addresses; None once the address has expired (a broken picture, 24.12.2026)."""
         if not url:
             return url
         if (name := own(url)) is not None:
@@ -452,8 +495,10 @@ def mirror_pictures(events: list[Event], archived: dict[str, dict], out: Path, c
                 return None
         elif have(name := (urls.get(url) or {}).get("f")):
             pass
+        elif name := photos.get(fb_photo(url) or ""):
+            pass
         else:
-            return None if is_embedded(url) or is_private(url) else url
+            return None if is_embedded(url) or is_private(url) or expired(url, now) else url
         return prefix + name
 
     looks: dict[str, _Look | None] = {}
