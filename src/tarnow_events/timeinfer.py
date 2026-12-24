@@ -164,12 +164,36 @@ def midnight_mass(ev: Event) -> bool:
     if ev.all_day or not PASTERKA.search(ev.title or ""):
         return False
     start = ev.start.astimezone(TZ)
+    if (start.month, start.day) == (12, 25) and start.hour >= 18:
+        # "Boże Narodzenie … Pasterka o 22.00" under the 25th: the evening before it (Rychwałd, 24.12.2026)
+        ev.start -= timedelta(days=1)
+        if ev.end:
+            ev.end -= timedelta(days=1)
+        return True
     if (start.month, start.day) != (12, 24) or start.hour >= 3:
         return False
     ev.start += timedelta(days=1)
     if ev.end and ev.end.astimezone(TZ).date() <= start.date():
         ev.end += timedelta(days=1)
     return True
+
+
+def this_years_start(ev: Event) -> bool:
+    """A weekly notice's "od Wigilii do Trzech Króli" given the right end and a start years back (Jadowniki's crib:
+    24.12.2024-6.01.2027): the start goes to the last such day before the end. Only for sources that write of the
+    weeks ahead (sources.yaml: first_seen)."""
+    if not ev.end or (ev.end - ev.start).days < 365:
+        return False
+    start = ev.start
+    for year in range(ev.end.year, start.year, -1):
+        try:
+            moved = start.replace(year=year)
+        except ValueError:  # 29 February
+            continue
+        if moved <= ev.end:
+            ev.start = moved
+            return True
+    return False
 
 
 def _hm(h: str, m: str) -> str:

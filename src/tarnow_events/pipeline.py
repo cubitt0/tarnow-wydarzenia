@@ -39,7 +39,7 @@ from .tickets import drop_promo_price, free_ticket, infer_free
 from .seo import USUAL, home_list, write_seo
 from .ads import apply_ads
 from .site import render_index
-from .timeinfer import apply_time, departure_time, eligible, infer_time, midnight_mass, session_hours, weekday_time
+from .timeinfer import apply_time, departure_time, eligible, infer_time, midnight_mass, this_years_start, session_hours, weekday_time
 from .places import holiday_note, place
 from .prices import price_parts
 from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
@@ -235,6 +235,22 @@ def placeless_reason(ev: Event) -> str:
     if ONLINE.search(words) or town_named(words) in FAR_CITIES:
         return "elsewhere"
     return "no_location"
+
+
+# A Mass's intention: whom it is offered for, with names. In brackets after its hour, or after a cross.
+_INTENTION = re.compile(
+    r"\+|†|\b[śŚ]p\b|\brocz(?:\.|nic)|\br\. ?śm|śmierci|\bBoż\w+ [Bb]łog|\bo zdrowie|\bz podz|\b[uU]rodzin|\b[iI]mienin"
+    r"|\bod (?:syna|c[oó]r\w+|dzieci|rodzin\w+|żony|męża|wnuk\w+)")
+_DEAD = re.compile(r"\s*(?:[-–:,(]\s*)?(?:\d\.\s*)?(?:\+{1,2}|†|\b[śŚ]p\.)\s*[A-ZĄĆĘŁŃÓŚŹŻ][^;.\n]*")
+
+
+def drop_intentions(text: str | None) -> str | None:
+    """no_intentions: a parish's text without its Masses' intentions, which name private people, the dead and the ill
+    among them ("9.00 (+ Jan Nowak, w 29 r. śm.)" → "9.00"). The hours stay, and so do brackets that name nobody."""
+    if not text:
+        return text
+    text = re.sub(r"\s*\([^()]*\)", lambda m: "" if _INTENTION.search(m[0]) else m[0], text)
+    return _DEAD.sub("", text)
 
 
 def skipped_title(title: str, cfg: SourceConfig) -> bool:
@@ -449,6 +465,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         if skipped_title(ev.title, cfg):
             drop(ev, "junk")
             continue
+        if cfg.options.get("no_intentions"):
+            ev.description = drop_intentions(ev.description)
         if cfg.options.get("excerpt"):
             ev.description = mark_excerpt(ev.description)
         if not own:
@@ -457,6 +475,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         if not own:
             infer_time(ev)
             midnight_mass(ev)  # a Pasterka at 00:00 on 24.12 is the night to the 25th
+            if cfg.options.get("first_seen"):
+                this_years_start(ev)
             if cfg.options.get("trips") and eligible(ev) and (leaves := departure_time(ev.description)):
                 apply_time(ev, leaves)  # a trip's programme of hours: the one it leaves at
             drop_promo_price(ev)
