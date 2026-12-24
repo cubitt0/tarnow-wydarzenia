@@ -48,7 +48,7 @@
     const g = [...new Set([...keys, ...(e.c.includes("dzieci") || KIDS.test(e.t) || keys.some(k => KID_GROUPS.includes(k)) ? ["dzieci"] : [])])];
     const only = (acc === "tylko" || acc === "zamkniete") && !!keys[0];
     const y = /\d+/.exec(au?.y || "");
-    return { id: e.id, t: e.t, S, E, ad: e.ad, c: e.c.length ? e.c : ["inne"], f: e.pb && e.pb[3] === 1 ? 1 : 0, a: amount(e.pb), pl: e.pb ? e.pb[0] : null,
+    return { id: e.id, t: e.t, S, E, ad: e.ad, c: e.c.length ? e.c : ["inne"], f: e.pb && e.pb[3] === 1 ? 1 : 0, fs: e.pb && e.pb[3] === 1 && !e.fq ? 1 : 0, a: amount(e.pb), pl: e.pb ? e.pb[0] : null,
       tw: e.tw, km: e.km, town: e.town, geo: e.geo, v: e.v, pn: e.pn, img: e.img, u: e.u, L: e.long, g, adult, only, og: only ? keys[0] : null,
       y: y ? +y[0] : null, z: e.z || 0, d: (e.d || "").replace(/[*_#>]/g, "").slice(0, 240) };
   });
@@ -819,7 +819,7 @@
   const stubParts = e => (e.L || e.S < sod(winA())) ? ["trwa do", String(e.E.getDate()), MIES_K[e.E.getMonth()]]
     : [WD(e.S), String(e.S.getDate()), e.ad ? "cały dzień" : hm(e.S)];
   function ticket(e, hero) {
-    const c = e.c[0], place = e.pn || e.town || "", price = e.f ? "Wstęp wolny" : e.pl || "";
+    const c = e.c[0], place = e.pn || e.town || "", price = e.fs ? "Wstęp wolny" : e.f ? "" : e.pl || "";
     const aud = e.only ? "Tylko dla " + (GENITIVE[e.og] || e.og) : e.g.includes("dzieci") && !e.adult ? "Dla dzieci" : e.g.includes("seniorzy") ? "Dla seniorów" : e.adult ? "18+" : "";
     const [sm, bg, ln] = stubParts(e);
     const stub = `<span class="pl-stub"><small>${sm}</small><b>${bg}</b><i>${esc(ln)}</i></span>`;
@@ -856,7 +856,7 @@
       ${ex.length ? `<div class="pl-more"><div><b>Mam jeszcze pytania</b><span>Zawęzić? Każde pytanie odpowiada na to, co zostało w planie.</span></div><span class="ms">quiz</span>
         <div class="pl-qs2">${ex.map(k => `<button class="pl-pill" data-ex="${k}">${esc(Q[k].title)}</button>`).join("")}</div></div>` : ""}
       ${r.rest.length ? `<details class="pl-rest"><summary>Pasują też · ${r.rest.length}<span class="ms">expand_more</span></summary>${Object.entries(byDay).map(([d, es]) =>
-        `<h5>${esc(d)}</h5>${es.map(e => `<a class="pl-ri" href="${href(e)}" style="${catVars(e.c[0])}"><time>${e.L || e.ad || e.S < sod(winA()) ? "" : hm(e.S)}</time><i></i><span><b>${esc(e.t)}</b><small>${esc(e.pn || e.town || "")}${e.f ? " · wstęp wolny" : ""}</small></span></a>`).join("")}`).join("")}</details>` : ""}
+        `<h5>${esc(d)}</h5>${es.map(e => `<a class="pl-ri" href="${href(e)}" style="${catVars(e.c[0])}"><time>${e.L || e.ad || e.S < sod(winA()) ? "" : hm(e.S)}</time><i></i><span><b>${esc(e.t)}</b><small>${esc(e.pn || e.town || "")}${e.fs ? " · wstęp wolny" : ""}</small></span></a>`).join("")}`).join("")}</details>` : ""}
       <a class="pl-allcal pl-bt pl-alt" href="${cal}"><span class="ms">calendar_month</span>Wszystko z tych dni w kalendarzu</a>
     </div>`;
     el.querySelectorAll(".pl-stp button").forEach(b => b.onclick = () => dropAnswer(+b.dataset.k));
@@ -916,7 +916,7 @@
     }).join("");
     const items = r.picks.slice(0, 3).map(e => { const [a, b, c] = stubParts(e);
       return `<div class="pa-it"><div class="s" style="background:var(--ka-${e.c[0]});color:var(--koa-${e.c[0]})"><small>${a}</small><b>${b}</b><i>${esc(c)}</i></div>
-        <div class="b"><b>${esc(e.t)}</b><span>${esc(e.pn || e.town || "")}${e.f ? " · wstęp wolny" : ""}</span></div></div>`; }).join("");
+        <div class="b"><b>${esc(e.t)}</b><span>${esc(e.pn || e.town || "")}${e.fs ? " · wstęp wolny" : ""}</span></div></div>`; }).join("");
     return `<div class="pl-art"><div class="pa-shape" style="background:var(--k-${acc})"></div>
       <div class="pa-brand"><span class="lg">${LOGO}</span>Tarnów – wydarzenia</div>
       <h1>${esc(h.big)}</h1><div class="pa-when">${esc(h.small)}</div><div class="pa-stamps">${st}</div>

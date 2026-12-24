@@ -42,7 +42,7 @@ from .ads import apply_ads
 from .site import render_index
 from .timeinfer import apply_time, departure_time, eligible, infer_time, midnight_mass, this_years_start, session_hours, weekday_time
 from .places import holiday_note, place
-from .prices import price_parts
+from .prices import plainly_free, price_parts, shown_price
 from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
 from .sources import REGISTRY
 from .sources.base import apply_stated_end, is_machine_url, untrack, untrack_text
@@ -1111,7 +1111,8 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
             "c": e.categories,
             "d": short_desc(e.description),
             "dm": read_more(e),  # the page offers "Czytaj dalej" to the main source
-            "p": e.price,
+            "p": shown_price(e),
+            "fq": plainly_free(e) or None,  # free, and not worth saying: no "Bilety" box (prices.py)
             "img": e.image,
             "im": e.images or None,
             "tk": e.tickets,

@@ -29,7 +29,7 @@ from .mdtext import LINK, _contacts as md_contacts, desc_html as md_desc, plain 
 from . import fbpages
 from .models import CATEGORIES, TZ, Event
 from .places import holiday_note, place
-from .prices import Price, price_parts
+from .prices import Price, price_parts, shown_price
 from .pictures import is_svg
 from .series import is_long
 from .venues import BY_KEY, VENUES, Venue, match_venue
@@ -1030,7 +1030,7 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
     contest = is_contest(e)  # "Terminy" for "Kiedy", the prize box for "Bilety" (contest.py)
     boxes = ((timeline_box(e, links) if contest else when_box(e, main_cat, holiday_note(e, v)))
              + (place_box(e, v, (venue_counts or {}).get(v.key, 0) if v else 0) if v or e.location_name or e.address or e.town else "")
-             + (prize_box(e) if contest else ticket_box(price_parts(e.price, e.tickets, can_buy=not (status or e.cancelled)), e.tickets))
+             + (prize_box(e) if contest else ticket_box(price_parts(shown_price(e), e.tickets, can_buy=not (status or e.cancelled)), e.tickets))
              + aud_box(e))
 
     desc_html = ""
@@ -1157,7 +1157,7 @@ def venue_page(base: str, v: Venue, items: list[tuple[Event, str]], counts: dict
         return (f'<a class="vli" href="/{p}" style="{cat_vars(c)}"><span class="d">{t.day}<small>{DAYS_SHORT[t.weekday()]} · '
                 f'{MONTHS[t.month - 1][:3]}</small></span><span><b>{escape(e.title)}</b><span class="h">'
                 f'{"cały dzień" if e.all_day else f"{t:%H:%M}"} · <span class="ms f">{ICONS.get(c, "event")}</span>'
-                f'{escape(SHORT.get(c, "Inne"))}{" · " + escape(e.price) if e.price else ""}</span></span>{thumb}'
+                f'{escape(SHORT.get(c, "Inne"))}{" · " + escape(p_) if (p_ := shown_price(e)) else ""}</span></span>{thumb}'
                 '<span class="ms">chevron_right</span></a>')
 
     rows = "".join(li(e, p) for e, p in items) or '<p class="vnone">Na razie nie ma tu zapowiedzianych wydarzeń.</p>'

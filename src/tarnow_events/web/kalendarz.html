@@ -2496,7 +2496,7 @@ function placeHTML(e) {
 }
 // Bilety: the tidy amount and the shop's button (prices.py: pb = [amount, detail, action, free, words]).
 function ticketHTML(e) {
-  if (!e.pb) return "";
+  if (!e.pb || e.fq) return "";
   const [amount, detail, action, free, words] = e.pb;
   const buy = action && e.tk ? `<div class="cstub"><a class="cbuy" href="${esc(e.tk)}" target="_blank" rel="noopener nofollow">${esc(action)}<span class="ms">open_in_new</span></a></div>` : "";
   return `<section class="cbox${free ? " free" : ""}"><div class="cmain"><div class="cico"><span class="ms">${free ? "redeem" : "confirmation_number"}</span></div>

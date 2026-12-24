@@ -24,6 +24,7 @@ from pathlib import Path
 
 from .categorize import is_contest
 from .models import CATEGORIES, TZ, Event
+from .prices import shown_price
 from .series import is_long
 
 WEB = Path(__file__).parent / "web"
@@ -284,7 +285,7 @@ def write_pages(out: Path, base: str, events: list[Event], paths: dict[str, str]
                 day = t.date()
                 html += ('</ul>' if html else "") + f'<h3 class="plp-day">{DAYS[day.weekday()]}, {day.day} {MONTHS[day.month - 1]}</h3><ul class="plp-list">'
             html += (f'<li><time>{"cały dzień" if e.all_day else f"{t:%H:%M}"}</time><span><a href="/{paths[e.uid]}">{escape(e.title)}</a>'
-                     f'<small>{escape(e.location_line() or "")}{" · " + escape(e.price) if e.price else ""}</small></span></li>')
+                     f'<small>{escape(e.location_line() or "")}{" · " + escape(p) if (p := shown_price(e)) else ""}</small></span></li>')
         html += "</ul>" if html else ""
         if longer:
             html += '<h3 class="plp-day">Trwa dłużej</h3><ul class="plp-list">' + "".join(

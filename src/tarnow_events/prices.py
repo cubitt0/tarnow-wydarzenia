@@ -47,6 +47,18 @@ class Price:
         return [self.amount, self.detail, self.action, int(self.free), int(self.words)]
 
 
+def plainly_free(e) -> bool:
+    """A parish's free event: nobody expects to pay for a Mass, so no "Wstęp wolny" on it (owner, 25.12.2026). The price
+    itself stays, for the planner's "Za darmo". One with tickets or a sign-up keeps its box, and so does a paid one."""
+    return bool(e.price and not e.tickets and e.all_sources()[0].source_id.startswith("parafia-")
+                and (p := price_parts(e.price, None)) and p.free)
+
+
+def shown_price(e) -> str | None:
+    """The price as the pages and calendars show it."""
+    return None if plainly_free(e) else e.price
+
+
 def _money(x: float) -> str:
     """40 → "40", 1537.5 → "1537,50": whole złoty without grosze, otherwise always two digits."""
     s = f"{x:.2f}"

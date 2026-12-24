@@ -7,6 +7,7 @@ from icalendar import Calendar, Event as VEvent, vGeo
 
 from .mdtext import plain
 from .models import CATEGORIES, Event
+from .prices import shown_price
 from .size import event_size
 
 log = logging.getLogger(__name__)
@@ -96,8 +97,8 @@ def _description(e: Event, page: str | None = None, base: str = "") -> str:
     parts: list[str] = []
     if e.description:
         parts.append(plain(e.description)[:3000])  # calendar apps show no Markdown
-    if e.price:
-        parts.append(f"Bilety: {e.price}")
+    if price := shown_price(e):
+        parts.append(f"Bilety: {price}")
     if e.tickets:
         parts.append(f"Kup bilet: {e.tickets}")
     if page:  # Google Calendar & co. do not show URL: the link to our page goes in the text too
