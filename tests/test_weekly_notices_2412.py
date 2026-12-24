@@ -2,7 +2,7 @@
 a PDF is read as one (24.12.2026)."""
 
 import dataclasses
-from datetime import date
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +10,7 @@ import pytest
 from tarnow_events import documents, http
 from tarnow_events.ai import Gemini
 from tarnow_events.config import Settings, SourceConfig
+from tarnow_events.models import TZ
 from tarnow_events.sources.rss import RssSource
 
 LIST = '<a href="/ogloszenia/iv-niedziela/2">IV niedziela</a><a href="/pliki/gablota.pdf">Gablota</a>'
@@ -39,7 +40,7 @@ def sent(monkeypatch, tmp_path):
 
 
 def test_the_day_first_seen_is_given(sent):
-    assert f"Opublikowano: około {date.today().isoformat()}" in sent(first_seen=True)
+    assert f"Opublikowano: około {datetime.now(TZ).date().isoformat()}" in sent(first_seen=True)
 
 
 def test_without_the_option_nothing_changes(sent):
