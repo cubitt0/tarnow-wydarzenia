@@ -552,9 +552,10 @@ def _rank(e: Event, secondhand: Set[str]) -> tuple:
 
 
 def merge_spans(events: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset(),
-        resellers: Set[str] = frozenset()) -> list[Event]:
+        resellers: Set[str] = frozenset(), homes: Set[str] = frozenset()) -> list[Event]:
     spans = [e for e in events if is_span(e)]
     parent = list(range(len(spans)))
+    members_of = {i: [e] for i, e in enumerate(spans)}
 
     def find(i: int) -> int:
         while parent[i] != i:
@@ -564,8 +565,10 @@ def merge_spans(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
 
     for i in range(len(spans)):
         for j in range(i + 1, len(spans)):
-            if find(i) != find(j) and same_span(spans[i], spans[j]):
-                parent[find(j)] = find(i)
+            ri, rj = find(i), find(j)
+            if ri != rj and same_span(spans[i], spans[j]) and not two_homes(members_of[ri], members_of[rj], homes):
+                parent[rj] = ri
+                members_of[ri] += members_of.pop(rj)
     clusters: dict[int, list[Event]] = defaultdict(list)
     for i, e in enumerate(spans):
         clusters[find(i)].append(e)
@@ -640,7 +643,7 @@ def series_parts(s: Event, events: list[Event]) -> list[Event]:
 
 
 def absorb_days(events: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset(),
-        resellers: Set[str] = frozenset()) -> list[Event]:
+        resellers: Set[str] = frozenset(), homes: Set[str] = frozenset()) -> list[Event]:
     """A one-day entry that is only one day of a longer event joins it: a portal's "Dębickie Miasteczko
     Bożonarodzeniowe - sobota" (19.12) is a day of the town's 18–20.12 fair, not a second fair on the 19th. Only
     when the day is within the longer event, in its town, and its title says nothing the longer one does not, but
@@ -651,14 +654,14 @@ def absorb_days(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
     in_series: set[int] = set()
 
     def within(e: Event, s: Event) -> bool:
-        return all(e is not x for x in spans) and _day_within(e, s)
+        return all(e is not x for x in spans) and _day_within(e, s) and not two_homes([e], [s], homes)
 
     # Numbered parts of a series are events of their own: the winter academy's "I Koncert Finałowy…" to "VI Koncert
     # Finałowy…", weekly from 22.01 to 26.02, each with its own page, became one five-week "Koncerty Finałowe…" of
     # the news item that announced them (21.12.2026). Days of one fair share their edition number or have none.
     # The announcement joins the first part (its link and text); that part keeps its own day and title.
     for s in list(spans):
-        if not (parts := series_parts(s, events)):
+        if not (parts := [p for p in series_parts(s, events) if not two_homes([p], [s], homes)]):
             continue
         head = parts[0]
         keep = head.title, head.start, head.end, head.all_day, head.uid, head.source, head.priority
@@ -960,6 +963,24 @@ def merge_same_page(events: list[Event], secondhand: Set[str] = frozenset(),
     return [e for e in events if id(e) not in gone]
 
 
+def two_homes(xs: list[Event], ys: list[Event], homes: Set[str]) -> bool:
+    """Would joining these put events of two places' own sources (homes: sources.yaml, own_place) in one event? Every
+    parish has its Pasterka at midnight and its Lent retreat in the same week, some of them 300 m apart: two churches,
+    whatever the titles, the hour and the distance say (24.12.2026). One event only when it is at one building."""
+    def of(e: Event) -> set[str]:
+        return {r.source_id for r in e.all_sources()} & homes
+    return bool(homes) and any(
+        (hx := of(x)) and (hy := of(y)) and not hx & hy and not _one_building(x, y) for x in xs for y in ys)
+
+
+def _one_building(a: Event, b: Event) -> bool:
+    if same_venue_text(a, b):
+        return True
+    if None in (a.lat, a.lon, b.lat, b.lon) or _at_town_centre(a.lat, a.lon) or _at_town_centre(b.lat, b.lon):
+        return False
+    return haversine_km(a.lat, a.lon, b.lat, b.lon) <= SLOT_PLACE_KM
+
+
 def _two_showings(xs: list[Event], ys: list[Event]) -> bool:
     """Would joining these clusters put two of one source's entries at different times in one event? kupbilecik
     sells "Kłam, kręć i klękaj" on 23.01 at 15:30 and at 18:30: two shows, even though an allevents entry with
@@ -974,10 +995,11 @@ def _two_showings(xs: list[Event], ys: list[Event]) -> bool:
 
 def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[str] = frozenset(),
                 ai_titled: Set[str] = frozenset(),
-        resellers: Set[str] = frozenset()) -> list[Event]:
+        resellers: Set[str] = frozenset(), homes: Set[str] = frozenset()) -> list[Event]:
     """Returns merged events with stable UIDs. `uid_state` (member key → uid) is updated in place. secondhand: ids
     of sources that retell others' announcements (sources.yaml: secondhand), last in every merge. ai_titled: ids of
-    sources whose titles the AI wrote from a text (their words' endings are corrected from a source's own title)."""
+    sources whose titles the AI wrote from a text (their words' endings are corrected from a source's own title). homes:
+    ids of sources that write of their own place only (two_homes)."""
     events = merge_same_page(events, secondhand, ai_titled, resellers)
     # A series' announcement and its numbered parts stay apart here: absorb_days gives the announcement to the first
     # part. Joined on the first part's day, by a title close enough ("Koncert finałowy uczestników Zimowej Akademii
@@ -1008,7 +1030,8 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
             ri, rj = find(i), find(j)
             if ri != rj and not _two_showings(members_of[ri], members_of[rj]) \
                     and not any(frozenset((id(x), id(y))) in apart for x in members_of[ri] for y in members_of[rj]) \
-                    and same_event(day_events[i], day_events[j]):
+                    and same_event(day_events[i], day_events[j]) \
+                    and not two_homes(members_of[ri], members_of[rj], homes):
                 parent[rj] = ri
                 members_of[ri] += members_of.pop(rj)
 
@@ -1026,8 +1049,8 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
             merged.uid = uid
             out.append(merged)
 
-    out = merge_spans(out, secondhand, ai_titled, resellers)
-    out = absorb_days(out, secondhand, ai_titled, resellers)
+    out = merge_spans(out, secondhand, ai_titled, resellers, homes)
+    out = absorb_days(out, secondhand, ai_titled, resellers, homes)
     # Two clusters can claim the same old UID after a split; keep UIDs unique.
     seen: set[str] = set()
     for e in sorted(out, key=lambda e: (-e.priority, e.start)):

@@ -370,12 +370,16 @@ def refine(cats: list[str], ev: Event) -> list[str]:
 
 
 def categorize(ev: Event, source_default: str, from_source: bool,
-               venue: str | None = None, club: bool = False, kids: bool = False) -> None:
+               venue: str | None = None, club: bool = False, kids: bool = False, only: bool = False) -> None:
     """Title wins over description: 'Koncert dla dzieci' is muzyka first, dzieci second.
     venue: the kind of place a Facebook Page is (its events' category when nothing else says);
     club: the Page is a club, and every event there is a club night ("imprezy") whatever its title;
     kids: the Page is a children's place (a playroom), and every event there is for children too, after what its
-    title says: a Christmas concert there is koncerty and dzieci (user, 18.12.2026)."""
+    title says: a Christmas concert there is koncerty and dzieci (user, 18.12.2026).
+    only: every event of the source has its category and no other, whatever the title says (only_category)."""
+    if only:
+        ev.categories, ev.contest = [source_default], None
+        return
     title_cats = detect(ev.title)
     if is_contest_title(ev.title) and (ev.all_day or _days(ev) > 1):  # "Wygraj wycieczkę" is a contest
         title_cats.insert(0, CONTESTS)

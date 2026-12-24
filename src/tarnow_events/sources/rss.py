@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 
 import feedparser
 
-from .. import contest, http
+from .. import contest, documents, http
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, gemini
@@ -82,6 +82,7 @@ class RssSource(Source):
         (e.g. a trip only when it starts in Tarnów)
       pages: (html_links) more list pages whose links are items too (page 2, 3… of the list)
       ai_note: extra instructions sent to the AI with this source's text only
+      first_seen: true gives the AI the day a build first saw an article that comes with no date of its own
 
     Items with a junk title (accidents, promotions, outages) or without any date or time
     in their text are dropped before the AI sees them.
@@ -170,15 +171,22 @@ class RssSource(Source):
                 body = entry.get("content")[0].get("value", body)
             if (opts.get("fetch_full") or opts.get("format") == "html_links") and entry.get("link"):
                 try:
-                    body = html_to_text(http.get(entry.get("link"), insecure=bool(opts.get("insecure_tls"))).text,
-                                        entry.get("link"),
-                                        opts.get("article_selector"))[:6000]
+                    link, page = entry["link"], http.get(entry["link"], insecure=bool(opts.get("insecure_tls")))
+                    if documents.kind(link, page):  # the list links PDFs, not pages: a parish's weekly notices
+                        body = "\n\n".join(p for p in documents.read(link, page) or () if p)[:6000]
+                    else:
+                        body = html_to_text(page.text, link, opts.get("article_selector"))[:6000]
                 except Exception as e:
                     log.info("%s: full text %s failed: %s", self.cfg.id, entry.get("link"), e)
 
+            # A list gives no dates, and weekly notices say "we wtorek" and no year: the AI took 2025 and all of a
+            # parish's events were past ones (24.12.2026). The day we first saw it stays the same in every build.
+            first = self._published.get(entry.get("link") or "") if opts.get("first_seen") else None
+            seen_on = f"około {datetime.fromtimestamp(first, TZ).date().isoformat()}" if first else ""
+
             def block_of(text):
                 return (f"## [{clean_text(entry.get('title'))}]({entry.get('link')})\n"
-                        f"Opublikowano: {entry.get('published', '')}\n{(clean_text(text, keep_newlines=True) or '')[:8000]}")
+                        f"Opublikowano: {entry.get('published', '') or seen_on}\n{(clean_text(text, keep_newlines=True) or '')[:8000]}")
             teaser = block_of(body)
             # The article, not the feed's teaser: the AI read GCKiB Skrzyszów's two lines and gave its concert no hall,
             # hour or price, all three in the article (21.12.2026)

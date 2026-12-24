@@ -11,6 +11,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from html import escape
 
+from unidecode import unidecode
+
 from . import archive, contest, fbpages, http, planer, promo, quality, snapshot
 from .address_names import name_address
 from .ai import gemini
@@ -235,6 +237,13 @@ def placeless_reason(ev: Event) -> str:
     return "no_location"
 
 
+def skipped_title(title: str, cfg: SourceConfig) -> bool:
+    """skip_events: regex (case and Polish letters ignored) of titles a source's events are left out by, whatever the
+    AI answered: a plan of home visits lists streets and flats, no event (24.12.2026)."""
+    rx = cfg.options.get("skip_events")
+    return bool(rx and re.search(rx, unidecode(title).lower()))
+
+
 def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> float | None:
     """Fill lat/lon and return distance from Tarnów, or None when the place is unknowable."""
     if ev.lat is not None and ev.lon is not None and not in_poland(ev.lat, ev.lon):
@@ -437,6 +446,9 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
         if not own and (is_junk(ev.title) or is_holiday_marker(ev.title, bool(ev.location_name or ev.address))):
             drop(ev, "junk")
             continue
+        if skipped_title(ev.title, cfg):
+            drop(ev, "junk")
+            continue
         if cfg.options.get("excerpt"):
             ev.description = mark_excerpt(ev.description)
         if not own:
@@ -482,7 +494,8 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
             continue
         src = src_by_id.get(ev.source.source_id)
         venue, club, kids = src.venue_kind(ev) if src else (None, False, False)
-        categorize(ev, cfg.category, from_source=ev.categories != [cfg.category], venue=venue, club=club, kids=kids)
+        categorize(ev, cfg.category, from_source=ev.categories != [cfg.category], venue=venue, club=club, kids=kids,
+                   only=bool(cfg.options.get("only_category")))
         if COURSES in ev.categories and not course_start(ev):
             dropped["window"] += 1
             continue
@@ -508,7 +521,9 @@ def run(settings: Settings, only: set[str] | None = None, use_ai: bool = True,
     ai_titled = {c.id for c in configs if c.type in AI_TYPES or c.type == "facebook_posts"}
     # Ticket shops and portals: their posters are the organiser's, cropped their way; never an extra picture.
     resellers = {c.id for c in configs if c.group in RESELLER_GROUPS} | secondhand
-    merged = deduplicate(kept, uid_state, secondhand, ai_titled, resellers)
+    # Places that write only of themselves (sources.yaml: own_place): the same service in two churches is two events.
+    homes = {c.id for c in configs if c.options.get("own_place")}
+    merged = deduplicate(kept, uid_state, secondhand, ai_titled, resellers, homes)
     venue_events = assign_venues(merged)
     # Pictures and ticket links from the events' own pages (cinema has posters already; skip it).
     # Also the full description where a source sends only its start (sources.yaml: full_text).
