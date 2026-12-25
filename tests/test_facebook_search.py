@@ -98,3 +98,12 @@ def test_a_copy_from_before_page_pictures_is_read_again_once(tmp_path, monkeypat
     got = src._details("1111111111")
     assert got["page_owned"] and got["image"] == poster  # the proxy's poster kept
     assert src._details("1111111111") == got and reads == ["1111111111"] * 2  # not read a third time
+
+
+def test_the_last_card_never_reads_the_pages_scripts():
+    # 25.12.2026: the last card ran on into the page's script data, which said "online event", and a concert was dropped
+    code = '<script type="application/json">{"require":[["x",{"label":"Online event"}]]}</script>'
+    page = ("<html>" + card("6666666666", "Pt, 12 mar 2027 o 19:00", "Staff & Amanty", "6 osób weźmie udział")
+            + code + "<style>.a{b:c}</style>" + '<script>var s = "Wydarzenie online";' + "</html>")
+    (only,) = parse_search_cards(page)
+    assert only["lines"] == ["Pt, 12 mar 2027 o 19:00", "Staff & Amanty", "6 osób weźmie udział"]

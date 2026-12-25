@@ -678,6 +678,7 @@ class FacebookPagesSource(FacebookSource):
 # within the radius: the search also lists Kraków, Rzeszów, trips and online talks.
 
 SEARCH_CARD_RE = re.compile(r'role="article"')
+_NO_CODE = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>", re.S | re.I)
 
 
 def parse_search_cards(html: str) -> list[dict]:
@@ -690,7 +691,11 @@ def parse_search_cards(html: str) -> list[dict]:
         eid = m.group(1) or m.group(2)
         if eid in out:
             continue
-        body = re.sub(r"<[^>]*$", "", chunk[chunk.find(">") + 1:60000])  # the next card's tag, cut in half
+        # The card's markup only: the last card runs on into the page's scripts, whose data once read as "online event"
+        # and dropped a concert (25.12.2026). Whole script/style blocks out, then anything from one left open.
+        body = _NO_CODE.sub("", chunk[chunk.find(">") + 1:])[:60000]
+        body = re.split(r"(?i)<(?:script|style)\b", body)[0]
+        body = re.sub(r"<[^>]*$", "", body)  # the next card's tag, cut in half
         text = htmllib.unescape(re.sub(r"<[^>]+>", "\n", body))
         lines = [ln.strip() for ln in text.split("\n") if len(ln.strip()) > 1][:6]
         out[eid] = {"id": eid, "lines": lines}

@@ -495,7 +495,10 @@ def whole_text(page: str, cut: str) -> str | None:
     if not page.lstrip().startswith("<"):
         return None
     from selectolax.lexbor import LexborHTMLParser
-    body = LexborHTMLParser(page).body
+    tree = LexborHTMLParser(page)
+    for node in tree.css("script, style, noscript, template"):  # the page's code and data, never the post's text
+        node.decompose()
+    body = tree.body
     lines = [l.strip() for l in (body.text(separator="\n") if body else "").split("\n") if l.strip()]
     first = _letters(cut.split("\n")[0])
     at = next((i for i, l in enumerate(lines) if first and _letters(l).startswith(first)), None)

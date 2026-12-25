@@ -66,6 +66,10 @@ def test_the_whole_text_from_the_posts_own_page():
     assert whole_text(shown, "Jak dobrze znasz Tarnów? \nM") == \
         "Jak dobrze znasz Tarnów?\nMamy dla Was quiz o mieście!\nCzwartek 7 stycznia, godz. 19:00"
     assert whole_text(shown, "Zupełnie inny post o czymś") is None
+    # no footer before the page's scripts: their data never joins the post's text
+    unended = ("<html><body><div>Jak dobrze znasz Tarnów?</div><div>Mamy dla Was quiz o mieście!</div>"
+               '<script>{"require":[["ScheduledServerJS"]]}</script><style>.a{b:c}</style></body></html>')
+    assert whole_text(unended, "Jak dobrze znasz Tarnów? \nM") == "Jak dobrze znasz Tarnów?\nMamy dla Was quiz o mieście!"
 
 
 class FakeAi:
