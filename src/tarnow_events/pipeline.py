@@ -864,6 +864,12 @@ def planner_audience(e: Event) -> dict | None:
     return {**shown, "g": [k for k, _ in e.audience.get("g") or []], "a": e.audience.get("a")}
 
 
+def only_ceremony(e: Event) -> bool:
+    """Under "Uroczystości religijne i patriotyczne" and nothing else: off by default on the calendar (kalendarz.html) and
+    not in the main feeds, only in its own, since every parish around is a source (25.12.2026). A carol concert is in both."""
+    return e.categories == ["uroczystosci"]
+
+
 def write_outputs(settings: Settings, events: list[Event], configs: list[SourceConfig], stats: dict,
                   promos: list[promo.Promo] = ()) -> dict:
     """Write the site and feeds; returns the picture copying's stats (mirror.py). promos: the owner's
@@ -922,7 +928,7 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # Trips are opt-in on the calendar too (kalendarz.html: off by default): only in their own feeds.
     # Courses and contests too (kalendarz.html: off by default); a contest's weeks of entries are no long event.
     short = [e for e in events if not is_long(e) and e.in_main and TRIPS not in e.categories
-             and COURSES not in e.categories and not is_contest(e)]
+             and COURSES not in e.categories and not is_contest(e) and not only_ceremony(e)]
     long_ = [e for e in events if is_long(e) and not is_contest(e)]
     feed("wszystkie.ics", "Tarnów i okolice – wszystko", f"Wszystkie wydarzenia: Tarnów + {radius} km", short, "main",
          region="all")

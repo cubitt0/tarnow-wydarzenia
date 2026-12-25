@@ -1388,7 +1388,7 @@ const T0 = todayKey();
 const state = {
   view: store.get("view", "day"),
   from: T0, to: T0,
-  off: new Set(store.get("off", ["kino", "wycieczki", "kursy", "konkursy"])),
+  off: new Set(store.get("off", ["kino", "wycieczki", "kursy", "konkursy", "uroczystosci"])),
   q: "",
   theme: store.get("theme", "system"),
   pastOpen: false,
@@ -1402,6 +1402,8 @@ if (!store.get("wyc-default", false)) { state.off.add("wycieczki"); store.set("o
 if (!store.get("kursy-default", false)) { state.off.add("kursy"); store.set("off", [...state.off]); store.set("kursy-default", true); }
 // Contests (12.2026) too.
 if (!store.get("konkursy-default", false)) { state.off.add("konkursy"); store.set("off", [...state.off]); store.set("konkursy-default", true); }
+// Religious and patriotic ceremonies too, since every parish around is a source (25.12.2026): 255 of the 1009 events ahead.
+if (!store.get("uroczystosci-default", false)) { state.off.add("uroczystosci"); store.set("off", [...state.off]); store.set("uroczystosci-default", true); }
 
 function matchQ(e) { return !state.q || e.hay.includes(state.q); }
 function catOK(e) { return e.c.some(c => !state.off.has(c)); }
