@@ -1022,7 +1022,10 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     info, info_assets = None, None
     try:
         info = json.loads((settings.cache_dir / INFO_FILE).read_text())
+        from .informacje import load_config, miasto
         from .informacje import site as info_site
+        if not info.get("miasto"):  # data of a build from before them: what is known without fetching
+            info["miasto"] = miasto.known(settings.cache_dir, datetime.now(TZ), load_config(settings.sources_file))
         # The owner's report: in the build's cache only (private), never on the site.
         info_site.write_report(settings.cache_dir / INFO_REPORT, info)
         if info.get("show", True):

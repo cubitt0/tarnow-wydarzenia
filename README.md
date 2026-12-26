@@ -117,6 +117,7 @@ w kalendarzu). Wydarzenie trafia do kalendarza przy najbliższej aktualizacji, j
 | `tribe`, `mec` | WordPress z The Events Calendar lub Modern Events Calendar |
 | `jsonld` | strony z danymi schema.org `Event` |
 | `embedded_json` | harmonogram zapisany w JSON w kodzie strony |
+| `bip_sessions` | sesje rady z Biuletynu Informacji Publicznej |
 | `ebilet`, `bilety24` | serwisy biletowe |
 | `filmweb`, `helios` | repertuar kin (jedno wydarzenie na film i dzień) |
 | `maratonypolskie`, `90minut` | biegi i mecze ligowe |

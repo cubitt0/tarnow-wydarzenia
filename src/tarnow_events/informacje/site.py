@@ -16,6 +16,8 @@ from datetime import datetime
 from html import escape
 from pathlib import Path
 
+from . import miasto
+
 WEB = Path(__file__).resolve().parent.parent / "web"
 ROOT = "informacje"
 CREST_FILE = "herb-tarnow.svg"
@@ -57,8 +59,10 @@ def write_assets(out: Path, data: dict) -> dict:
     .js for hours); returns what the page needs to know about them."""
     js = (WEB / "informacje.js").read_text(encoding="utf-8")
     css = (WEB / "informacje.css").read_text(encoding="utf-8")
+    city = data.get("miasto") or {}
     payload = json.dumps({"updated": data["updated"], "items": [slim(r) for r in data["items"]],
-                          "done": [slim(r) for r in data["done"]]}, ensure_ascii=False, separators=(",", ":"))
+                          "done": [slim(r) for r in data["done"]], "syreny": city.get("syreny"), "budzety": city.get("budzet") or []},
+                         ensure_ascii=False, separators=(",", ":"))
     for name, text in (("informacje.js", js), ("informacje.css", css), ("informacje.json", payload)):
         (out / name).write_text(text, encoding="utf-8")
     # The chip's colours inline: it is drawn with the calendar's chips, long before informacje.css arrives.
@@ -73,13 +77,20 @@ def slim(r: dict) -> dict:
     return {k: v for k, v in r.items() if k not in ("flags",)}
 
 
-def head(assets: dict, count: int, open_id: str | None = None, record: dict | None = None) -> str:
+def count(data: dict) -> int:
+    """The chip's number: the works listed and the cards of siren tests and the citizens' budget."""
+    return len(data["items"]) + miasto.live(data.get("miasto"), data["updated"][:10])
+
+
+def head(assets: dict, count: int, open_id: str | None = None, record: dict | None = None, listing_page: bool = False) -> str:
     """In the head: what the calendar's first paint needs (the chip and its number), before its script runs."""
     info = {"n": count, "js": assets["js"], "css": assets["css"], "json": assets["json"], "crest": assets["crest"]}
     compact = {"ensure_ascii": False, "separators": (",", ":")}
     js = f"window.INFO={json.dumps(info, **compact)};"
     if open_id:
         js += f"window.INFO_OPEN={json.dumps(open_id)};"
+    if listing_page:
+        js += "window.INFO_LIST=1;"
     if record:
         js += f"window.INFO_REC={json.dumps(slim(record), **compact)};"
     safe = js.replace("</", "<\\/")
@@ -90,14 +101,14 @@ def loader() -> str:
     """At the end of the body: informacje.js and .css fetched when the calendar is done (at once on a work's page)."""
     js = ("(()=>{if(!window.INFO)return;const go=()=>{document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:INFO.css}));"
           "document.body.append(Object.assign(document.createElement('script'),{src:INFO.js}))};"
-          "if(window.INFO_OPEN)return go();addEventListener('load',()=>window.requestIdleCallback?requestIdleCallback(go,{timeout:3000}):setTimeout(go,300))})();")
+          "if(window.INFO_OPEN||window.INFO_LIST)return go();addEventListener('load',()=>window.requestIdleCallback?requestIdleCallback(go,{timeout:3000}):setTimeout(go,300))})();")
     safe = js.replace("</", "<\\/")
     return f"<script>{safe}</script>"
 
 
 def calendar_page(page: str, assets: dict, data: dict) -> str:
     """The calendar with the section: the chip's colours, the icons, the loader."""
-    page = page.replace("</head>", f"<style>{assets['chip_css']}</style>\n{head(assets, len(data['items']))}\n</head>", 1)
+    page = page.replace("</head>", f"<style>{assets['chip_css']}</style>\n{head(assets, count(data))}\n</head>", 1)
     page = page.replace("<!--INFO-LOADER-->", loader(), 1)
     return with_icons(page, assets["icons"])
 
@@ -139,23 +150,99 @@ def listing(r: dict) -> str:
 def work_page(calendar: str, base: str, r: dict, assets: dict, count: int, listed: bool) -> str:
     """A work's page: the calendar (index.html as built) with the work's detail open over it, its own title,
     description and address, and the work as text where the calendar's list for search engines is."""
-    url = f"{base.rstrip('/')}/{ROOT}/{r['slug']}/"
     title = f"{r['title']} · utrudnienia w ruchu · {r.get('town') or 'Tarnów'}"
     first = (r.get("changes") or [{}])[0]
     desc = f"{r.get('place', '')}: {first.get('w', r.get('what', ''))}. {first.get('d', '')}".strip()
+    return _page(calendar, f"{base.rstrip('/')}/{ROOT}/{r['slug']}/", title, desc, listing(r),
+                 head(assets, count, r["id"], None if listed else r))
+
+
+def _page(calendar: str, url: str, title: str, desc: str, text: str, info_head: str) -> str:
+    """The calendar under another address: its title, description, canonical address, text for search engines and what
+    it opens (info_head)."""
     t, d, u = escape(title), escape(desc[:300], quote=True), escape(url, quote=True)
     page = calendar.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<script>{HEAD_JS}</script>', 1)
-    page = re.sub(r"<title>.*?</title>", f"<title>{t}</title>", page, count=1, flags=re.S)
+    page = re.sub(r"<title>.*?</title>", lambda _: f"<title>{t}</title>", page, count=1, flags=re.S)
     for attr, value in (('name="description"', d), ('property="og:title"', t), ('property="og:description"', d),
                         ('property="og:url"', u), ('name="twitter:title"', t), ('name="twitter:description"', d)):
-        page = re.sub(rf'<meta {attr} content="[^"]*">', f'<meta {attr} content="{value}">', page, count=1)
-    page = re.sub(r'<link rel="canonical" href="[^"]*">', f'<link rel="canonical" href="{u}">', page, count=1)
+        page = re.sub(rf'<meta {attr} content="[^"]*">', lambda _: f'<meta {attr} content="{value}">', page, count=1)
+    page = re.sub(r'<link rel="canonical" href="[^"]*">', lambda _: f'<link rel="canonical" href="{u}">', page, count=1)
     page = re.sub(r'<section class="static-list".*?</section>',
-                  lambda _: f'<section class="static-list" aria-label="{t}">{listing(r)}</section>', page, count=1, flags=re.S)
-    # the calendar's loader replaced by one that opens this work (with its record when the list no longer has it)
-    page = re.sub(r'<script id="info-head">.*?</script>', lambda _: head(assets, count, r["id"], None if listed else r),
-                  page, count=1, flags=re.S)
+                  lambda _: f'<section class="static-list" aria-label="{t}">{text}</section>', page, count=1, flags=re.S)
+    # the calendar's loader data replaced by one that opens this record (with it when the list no longer has it)
+    page = re.sub(r'<script id="info-head">.*?</script>', lambda _: info_head, page, count=1, flags=re.S)
     return _RELATIVE.sub(lambda m: f'{m.group(1)}="/{m.group(2)}"', page)
+
+
+def _links(rows: list[dict]) -> str:
+    return "".join(f'<li>{escape(t["d"])} · {escape(t["s"])}: <a href="{escape(t["u"], quote=True)}" rel="nofollow noopener">{escape(t["title"])}</a></li>'
+                   for t in rows)
+
+
+SOUNDS = (("Alarm dla ludności", "3 minuty, dźwięk faluje bez przerw"), ("Odwołanie alarmu", "3 minuty, jeden równy ton"),
+          ("Wezwanie straży pożarnej", "3 minuty, trzy razy narasta i opada, z przerwami po 30 sekund"),
+          ("Alarm ćwiczebny", "1 minuta, jeden równy ton"), ("Próba techniczna", "kilka sekund"))
+
+
+def _votes(n: int) -> str:
+    few = 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14
+    return f"{n} {'głos' if n == 1 else 'głosy' if few else 'głosów'}"
+
+
+def sirens_text(r: dict) -> str:
+    def when(t):
+        hours = f", od {t['from']} do {t['to']}" if t.get("from") and t.get("to") else ""
+        return f"<li>{_date(t['d'])}{hours} · {escape(miasto.WHERE.get(t['where'], ''))}. {escape(t.get('what') or '')}</li>"
+    return ("<article><h1>Dlaczego wyją syreny w Tarnowie?</h1><h2>Co oznacza dźwięk syreny</h2><ul>"
+            + "".join(f"<li><b>{n}</b>: {d}</li>" for n, d in SOUNDS) + "</ul><h2>Zapowiedziane testy syren</h2><ul>"
+            + "".join(when(t) for t in r["tests"]) + f"</ul><h2>Kronika</h2><ul>{_links(r['timeline'])}</ul></article>")
+
+
+def budget_text(e: dict, others: list[dict]) -> str:
+    dates = [("Zgłaszanie projektów", e.get("submit_from"), e.get("submit_to")), ("Głosowanie", e.get("vote_from"), e.get("vote_to")),
+             ("Wyniki", None, e.get("results_date"))]
+    when = "".join(f"<li>{n}: {f'od {_date(a)} do ' if a else 'do ' if n[0] == 'Z' else ''}{_date(b)}</li>" for n, a, b in dates if b)
+    rows = "".join(f"<li>{escape(p['n'])}: {_votes(p['v'])}, {f'{p[chr(107)]:,}'.replace(',', ' ')} zł{' (wybrany)' if p.get('s') == 'tak' else ''}</li>"
+                   for p in e.get("projects") or [])
+    more = "".join(f'<li><a href="/{ROOT}/{o["slug"]}/">Budżet Obywatelski Tarnowa {o["year"]}</a></li>' for o in others)
+    return (f"<article><h1>Budżet Obywatelski Tarnowa {e['year']}</h1><h2>Terminy</h2><ul>{when}</ul>"
+            f"{f'<h2>Wyniki głosowania</h2><ol>{rows}</ol>' if rows else ''}{f'<h2>Inne edycje</h2><ul>{more}</ul>' if more else ''}"
+            f"<h2>Kronika</h2><ul>{_links(e['timeline'])}</ul></article>")
+
+
+def write_city_pages(out: Path, base: str, data: dict, assets: dict, calendar: str) -> list[tuple[str, str, str, str]]:
+    """/informacje/ (the section), /informacje/syreny/, a page per edition of the citizens' budget
+    (/informacje/budzet-obywatelski/2027/: it stays when the next one starts) and /informacje/budzet-obywatelski/, which
+    opens the newest edition and names its page as the canonical one. Returns their sitemap entries."""
+    city, root, n = data.get("miasto") or {}, f"{base.rstrip('/')}/{ROOT}", count(data)
+    today, urls = data["updated"][:10], []
+
+    def put(slug: str, url: str, title: str, desc: str, text: str, open_id: str | None):
+        d = out / ROOT / slug
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "index.html").write_text(_page(calendar, url, title, desc, text, head(assets, n, open_id, listing_page=not open_id)), encoding="utf-8")
+    links = [(f"/{ROOT}/{r['slug']}/", r["title"]) for r in data["items"] + data["done"]]
+    if r := city.get("syreny"):
+        put("syreny", f"{root}/syreny/", "Dlaczego wyją syreny w Tarnowie? Co oznacza dźwięk i kiedy są testy",
+            "Czy to test czy alarm: zapowiedziane testy syren w Tarnowie i okolicy, co znaczy każdy dźwięk, ile trwa i co zrobić.", sirens_text(r), "syreny")
+        urls.append((f"{root}/syreny/", today, "daily", "0.7"))
+        links.insert(0, (f"/{ROOT}/syreny/", "Dlaczego wyją syreny?"))
+    editions = city.get("budzet") or []
+    for e in editions:
+        done = bool(e.get("projects"))
+        title = f"Budżet Obywatelski Tarnowa {e['year']}: " + ("wyniki, projekty i głosy" if done else "terminy, zasady i głosowanie")
+        desc = (f"Co wygrało w Budżecie Obywatelskim Tarnowa na {e['year']} rok: projekty, liczba głosów i kwoty." if done else
+                f"Budżet Obywatelski Tarnowa na {e['year']} rok: do kiedy zgłosić projekt, kiedy głosować i ile jest do podziału.")
+        text, page = budget_text(e, [o for o in editions if o is not e]), f"{root}/{e['slug']}/"
+        put(e["slug"], page, title, desc, text, e["id"])
+        if e is editions[0]:
+            put("budzet-obywatelski", page, title, desc, text, e["id"])
+        urls.append((page, today if e is editions[0] else e.get("results_date") or today, "daily" if e is editions[0] else "yearly", "0.6" if e is editions[0] else "0.4"))
+        links.append((f"/{ROOT}/{e['slug']}/", f"Budżet Obywatelski Tarnowa {e['year']}"))
+    text = "<article><h1>Informacje: Tarnów i okolice</h1><ul>" + "".join(f'<li><a href="{escape(u, quote=True)}">{escape(t)}</a></li>' for u, t in links) + "</ul></article>"
+    put("", f"{root}/", "Informacje: utrudnienia w ruchu, syreny, budżet obywatelski · Tarnów",
+        "Utrudnienia w ruchu, testy syren alarmowych i budżet obywatelski w Tarnowie i okolicy.", text, None)
+    return [(f"{root}/", today, "daily", "0.6"), *urls]
 
 
 def write_pages(out: Path, base: str, data: dict, assets: dict, calendar: str) -> list[tuple[str, str, str, str]]:
@@ -168,11 +255,11 @@ def write_pages(out: Path, base: str, data: dict, assets: dict, calendar: str) -
             continue
         d = out / ROOT / r["slug"]
         d.mkdir(parents=True, exist_ok=True)
-        (d / "index.html").write_text(work_page(calendar, base, r, assets, len(data["items"]), r["id"] in listed), encoding="utf-8")
+        (d / "index.html").write_text(work_page(calendar, base, r, assets, count(data), r["id"] in listed), encoding="utf-8")
         live = r.get("status") != "zakonczone"
         urls.append((f"{base.rstrip('/')}/{ROOT}/{r['slug']}/", (r.get("updated") or r["slug"][:10]),
                      "daily" if live else "monthly", "0.6" if live else "0.3"))
-    return urls
+    return urls + write_city_pages(out, base, data, assets, calendar)
 
 
 def write_report(path: Path, data: dict) -> None:
@@ -215,6 +302,13 @@ def write_report(path: Path, data: dict) -> None:
     out += [f"- {o.get('d') or ''} {md(o.get('src'))} {link(o.get('title'), o['u'])} · odrzucony przez: "
             f"{', '.join(f'`{b}`' for b in o['by'])} · **{md(o['said'])}**" + (f" _{md(o.get('why'))}_" if o.get("why") else "")
             for o in rep.get("orphans", [])] or ["- brak"]
+    out.append("")
+    city = data.get("miasto") or {}
+    out.append("## Syreny i budżet obywatelski\n")
+    out.append("Poprawki: `informacje: miasto` (`ustaw: {2027: {…}}`, `testy`, `usun_testy`).\n")
+    out += [f"- test syren {t['d']} {t.get('from') or ''} {t.get('to') or ''} · {md(t['where'])} · {md(t.get('what'))}" for t in (city.get("syreny") or {}).get("tests", [])]
+    out += [f"- budżet {e['year']}: " + ", ".join(f"{k} {e[k]}" for k in (*miasto.DATES, "pool", "voters", "chosen") if e.get(k)) + f", projektów w tabeli {len(e.get('projects') or [])}"
+            for e in city.get("budzet") or []]
     out.append("")
     out.append("## Wpisy uznane za niedotyczące ruchu\n")
     out += [f"- {s.get('d') or ''} {link(s.get('title'), s['u'])} · _{md(s.get('why'))}_" for s in rep["not_road"]] or ["- brak"]

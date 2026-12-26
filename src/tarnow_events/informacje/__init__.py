@@ -12,6 +12,8 @@ news, by the AI, in every build.
 
 What the AI answered is kept (cache/informacje/state.json): a build asks only about what is new, and what the day's
 allowance did not reach waits for the next build. A work's address never changes once given.
+
+Beside the works: siren tests and the citizens' budget (miasto.py).
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from pathlib import Path
 import yaml
 from unidecode import unidecode
 
-from . import fetch, prompts
+from . import fetch, miasto, prompts
 from .streets import Resolver, Streets, is_junction_word, ref_of
 
 log = logging.getLogger(__name__)
@@ -853,4 +855,5 @@ def build(settings, ai, geo, now: datetime) -> dict | None:
     cfg = load_config(settings.sources_file)
     if not cfg.get("boards"):
         return None
-    return Informacje(settings, ai, geo, now, cfg).run()
+    city = miasto.build(settings, ai, now, cfg)  # first: a few short questions, never left without the day's allowance
+    return {**Informacje(settings, ai, geo, now, cfg).run(), "miasto": city}

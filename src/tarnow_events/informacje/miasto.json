@@ -1,0 +1,740 @@
+{
+ "budzet": {
+  "2026": {
+   "submit_to": "2025-07-07",
+   "vote_from": "2025-10-14",
+   "vote_to": "2025-10-26",
+   "list_date": "2025-10-13",
+   "results_date": "2025-10-29",
+   "pool": 5335000,
+   "voters": 8022,
+   "chosen": 8,
+   "chosen_min": true,
+   "signatures": 30,
+   "projects": [
+    {
+     "v": 974,
+     "k": 300000,
+     "kod": "1",
+     "n": "Zakup dostępu do e-booków, zakup nowości wydawniczych dla Miejskiej Biblioteki Publicznej w Tarnowie oraz organizacja wydarzeń literackich i kulturalnych",
+     "sn": "E-booki, nowości i spotkania w bibliotece"
+    },
+    {
+     "v": 950,
+     "k": 750000,
+     "kod": "8",
+     "n": "Prowadzenie Międzyosiedlowych Centrów Aktywności Senioralnej",
+     "sn": "Centra Aktywności Senioralnej"
+    },
+    {
+     "v": 943,
+     "k": 750000,
+     "kod": "23",
+     "n": "Sztuczna trawa na boisku Osiedla Legionów",
+     "sn": "Sztuczna trawa na boisku Osiedla Legionów"
+    },
+    {
+     "v": 926,
+     "k": 370000,
+     "kod": "9",
+     "n": "Przeciwdziałanie bezdomności zwierząt w Mieście Tarnowie - 2026",
+     "sn": "Pomoc bezdomnym zwierzętom"
+    },
+    {
+     "v": 815,
+     "k": 750000,
+     "kod": "29",
+     "n": "Rozbudowa kompleksu sportowego Klubu Sportowego ISKRA",
+     "sn": "Kompleks sportowy klubu Iskra"
+    },
+    {
+     "v": 687,
+     "k": 750000,
+     "kod": "12",
+     "n": "Remont i modernizacja istniejącego boiska sportowego przy Osiedlu Zielonym w Tarnowie",
+     "sn": "Boisko przy Osiedlu Zielonym"
+    },
+    {
+     "v": 629,
+     "k": 750000,
+     "kod": "30",
+     "n": "Plac zabaw przy SP 18",
+     "sn": "Plac zabaw przy SP 18"
+    },
+    {
+     "v": 594,
+     "k": 750000,
+     "kod": "11",
+     "n": "Klub Zdrowej Mamy i Dziecka 2026",
+     "sn": "Klub Zdrowej Mamy i Dziecka"
+    },
+    {
+     "v": 514,
+     "k": 750000,
+     "kod": "31",
+     "n": "Siłownia plenerowa przy SP 18"
+    },
+    {
+     "v": 511,
+     "k": 719588,
+     "kod": "6",
+     "n": "Modernizacja terenu rekreacyjnego i utworzenie naukowego placu zabaw na terenie ogrodu Przedszkola nr 8 „Pod Stokrotką”"
+    },
+    {
+     "v": 471,
+     "k": 750000,
+     "kod": "19",
+     "n": "Bike Park Marcinka 3"
+    },
+    {
+     "v": 459,
+     "k": 750000,
+     "kod": "27",
+     "n": "Odtwórzmy mozaikę przy teatrze!"
+    },
+    {
+     "v": 404,
+     "k": 420000,
+     "kod": "24",
+     "n": "Balon dla Tarnowa - Festiwal balonowy w naszym mieście!"
+    },
+    {
+     "v": 403,
+     "k": 725000,
+     "kod": "22",
+     "n": "Tarnowskie Centrum Łucznictwa 2.0. Nowoczesna strzelnica łucznicza dla każdego"
+    },
+    {
+     "v": 402,
+     "k": 750000,
+     "kod": "4",
+     "n": "Rolkostrada w parku centralnym"
+    },
+    {
+     "v": 398,
+     "k": 460000,
+     "kod": "10",
+     "n": "Modernizacja i doposażenie ogólnodostępnego placu zabaw przy Przedszkolu Publicznym nr 33 w Tarnowie"
+    },
+    {
+     "v": 368,
+     "k": 750000,
+     "kod": "33",
+     "n": "Westerplatte dla każdego – boiska, rekreacja, odpoczynek"
+    },
+    {
+     "v": 320,
+     "k": 750000,
+     "kod": "5",
+     "n": "Fortepian dla Tarnowa"
+    },
+    {
+     "v": 302,
+     "k": 545000,
+     "kod": "13",
+     "n": "Zapewnienie bezpiecznego wjazdu i postoju dla rodziców dzieci korzystających z pomocy w Poradni Psychologiczno-Pedagogicznej w Tarnowie"
+    },
+    {
+     "v": 275,
+     "k": 650000,
+     "kod": "14",
+     "n": "Gambit Królowej na Marcince – reaktywacja szachownicy u podnóża Góry św. Marcina"
+    },
+    {
+     "v": 236,
+     "k": 750000,
+     "kod": "3",
+     "n": "Remont ulicy Azotowej"
+    },
+    {
+     "v": 222,
+     "k": 350000,
+     "kod": "25",
+     "n": "Otoczenie Parku Centralnego jako teren różnorodnej rekreacji i sportu Tarnowian – Stworzenie wspólnego systemu identyfikacji i informacji o terenach rekreacyjnych w północno-zachodniej części Tarnowa"
+    },
+    {
+     "v": 210,
+     "k": 750000,
+     "kod": "32",
+     "n": "Zacznijmy od rozmowy – empatyczny Tarnów"
+    },
+    {
+     "v": 192,
+     "k": 600000,
+     "kod": "7",
+     "n": "Budowa chodnika przy ul. Fałata (od ul. Modrzejewskiej do Przyjaznej)"
+    },
+    {
+     "v": 178,
+     "k": 450000,
+     "kod": "20",
+     "n": "Od Muru do Muralu: Tarnów w nowych barwach"
+    },
+    {
+     "v": 171,
+     "k": 480000,
+     "kod": "16",
+     "n": "Wspinajmy się razem. Plenerowa ścianka wspinaczkowa jako strefa ruchu, relaksu i bezpieczeństwa"
+    },
+    {
+     "v": 159,
+     "k": 230000,
+     "kod": "18",
+     "n": "Bem w sieci – cyfrowe serce Osiedla Grabówka"
+    },
+    {
+     "v": 150,
+     "k": 650000,
+     "kod": "17",
+     "n": "Modernizacja wielofunkcyjnego boiska sportowego przy Społecznej Szkole Podstawowej nr 1 im. ks. prof. Józefa Tischnera w Tarnowie"
+    },
+    {
+     "v": 136,
+     "k": 750000,
+     "kod": "28",
+     "n": "Modernizacja tarnowskiego skateparku"
+    },
+    {
+     "v": 131,
+     "k": 150000,
+     "kod": "26",
+     "n": "Ogólnodostępne zajęcia biegowo-ruchowe dla mieszkańców Tarnowa"
+    },
+    {
+     "v": 124,
+     "k": 600000,
+     "kod": "21",
+     "n": "Wielka Parada Maszkaronów"
+    },
+    {
+     "v": 117,
+     "k": 150000,
+     "kod": "2",
+     "n": "Poprawa bezpieczeństwa na istniejącym przejściu dla pieszych na skrzyżowaniu ulic Klikowskiej i Rolniczej"
+    },
+    {
+     "v": 72,
+     "k": 150000,
+     "kod": "15",
+     "n": "Tarnów Tworzy! – Weekendowa Akademia Wyobraźni"
+    }
+   ],
+   "timeline": [
+    {
+     "d": "2025-11-04",
+     "s": "RDN",
+     "title": "Zamiast dziur i kałuż będzie równa, sztuczna murawa. Mieszkańcy Tarnowa zdecydowali o modernizacji boiska na os. Legionów",
+     "u": "https://rdn.pl/392108/zamiast-dziur-i-kaluz-bedzie-rowna-sztuczna-murawa-mieszkancy-tarnowa-zdecydowali-o-modernizacji-boiska-na-os-legionow/",
+     "ty": "ogolne"
+    },
+    {
+     "d": "2025-10-29",
+     "s": "Miasto Tarnów",
+     "title": "Znamy wyniki głosowania na budżet obywatelski",
+     "u": "https://www.tarnow.pl/Dla-mieszkancow/Aktualnosci/Miasto/Znamy-wyniki-glosowania-na-budzet-obywatelski2",
+     "ty": "oficjalne"
+    },
+    {
+     "d": "2025-10-06",
+     "s": "RDN",
+     "title": "Nie wszystkie pomysły mieszkańców zostały zaakceptowane – zbliża się głosowanie w Budżecie Obywatelskim Tarnowa",
+     "u": "https://rdn.pl/385439/nie-wszystkie-pomysly-mieszkancow-zostaly-zaakceptowane-zbliza-sie-glosowanie-w-budzecie-obywatelskim-tarnowa/",
+     "ty": "ogolne"
+    },
+    {
+     "d": "2025-07-07",
+     "s": "RDN",
+     "title": "Masz pomysł na inwestycję w Tarnowie? Dzisiaj ostatni dzień na składanie projektów w budżecie obywatelskim",
+     "u": "https://rdn.pl/354935/masz-pomysl-na-inwestycje-w-tarnowie-dzisiaj-ostatni-dzien-na-skladanie-projektow-w-budzecie-obywatelskim/",
+     "ty": "ogolne"
+    },
+    {
+     "d": "2025-07-03",
+     "s": "TEMI",
+     "title": "Ostatni moment na zgłaszanie projektów do budżetu obywatelskiego",
+     "u": "https://www.temi.pl/tarnow/ostatni-moment-na-zglaszanie-projektow-do-budzetu-obywatelskiego",
+     "ty": "ogolne"
+    },
+    {
+     "d": "2025-05-26",
+     "s": "RDN",
+     "title": "Mniej podpisów poparcia, brak rubryki na numer PESEL – ruszył odświeżony Budżet Obywatelski Tarnowa",
+     "u": "https://rdn.pl/345071/mniej-podpisow-poparcia-brak-rubryki-na-numer-pesel-ruszyl-odswiezony-budzet-obywatelski-tarnowa/",
+     "ty": "ogolne"
+    }
+   ]
+  },
+  "2027": {
+   "submit_from": "2026-06-28",
+   "submit_to": "2026-07-27",
+   "list_date": "2026-10-13",
+   "vote_from": "2026-10-14",
+   "vote_to": "2026-10-27",
+   "results_date": "2026-10-29",
+   "pool": 5731933,
+   "small_pool": 1000000,
+   "small_min": 20000,
+   "small_max": 150000,
+   "large_min": 150000,
+   "large_max": 1000000,
+   "min_age": 16,
+   "signatures": 30,
+   "votes_small": 1,
+   "votes_large": 1,
+   "submit_where": "Dziennik Podawczy, ul. Nowa 4, pokój nr 2",
+   "voters": 10139,
+   "chosen": 15,
+   "chosen_large": 7,
+   "chosen_small": 8,
+   "projects": [
+    {
+     "g": "duze",
+     "v": 977,
+     "k": 1000000,
+     "kod": "9",
+     "n": "Modernizacja wielofunkcyjnego boiska sportowego na Osiedlu Legionów w Tarnowie wraz z infrastrukturą towarzyszącą",
+     "sn": "Boisko na Osiedlu Legionów"
+    },
+    {
+     "g": "duze",
+     "v": 910,
+     "k": 360000,
+     "kod": "1",
+     "n": "Zakup dostępu do e-booków, zakup nowości wydawniczych dla MBP oraz organizacja wydarzeń literackich i kulturalnych w Bibliotece",
+     "sn": "E-booki, nowości i spotkania w bibliotece"
+    },
+    {
+     "g": "duze",
+     "v": 869,
+     "k": 1000000,
+     "kod": "7",
+     "n": "Park Piaskówka – Nowy Blask!",
+     "sn": "Park Piaskówka: nowy blask"
+    },
+    {
+     "g": "duze",
+     "v": 727,
+     "k": 515000,
+     "kod": "14",
+     "n": "Tarnów dla Zwierząt – kastracja kotów i psów właścicielskich i kotów wolno żyjących oraz leczenie i poprawa warunków bytowania kotów bezdomnych i wolno żyjących",
+     "sn": "Pomoc dla kotów i psów"
+    },
+    {
+     "g": "duze",
+     "v": 691,
+     "k": 750000,
+     "kod": "6",
+     "n": "Modernizacja obiektów sportowych przy Zespole Szkół Sportowych nr 1 w Tarnowie, ul. Zbylitowska 7",
+     "sn": "Boiska przy Zespole Szkół Sportowych nr 1"
+    },
+    {
+     "g": "duze",
+     "v": 688,
+     "k": 700000,
+     "kod": "11",
+     "n": "Prowadzenie Międzyosiedlowych Centrów Aktywności Senioralnej",
+     "sn": "Centra Aktywności Senioralnej"
+    },
+    {
+     "g": "duze",
+     "v": 605,
+     "k": 1000000,
+     "kod": "17",
+     "n": "Krzyska strefa integracji i wypoczynku",
+     "sn": "Krzyska strefa integracji i wypoczynku"
+    },
+    {
+     "g": "duze",
+     "v": 555,
+     "k": 400000,
+     "kod": "10",
+     "n": "Siłownia plenerowa typu Dzik Gym na Osiedlu Jasna",
+     "sn": "Siłownia Dzik Gym na Osiedlu Jasna"
+    },
+    {
+     "g": "duze",
+     "v": 549,
+     "k": 750000,
+     "kod": "5",
+     "n": "Odtwórzmy mozaikę przy teatrze"
+    },
+    {
+     "g": "duze",
+     "v": 457,
+     "k": 900000,
+     "kod": "23",
+     "n": "Strefa rekreacji Terlikówka (etap II) – boisko sportowe"
+    },
+    {
+     "g": "duze",
+     "v": 432,
+     "k": 750000,
+     "kod": "22",
+     "n": "Klub Zdrowej Mamy i Dziecka 2027"
+    },
+    {
+     "g": "duze",
+     "v": 379,
+     "k": 900000,
+     "kod": "13",
+     "n": "Rowerowy Park Umiejętności Marcinka"
+    },
+    {
+     "g": "duze",
+     "v": 277,
+     "k": 900000,
+     "kod": "18",
+     "n": "Nowy blask w parku Sanguszków 3.0"
+    },
+    {
+     "g": "duze",
+     "v": 254,
+     "k": 600000,
+     "kod": "15",
+     "n": "Remont odcinka ul. Westerplatte wraz z miejscami postojowymi i chodnikiem pomiędzy budynkami Westerplatte 15 i 17"
+    },
+    {
+     "g": "duze",
+     "v": 254,
+     "k": 800000,
+     "kod": "2",
+     "n": "Utworzenie z części ogrodu miejsc parkingowych dla rodziców dzieci korzystających z pomocy Poradni Psychologiczno-Pedagogicznej w Tarnowie, w tym dzieci z niepełnosprawnościami"
+    },
+    {
+     "g": "duze",
+     "v": 245,
+     "k": 740000,
+     "kod": "4",
+     "n": "Bezpieczne i nowoczesne serce Starówki – renowacja boisk wraz z infrastrukturą przy Szkole Podstawowej nr 3 dla uczniów, młodzieży z sąsiednich szkół oraz mieszkańców"
+    },
+    {
+     "g": "duze",
+     "v": 240,
+     "k": 1000000,
+     "kod": "3",
+     "n": "Tarnów pije wodę – 16 zdrojów ulicznych dla mieszkańców"
+    },
+    {
+     "g": "duze",
+     "v": 215,
+     "k": 1000000,
+     "kod": "21",
+     "n": "Zielona tarcza Tarnowa – strefa łucznictwa 3d"
+    },
+    {
+     "g": "duze",
+     "v": 139,
+     "k": 250000,
+     "kod": "8",
+     "n": "Ławeczka pokoleń Mościc"
+    },
+    {
+     "g": "duze",
+     "v": 131,
+     "k": 500000,
+     "kod": "12",
+     "n": "Aktywny Tarnów – Budowa zespołu kortów z przeznaczeniem dla sportów rakietowych (pickleball, badminton) itp"
+    },
+    {
+     "g": "duze",
+     "v": 122,
+     "k": 1000000,
+     "kod": "16",
+     "n": "Tor rowerowy – Pumptrack"
+    },
+    {
+     "g": "duze",
+     "v": 107,
+     "k": 750000,
+     "kod": "19",
+     "n": "Rewaloryzacja reprezentacyjnej elewacji Pałacu Sanguszków przez wymianę stolarki okiennej"
+    },
+    {
+     "g": "duze",
+     "v": 59,
+     "k": 200000,
+     "kod": "20",
+     "n": "Tarnów gra w kosza"
+    },
+    {
+     "g": "male",
+     "v": 895,
+     "k": 106400,
+     "kod": "35",
+     "n": "Park Pełen Kultury: Koncerty, kino i potańcówki na Górze św. Marcina",
+     "sn": "Koncerty, kino i potańcówki na Górze św. Marcina"
+    },
+    {
+     "g": "male",
+     "v": 801,
+     "k": 25000,
+     "kod": "32",
+     "n": "Parasolki nad Piekarską",
+     "sn": "Parasolki nad Piekarską"
+    },
+    {
+     "g": "male",
+     "v": 668,
+     "k": 150000,
+     "kod": "27",
+     "n": "Remont zespołu boisk sportowych na ul. Westerplatte 18",
+     "sn": "Boiska przy Westerplatte 18"
+    },
+    {
+     "g": "male",
+     "v": 637,
+     "k": 149300,
+     "kod": "25",
+     "n": "Ciepło, zdrowie, relaks – profesjonalne seanse saunowe dla mieszkańców Tarnowa",
+     "sn": "Seanse saunowe dla mieszkańców"
+    },
+    {
+     "g": "male",
+     "v": 591,
+     "k": 150000,
+     "kod": "36",
+     "n": "Park kieszonkowy Zielone Błonia Osiedla Za Torem – rewitalizacja strefy relaksu i integracji sąsiedzkiej",
+     "sn": "Park kieszonkowy na Osiedlu Za Torem"
+    },
+    {
+     "g": "male",
+     "v": 575,
+     "k": 149000,
+     "kod": "34",
+     "n": "Skatepark na lata – nowa nawierzchnia dla dzieciaków",
+     "sn": "Nowa nawierzchnia skateparku"
+    },
+    {
+     "g": "male",
+     "v": 554,
+     "k": 150000,
+     "kod": "30",
+     "n": "Strefa Pokoleń na Osiedlu Legionów",
+     "sn": "Strefa Pokoleń na Osiedlu Legionów"
+    },
+    {
+     "g": "male",
+     "v": 514,
+     "k": 110000,
+     "kod": "42",
+     "n": "Rowerowy Tarnów z głową",
+     "sn": "Rowerowy Tarnów z głową"
+    },
+    {
+     "g": "male",
+     "v": 492,
+     "k": 150000,
+     "kod": "40",
+     "n": "Organizacja spotkań sportowo-integracyjnych na terenie osiedla Tarnów-Krzyż"
+    },
+    {
+     "g": "male",
+     "v": 441,
+     "k": 150000,
+     "kod": "39",
+     "n": "Tarnów w ruchu – miejski program profilaktyki zdrowego kręgosłupa, prawidłowej postawy i aktywności fizycznej mieszkańców Tarnowa"
+    },
+    {
+     "g": "male",
+     "v": 311,
+     "k": 150000,
+     "kod": "33",
+     "n": "Dwa profesjonalne korty do uprawiania sportów rakietowych (pickleball, badminton itp.) na os. Legionów Henryka Dąbrowskiego"
+    },
+    {
+     "g": "male",
+     "v": 289,
+     "k": 145000,
+     "kod": "37",
+     "n": "Narciarskie trasy biegowe w parku biegowym Marcinka"
+    },
+    {
+     "g": "male",
+     "v": 276,
+     "k": 30000,
+     "kod": "43",
+     "n": "Monitoring miejski obszar ul. Brandstaettera"
+    },
+    {
+     "g": "male",
+     "v": 273,
+     "k": 95000,
+     "kod": "31",
+     "n": "Tarnowskie Miejsce Pamięci Ofiar Zbrodni Wołyńskiej"
+    },
+    {
+     "g": "male",
+     "v": 259,
+     "k": 150000,
+     "kod": "24",
+     "n": "Strefa relaksacyjno-sensoryczna i park trampolin przy Szkole Podstawowej nr 2 im. Stanisława Konarskiego w Tarnowie"
+    },
+    {
+     "g": "male",
+     "v": 200,
+     "k": 75000,
+     "kod": "28",
+     "n": "Akademia Mistrzów – cykl wykładów i spotkań z wybitnymi polskimi naukowcami"
+    },
+    {
+     "g": "male",
+     "v": 188,
+     "k": 40000,
+     "kod": "26",
+     "n": "Pomnik Sybiraków pomostem historycznej pamięci międzypokoleniowej"
+    },
+    {
+     "g": "male",
+     "v": 155,
+     "k": 140000,
+     "kod": "41",
+     "n": "II Tarnowska Maszkarada"
+    },
+    {
+     "g": "male",
+     "v": 155,
+     "k": 100000,
+     "kod": "38",
+     "n": "Młodzi mistrzowie – Tarnowska Liga Koszykówki, Akademia Przedszkolaka"
+    },
+    {
+     "g": "male",
+     "v": 79,
+     "k": 148500,
+     "kod": "29",
+     "n": "Młodzieżowa Akademia Górska"
+    }
+   ],
+   "timeline": [
+    {
+     "d": "2026-10-30",
+     "s": "Radio Kraków",
+     "title": "Tarnów wybrał projekty do Budżetu Obywatelskiego na 2027 rok. Wrócą parasolki nad Piekarską",
+     "u": "https://radiokrakow.pl/wiadomosci/tarnow/tarnow-wybral-projekty-do-budzetu-obywatelskiego-na-2027-rok-wroca-parasolki-nad-piekarska/187117",
+     "ty": "ogolne"
+    },
+    {
+     "d": "2026-10-30",
+     "s": "RDN",
+     "title": "Na co Tarnów wyda prawie 6 mln zł? Mieszkańcy wybrali",
+     "u": "https://rdn.pl/478151/na-co-tarnow-wyda-prawie-6-mln-zl-mieszkancy-wybrali/",
+     "ty": "ogolne"
+    },
+    {
+     "d": "2026-10-29",
+     "s": "Miasto Tarnów",
+     "title": "Budżet Obywatelski Tarnowa 2027 WYNIKI",
+     "u": "https://tarnow.pl/Dla-mieszkancow/Aktualnosci/Miasto/Budzet-Obywatelski-Tarnowa-2027-WYNIKI",
+     "ty": "oficjalne"
+    },
+    {
+     "d": "2026-10-25",
+     "s": "TEMI",
+     "title": "Budżet Obywatelski Tarnowa – ostatnia szansa na wybór projektów",
+     "u": "https://www.temi.pl/tarnow/budzet-obywatelski-tarnowa-ostatnia-szansa-na-wybor-projektow",
+     "ty": "ogolne"
+    },
+    {
+     "d": "2026-07-28",
+     "s": "TEMI",
+     "title": "Zakończono nabór projektów do budżetu obywatelskiego Tarnowa",
+     "u": "https://www.temi.pl/tarnow/zakonczono-nabor-projektow-do-budzetu-obywatelskiego-tarnowa",
+     "ty": "ogolne"
+    },
+    {
+     "d": "2026-06-30",
+     "s": "RDN",
+     "title": "Ruszył Budżet Obywatelski Tarnowa. Mieszkańcy mają miesiąc na zgłaszanie swoich pomysłów",
+     "u": "https://rdn.pl/441283/ruszyl-budzet-obywatelski-tarnowa-mieszkancy-maja-miesiac-na-zglaszanie-swoich-pomyslow/",
+     "ty": "ogolne"
+    },
+    {
+     "d": "2026-06-28",
+     "s": "TEMI",
+     "title": "Ruszył nabór projektów do Budżetu Obywatelskiego 2027. Do podziału ponad 5,7 mln zł",
+     "u": "https://www.temi.pl/tarnow/ruszyl-nabor-projektow-do-budzetu-obywatelskiego-2027-do-podzialu-ponad-57-mln-zl",
+     "ty": "ogolne"
+    },
+    {
+     "d": "2026-05-31",
+     "s": "RDN",
+     "title": "Zmiany w Budżecie Obywatelskim. Większa szansa dla małych projektów",
+     "u": "https://rdn.pl/433401/zmiany-w-budzecie-obywatelskim-wieksza-szansa-dla-malych-projektow/",
+     "ty": "zmiana"
+    }
+   ]
+  }
+ },
+ "syreny": {
+  "tests": [
+   {
+    "d": "2026-11-25",
+    "ogl": "2026-11-25",
+    "from": "10:00",
+    "to": "16:00",
+    "where": "tarnow",
+    "what": "Serwis syren: wymiana akumulatorów. Syreny mogą się włączać na kilka sekund."
+   },
+   {
+    "d": "2026-07-21",
+    "ogl": "2026-07-19",
+    "from": "7:00",
+    "to": "19:00",
+    "where": "polska",
+    "what": "Ćwiczenia Alarm 2026. Syreny mogą się włączyć kilka razy."
+   },
+   {
+    "d": "2026-06-19",
+    "ogl": "2026-06-18",
+    "from": "9:30",
+    "to": "10:30",
+    "where": "powiat",
+    "what": "Próba syren: trzy minuty sygnału modulowanego i trzy minuty ciągłego."
+   }
+  ],
+  "timeline": [
+   {
+    "d": "2026-11-25",
+    "s": "TEMI",
+    "title": "W Tarnowie zawyją syreny",
+    "u": "https://www.temi.pl/tarnow/w-tarnowie-zawyja-syreny",
+    "ty": "ogolne"
+   },
+   {
+    "d": "2026-07-20",
+    "s": "TEMI",
+    "title": "Zawyją syreny. Spokojnie, to tylko ćwiczenia…",
+    "u": "https://www.temi.pl/tarnow/zawyja-syreny-spokojnie-to-tylko-cwiczenia",
+    "ty": "ogolne"
+   },
+   {
+    "d": "2026-07-19",
+    "s": "RDN",
+    "title": "Ćwiczenia ALARM-2026. W całym kraju zawyją syreny",
+    "u": "https://rdn.pl/445237/cwiczenia-alarm-2026-w-calym-kraju-zawyja-syreny/",
+    "ty": "ogolne"
+   },
+   {
+    "d": "2026-06-18",
+    "s": "TEMI",
+    "title": "W piątek zawyją syreny alarmowe…",
+    "u": "https://www.temi.pl/tarnow/w-piatek-zawyja-syreny-alarmowe",
+    "ty": "ogolne"
+   },
+   {
+    "d": "2026-06-18",
+    "s": "RDN",
+    "title": "W piątek na terenie powiatu tarnowskiego zawyją syreny. To tylko ćwiczenia",
+    "u": "https://rdn.pl/438662/w-piatek-na-terenie-powiatu-tarnowskiego-zawyja-syreny-to-tylko-cwiczenia/",
+    "ty": "ogolne"
+   },
+   {
+    "d": "2025-11-25",
+    "s": "RDN",
+    "title": "W Tarnowie będą wyć syreny, ale to tylko testy",
+    "u": "https://rdn.pl/396669/w-tarnowie-beda-wyc-syreny-ale-to-tylko-testy/",
+    "ty": "ogolne"
+   }
+  ]
+ }
+}

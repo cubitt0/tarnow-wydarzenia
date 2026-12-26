@@ -1,10 +1,11 @@
-// Informacje: road works under the calendar, on the map and with their own pages (src/tarnow_events/informacje/).
+// Informacje: road works, siren tests and the citizens' budget under the calendar (the works also on the map), each with
+// a page of its own (src/tarnow_events/informacje/).
 // Loaded after the calendar is drawn (kalendarz.html: window.INFO): nothing here holds up the first paint. The cards'
 // maps are pictures one hidden map draws in turn, only as they scroll into view; the main map gets the lines when opened.
 (() => {
 const INFO = window.INFO || {};
 const TODAY = new Date(todayKey() + "T12:00:00");
-let DATA = {items: [], done: [], updated: ""}, BYID = {};
+let DATA = {items: [], done: [], syreny: null, budzety: [], updated: ""}, BYID = {};
 
 const KIND = {
   closed: {ic: "block", lab: "Zamknięta", line: "closed"},
@@ -177,7 +178,7 @@ function legend(it) {
 function chip() {
   const b = document.querySelector('#cats [data-c="informacje"]');
   if (!b) return;
-  const [a, z] = period(), n = DATA.items.filter(it => activeIn(it, a, z)).length;
+  const [a, z] = period(), n = DATA.items.filter(it => activeIn(it, a, z)).length + cityCards().length;
   b.setAttribute("aria-pressed", String(isOn()));
   b.querySelector(".n").textContent = n;
   b.classList.toggle("zero", !n);
@@ -197,13 +198,14 @@ function section() {
   if (!box) return;
   const [a, b] = period();
   const live = DATA.items.filter(it => activeIn(it, a, b)), done = DATA.done.filter(d => activeIn(d, a, b));
-  if (!isOn() || !live.length && !done.length) { box.hidden = true; box.innerHTML = ""; box.dataset.key = ""; return; }
+  const city = cityCards(), more = standing();
+  if (!isOn() || !live.length && !done.length && !city.length && !more) { box.hidden = true; box.innerHTML = ""; box.dataset.key = ""; return; }
   box.hidden = false;
-  const key = live.map(i => i.id).join() + "|" + done.map(i => i.id).join() + "|" + (isDark() ? "d" : "l");
+  const key = city.map(i => i.id).join() + todayKey() + "|" + live.map(i => i.id).join() + "|" + done.map(i => i.id).join() + "|" + (isDark() ? "d" : "l");
   if (box.dataset.key === key) return;
   box.dataset.key = key;
-  box.innerHTML = `<div class="sec"><span class="ms">info</span>Informacje<span class="cnt">${live.length + done.length}</span><span class="line"></span></div>
-    <div class="ugrid">${live.map(card).join("")}</div>` +
+  box.innerHTML = `<div class="sec"><span class="ms">info</span>Informacje<span class="cnt">${city.length + live.length + done.length}</span><span class="line"></span></div>
+    <div class="ugrid">${city.map(cityCard).join("")}${live.map(card).join("")}</div>${more}` +
     (done.length ? `<div class="udone"><span class="plab">Zakończone w tym okresie</span>${done.map(d => `<a href="/${urlOf(d)}" data-info="${H(d.id)}" class="udl"><span class="ms">check</span>
       <b>${H(d.title)}</b><span>${H(d.what || d.place)}${isDate(d.to) ? " · do " + fd(d.to) : ""}</span></a>`).join("")}</div>` : "");
 }
@@ -370,7 +372,7 @@ W.kronika = it => {
   const ms = Object.keys(byM).sort().reverse(), first = tl.at(-1).d;
   const DOW = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
   const mast = `<header class="kmast"><div class="kmt"><span class="kear">${H(it.town || "Tarnów")}<br>i okolice</span><b>Kronika</b><span class="kear">${artykuly(tl.length)}</span></div>
-    <div class="kml"><span>${DOW[TODAY.getDay()]}, ${fd(todayKey(), true)}</span><span>Utrudnienia w ruchu</span><span>od ${fd(first, true)}</span></div></header>`;
+    <div class="kml"><span>${DOW[TODAY.getDay()]}, ${fd(todayKey(), true)}</span><span>${H(it.krl || "Utrudnienia w ruchu")}</span><span>od ${fd(first, true)}</span></div></header>`;
   return `<section class="wg wbx wkr kr-a">${mast}<div><ol class="ktl">
     ${ms.map(m => `<li class="kmh"><span>${MONN[+m.slice(5) - 1]} ${m.slice(0, 4)}</span></li>${byM[m].map(t => `<li class="k-${H(t.ty)}"><a class="kr" href="${H(t.u)}" target="_blank" rel="noopener"
       title="Otwórz u autora: ${H(host(t.u))}"><span class="kd"><span class="ms">${(TL[t.ty] || TL.ogolne).ic}</span></span><span class="kx"><span class="km1">${fd(t.d)} · <b>${H(t.s)}</b>${t.ty === "oficjalne" ? " · komunikat" : ""}</span>
@@ -405,7 +407,7 @@ function openInfo(id) {
   const it = BYID[id]; if (!it) return;
   nameplateFont();
   lastFocus = document.activeElement;
-  sheet.innerHTML = `<div class="handle"></div><button class="closex sl" data-act="close" aria-label="Zamknij"><span class="ms">close</span></button>${bodyHTML(it)}`;
+  sheet.innerHTML = `<div class="handle"></div><button class="closex sl" data-act="close" aria-label="Zamknij"><span class="ms">close</span></button>${isSyr(it) || isBud(it) ? cityBody(it) : bodyHTML(it)}`;
   sheet.dataset.id = "";
   dlg.classList.remove("closing");
   sheet.style.transform = sheet.style.transition = "";
@@ -448,15 +450,167 @@ document.addEventListener("click", e => {
     const box = bboxOf([it]); if (box) map.fitBounds(box, {padding: 80, maxZoom: 16}); }, 300)); }
 }, true);
 
+// ---------- siren tests and the citizens' budget (informacje/miasto.py): the same section, popup and widgets ----------
+// DATA.syreny: one page, always there. DATA.budzety: a record per edition (newest first), each at its own address.
+Object.assign(MS, {zgl: {ic: "edit_note"}, lista: {ic: "list_alt"}, glos: {ic: "how_to_vote"}, wyniki: {ic: "emoji_events"}, start_r: {ic: "construction"}});
+const TYP = {syreny: {ic: "campaign", lab: "Syreny"}, budzet: {ic: "how_to_vote", lab: "Budżet obywatelski"}};
+const isSyr = it => it.id === "syreny", isBud = it => /^budzet-/.test(it.id), typ = it => isSyr(it) ? TYP.syreny : TYP.budzet;
+const daysTo = d => Math.round((D(d) - D(todayKey())) / 864e5);
+const dni = n => n === 1 ? "dzień" : "dni";
+const za = d => { const n = daysTo(d); return n === 0 ? "dziś" : n === 1 ? "jutro" : `za ${n} dni`; };
+const zostalo = d => { const n = daysTo(d); return n === 0 ? "ostatni dzień" : n === 1 ? "został 1 dzień" : n < 5 ? `zostały ${n} dni` : `zostało ${n} dni`; };
+const DOWN = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
+const tileOf = s => { const d = D(s); return `<div class="wtile"><span>${MON[d.getMonth()]}</span><b>${d.getDate()}</b><span>${d.getFullYear()}</span></div>`; };
+
+// --- sirens ---
+const GDZIE = {tarnow: "Tarnów", powiat: "Powiat tarnowski", malopolska: "Małopolska", polska: "Cała Polska"};
+// nothing shows before the day a test was announced (ogl); the nearest one first
+const testNow = () => (DATA.syreny?.tests || []).filter(t => t.ogl <= todayKey() && t.d >= todayKey()).sort((a, b) => a.d < b.d ? -1 : 1)[0];
+const godziny = t => t.from && t.to ? `od ${t.from} do ${t.to}` : t.from ? `od ${t.from}` : "godziny nie podano";
+// The sounds as drawn waves: what you hear is what you see.
+function wave(kind, w = 300, h = 44) {
+  let p = ""; const mid = h / 2, N = Math.round(w / 4);
+  for (let i = 0; i < N; i++) { const x = i / N;
+      const t = x * 180, puls = t % 70 < 40 ? Math.sin((t % 70) / 40 * Math.PI) : 0;  // the fire signal: 3 x 40 s with 30 s between
+    const a = kind === "mod" ? .28 + .72 * Math.abs(Math.sin(x * Math.PI * 6)) : kind === "ciag" ? .72
+      : kind === "cwicz" ? (t < 60 ? .72 : 0) : kind === "krotki" ? (t < 6 ? .72 : 0) : puls;
+    const y = Math.max(1.2, a * (mid - 2)); p += `<rect x="${i * 4}" y="${(mid - y).toFixed(1)}" width="2.4" height="${(2 * y).toFixed(1)}" rx="1.2"/>`; }
+  return `<svg class="fala" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${p}</svg>`;
+}
+W.odp = it => {
+  const t = testNow(), last = it.tests.find(x => x.d < todayKey());
+  if (t) return `<section class="wbox wterm" style="${catVars("informacje")}"><div class="wtiles">${tileOf(t.d)}</div>
+    <div class="wtx"><span class="plab">Zapowiedziany test</span><div class="wtime">${H(godziny(t))}</div><div class="wdate">${DOWN[D(t.d).getDay()]} · ${H(GDZIE[t.where] || "Tarnów")}</div></div><span class="wrel st-konczy">${za(t.d)}</span></section>
+    ${t.what ? `<p class="sopis">${H(t.what)}</p>` : ""}`;
+  return `<section class="wbx sbrak"><span class="ms">notifications_active</span><div><b>Nie znamy zapowiedzi testu na dziś</b><p>To nie znaczy, że nic się nie dzieje. Jeśli słyszysz syrenę, potraktuj ją poważnie i włącz lokalne radio lub telewizję.</p>
+    ${last ? `<small>Ostatni znany test: ${longDate(last.d)}</small>` : ""}</div></section>`;
+};
+// Every sound: how long, how it sounds, what it means, what to do. Lengths: Dz.U. 2025 poz. 645, annex; meaning and
+// advice: the fire service's guide for residents (17.09.2026); the short one: the city's notice of 25.11.2026.
+const DZW = [
+  {k: "mod", c: "al", n: "Alarm dla ludności", ile: "3 minuty", br: "Dźwięk cały czas faluje, raz wyższy, raz niższy. Nie ma przerw.",
+    zn: "Jest zagrożenie. Sama syrena nie mówi jakie, to podaje dopiero komunikat.", zr: "Sprawdź Alert RCB w telefonie, lokalne radio lub telewizję i zrób to, co zalecają."},
+  {k: "ciag", c: "odw", n: "Odwołanie alarmu", ile: "3 minuty", br: "Jeden równy ton, bez falowania i bez przerw.",
+    zn: "Alarm się skończył.", zr: "Dalej słuchaj poleceń służb. Sama cisza po alarmie to jeszcze nie odwołanie."},
+  {k: "osp", c: "", n: "Wezwanie straży pożarnej", ile: "3 minuty z przerwami", br: "Dźwięk narasta i opada trzy razy. Między nimi jest po 30 sekund ciszy.",
+    zn: "Strażacy są wzywani do akcji, na przykład do pożaru lub wypadku. To nie alarm dla mieszkańców.", zr: "Nic nie musisz robić. Ustąp drogi wozom strażackim."},
+  {k: "cwicz", c: "", n: "Alarm ćwiczebny", ile: "1 minuta", br: "Jeden równy ton, taki jak przy odwołaniu, ale trzy razy krótszy.",
+    zn: "Ćwiczenia lub trening służb.", zr: "Nic nie musisz robić."},
+  {k: "krotki", c: "", n: "Próba techniczna", ile: "kilka sekund", br: "Krótkie włączenie, które może się powtórzyć w ciągu dnia.",
+    zn: "Serwis syreny. Tak było w Tarnowie 25 listopada 2026, przy wymianie akumulatorów.", zr: "Nic nie musisz robić. Sprawdź u góry tej strony, czy test był zapowiedziany."},
+];
+W.dzwieki = () => `<section class="wg wbx">${sec("graphic_eq", "Jaki dźwięk słyszysz?")}
+  <ul class="dzq"><li><span>Faluje bez przerw</span><b>alarm</b></li><li><span>Faluje, ale z ciszą pomiędzy</span><b>straż pożarna</b></li><li><span>Równy ton, 3 minuty</span><b>odwołanie alarmu</b></li><li><span>Równy ton, 1 minuta</span><b>ćwiczenia</b></li></ul>
+  <div class="dz">${DZW.map(d => `<article class="dzr ${d.c}"><div class="dzh"><h3>${d.n}</h3><span class="dzt"><span class="ms">timer</span>${d.ile}</span></div>
+    <div class="dzw">${wave(d.k, 600, 44)}<div class="dzs" aria-hidden="true"><span>0</span><span>1 min</span><span>2 min</span><span>3 min</span></div></div>
+    <dl><dt>Brzmi</dt><dd>${d.br}</dd><dt>Znaczy</dt><dd>${d.zn}</dd><dt>Co zrobić</dt><dd>${d.zr}</dd></dl></article>`).join("")}</div>
+  <p class="dzp"><b>1 sierpnia o 17:00</b> syreny upamiętniają wybuch Powstania Warszawskiego.</p>
+  <p class="dzp">Ćwiczenia mogą też używać sygnału alarmu i odwołania, dlatego liczy się zapowiedź. Długości według <a href="https://api.sejm.gov.pl/eli/acts/DU/2025/645/text.pdf" target="_blank" rel="noopener">rozporządzenia MSWiA</a>.</p></section>`;
+W.corobic = () => `<section class="wg wbx">${sec("checklist", "Gdy nie wiesz, co się dzieje")}<ol class="crb"><li>Przeczytaj Alert RCB albo włącz lokalne radio lub telewizję.</li><li>Zrób to, o co proszą służby.</li><li>Daj znać domownikom, najlepiej SMS-em.</li><li>Nie dzwoń na 112, żeby zapytać o syrenę. Ten numer jest dla osób, które potrzebują pomocy.</li></ol></section>`;
+
+// --- citizens' budget: every edition by its own dates and results ---
+// The stage of an edition today (the same rules as phase() in miasto.py)
+const boPhase = (e, t = todayKey()) => e.projects?.length || e.results_date && t >= e.results_date ? "wyniki"
+  : e.vote_from && e.vote_to && t >= e.vote_from && t <= e.vote_to ? "glos" : e.vote_to && t > e.vote_to ? "liczenie"
+  : e.submit_to && t > e.submit_to ? "ocena" : e.submit_to && (!e.submit_from || t >= e.submit_from) ? "zgl" : "przed";
+const boLive = e => { const p = boPhase(e); return p === "zgl" || p === "glos" || p === "wyniki" && !!e.results_date && daysTo(e.results_date) >= -30
+  || p === "przed" && !!e.submit_from && daysTo(e.submit_from) <= 14; };
+const zl = k => (k >= 1e6 ? (k / 1e6).toLocaleString("pl", {maximumFractionDigits: 2}) + " mln zł" : k >= 1000 ? (k / 1000).toLocaleString("pl", {maximumFractionDigits: 1}) + " tys. zł" : k + " zł");
+const odm = (n, a, b, c) => n + " " + (n === 1 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? b : c);
+const projekty = n => odm(n, "projekt", "projekty", "projektów"), glosow = n => odm(n, "głos", "głosy", "głosów"), osob = n => n.toLocaleString("pl") + " " + odm(n, "osoba", "osoby", "osób").split(" ")[1];
+const wybrano = e => { const n = e.chosen || (e.projects || []).filter(p => p.s === "tak").length; return n ? (e.chosen_min ? "co najmniej " : "") + projekty(n) : ""; };
+W.botermin = e => {
+  const p = boPhase(e), box = (tiles, lab, big, small, st, chip) => `<section class="wbox wterm" style="${catVars("informacje")}">${tiles ? `<div class="wtiles">${tiles}</div>` : ""}<div class="wtx"><span class="plab">${lab}</span>
+    <div class="wtime">${H(big)}</div><div class="wdate">${H(small)}</div></div><span class="wrel ${st}">${chip}</span></section>`;
+  const span = (a, b) => (a ? tileOf(a) + `<span class="ms warr">arrow_forward</span>` : "") + tileOf(b);
+  if (p === "wyniki") return box(e.results_date ? tileOf(e.results_date) : "", "Wyniki", wybrano(e) ? "wybrano " + wybrano(e) : "głosowanie zakończone",
+    [e.voters ? "głosowało " + osob(e.voters) : "", "realizacja w " + e.year].filter(Boolean).join(" · "), "st-konczy", "rozstrzygnięty");
+  if (p === "zgl") return box(span(e.submit_from, e.submit_to), "Zgłaszanie projektów", "do " + longDate(e.submit_to), zostalo(e.submit_to), "st-trwa", "trwa");
+  if (p === "glos") return box(span(e.vote_from, e.vote_to), "Głosowanie", "do " + longDate(e.vote_to), zostalo(e.vote_to), "st-trwa", "trwa");
+  const [d, lab] = p === "liczenie" ? [e.results_date, "Wyniki"] : p === "ocena" ? [e.vote_from || e.list_date, e.vote_from ? "Głosowanie" : "Lista projektów"] : [e.submit_from || e.vote_from, e.submit_from ? "Zgłaszanie projektów" : "Głosowanie"];
+  return d ? box(tileOf(d), lab, (lab === "Wyniki" ? "" : "od ") + longDate(d), za(d), "", "wkrótce") : "";
+};
+W.bozasady = e => {
+  const p = boPhase(e);
+  if (p === "wyniki" || p === "liczenie") return "";
+  const zakres = (a, b) => a && b ? `od ${zl(a)} do ${zl(b)}` : b ? "do " + zl(b) : "";
+  const rows = (p === "glos" || p === "ocena" ? [
+    e.votes_small && e.votes_large && {ic: "how_to_vote", a: glosow(e.votes_small + e.votes_large), b: `Na małe projekty: ${e.votes_small}, na duże: ${e.votes_large}`},
+    e.min_age && {ic: "person", a: `Od ${e.min_age} lat`, b: "Dla mieszkańców Tarnowa"},
+    {ic: "computer", a: "Przez internet", b: "Na bo.tarnow.pl"},
+    e.pool && {ic: "payments", a: zl(e.pool), b: "Tyle jest do podziału"},
+  ] : [
+    zakres(e.small_min, e.small_max) && {ic: "payments", a: "Mały: " + zakres(e.small_min, e.small_max), b: e.small_pool ? "Osobna pula: " + zl(e.small_pool) : ""},
+    zakres(e.large_min, e.large_max) && {ic: "stadium", a: "Duży: " + zakres(e.large_min, e.large_max), b: e.pool ? "Cały budżet: " + zl(e.pool) : ""},
+    e.signatures && {ic: "signature", a: odm(e.signatures, "podpis", "podpisy", "podpisów"), b: "Mieszkańców Tarnowa"},
+    e.submit_where && {ic: "location_on", a: "Gdzie złożyć", b: e.submit_where},
+  ]).filter(Boolean);
+  return rows.length ? `<section class="wg wbx">${sec("info", p === "glos" || p === "ocena" ? "Jak zagłosować" : "Jak zgłosić")}<div class="wchg">${rows.map(r =>
+    `<div class="ch"><span class="chs"><span class="rs rsq bo"><span class="ms">${r.ic}</span></span></span><p><b>${H(r.a)}</b>${r.b ? `<span>${H(r.b)}</span>` : ""}</p></div>`).join("")}</div></section>` : "";
+};
+W.bowyniki = e => {
+  if (!e.projects?.length) return "";
+  const mx = Math.max(...e.projects.map(p => p.v));
+  const li = (p, i) => `<li class="${p.s === "czeka" ? "q" : ""}"><span class="bn">${i + 1}</span><div><b title="${H(p.n)}">${H(p.sn || p.n)}</b><i style="--w:${p.v / mx * 100}%"></i><span>${glosow(p.v)} · ${zl(p.k)}${p.s === "czeka" ? " · czeka na listę miasta" : ""}</span></div></li>`;
+  const col = (h, l) => { const rows = l.map(li), top = l.filter(p => p.s).length;
+    return `<div>${h ? `<h3>${h}</h3>` : ""}<ol>${rows.slice(0, top || 10).join("")}</ol>${rows.length > (top || 10) ? `<details><summary>Pozostałe projekty (${rows.length - (top || 10)})</summary><ol>${rows.slice(top || 10).join("")}</ol></details>` : ""}</div>`; };
+  const g = k => e.projects.filter(p => p.g === k);
+  return `<section class="wg wbx">${sec("emoji_events", "Co wygrało")}<div class="bow">${g("duze").length || g("male").length ? col("Duże projekty", g("duze")) + col("Małe projekty", g("male")) : col("", e.projects)}</div></section>`;
+};
+const boSteps = e => ({milestones: [[e.submit_from, "zgl", "start zgłoszeń"], [e.submit_to, "zgl", "koniec zgłaszania"], [e.list_date, "lista", "lista projektów"], [e.vote_from, "glos", "start głosowania"],
+  [e.vote_to, "glos", "ostatni dzień głosowania"], [e.results_date, "wyniki", "wyniki"], [`${e.year}-01-01`, "start_r", "rok realizacji"]].filter(m => m[0]).map(([d, t, n]) => ({d, t, n}))});
+W.boinne = e => { const o = (DATA.budzety || []).filter(x => x.id !== e.id);
+  return o.length ? `<section class="wg wbx">${sec("history", "Inne edycje")}<div class="edl">${o.map(x => `<a href="/${urlOf(x)}" data-info="${H(x.id)}"><span><b>${x.year}</b><small>${boPhase(x) === "wyniki" ? "Wyniki i projekty" : "Terminy i zasady"}</small></span><span class="ms">arrow_forward</span></a>`).join("")}</div></section>` : ""; };
+
+// --- cards: where a road work has its map, these have what matters about them ---
+const cityCards = () => [testNow() && DATA.syreny, ...(DATA.budzety || []).filter(boLive)].filter(Boolean);
+function cityCard(it) {
+  let art, dot = "trwa", st, dd = "", h, sub;
+  if (isSyr(it)) { const t = testNow();
+    art = `<div class="umap nart sy">${wave("mod", 320, 110)}</div>`; dot = "konczy"; st = t.d === todayKey() ? "Dziś" : "Test " + za(t.d); dd = t.from && t.to ? `${t.from} do ${t.to}` : fd(t.d); h = "Zapowiedziany test syren"; sub = GDZIE[t.where] || "Tarnów";
+  } else { const p = boPhase(it), end = p === "zgl" ? it.submit_to : it.vote_to;
+    if (p === "wyniki") { const top = [...(it.projects || [])].sort((a, b) => b.v - a.v).slice(0, 3), mx = top[0]?.v || 1;
+      art = top.length ? `<div class="umap nart bo"><ol class="pod">${top.map(x => `<li style="--w:${x.v / mx * 100}%"><b>${H(x.sn || x.n)}</b><em>${x.v}</em></li>`).join("")}</ol></div>` : `<div class="umap nart bo"><span class="ms wielka">emoji_events</span></div>`;
+      dot = "konczy"; st = "Wyniki"; dd = fd(it.results_date); h = `Budżet ${it.year}: wyniki głosowania`; sub = [wybrano(it), it.pool ? zl(it.pool) : ""].filter(Boolean).join(", ");
+    } else if (p === "przed") { const n = daysTo(it.submit_from);
+      art = `<div class="umap nart bo"><span class="odl"><b>${n}</b><span>${dni(n)} do startu</span></span><span class="ms wielka">edit_note</span></div>`; st = "Wkrótce"; dd = "od " + fd(it.submit_from); h = "Zgłaszanie projektów"; sub = it.pool ? zl(it.pool) + " do podziału" : `Budżet ${it.year}`;
+    } else { const n = Math.max(1, daysTo(end));
+      art = `<div class="umap nart bo"><span class="odl"><b>${n}</b><span>${dni(n)} do końca</span></span><span class="ms wielka">${MS[p === "zgl" ? "zgl" : "glos"].ic}</span></div>`; st = "Trwa"; dd = "do " + fd(end);
+      h = p === "zgl" ? "Zgłoś swój projekt" : "Zagłosuj na projekty"; sub = it.pool ? zl(it.pool) + " do podziału" : `Budżet ${it.year}`; }
+  }
+  return `<a class="ucard" href="/${urlOf(it)}" data-info="${H(it.id)}" style="${catVars("informacje")}">${art}<span class="lbl"><span class="ms f">${typ(it).ic}</span><span class="t">${typ(it).lab}</span></span>
+    <span class="ubody"><span class="ust"><i class="dot ${dot}"></i>${H(st)}<span class="dd">${H(dd)}</span></span><span class="ut">${H(h)}</span><span class="up">${H(sub)}</span></span></a>`;
+}
+// Always one tap away, also when nothing is on: people look for these after the fact.
+function standing() {
+  const on = cityCards(), bo = (DATA.budzety || [])[0];
+  const rows = [DATA.syreny && [DATA.syreny, "Dlaczego wyją syreny?", "Co oznacza każdy dźwięk"],
+    bo && [bo, `Budżet obywatelski ${bo.year}`, boPhase(bo) === "wyniki" ? "Co wygrało" : "Terminy i zasady"]].filter(r => r && !on.includes(r[0]));
+  return rows.length ? `<div class="ustale">${rows.map(([it, a, b]) => `<a href="/${urlOf(it)}" data-info="${H(it.id)}"><span class="ms">${typ(it).ic}</span><span><b>${H(a)}</b><small>${H(b)}</small></span><span class="ms">chevron_right</span></a>`).join("")}</div>` : "";
+}
+function cityBody(it) {
+  const S = isSyr(it), title = S ? "Dlaczego wyją syreny?" : `Budżet Obywatelski Tarnowa ${it.year}`;
+  const body = S ? [W.odp(it), W.dzwieki(), W.corobic()] : [W.botermin(it), W.bozasady(it), W.bowyniki(it), W.os(boSteps(it)), W.boinne(it)];
+  const url = S ? "https://www.gov.pl/web/mswia/alarmowanie-i-ostrzeganie" : (it.timeline || []).find(t => t.ty === "oficjalne" && boPhase(it) === "wyniki")?.u || "https://bo.tarnow.pl/";
+  return `<div class="isheet"><header class="pst ha nh"><span class="nik"><span class="ms f">${typ(it).ic}</span></span><div class="ptx"><span class="pk">${S ? "Syreny alarmowe" : "Budżet obywatelski"}</span><h2>${H(title)}</h2><p class="pp">${S ? "Tarnów i okolice" : "Tarnów"}</p></div></header>
+    <div class="ibody">${body.join("")}${W.kronika({...it, town: "Tarnów", krl: S ? "Syreny alarmowe" : "Budżet obywatelski"})}</div></div>
+  <div class="actions keys" style="${catVars("informacje")}"><button class="key" data-icopy="${H(urlOf(it))}"><span class="ms">link</span>Kopiuj link</button>
+    <a class="key pri" target="_blank" rel="noopener" href="${H(url)}"><span class="ms">open_in_new</span>${S ? "Posłuchaj na gov.pl" : boPhase(it) === "glos" ? "Zagłosuj" : boPhase(it) === "wyniki" ? "Wyniki miasta" : "bo.tarnow.pl"}</a></div>`;
+}
+
 // ---------- start ----------
 function start(data) {
-  DATA = {items: data.items || [], done: data.done || [], updated: data.updated || ""};
+  DATA = {items: data.items || [], done: data.done || [], syreny: data.syreny || null, budzety: data.budzety || [], updated: data.updated || ""};
   if (window.INFO_REC) DATA.extra = [window.INFO_REC];  // a page of a work no longer listed (archive)
-  BYID = Object.fromEntries([...DATA.items, ...DATA.done, ...(DATA.extra || [])].map(i => [i.id, i]));
+  BYID = Object.fromEntries([...DATA.items, ...DATA.done, ...(DATA.extra || []), DATA.syreny, ...DATA.budzety].filter(Boolean).map(i => [i.id, i]));
   window.infoRefresh();
   if (map && mapDlg.open) window.infoMapPins();
   const open = window.INFO_OPEN;
   if (open && BYID[open]) openInfo(open);
+  else if (window.INFO_LIST) {  // /informacje/: the section itself, under its own address
+    if (location.protocol.startsWith("http")) history.replaceState(null, "", "/informacje/");
+    document.getElementById("utr")?.scrollIntoView();
+  }
 }
 fetch(INFO.json || "informacje.json").then(r => r.ok ? r.json() : {}).catch(() => ({})).then(start);
 })();
