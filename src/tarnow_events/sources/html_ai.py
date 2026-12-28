@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from rapidfuzz import fuzz
 
 from .. import contest, http
-from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, gemini, left_waiting
+from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, answer_key, gemini, left_waiting
 from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
 from ..dedup import norm_title, norm_url
@@ -165,10 +165,19 @@ class HtmlAiSource(Source):
                 keys.append(hashlib.sha256(f"{version}|{self.cfg.id}|{dated}".encode()).hexdigest()[:24])
         return keys
 
+    _forgotten = False  # forget_ai was asked for: the parts' saved answers go too, or the same text gets the same one
+
     def forget_ai(self) -> int:
+        self._forgotten = True
         pages = [self.cfg.url, *self.cfg.options.get("pages", [])]
         return gemini(self.settings).forget_pages(
             {k for p in pages for v in (PROMPT_VERSION, *LEGACY_PROMPT_VERSIONS) for k in self._keys(p, v)})
+
+    def _last_answer(self, ai, page: str) -> tuple[str | None, dict | None, list[dict] | None]:
+        """(the prompt's version, the page as it was then, its events) of the last time the AI read this page."""
+        version, state = next(((v, st) for v in (PROMPT_VERSION, *LEGACY_PROMPT_VERSIONS)
+                               for k in self._keys(page, v) if (st := ai.page_state(k))), (None, None))
+        return version, state, ai.load(state["result"]) if state else None
 
     def fetch(self):
         ai = gemini(self.settings)
@@ -183,6 +192,10 @@ class HtmlAiSource(Source):
             text = html_to_text(html, page, opts.get("selector"),
                                 card_links=bool(opts.get("card_links")))[: int(opts.get("max_chars", 60000))]
             if len(text) < 80:
+                if ai.any_ahead(self._last_answer(ai, page)[2]):
+                    # Not "nothing on": a server's bad day, answered with 200 and an empty page. Counted as failed, the
+                    # source is asked again and keeps the events it had (29.12.2026: three lost theirs).
+                    raise ValueError(f"almost no text on {page}, which had events to come")
                 log.info("%s: page %s has almost no text (JS-rendered?)", self.cfg.id, page)
                 continue
             if prices:
@@ -198,9 +211,7 @@ class HtmlAiSource(Source):
             # The answer under an earlier prompt counts as this page's last one: reused while the page is
             # unchanged, re-read under the new prompt (when allowed) once it changes. A stale prompt's answer
             # (STALE_PROMPT_VERSIONS) only stands in until the day's budget allows reading the page again.
-            version, state = next(((v, st) for v in (PROMPT_VERSION, *LEGACY_PROMPT_VERSIONS)
-                                   for k in self._keys(page, v) if (st := ai.page_state(k))), (None, None))
-            previous = ai.load(state["result"]) if state else None
+            version, state, previous = self._last_answer(ai, page)
             stale = version in STALE_PROMPT_VERSIONS or (version != PROMPT_VERSION and bool(CONTEST_HINT.search(text)))
 
             read_on = date.today()  # the day the answer came: a date the AI made up is that day (base.undated)
@@ -217,12 +228,21 @@ class HtmlAiSource(Source):
             elif ai.budget_left():
                 items = []
                 complete = True
-                for chunk in chunks(text):
+                parts = [(chunk, answer_key(text=chunk, source=self.cfg.name, url=page,
+                                            default_location=self.default_location_text())) for chunk in chunks(text)]
+                for chunk, part in parts:
+                    if self._forgotten:
+                        ai.drop(part)
                     got = ai.extract_events(text=chunk, source=self.cfg.name, url=page,
                                             default_location=self.default_location_text())
                     complete = complete and ai.last_ok
                     items += got
-                if complete:
+                if complete and previous and ai.doubtful(page_key, items, previous):
+                    log.info("%s: no events read from %s, which had some to come: they stay, asked again next time", self.cfg.id, page)
+                    for _, part in parts:
+                        ai.drop(part)
+                    items, read_on = previous, date.fromtimestamp(state["ts"])
+                elif complete:
                     ai.remember_page(page_key, text_hash, items)
                 elif previous is not None:
                     items = previous + items

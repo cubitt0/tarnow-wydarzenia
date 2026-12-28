@@ -716,7 +716,7 @@ class Gemini:
         )
         # The cache key leaves out today's date so an unchanged page is not re-sent daily;
         # the date filter downstream drops anything that has since passed.
-        key = key or hashlib.sha256((PROMPT + source + url + default_location + text).encode()).hexdigest()
+        key = key or answer_key(text=text, source=source, url=url, default_location=default_location)
         cached = self.load(key)
         if cached is not None:
             self.cache_hits += 1
@@ -730,6 +730,33 @@ class Gemini:
         events = [e for e in result.get("events", []) if e.get("public_event", True)]
         (self.cache_dir / f"{key}.json").write_text(json.dumps(events, ensure_ascii=False))
         return events
+
+    def drop(self, key: str) -> None:
+        """A saved answer is taken away, so the same question is really asked again."""
+        (self.cache_dir / f"{key}.json").unlink(missing_ok=True)
+
+    @staticmethod
+    def any_ahead(events: list[dict] | None) -> bool:
+        today = date.today().isoformat()
+        return any(str(e.get("end") or e.get("start") or "")[:10] >= today for e in events or [])
+
+    def doubtful(self, what: str, got: list[dict], before: list[dict] | None) -> bool:
+        """An answer with no events for a text (what: an article's or a page's own name) whose last answer had some still
+        ahead: the last one stays and the next build asks again. Believed when it is the same EMPTY_TRIES times in a row.
+        A club's whole feed was read again under a new prompt, no event came of it, and its trips were off the calendar
+        for a week (28.12.2026)."""
+        with self._count_lock:
+            path = self.cache_dir / "empty-answers.json"
+            try:
+                tries: dict[str, int] = json.loads(path.read_text())
+            except (OSError, ValueError):
+                tries = {}
+            n = tries.pop(what, 0) + 1
+            unsure = not got and n < EMPTY_TRIES and self.any_ahead(before)
+            if unsure:
+                tries[what] = n
+            path.write_text(json.dumps(tries))
+        return unsure
 
     def load(self, key: str) -> list[dict] | None:
         path = self.cache_dir / f"{key}.json"
@@ -1009,6 +1036,7 @@ DESC_MINUTES = 90  # minutes of description writing per run, within the 180 of i
 MINUTE_WAITS = 10  # waits of up to a minute for one request, before the model is left alone for the run
 
 
+EMPTY_TRIES = 3  # answers with no events in a row before the ones known are given up (Gemini.doubtful)
 INFO_FALLBACK_DAILY = int(os.environ.get("TE_AI_INFO_OPEN_DAILY_LIMIT", "10000"))  # a loop guard only
 
 
@@ -1058,6 +1086,10 @@ def left_waiting(ai, what: str, n: int = 1) -> None:
 
 
 _instance: Gemini | None = None
+
+
+def answer_key(*, text: str, source: str, url: str, default_location: str) -> str:
+    return hashlib.sha256((PROMPT + source + url + default_location + text).encode()).hexdigest()
 
 
 def gemini(settings: Settings) -> Gemini:

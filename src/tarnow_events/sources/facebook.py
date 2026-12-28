@@ -766,8 +766,6 @@ class FacebookSearchSource(FacebookPagesSource):
         FacebookSearchSource._search_reads += 1
 
     def fetch(self):
-        from ..geo import distance_from_tarnow
-
         self._streak = 0
         self._page_of = {}
         try:
@@ -778,36 +776,52 @@ class FacebookSearchSource(FacebookPagesSource):
         cards = parse_search_cards(html)
         if not cards:
             log.info("%s: no event cards in the search page (an empty copy, or the page changed)", self.cfg.id)
-        skip_hosts = {h.lower() for h in self.cfg.options.get("skip_hosts") or []}
-        skip_titles = re.compile(self.cfg.options["skip_titles"], re.I) if self.cfg.options.get("skip_titles") else None
-        kept = far = 0
+        kept = 0
+        self._far = 0
         for card in cards:
             if ONLINE_RE.search(" / ".join(card["lines"])):
                 continue
-            data = self._details(card["id"])
-            if not data or data.get("online") or data.get("cancelled"):
-                continue
-            if data.get("lat") is None or data.get("lon") is None \
-                    or distance_from_tarnow(float(data["lat"]), float(data["lon"])) > self.settings.radius_km:
-                far += 1  # no map point, or beyond the radius: not shown (the place cannot be checked)
-                continue
-            hosts = {(h.get("name") or "").lower() for h in data.get("hosts") or []}
-            if hosts & skip_hosts or (skip_titles and skip_titles.search(data.get("title") or "")):
-                continue
-            if event_spam(data):
-                log.info("%s: event %s (%s) by a profile, at a town alone: left out as a copied event", self.cfg.id,
-                         card["id"], data.get("title"))
-                self.left_out(data.get("title"), f"https://www.facebook.com/events/{card['id']}/", "copied_event")
-                continue
-            if not data.get("image"):
-                data = self._poster_from_proxy(card["id"], data)
-            ev = self._event(card["id"], data)
-            if ev:
-                ev.title = unicodedata.normalize("NFKC", ev.title)
+            if ev := self._shown(card["id"], self._details(card["id"])):
                 kept += 1
                 yield ev
         log.info("%s: %d cards, %d events kept, %d outside the radius or without a place",
-                 self.cfg.id, len(cards), kept, far)
+                 self.cfg.id, len(cards), kept, self._far)
+
+    def _shown(self, event_id: str, data: dict | None):
+        """The event of these data when it is one for the calendar."""
+        from ..geo import distance_from_tarnow
+
+        if not data or data.get("online") or data.get("cancelled"):
+            return None
+        if data.get("lat") is None or data.get("lon") is None \
+                or distance_from_tarnow(float(data["lat"]), float(data["lon"])) > self.settings.radius_km:
+            self._far += 1  # no map point, or beyond the radius: not shown (the place cannot be checked)
+            return None
+        hosts = {(h.get("name") or "").lower() for h in data.get("hosts") or []}
+        skip_titles = self.cfg.options.get("skip_titles")
+        if hosts & {h.lower() for h in self.cfg.options.get("skip_hosts") or []} \
+                or (skip_titles and re.search(skip_titles, data.get("title") or "", re.I)):
+            return None
+        if event_spam(data):
+            log.info("%s: event %s (%s) by a profile, at a town alone: left out as a copied event", self.cfg.id,
+                     event_id, data.get("title"))
+            self.left_out(data.get("title"), f"https://www.facebook.com/events/{event_id}/", "copied_event")
+            return None
+        if not data.get("image"):
+            data = self._poster_from_proxy(event_id, data)
+        ev = self._event(event_id, data)
+        if ev:
+            ev.title = unicodedata.normalize("NFKC", ev.title)
+        return ev
+
+    def look_up(self, url: str):
+        """An event the search did not show this time (offlist.py; it shows other ones each day, 29.12.2026), from its own
+        page: None when it is not for the calendar. LookupError when the page cannot be read."""
+        event_id = next(iter(find_event_ids(url)), None)
+        data = self._details(event_id) if event_id else None
+        if not data:
+            raise LookupError(url)
+        return self._shown(event_id, data)
 
     def _poster_from_proxy(self, event_id: str, data: dict) -> dict:
         """Read directly, some events' pages come without their poster: those few are asked of the proxy (the

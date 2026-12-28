@@ -496,7 +496,8 @@ def read(settings: Settings, only: set[str] | None = None, refetch: set[str] | N
         if came := calls.collect(wait=True):
             events = read_called(fetching, came, stats, by_source, events)
     steps.done("pages the proxy was called for")
-    events += keep_announced(fetching, stats, by_source, previous, settings.cache_dir, datetime.now(TZ).date())
+    gone = archive.load(settings.out_dir / archive.FILE, settings.cache_dir / archive.FILE).values()
+    events += keep_announced(fetching, stats, by_source, previous, settings.cache_dir, datetime.now(TZ).date(), gone)
     # Every source's events as it returned them: what the next stage starts from, and the next partial build. In one
     # order whoever finished first, or two builds of the same events could join their duplicates differently.
     by_priority = [s.cfg.id for s in [*(s for s in sources if not isinstance(s, FacebookSource) and s.cfg.type not in AI_TYPES),

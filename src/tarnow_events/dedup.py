@@ -180,7 +180,7 @@ def same_event(a: Event, b: Event) -> bool:
     # two titles say ("Oczami i sercem - wernisaż…" / "Wernisaż: Oczami i sercem. Dwa spojrzenia…").
     if fb_events(a) & fb_events(b):
         return True
-    if same_slot(a, b) or same_venue_day(a, b) or same_fair(a, b) or same_town_party(a, b):
+    if same_slot(a, b) or same_venue_day(a, b) or same_fair(a, b) or same_town_party(a, b) or same_stream(a, b):
         return True
     # One source lists an event twice only as copies (mok-brzesko's event page and its news post): the same
     # title at the same time. Otherwise two of its entries are two events: biblioteka's "Spotkanie Klubu"
@@ -416,6 +416,31 @@ def same_town_party(a: Event, b: Event) -> bool:
     holidays = [{w[:6] for w in norm_title(e.title).split()} & SEASONAL_STEMS for e in (a, b)]
     return bool(holidays[0] & holidays[1]) and any(
         _placeless(x) and _holiday_only(x.title) and _on_square(y) for x, y in ((a, b), (b, a)))
+
+
+_ONLINE_PLACE = re.compile(r"\b(on ?line|facebook|youtube|internet\w*|zoom|teams|webinar\w*|livestream|transmisja)\b")
+_ONLINE_FORM = {"online", "transm", "webina", "livest", "stream", "relacj", "wirtua", "zdalne", "intern", "facebo", "youtub"}
+
+
+def _online(e: Event) -> bool:
+    """Held on the internet only: its place is a service or "online", or it has none and its title says so."""
+    return not e.address and bool(_ONLINE_PLACE.search(_venue_key(e.location_name or e.title)))
+
+
+def same_stream(a: Event, b: Event) -> bool:
+    """A live stream has no venue to be known by: the mayor's monthly "Live z prezydentem" (place: "Transmisja online") and
+    "Spotkanie online z prezydentem Tarnowa" (place: "Facebook") at 16:30 were two events (29.12.2026). One when both
+    are online, begin at the same minute, and what one title is about is all in the other's."""
+    if a.all_day or b.all_day or a.start != b.start or not (a.in_main and b.in_main) or not (_online(a) and _online(b)):
+        return False
+    ta, tb = norm_town(a.town), norm_town(b.town)
+    if ta and tb and ta != tb or {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
+        return False
+    na, nb = _numbers(a.title), _numbers(b.title)
+    if na and nb and na != nb or other_language(a.title, b.title):
+        return False
+    wa, wb = (_name_words(e.title) - _ONLINE_FORM for e in (a, b))
+    return bool(wa and wb) and (wa <= wb or wb <= wa)
 
 
 def same_venue_day(a: Event, b: Event) -> bool:

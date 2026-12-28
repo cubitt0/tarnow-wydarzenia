@@ -293,28 +293,57 @@ class RssSource(Source):
         for key in batch_keys:
             items += answered(key, ai.load(key))
         waiting = 0
+        # The articles each earlier answer was read from: an event is taken for one article's only among all of them.
+        read_from: dict[str, set[str]] = defaultdict(set)
+        for link, k in by_link.items():
+            read_from[k].add(link)
+        for item_key, k in fallback.items():
+            read_from[k] |= links_of.get("fresh:" + item_key, set())
+
+        def of_article(answers: list[dict], link: str) -> list[dict]:
+            return [it for it in answers if norm_url(self._article_url(it, articles) or "") == norm_url(link)]
+
         for batch in batches:
             if not batch:
                 continue
-            if not ai.budget_left():
-                left_waiting(ai, "articles", len(batch))
+
+            def earlier_answers(batch=batch) -> int:
+                """Not read now: the articles' old answers stand in until another build asks again. -> those with none"""
+                none = 0
                 for item_key, _ in batch:
-                    if fb := fallback.get(item_key):  # asked again another day; its old answer meanwhile
+                    if fb := fallback.get(item_key):
                         if fb not in batch_keys:
                             batch_keys.append(fb)
-                            items += answered(fb, ai.load(fb))
+                            items.extend(answered(fb, ai.load(fb)))
                         links_of[fb] |= links_of.pop("fresh:" + item_key, set())
                     else:
-                        waiting += 1  # unseen items wait for tomorrow's budget
+                        none += 1
+                return none
+            if not ai.budget_left():
+                left_waiting(ai, "articles", len(batch))
+                waiting += earlier_answers()  # unseen items wait for tomorrow's budget
                 continue
             text = note + "\n\n".join(b for _, b in batch)
             key = hashlib.sha256(("rss" + PROMPT_VERSION + self.cfg.id + text).encode()).hexdigest()
+            while ai.load(key) is not None:  # asked before, yet no item keeps it: forgotten on purpose, or doubted (below)
+                key = hashlib.sha256((key + "again").encode()).hexdigest()  # really asked again, the old answer left as is
             result = ai.extract_events(
                 text=text, source=self.cfg.name, url=self.cfg.url,
                 default_location=self.default_location_text(), key=key,
             )
-            if ai.load(key) is not None:  # only index items whose batch really got an answer
+            if ai.load(key) is None:  # no answer
+                earlier_answers()
+            else:  # only index items whose batch really got an answer
+                got = answered(key, result, set().union(*(links_of.get("fresh:" + k, ()) for k, _ in batch)))
                 for item_key, _ in batch:
+                    link = next(iter(links_of.get("fresh:" + item_key, ())), "")
+                    if link and (fb := fallback.get(item_key)):
+                        before = of_article(answered(fb, ai.load(fb), read_from[fb]), link)
+                        if ai.doubtful(f"{self.cfg.id} {link}", of_article(got, link), before):
+                            log.info("%s: no events read from an article that had some to come: they stay, asked again next time", self.cfg.id)
+                            items += before
+                            links_of[fb] |= links_of.pop("fresh:" + item_key)
+                            continue
                     index[item_key] = key
                     for link in links_of.get("fresh:" + item_key, ()):
                         by_link[link] = key
