@@ -107,6 +107,10 @@ def titles_match(a: str, b: str, inflected: bool = True) -> bool:
     # Polish inflection defeats fuzzy matching: "Dyskusyjny Klub Sportowy" and "Spotkanie Dyskusyjnego
     # Klubu Sportowego" are one event. Same distinctive stems (at least two) on one side → same title.
     sa, sb = _stems(a), _stems(b)
+    if not {w for w in (sa & sb) - SEASONAL_STEMS if not _town_stem(w)}:
+        # Only the holiday and the town in common: "XXXV Gorlicki Bieg Sylwestrowy", given for its day alone, took in a
+        # club's "SYLWESTER 2026/2027 – GORLICE" (28.12.2026).
+        return False
     return min(len(sa), len(sb)) >= 2 and (sa <= sb or sb <= sa)
 
 
@@ -807,9 +811,12 @@ def _words(title: str) -> list[str]:
 def fuller_title(primary: Event, cluster: list[Event], secondhand: Set[str] = frozenset()) -> str:
     """The primary's title, or, when it names only the kind of event, the shortest title of the others that says
     what it is about (not a secondhand source's)."""
-    if not set(_words(primary.title)) <= LOOSE_WORDS:
+    def names(title: str) -> set[str]:  # a bare "Sylwester" names no event either: "Sylwester na Rynku" does
+        return {w for w in set(_words(title)) - LOOSE_WORDS - SEASONAL_STEMS if not _town_stem(w)}
+
+    if not (set(_words(primary.title)) <= LOOSE_WORDS or _holiday_only(primary.title)):
         return primary.title
-    better = [e.title for e in cluster if e is not primary and set(_words(e.title)) - LOOSE_WORDS
+    better = [e.title for e in cluster if e is not primary and names(e.title)
               and e.source.source_id not in secondhand
               and len(e.title) <= 90]
     return min(better, key=len) if better else primary.title

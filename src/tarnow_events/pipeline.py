@@ -40,7 +40,7 @@ from .tickets import drop_promo_price, free_ticket, infer_free
 from .seo import USUAL, home_list, write_seo
 from .ads import apply_ads
 from .site import render_index
-from .timeinfer import apply_time, departure_time, eligible, infer_time, midnight_mass, this_years_start, session_hours, weekday_time
+from .timeinfer import apply_time, departure_time, eligible, infer_time, midnight_mass, new_years_midnight, this_years_start, session_hours, weekday_time
 from .offlist import keep_announced, settings_key
 from .places import base_form, holiday_note, place
 from .prices import plainly_free, price_parts, shown_price
@@ -588,6 +588,7 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
                 drop(ev, "no_hours")  # Masses on a day, but nobody knows when: no use to anyone (owner, 25.12.2026)
                 continue
             midnight_mass(ev)  # a Pasterka at 00:00 on 24.12 is the night to the 25th
+            new_years_midnight(ev)
             if cfg.options.get("first_seen"):
                 this_years_start(ev)
             if cfg.options.get("trips") and eligible(ev) and (leaves := departure_time(ev.description)):

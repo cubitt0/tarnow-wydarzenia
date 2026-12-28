@@ -179,6 +179,22 @@ def midnight_mass(ev: Event) -> bool:
     return True
 
 
+NEW_YEAR = re.compile(r"fajerwerk|sztuczn\w* ogni|pirotechni|(powitani|przywitani)\w* nowego roku", re.I)
+
+
+def new_years_midnight(ev: Event) -> bool:
+    """Fireworks "31 grudnia, punktualnie o północy" read as the midnight that begins the 31st: the one that ends it
+    (28.12.2026). By its title only: a party's 00:00 is a list's way to say "no hour"."""
+    start = ev.start.astimezone(TZ)
+    if ev.all_day or (start.month, start.day, start.hour, start.minute) != (12, 31, 0, 0) \
+            or not NEW_YEAR.search(ev.title or "") or not re.search(r"p[óo][łl]noc", ev.description or "", re.I):
+        return False
+    ev.start += timedelta(days=1)
+    if ev.end and ev.end <= ev.start:
+        ev.end = None
+    return True
+
+
 def this_years_start(ev: Event) -> bool:
     """A weekly notice's "od Wigilii do Trzech Króli" given the right end and a start years back (Jadowniki's crib:
     24.12.2024-6.01.2027): the start goes to the last such day before the end. Only for sources that write of the

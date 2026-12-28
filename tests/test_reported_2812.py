@@ -9,6 +9,7 @@ from tarnow_events.config import SourceConfig
 from tarnow_events.dedup import deduplicate
 from tarnow_events.models import TZ, Event, SourceRef
 from tarnow_events.sources import stage24
+from tarnow_events.timeinfer import new_years_midnight
 
 NIGHT = datetime(2026, 12, 31, 20, tzinfo=TZ)
 
@@ -56,6 +57,35 @@ def test_other_new_years_eves_stay_apart(other):
 def test_a_restaurant_on_the_square_is_not_the_towns_party():
     inn = _party("inn", "Sylwester w Karczmie", place="Karczma, Rynek 5", address="Rynek 5")
     assert len(deduplicate([_party("town", "Sylwester"), inn], {})) == 2
+
+
+def test_the_towns_party_keeps_the_title_that_says_where():
+    town = _party("town", "Sylwester")
+    town.priority = 90
+    [e] = deduplicate([town, _party(**SQUARE)], {})
+    assert e.title == "Sylwester na Rynku w Szczucinie"
+
+
+def test_a_run_and_a_clubs_party_share_only_the_holiday_and_the_town():
+    at = dict(town="Gorlice", at=(49.655, 21.16))
+    day = _party("runs", "XXXV Gorlicki Bieg Sylwestrowy", start=NIGHT.replace(hour=0), **at)
+    day.all_day = True
+    run = _party("portal", "Bieg Sylwestrowy", start=NIGHT.replace(hour=11), place="Rynek", **at)
+    club = _party("shop", "🎆 SYLWESTER 2026/2027 – GORLICE 🥂", place="Paradise Club", address="Słoneczna 16", **at)
+    out = deduplicate([day, run, club], {})
+    assert sorted((e.start.hour, len(e.all_sources())) for e in out) == [(11, 2), (20, 1)]
+
+
+@pytest.mark.parametrize("title, text, moved", [
+    ("Pokaz fajerwerków", "Punktualnie o północy niebo rozświetli pokaz.", True),
+    ("Pokaz fajerwerków", "Pokaz na zakończenie jarmarku.", False),
+    ("Sylwester w klubie", "O północy szampan.", False),  # a list's 00:00 for "no hour"
+])
+def test_fireworks_at_midnight_are_the_new_years(title, text, moved):
+    e = _party("town", title, start=NIGHT.replace(hour=0))
+    e.description = text
+    assert new_years_midnight(e) is moved
+    assert e.start.astimezone(TZ).date().isoformat() == ("2027-01-01" if moved else "2026-12-31")
 
 
 def _page(*items):
