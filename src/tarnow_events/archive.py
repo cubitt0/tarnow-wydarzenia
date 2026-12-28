@@ -17,7 +17,8 @@ A page of either of the last two kinds is kept GONE_DAYS, then its address is a 
 timetable, left out as no event, was still opened from Google a week later). An event listed until the day it began
 took place, though its listing went before it was over (a ticket shop closes the sale): it stays the year.
 
-An event whose date (and so its address) changes leaves a redirect at the old address.
+An event whose date (and so its address) changes leaves a redirect at the old address; so does one merged into
+another or listed today under another title.
 
 The archive is kept twice, on the site (archive.json.gz, fetched back by the workflow like state.json)
 and in the build cache, so one failed download does not cost a year of pages.
@@ -106,6 +107,16 @@ def _merged_into(e: Event, by_url: dict[str, set[str]], current: dict[str, Event
     return uid if named_alike(e.title, current[uid].title) else None
 
 
+def _renamed(e: Event, by_url: dict[str, set[str]], current: dict[str, Event]) -> str | None:
+    """The one event listed today that is e under another title: from the same source page, at the same start, in the
+    same place, named alike. A page that announces many things (a parish's weekly notice, a club's timetable) proves
+    nothing alone (_merged_into), but read again it words its titles anew: "Sylwester na Bocheńcu" came back as
+    "Powitanie Nowego Roku na Bocheńcu" and its page said "may have been cancelled" (28.12.2026). Two that fit: neither."""
+    from .dedup import renamed  # here: dedup is the heavier import
+    fits = {uid for r in e.all_sources() for uid in by_url.get(r.url, ()) if renamed(e, current[uid])}
+    return next(iter(fits)) if len(fits) == 1 else None
+
+
 def _held(e: Event, rec: dict, now: datetime) -> bool:
     """Over, and last listed less than a day before it began: it took place."""
     return e.over_at < now and e.start - datetime.fromisoformat(rec["seen"]) < timedelta(days=1)
@@ -144,11 +155,15 @@ def update(archive: dict[str, dict], events: list[Event], paths: dict[str, str],
             rec.pop("why", None)
             rec.pop("gone_at", None)
         e = restore(rec["event"])
-        if uid not in current and (into := _merged_into(e, by_url, current)) and rec["path"] not in taken:
+        into = None
+        if uid not in current and rec["path"] not in taken:
+            into = _merged_into(e, by_url, current) or (_renamed(e, by_url, current) if e.over_at >= now else None)
+        if into:
             # Merged into another event (21.12.2026: Wrota Tarnowa's De Mono into the town's New Year's Eve, whose
             # page then said "may have been cancelled"): its address redirects there, as a moved event's does.
             target = archive[into]
-            target["old"] = [p for p in target.get("old", []) + [rec["path"], *rec.get("old", [])]
+            # Each address once, its own last: a school's page had one old address four times over, and only the last few stay.
+            target["old"] = [p for p in dict.fromkeys([*rec.get("old", []), *target.get("old", []), rec["path"]])
                              if p != target["path"]][-MAX_OLD_PATHS:]
             log.info("archive: %s merged into %s", rec["path"], target["path"])
             del archive[uid]

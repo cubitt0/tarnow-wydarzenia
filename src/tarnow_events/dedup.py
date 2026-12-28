@@ -438,6 +438,50 @@ def named_alike(a: str, b: str) -> bool:
     return bool(shared or _short_words(a) & _short_words(b))
 
 
+def _numbers(title: str) -> set[str]:
+    return set(re.findall(r"\d+|\b[IVX]+\b", title))
+
+
+def _name_words(title: str) -> set[str]:
+    """The stems that say which event it is: not the season, the kind of show, the town or a church's everyday words."""
+    return {w for w in _stems(title) - SEASONAL_STEMS - SLOT_GENERIC - CHURCH_GENERIC if not _town_stem(w)}
+
+
+def _same_minute_and_building(a: Event, b: Event) -> bool:
+    if a.all_day != b.all_day or a.start != b.start or a.in_main != b.in_main:
+        return False
+    if a.venue and b.venue and a.venue != b.venue:
+        return False
+    return _one_building(a, b)
+
+
+def renamed(a: Event, b: Event) -> bool:
+    """b is a under another title (archive.py: one source page, read again): the same start and building, and titles
+    that match, or share a name word when there is an hour. Two matches of one day in one hall share only "MUKS"; two
+    groups of one course differ by their number."""
+    if not _same_minute_and_building(a, b):
+        return False
+    na, nb = _numbers(a.title), _numbers(b.title)
+    if na - nb and nb - na:
+        return False
+    return titles_match(a.title, b.title) or (not a.all_day and bool(_name_words(a.title) & _name_words(b.title)))
+
+
+def same_notice_event(a: Event, b: Event) -> bool:
+    """One parish's event announced in two of its weekly notices, worded anew each time: "Powitanie Nowego Roku na
+    Bocheńcu" (20.12) and "Pielgrzymka na Bocheniec i powitanie Nowego Roku" (27.12), both 31.12 at 21:15 on the
+    Bocheniec, were in the calendar twice (28.12.2026). Only parishes: a driving school's two courses at one hour are
+    two."""
+    if a.all_day or a.source.source_id != b.source.source_id or not a.source.source_id.startswith("parafia-"):
+        return False
+    if norm_url(a.source.url) == norm_url(b.source.url):
+        return False  # one notice's two entries: same_article_twice
+    if not _same_minute_and_building(a, b):
+        return False
+    na, nb = _numbers(a.title), _numbers(b.title)
+    return not (na - nb and nb - na) and bool(_name_words(a.title) & _name_words(b.title))
+
+
 def _midnight(e: Event) -> bool:
     """A timed event at 00:00 with no end: a list's placeholder for "no hour", not a party starting at midnight."""
     return not e.all_day and e.end is None and e.start.astimezone(TZ).time() == time()
@@ -445,6 +489,9 @@ def _midnight(e: Event) -> bool:
 
 # Words of a show's title that say what kind of show, not which one.
 SLOT_GENERIC = {"progra", "stand", "koncer", "spekta", "kabare", "premie", "testy", "wystep", "muzycz", "teatra"}
+
+# A church's everyday words: a mass and a service at one hour share them, whatever each is for.
+CHURCH_GENERIC = {"swieta", "swiete", "swiety", "naboze", "kosciol", "koscio", "parafi", "modlit", "uroczy"}
 
 
 def _inflected_roots(a: str, b: str) -> bool:
@@ -1041,7 +1088,8 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
             ri, rj = find(i), find(j)
             if ri != rj and not _two_showings(members_of[ri], members_of[rj]) \
                     and not any(frozenset((id(x), id(y))) in apart for x in members_of[ri] for y in members_of[rj]) \
-                    and same_event(day_events[i], day_events[j]) \
+                    and (same_event(day_events[i], day_events[j])
+                         or same_notice_event(day_events[i], day_events[j])) \
                     and not two_homes(members_of[ri], members_of[rj], homes):
                 parent[rj] = ri
                 members_of[ri] += members_of.pop(rj)
