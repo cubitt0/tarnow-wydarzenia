@@ -175,7 +175,7 @@ def same_event(a: Event, b: Event) -> bool:
     # two titles say ("Oczami i sercem - wernisaż…" / "Wernisaż: Oczami i sercem. Dwa spojrzenia…").
     if fb_events(a) & fb_events(b):
         return True
-    if same_slot(a, b) or same_venue_day(a, b) or same_fair(a, b):
+    if same_slot(a, b) or same_venue_day(a, b) or same_fair(a, b) or same_town_party(a, b):
         return True
     # One source lists an event twice only as copies (mok-brzesko's event page and its news post): the same
     # title at the same time. Otherwise two of its entries are two events: biblioteka's "Spotkanie Klubu"
@@ -361,6 +361,37 @@ def same_fair(a: Event, b: Event) -> bool:
     if titles_match(a.title, b.title):
         return True
     return fa[1].lower() == fb[1].lower() and (placeless or spot)
+
+
+ON_SQUARE = re.compile(r"\b(rynek|rynku)\b(?!\s*\d)")  # not "Rynek 5", a restaurant's address
+
+
+def _on_square(e: Event) -> bool:
+    return any(ON_SQUARE.search(unidecode(t).lower()) for t in (e.title, e.location_name) if t) \
+        and not addresses(norm_place(e.address))
+
+
+def _holiday_only(title: str) -> bool:
+    """Nothing but the holiday, the year and the town: "Zaproszenie na Sylwestra", "Sylwester 2026 w Szczucinie"."""
+    words = [w for w in norm_title(title).split() if not w.isdigit()]
+    return any(w[:6] in SEASONAL_STEMS for w in words) \
+        and all(w[:6] in SEASONAL_STEMS or _town_stem(w[:6]) for w in words)
+
+
+def same_town_party(a: Event, b: Event) -> bool:
+    """A holiday with no place named and the party on that town's square at the same minute: Szczucin's own "Sylwester"
+    (its page is a poster) and a portal's "Sylwester na Rynku w Szczucinie", both 31.12 at 20:00 (28.12.2026). A club's
+    party has its club."""
+    if a.all_day or b.all_day or a.start != b.start or _midnight(a) or not (a.in_main and b.in_main):
+        return False
+    if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
+        return False
+    town = norm_town(a.town)
+    if not town or town != norm_town(b.town):
+        return False
+    holidays = [{w[:6] for w in norm_title(e.title).split()} & SEASONAL_STEMS for e in (a, b)]
+    return bool(holidays[0] & holidays[1]) and any(
+        _placeless(x) and _holiday_only(x.title) and _on_square(y) for x, y in ((a, b), (b, a)))
 
 
 def same_venue_day(a: Event, b: Event) -> bool:

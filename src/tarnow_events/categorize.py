@@ -313,6 +313,8 @@ ART = re.compile(r"(?:^|\W)(galeri|sztuk|artyst|tworc|prac )")
 CONCERT_WORD = re.compile(r"(?:^|\W)(koncert|recital)")
 STAGE_WORD = re.compile(r"(?:^|\W)(spektakl|musical|kabaret|balet|stand.?up|przedstawieni)")
 CLUB = "imprezy"
+# What a cinema's screening can be: a film, or a concert or a play shown on the screen (PAIRS).
+SCREEN = {"kino", "koncerty", "teatr"}
 # Grown-ups only: "Studenckie Mikołajki" at Alfa Club ("wstęp od 18. roku życia") is no children's Mikołajki.
 ADULTS = re.compile(r"(?:^|\W)(18\s?\+|(od|powyzej|ukonczon\w*) 18\.? ?(roku|lat|r\b)|pelnolet|studenck|studentow"
                     r"|dla doroslych)")
@@ -344,6 +346,10 @@ def refine(cats: list[str], ev: Event) -> list[str]:
     place = unidecode(" ".join(p for p in (ev.location_name, ev.address) if p)).lower()
     if SQUARE_EVE.search(title) and (SQUARE.search(title) or SQUARE.search(place) or "festiwale" in cats):
         return ["festiwale"]
+    if "kino" in cats and not ev.in_main:
+        # A film's title says what it is about, not what one goes to: "Warsztat Świętego Mikołaja" was for children too
+        # and "Modlitwa za umierających" a church service (owner, 28.12.2026: a screening is only kino).
+        return [c for c in cats if c in SCREEN]
     named = strong(ev.title)
     out = [c for c in cats if c in named or not any(c in OUTRANKS.get(n, ()) for n in named)]
     head = f"{title} {unidecode(_head(ev.description)).lower()}"
