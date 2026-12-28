@@ -794,7 +794,7 @@ def city(settings: Settings, part: str) -> dict:
     def once() -> dict:
         ai, geo = gemini(settings), Geocoder(settings.cache_dir)
         got = {"informacje": lambda: build_informacje(settings, ai, geo, now), "powstaje": lambda: build_powstaje(settings, ai, geo, now),
-               "wybory": lambda: build_wybory(settings, now)}[part]()
+               "wybory": lambda: build_wybory(settings, now), "rada": lambda: build_rada(settings, ai, now)}[part]()
         stage.steps.done(stages.CITY[part])
         return got
     got = stage.run(once)
@@ -902,6 +902,19 @@ def build_wybory(settings: Settings, now: datetime) -> dict:
         return wybory.read(settings.cache_dir, now)
     except Exception:  # noqa: BLE001
         log.exception("wybory: ostatnie dane")
+        return {"error": True}
+
+
+def build_rada(settings: Settings, ai, now: datetime) -> dict:
+    """/jak-kto-glosowal/ (rada/): the council's sessions, votes and members, each resolution in plain words."""
+    from . import rada
+    from .informacje import load_config
+    if not load_config(settings.sources_file).get("boards"):
+        return {}
+    try:
+        return rada.build(settings, ai, now)
+    except Exception:  # noqa: BLE001
+        log.exception("rada: ostatnie dane")
         return {"error": True}
 
 
@@ -1211,6 +1224,11 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
             log.exception("co tu powstaje: kafel bez liczby")
         from . import wybory
         info["wybory"] = wybory.announced(stages.city_dir(settings, "wybory"))
+        try:  # the tile of /jak-kto-glosowal/: the next session, or the last one
+            from .rada import site as rada_site
+            info["rada"] = rada_site.tile(stages.city_dir(settings, "rada"), datetime.now(TZ).date().isoformat())
+        except Exception:  # noqa: BLE001
+            log.exception("rada: bez kafla")
         # The owner's report: in the build's cache only (private), never on the site.
         info_site.write_report(settings.cache_dir / INFO_REPORT, info)
         if info.get("show", True):
@@ -1248,6 +1266,11 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         planer.add_to_sitemap(out, wybory.write_pages(out, settings.public_base_url, wybory.announced(stages.city_dir(settings, "wybory"))))
     except Exception:  # noqa: BLE001
         log.exception("wybory: strona pominięta w tej aktualizacji")
+    try:
+        from .rada import site as rada_site
+        planer.add_to_sitemap(out, rada_site.write_pages(out, settings.public_base_url, stages.city_dir(settings, "rada")))
+    except Exception:  # noqa: BLE001
+        log.exception("rada: strona pominięta w tej aktualizacji")
     return pic_stats
 
 

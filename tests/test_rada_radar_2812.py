@@ -1,0 +1,181 @@
+"""/jak-kto-glosowal/: long papers read in parts, the year in a member's votes, the radar's questions. Every name is made up."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tarnow_events import rada
+from tarnow_events.rada import lata, opis, radar, tematy, uchwaly
+
+
+class Model:
+    """Answers as the open model does, and never gets more than it takes."""
+
+    def __init__(self, year=None):
+        self.asked, self.year = [], year
+
+    def info_budget_left(self):
+        return True
+
+    def ask_info(self, prompt, schema):
+        assert opis.tokens(prompt) <= opis.ROOM * 1.05
+        self.asked.append(prompt)
+        if "fakty" in schema["properties"]:
+            return {"fakty": ["Droga kosztuje 77 zł."], "kwoty": []}
+        if "popiera" in schema["properties"]:
+            return self.year
+        return {"tytul": "Droga", "o_co_chodzi": "Nowa droga za 77 zł.", "co_zmienia": ["Powstanie droga."], "za": "nowa droga", "przeciw": "brak drogi", "pytanie": "Czy budować drogę?", "grupy": []}
+
+
+def test_a_long_paper_is_read_whole_in_parts():
+    text = "\n".join(f"Wiersz numer {n} o drodze, parkingu i chodniku w mieście." for n in range(3000)) + "\nDroga kosztuje 77 zł."
+    got = opis.parts(text, 5000)
+    assert "\n".join(got) == text and all(opis.tokens(p) <= 5000 for p in got)
+    ai = Model()
+    out, gone = opis.write(ai, "Budowa drogi", text)
+    assert out["py"] == "Czy budować drogę?" and not gone and len(ai.asked) > 3
+    assert all(any(f"Wiersz numer {n} " in p for p in ai.asked) for n in (0, 1500, 2999))
+    ai = Model()
+    opis.write(ai, "Budowa drogi", "Krótki tekst. Droga kosztuje 77 zł.")
+    assert len(ai.asked) == 1
+    ans = ai.ask_info("", opis.SCHEMA)
+    assert "py" not in opis.checked({**ans, "pytanie": "Czy powinieneś płacić więcej?"}, text)[0]  # a question for everybody, not for a man
+
+
+def vote(n, g, title, **more):
+    ok = g.count("Z") > g.count("P")
+    return {"s": n, "nr": f"I/{n}/2030", "u": True, "typ": "Uchwała", "t": title, "full": title, "ok": ok, "g": g, "a": f"g{n}", "te": tematy.of(title, ""), "ai": {"o": "Opis.", "zm": ["Zmiana."], "za": "tak", "pr": "nie", "py": f"Czy: {title}?"}, **more}
+
+
+def test_the_radar_asks_of_each_matter_once_and_only_of_divided_votes():
+    votes = [vote(0, "ZZZZZPPPPP", "Podatek od psów"), vote(1, "ZZZZZZZZZZ", "Opłata targowa"), vote(2, "ZZZZZZPPPP", "Podatek od psów"),
+             vote(3, "ZPZPZPZPZP", "Nowa szkoła na Zabłociu"), vote(4, "PPPPPZZZZZ", "Zmiany w wieloletnim planie finansowym miasta"), vote(5, "TTTTTTTTTT", "Wybór komisji", taj=True),
+             *(vote(n, "ZZPPZZPPZP"[n % 3:] + "ZZPPZZPPZP"[:n % 3], f"{w} droga i przejazd") for n, w in enumerate(["Spopielarnia", "Oczyszczalnia", "Kładka", "Zatoka", "Rondko"], 6))]
+    votes[6]["t"] = votes[6]["full"] = "Spopielarnia przy drodze zachodniej"
+    votes[7]["t"] = votes[7]["full"] = "Spopielarnia i przejazd kolejowy"
+    votes[8]["t"] = votes[8]["full"] = "Spopielarnia: obwodnica"
+    got = [q["v"] for q in radar.questions(votes)]
+    assert 0 in got and 3 in got and not {1, 2, 4, 5} & set(got)
+    assert len({6, 7, 8} & set(got)) == radar.MATTER
+    del votes[0]["ai"]
+    assert [q["v"] for q in radar.questions(votes)].count(0) == 0  # nothing to explain it with yet
+    assert all(sum(q["t"] == k for q in radar.questions(votes)) <= radar.EACH for k in tematy.NAMES)
+
+
+ANSWER = {"skrot": "Głosy wskazują na poparcie dróg. Ta osoba popiera większość projektów prezydenta.", "popiera": [{"nazwa": "nowe drogi", "opis": "Zwykle głosy za (#1).", "dowody": [1, 2]}, {"nazwa": "parki", "opis": "Zwykle za.", "dowody": [3]}],
+          "odrzuca": [{"nazwa": "podwyżki", "opis": "Głosy przeciw.", "dowody": [3, 4, 99]}, {"nazwa": "opłaty", "opis": "Jeden głos to nie zwyczaj.", "dowody": [4]}, {"nazwa": "stadion", "opis": "Kosztuje 555 mln zł.", "dowody": [3]}],
+          "wazne": [{"nazwa": "drogi", "opis": "Ta osoba uważa je za ważne.", "dowody": [1]}], "zmiana": {"opis": "Więcej głosów za drogami.", "dowody": [1, 2]}}
+
+
+def test_a_years_statement_must_be_borne_out_by_its_votes():
+    listed = [vote(0, "ZZZZPPP", "Droga"), vote(1, "ZPPPZZZ", "Droga"), vote(2, "PZZZPPZ", "Podatek"), vote(3, "PZZZZPP", "Podatek")]
+    out, gone = lata.checked(ANSWER, listed, 0, True, "Droga. 3 głosy")
+    assert out["po"] == [{"t": "Nowe drogi", "d": "Zwykle głosy za.", "v": [1, 2]}]  # "parki": the vote named is against
+    assert out["od"] == [{"t": "Podwyżki", "d": "Głosy przeciw.", "v": [3, 4]}] and out["wa"] == [] and "zm" not in out
+    assert out["o"] == "Głosy wskazują na poparcie dróg."  # how often one votes with the president is counted, never written
+    assert len(gone) == 5
+    assert "zm" in lata.checked(ANSWER, listed, 0, False, "")[0]
+    assert lata.checked({**ANSWER, "skrot": "Ta osoba unika sesji."}, listed, 0, True, "")[0]["o"] == ""
+
+
+def test_usually_is_not_said_when_the_other_votes_of_the_topic_say_otherwise():
+    """28.12.2026: "backs most of the president's drafts" was written of 7 votes in 16."""
+    listed = [vote(n, g, "Droga") for n, g in enumerate(["ZZZZPPP", "ZPPPZZZ", "PZZZPPZ", "PZZZPPZ", "WZZZPPZ"])]
+    out, gone = lata.checked({**ANSWER, "odrzuca": [], "wazne": []}, listed, 0, True, "")
+    assert out is None and any("2 of 5 on drogi" in g for g in gone)
+    same = [vote(n, "ZZZZZZZ", "Droga") for n in range(3)]
+    assert lata.checked({**ANSWER, "odrzuca": [], "wazne": []}, same, 0, True, "")[0] is None  # all alike: says nothing of one person
+
+
+@pytest.mark.parametrize(("today", "waits", "ready"), [("2030-12-30", [], False), ("2031-01-02", ["2030-12-18"], False), ("2031-01-02", [], True), ("2031-01-02", ["2031-01-20"], True), ("2031-04-01", ["2030-12-18"], True)])
+def test_a_year_is_summed_up_when_its_last_minutes_are_out(today, waits, ready):
+    assert lata.ready("2030", today, [{"d": d} for d in waits]) is ready
+
+
+def council(folder: Path) -> rada.Store:
+    store = rada.Store(folder)
+    store.d["terms"]["2029-2034"] = {
+        "people": {"Anna Nowak": {"klub": "drogi"}, "Jan Kowal": {"klub": "drogi"}, "Ewa Lis": {}, **{f"Gość {k}": {"do": "2030-01-01"} for k in "ABC"}}, "order": ["Anna Nowak", "Jan Kowal", "Ewa Lis", "Gość A", "Gość B", "Gość C"], "chairs": [], "posts": {},
+        "clubs": [{"n": "Drogi", "s": "drogi", "sk": "D", "typ": "Klub Radnych", "sz": "Anna Nowak"}],
+        "S": [{"rom": f"{y}-{n}", "nr": n, "d": f"{y}-0{n}-10", "pub": f"{y}-0{n}-20", "s": f"{n}-{y}", "typ": "zwyczajna", "bip": "b"} for y in (2031, 2030) for n in (3, 2, 1)],
+        "V": [{"rom": f"{y}-{n}", "nr": f"{y}-{n}/{k}", "u": True, "typ": "Uchwała", "t": f"Droga {k}", "full": f"Droga {k}", "ok": True, "g": "ZZZPPP" if n == 3 and k < 3 else "ZZZ---", "ids": {}} for y in (2031, 2030) for n in (3, 2, 1) for k in range(8)],
+    }
+    store.d["opisy"] = {f"2029-2034 {v['nr']}": {"src": "", "v": opis.VERSION, "ai": {"o": "Opis.", "zm": ["Z."], "za": "tak", "pr": "nie"}} for v in store.d["terms"]["2029-2034"]["V"]}
+    return store
+
+
+def test_every_year_is_written_once_and_gets_those_before(tmp_path):
+    ai = Model({**ANSWER, "odrzuca": [], "wazne": [], "popiera": ANSWER["popiera"][:1]})
+    store = council(tmp_path)
+    assert rada.years(store, ai, ["2029-2034"], "2031-12-31") == 0 and len(ai.asked) == 3
+    assert "to pierwszy rok" in ai.asked[0] and "Klub: bez klubu" in ai.asked[2]
+    assert rada.years(store, ai, ["2029-2034"], "2032-01-02") == 0 and len(ai.asked) == 6
+    assert "2030: Głosy wskazują na poparcie dróg." in ai.asked[3]
+    before = json.dumps(store.d["lata"])
+    assert rada.years(store, ai, ["2029-2034"], "2032-06-02") == 0 and len(ai.asked) == 6 and json.dumps(store.d["lata"]) == before
+    data = rada.payload(store, ["2029-2034"])["terms"][0]
+    said = data["R"][0]["lata"]
+    assert [y["y"] for y in said] == ["2030", "2031"] and all(data["S"][data["V"][n]["s"]]["d"].startswith("2030") for n in said[0]["po"][0]["v"])
+    assert "zm" in said[1] and "zm" not in said[0]
+
+
+def test_a_silent_model_leaves_the_years_for_later(tmp_path):
+    ai = Model(None)
+    store = council(tmp_path)
+    assert rada.years(store, ai, ["2029-2034"], "2032-01-02") == 6 and not store.d["lata"] and len(ai.asked) == 3  # the second year waits for the first
+
+
+def test_a_lost_cache_takes_its_summaries_from_the_live_page(tmp_path, monkeypatch):
+    store = council(tmp_path / "a")
+    rada.years(store, Model({**ANSWER, "odrzuca": [], "wazne": []}), ["2029-2034"], "2032-01-02")
+    live = rada.payload(store, ["2029-2034"])
+    monkeypatch.setattr(rada.http, "get", lambda url: type("R", (), {"json": lambda self: live})())
+    fresh = council(tmp_path / "b")
+    fresh.d["opisy"] = {}
+    rada.recover(fresh, "https://example.org/")
+    assert fresh.d["lata"] == store.d["lata"] and fresh.d["lata"]
+    v = {**fresh.d["terms"]["2029-2034"]["V"][0], "ids": {"_u": "7"}}
+    assert rada.missing(fresh, "2029-2034", v) is None and rada.missing(rada.Store(tmp_path / "c"), "2029-2034", v)
+
+
+def test_drafts_are_found_by_another_case_a_later_day_and_their_text():
+    draft = lambda i, d, t: {"id": i, "d": d, "t": f"Projekt uchwały {t}"}  # noqa: E731
+    v = lambda nr, full: {"nr": nr, "u": True, "full": full}  # noqa: E731
+    votes = [v("XXXIX/410/2026", "[8] Podatek od nieruchomości na terenie Gminy Miasta Tarnowa"), v("I/1/2026", "Wybór Przewodniczącego Rady Miejskiej w Tarnowie"),
+             v("XI/110/2026", "[17] Zmiana uchwały w sprawie uchwalenia Statutu Gminy Miasta Tarnowa"), v("XI/111/2026", "[I] Zmiana uchwały w sprawie uchwalenia Statutu Gminy Miasta Tarnowa")]
+    signed = {x["nr"]: {"id": x["nr"], "t": x["full"]} for x in votes}
+    same = "zmieniającej uchwałę w sprawie uchwalenia Statutu Gminy Miasta Tarnowa"
+    uchwaly.match(votes, "2026-09-10", signed, [draft("a", "2026-09-15", "w sprawie podatku od nieruchomości na terenie Gminy Miasta Tarnowa"),
+                                                draft("b", "2026-09-01", "w sprawie wyboru Przewodniczącego Rady Miejskiej w Tarnowie"), draft("c", "2026-09-01", same), draft("d", "2026-09-08", same)])
+    assert votes[0]["_p"]["id"] == "a" and votes[1]["_p"]["id"] == "b"
+    assert all("_p" not in x and {a["id"] for a in x["_q"]} == {"c", "d"} for x in votes[2:])
+    signed_text, other = "Osiedla mogą łączyć swoje fundusze i razem prowadzić projekty na swoim terenie", "Interpelacje składa się na piśmie do przewodniczącego rady najpóźniej w dniu sesji"
+    assert uchwaly.chosen(signed_text + " DOKUMENT PODPISANY ELEKTRONICZNIE podpis", [other, "Projekt. " + signed_text]) == 1
+    assert uchwaly.chosen(signed_text, [signed_text, signed_text]) is None and uchwaly.chosen("", ["a b c d"]) is None
+
+
+def test_a_question_whose_yes_would_mean_no_is_not_asked():
+    v = lambda py: {"t": "Hałas przy ul. Chemicznej", "full": "Rozpatrzenie skargi mieszkańców", "ai": {"py": py}}  # noqa: E731
+    assert radar.turned(v("Czy mieszkańcy powinni otrzymać natychmiastowy remont ulicy?"))
+    assert not radar.turned(v("Czy uznać skargę mieszkańców za bezzasadną?"))
+    assert not radar.turned({"t": "Podatek", "full": "Podatek od nieruchomości", "ai": {"py": "Czy podnieść podatek?"}})
+
+
+def test_good_and_bad_effects_only_together_and_only_as_possible():
+    base = {"tytul": "Podatek", "o_co_chodzi": "Rada ustaliła stawki.", "co_zmienia": ["Stawka rośnie."], "za": "a", "przeciw": "b", "pytanie": "Czy podnieść?"}
+    got = lambda plus, minus: opis.checked({**base, "plusy": plus, "minusy": minus}, "Stawka 35 zł")[0]  # noqa: E731
+    both = got(["Miasto może mieć więcej pieniędzy.", "Miasto zarobi."], ["Firmy mogą płacić więcej.", "Każdy może stracić 700 zł."])
+    assert both["plu"] == ["Miasto może mieć więcej pieniędzy."] and both["min"] == ["Firmy mogą płacić więcej."]
+    assert "plu" not in got(["Miasto może zyskać."], []) and "min" not in got([], ["Firmy mogą płacić więcej."])
+
+
+def test_summaries_go_from_the_newest_session_back(tmp_path, monkeypatch):
+    store, asked = council(tmp_path), []
+    t = store.d["terms"]["2029-2034"]
+    t["V"] = [{**v, "ids": {"_u": "7"}} for v in sorted(t["V"], key=lambda v: v["nr"])]  # whatever order they are kept in
+    store.d["opisy"] = {}
+    monkeypatch.setattr(rada, "document", lambda store, v: asked.append(v["rom"]) or "x" * 300)
+    monkeypatch.setattr(opis, "write", lambda ai, title, text: ({"o": "Opis."}, []) if len(asked) < 30 else None)
+    assert rada.summaries(store, Model(ANSWER), ["2029-2034"]) == 19  # the rest wait for the next build
+    assert list(dict.fromkeys(asked)) == ["2031-3", "2031-2", "2031-1", "2030-3", "2030-2", "2030-1"]

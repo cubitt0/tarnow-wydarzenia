@@ -1,6 +1,6 @@
 # What every job that runs the build's code starts with: Python, the package, the source list and the caches it works on.
 # The caches are lanes: "events" (sources, AI answers, finished events), "pictures" (the site's copies of pictures, the page
-# archive), "informacje", "powstaje", "wybory" (each part of the city's pages, a folder of its own). A lane is saved only by
+# archive), "informacje", "powstaje", "wybory", "rada" (each part of the city's pages, a folder of its own). A lane is saved only by
 # the jobs that own it (the action "caches"), and those never run side by side: nothing is lost to another job's copy.
 name: prepare
 description: Python, the package, the source configuration and the caches
@@ -79,6 +79,12 @@ runs:
         path: cache/city/wybory
         key: te-wybory-${{ github.run_id }}-
         restore-keys: te-wybory-
+    - if: contains(inputs.lanes, 'rada')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: cache/city/rada
+        key: te-rada-${{ github.run_id }}-
+        restore-keys: te-rada-
 
     # Until 28.12.2026 everything was in one cache: a lane not saved yet starts from it. Can go once every lane has been saved.
     - id: before

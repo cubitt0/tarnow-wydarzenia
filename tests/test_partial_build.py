@@ -166,7 +166,7 @@ def test_calls_to_the_proxy_are_in_the_status(settings, monkeypatch, tmp_path):
             return set()
 
     monkeypatch.setattr("tarnow_events.stages.call.Calls", Called)
-    assert run(settings, use_ai=False)["proxy_pages"]["called"] == {k: 7 * n for k, n in Called.stats.items()}  # each of its stages
+    assert run(settings, use_ai=False)["proxy_pages"]["called"] == {k: 8 * n for k, n in Called.stats.items()}  # each of its stages
 
 
 def test_the_stages_as_jobs_of_their_own_give_what_one_run_gives(settings, monkeypatch):

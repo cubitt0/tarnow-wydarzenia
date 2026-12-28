@@ -689,7 +689,7 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
 <main class="wrap">
 {body}
 </main>
-<footer><div class="wrap"><span class="herb" role="img" aria-label="Tarnów, od 1330"></span><a href="/">Kalendarz</a><a href="/wybory/">Gdzie głosuję?</a><a href="/co-tu-powstaje/">Co tu powstaje?</a><a href="/zrodla.html">Źródła wydarzeń</a><a href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Kontakt</a></div></footer>
+<footer><div class="wrap"><span class="herb" role="img" aria-label="Tarnów, od 1330"></span><a href="/">Kalendarz</a><a href="/wybory/">Gdzie głosuję?</a><a href="/co-tu-powstaje/">Co tu powstaje?</a><a href="/jak-kto-glosowal/">Jak kto głosował?</a><a href="/zrodla.html">Źródła wydarzeń</a><a href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Kontakt</a></div></footer>
 </body>
 </html>
 """

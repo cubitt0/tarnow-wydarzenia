@@ -1,0 +1,224 @@
+"""A resolution in plain words, written by the open model from its whole text: what it is about, what it changes, what a vote
+for and against meant, what may speak for it and against it; of a money resolution also its amounts. Nobody reads these before they are shown, so code does:
+every number must be in the document, and what does not pass is left out (checked())."""
+
+from __future__ import annotations
+
+import logging
+import re
+
+log = logging.getLogger(__name__)
+
+VERSION = "2"  # 2: possible good and bad effects
+ROOM = 13_500  # tokens of one request, as tokens() counts them. The open model takes 16,000 a minute (measured 28.12.2026):
+# a longer request is refused however long one waits, and the model is then left alone for the whole run
+MOST = 180_000  # characters of a budget; its tables are cut to their main lines. Any other document is read whole, in parts
+MONEY = re.compile(r"budżet\w* (?:miasta|gminy)|uchwał\w+ budżetow|prognoz\w+ finansow|planie finansowym", re.I)
+
+PROMPT = """Wyjaśnij mieszkańcom Tarnowa uchwałę Rady Miejskiej. Czyta ją każdy: uczeń, senior, osoba, która nigdy nie czytała uchwały.
+
+Zasady:
+- Pisz tylko to, co jest w tekście poniżej. Niczego nie dodawaj, nie oceniaj, nie zgaduj powodów. Jeśli tekst nie podaje powodu, nie pisz go. Wyjątkiem są pola plusy i minusy.
+- Proste, krótkie zdania. Bez języka urzędowego, bez nazw ustaw i paragrafów. Trudne słowo od razu wyjaśnij.
+- Zacznij od tego, co najważniejsze dla mieszkańca: co się zmieni, od kiedy, kogo dotyczy, ile kosztuje.
+- Liczby, daty i kwoty przepisz dokładnie z tekstu. Kwoty możesz zaokrąglić: 1 813 213,52 zł to „1,8 mln zł”.
+- Nie używaj myślników w zdaniach ani zwrotów w rodzaju „uchwała ma na celu”.
+
+Pola odpowiedzi:
+- tytul: o czym jest ta uchwała, najwyżej 70 znaków, zrozumiale, bez „w sprawie”. Przykład: „Opłata miejscowa: 3 zł za noc w Tarnowie”.
+- o_co_chodzi: jedno lub dwa zdania.
+- co_zmienia: {points}. Każdy punkt to jedno lub dwa zdania.
+- za: co oznaczał głos za, 3 do 8 słów, małą literą, bez kropki. Przykład: „wprowadzenie opłaty 3 zł za noc”.
+- przeciw: co oznaczał głos przeciw, tak samo. Przykład: „noclegi bez tej opłaty”.
+- pytanie: jedno neutralne pytanie do mieszkańca o tę sprawę, najwyżej 110 znaków, tak ułożone, że odpowiedź „tak” znaczy to samo co głos za. Sprawdź to: przy skardze albo petycji głos za często znaczy odmowę. Napisz konkretnie, co się zmieni, a przy opłatach i stawkach: z ilu na ile, jeśli tekst to podaje. Osoba, która nie zna sprawy, ma od razu wiedzieć, o co chodzi: nie pytaj „czy zmienić zasady” ani „czy zmienić statut”. Nie zwracaj się do czytelnika („powinieneś”) i nie sugeruj odpowiedzi. Bez słów „uchwała”, „radni” i „rada”. Przykład: „Czy turyści powinni płacić miastu 3 zł za każdą noc?”.
+- plusy i minusy: co mieszkańcy albo miasto mogą dzięki tej decyzji zyskać, a co stracić. Po 1 do 3 punktów z każdej strony, każdy to jedno krótkie zdanie, najwyżej 110 znaków. Tu wolno wyciągnąć prosty wniosek, którego tekst nie mówi, ale zawsze ostrożnie, ze słowem „może” albo „mogą”. Obie strony potraktuj tak samo poważnie: bez ocen, bez zachęcania, bez zarzutów wobec osób i partii. Nie powtarzaj tu punktów z co_zmienia i nie podawaj liczb, których nie ma w tekście. Przykład przy wyższym podatku od nieruchomości: plus „Miasto może mieć więcej pieniędzy na usługi i inwestycje.”, minus „Właściciele mieszkań i firm mogą płacić więcej.”. Puste listy zostaw tylko przy wyborze osób, skargach, petycjach i sprawach czysto formalnych. Przy każdej innej uchwale podaj obie strony, także przy inwestycjach i planach: nowa droga może skrócić dojazd, ale jej budowa może dużo kosztować i utrudnić ruch.
+- grupy: {groups}
+
+Tytuł z obrad: {title}
+
+Tekst uchwały i jej projektu z uzasadnieniem:
+
+{text}"""
+MONEY_POINTS = "4 do 6 najważniejszych punktów, z kwotami"
+MONEY_GROUPS = """kwoty z uzasadnienia, ułożone w 2 do 4 grup, na przykład „Więcej pieniędzy”, „Mniej pieniędzy”, „Przesunięte na następny rok”, „Zmiany w dochodach”. W grupie do 12 największych pozycji, każda z krótką nazwą zrozumiałą dla mieszkańca i kwotą w złotych dokładnie taką jak w tekście, bez zaokrąglania. slupki: true tylko tam, gdzie warto porównać wielkości, na przykład wydatki według dziedzin albo dług w kolejnych latach"""
+OTHER_POINTS, OTHER_GROUPS = "1 do 4 punktów", "zawsze pusta lista"
+
+SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "tytul": {"type": "STRING"}, "o_co_chodzi": {"type": "STRING"},
+        "co_zmienia": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "za": {"type": "STRING"}, "przeciw": {"type": "STRING"}, "pytanie": {"type": "STRING"},
+        "plusy": {"type": "ARRAY", "items": {"type": "STRING"}}, "minusy": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "grupy": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+            "nazwa": {"type": "STRING"}, "slupki": {"type": "BOOLEAN"},
+            "pozycje": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+                "nazwa": {"type": "STRING"}, "kwota": {"type": "NUMBER"}}, "required": ["nazwa", "kwota"]}}},
+            "required": ["nazwa", "pozycje"]}},
+    },
+    "required": ["tytul", "o_co_chodzi", "co_zmienia", "za", "przeciw", "pytanie", "plusy", "minusy", "grupy"],
+}
+
+NOTES = """To jest część {n} z {all} długiego dokumentu Rady Miejskiej w Tarnowie: „{title}”. Wypisz z niej to, co potrzebne, żeby potem wyjaśnić mieszkańcom, co ta uchwała zmienia.
+
+- fakty: najwyżej 12 najważniejszych zdań: co się zmienia, od kiedy, kogo dotyczy, dlaczego (tylko jeśli tekst podaje powód). Liczby i daty dokładnie z tekstu.
+- kwoty: najwyżej 15 największych lub najważniejszych pozycji z kwotą w złotych dokładnie taką jak w tekście.
+Tylko to, co jest w tekście. Jeśli część nic nie wnosi (podpisy, puste tabele), zostaw puste listy.
+
+{text}"""
+NOTES_SCHEMA = {"type": "OBJECT", "properties": {"fakty": {"type": "ARRAY", "items": {"type": "STRING"}}, "kwoty": SCHEMA["properties"]["grupy"]["items"]["properties"]["pozycje"]}, "required": ["fakty", "kwoty"]}
+
+MAY = re.compile(r"\bmo(?:że|gą|gł|żliw|żna)", re.I)  # an effect nobody has promised is only possible
+TO_YOU = re.compile(r"\bpowin(?:ieneś|naś)|\b(?:chcesz|zgadzasz|popierasz|twoj\w*|ty|ciebie)\b", re.I)  # a question for everybody
+_NUM = r"\d{1,3}(?:[  .]\d{3})+(?:,\d+)?|\d+(?:,\d+)?"
+_SCALE = {"mld": 1e9, "mln": 1e6, "tys": 1e3}
+
+
+def _value(n: str) -> float:
+    return float(re.sub(r"[  .]", "", n).replace(",", "."))
+
+
+def numbers(text: str) -> set[float]:
+    """Every number a document gives, written any way: 5.542.601,02 · 5 542 601,02 · 23."""
+    out = {_value(n) for n in re.findall(_NUM, text)}
+    out |= {float(p) for n in re.findall(r"\d[\d.]*", text) for p in n.split(".") if p}  # days: 21.01.2027
+    out |= {_value(n) * _SCALE[s] for n, s in re.findall(rf"({_NUM})\s*(mld|mln|tys)", text)}
+    return out
+
+
+def unknown(said: str, known: set[float]) -> list[str]:
+    """The numbers of a sentence that the document does not have. An amount may be rounded ("1,8 mln zł"); a small count may
+    stand in words there."""
+    out = []
+    for n, scale in re.findall(rf"({_NUM})(?:\s*(mld|mln|tys)\b)?", said):
+        v, size = _value(n), _SCALE.get(scale, 1)
+        if not scale and (v <= 12 or v in known):
+            continue
+        near = size * 10 ** -len(n.split(",")[1]) / 2 if "," in n and scale else size / 2 if scale else .5 if v >= 1000 else 0
+        if not any(abs(k - v * size) <= near * 1.01 for k in known):
+            out.append(f"{n} {scale}".strip())
+    return out
+
+
+def checked(ans: dict, text: str) -> tuple[dict | None, list[str]]:
+    """(the summary as the page shows it, what was left out). None: what it says it is about does not hold."""
+    known, gone = numbers(text), []
+    tidy = lambda s: re.sub(r"\s+", " ", str(s or "")).strip()  # noqa: E731
+
+    def holds(s: str) -> bool:
+        if bad := unknown(s, known):
+            gone.append(f"{', '.join(bad)}: {s[:90]}")
+        return not bad
+    out = {"t": tidy(ans.get("tytul")).rstrip("."), "o": tidy(ans.get("o_co_chodzi")), "zm": [p for p in map(tidy, ans.get("co_zmienia") or []) if p and holds(p)][:6]}
+    if not out["t"] or len(out["t"]) > 110 or not holds(out["t"]):
+        out.pop("t")
+    if not out["o"] or not out["zm"] or not holds(out["o"]):
+        return None, gone
+    za, pr = (tidy(ans.get(k)).rstrip(".") for k in ("za", "przeciw"))
+    if za and pr and len(za) < 90 and len(pr) < 90 and holds(za) and holds(pr):
+        out.update(za=za, pr=pr)
+        q = tidy(ans.get("pytanie"))
+        if q.endswith("?") and len(q) <= 140 and not TO_YOU.search(q) and holds(q):
+            out["py"] = q
+    sides = {}
+    for k, name in (("plu", "plusy"), ("min", "minusy")):
+        said = [p for p in map(tidy, ans.get(name) or []) if p]
+        gone += [f"{name}: {p[:90]}" for p in said if not MAY.search(p) or len(p) > 160]
+        sides[k] = [p for p in said if MAY.search(p) and len(p) <= 160 and holds(p)][:3]
+    if all(sides.values()):  # one side alone would be advice
+        out.update(sides)
+    groups = []
+    for g in ans.get("grupy") or []:
+        rows = []
+        for r in g.get("pozycje") or []:
+            n, k = tidy(r.get("nazwa")), r.get("kwota")
+            if not n or not isinstance(k, (int, float)) or not k:
+                continue
+            if any(abs(abs(k) - x) <= 1 for x in known):
+                rows.append([n, round(k)])
+            else:
+                gone.append(f"{k}: {n[:60]}")
+        if len(rows) > 1:
+            plus = {k > 0 for _, k in rows}
+            groups.append({"h": tidy(g.get("nazwa")), "l": rows, **({"zn": 1} if len(plus) > 1 else {"sl": 1} if g.get("slupki") and plus == {True} else {})})
+    if groups:
+        out["gr"] = groups[:4]
+    return out, gone
+
+
+def fitted(text: str) -> str:
+    """A year's budget has 70 pages of tables: its articles, the line of each area of spending, and the justification."""
+    if len(text) <= MOST:
+        return text
+    areas = [ln for ln in text.split("\n") if re.match(r"\s*\d{3}\s+[A-ZŻŹĆŁŚÓa-z][^\d]{5,90}\s[\d  .]+,\d\d\s*$", ln)]
+    why = max(text.rfind("UZASADNIENIE"), text.rfind("Uzasadnienie"))
+    return "\n".join([text[:60_000], "[…] Działy z tabel:", *areas[:200], "[…]", text[why:why + 90_000] if why > 60_000 else ""])
+
+
+def tokens(text: str) -> int:
+    """About how many the open model counts (within 8% on 11 documents): every digit and mark is one."""
+    marks = len(re.findall(r"[^\w\s]|\d", text))
+    return marks + round(len(re.sub(r"[\W\d]", "", text)) / 2.9)
+
+
+def clip(text: str, most: int) -> str:
+    return text if len(text) <= most else text[:most].rsplit(" ", 1)[0] + "…"
+
+
+def once(text: str) -> str:
+    """The draft repeats the resolution signed: each long line only the first time."""
+    seen: set[str] = set()
+    out = []
+    for ln in text.split("\n"):
+        k = re.sub(r"\s+", " ", ln).strip()
+        if len(k) > 40 and k in seen:
+            continue
+        seen.add(k)
+        out.append(ln)
+    return "\n".join(out)
+
+
+def parts(text: str, most: int) -> list[str]:
+    """The text cut between lines into pieces that each fit."""
+    out, now, size = [], [], 0
+    for ln in (x for line in text.split("\n") for x in (re.findall(r".{1,4000}", line) or [""])):
+        n = tokens(ln)
+        if now and size + n > most:
+            out.append("\n".join(now))
+            now, size = [], 0
+        now.append(ln)
+        size += n
+    return [*out, "\n".join(now)]
+
+
+def noted(ai, title: str, text: str) -> str | None:
+    """A long document read whole, a part at a time: the facts and amounts of each."""
+    pieces, out = parts(text, ROOM - tokens(NOTES) - 200), []
+    for n, piece in enumerate(pieces, 1):
+        ans = ai.ask_info(NOTES.format(n=n, all=len(pieces), title=title[:300], text=piece), NOTES_SCHEMA)
+        if ans is None:
+            return None
+        out.append("\n".join([f"=== Z części {n} z {len(pieces)} ===", *(str(f) for f in (ans.get("fakty") or [])[:12]),
+                              *(f"{k.get('nazwa')}: {k.get('kwota')} zł" for k in (ans.get("kwoty") or [])[:15])]))
+    return "\n\n".join(out)
+
+
+def write(ai, title: str, text: str) -> tuple[dict | None, list[str]] | None:
+    """None: no answer came (asked again in a later build)."""
+    money = bool(MONEY.search(title))
+    text = fitted(text) if money else text
+    ask = lambda t: PROMPT.format(title=title[:600], text=t, points=MONEY_POINTS if money else OTHER_POINTS, groups=MONEY_GROUPS if money else OTHER_GROUPS)  # noqa: E731
+    read = text
+    if tokens(ask(read)) > ROOM:
+        read = once(read)
+    for _ in range(3):  # the notes of a very long one may need reading in parts themselves
+        if tokens(ask(read)) <= ROOM:
+            break
+        if (read := noted(ai, title, read)) is None:
+            return None
+    ans = ai.ask_info(ask(read), SCHEMA)
+    if not ans:
+        return None
+    if not money:
+        ans["grupy"] = []
+    return checked(ans, text)

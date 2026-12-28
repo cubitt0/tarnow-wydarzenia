@@ -8,6 +8,7 @@ on:
       informacje: {type: boolean, default: false}
       powstaje: {type: boolean, default: false}
       wybory: {type: boolean, default: false}
+      rada: {type: boolean, default: false}
       limit: {type: string, default: ""}  # Gemini requests for this run's parts instead of the daily allowance
       site: {type: string, required: true}
       config: {type: string, required: true}  # the version of the private configuration this run works with
@@ -15,6 +16,7 @@ on:
       informacje: {value: "${{ jobs.informacje.result }}"}
       powstaje: {value: "${{ jobs.powstaje.result }}"}
       wybory: {value: "${{ jobs.wybory.result }}"}
+      rada: {value: "${{ jobs.rada.result }}"}
 
 permissions:
   contents: read
@@ -81,4 +83,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency: {group: city-wybory, queue: max}
+    steps: *part
+
+  rada:
+    name: Jak kto głosował
+    if: inputs.rada
+    runs-on: ubuntu-latest
+    timeout-minutes: 330  # a summary of every resolution, by the open model alone: its first reading takes a few runs
+    concurrency: {group: city-rada, queue: max}
     steps: *part

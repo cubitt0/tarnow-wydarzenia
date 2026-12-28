@@ -63,7 +63,7 @@ def write_assets(out: Path, data: dict) -> dict:
     city = data.get("miasto") or {}
     payload = json.dumps({"updated": data["updated"], "items": [slim(r) for r in data["items"]],
                           "done": [slim(r) for r in data["done"]], "syreny": city.get("syreny"), "budzety": city.get("budzet") or [],
-                          "budowy": data.get("budowy") or 0, "wybory": data.get("wybory") or []},
+                          "budowy": data.get("budowy") or 0, "wybory": data.get("wybory") or [], "rada": data.get("rada")},
                          ensure_ascii=False, separators=(",", ":"))
     for name, text in (("informacje.js", js), ("informacje.css", css), ("informacje.json", payload)):
         (out / name).write_text(text, encoding="utf-8")
@@ -82,7 +82,7 @@ def slim(r: dict) -> dict:
 def count(data: dict) -> int:
     """The chip's number: the works listed and the standing tiles (what is being built, sirens, the budget; elections when
     they are near)."""
-    return len(data["items"]) + 1 + bool(wybory.on(data.get("wybory") or [], data["updated"][:10])) + miasto.tiles(data.get("miasto"), data["updated"][:10])
+    return len(data["items"]) + 1 + bool(data.get("rada")) + bool(wybory.on(data.get("wybory") or [], data["updated"][:10])) + miasto.tiles(data.get("miasto"), data["updated"][:10])
 
 
 def head(assets: dict, count: int, open_id: str | None = None, record: dict | None = None, listing_page: bool = False) -> str:
@@ -228,6 +228,7 @@ def write_city_pages(out: Path, base: str, data: dict, assets: dict, calendar: s
         d.mkdir(parents=True, exist_ok=True)
         (d / "index.html").write_text(_page(calendar, url, title, desc, text, head(assets, n, open_id, listing_page=not open_id), image), encoding="utf-8")
     links = [("/wybory/", "Gdzie głosuję? Obwody i lokale wyborcze"), ("/co-tu-powstaje/", "Co tu powstaje?")]
+    links += [("/jak-kto-glosowal/", "Jak kto głosował? Rada Miejska w Tarnowie")] if data.get("rada") else []
     links += [(f"/{ROOT}/{r['slug']}/", r["title"]) for r in data["items"] + data["done"]]
     if r := city.get("syreny"):
         put("syreny", f"{root}/syreny/", "Dlaczego wyją syreny w Tarnowie? Co oznacza dźwięk i kiedy są testy",

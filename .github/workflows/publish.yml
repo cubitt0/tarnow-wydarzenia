@@ -39,7 +39,7 @@ jobs:
           config_repo: ${{ secrets.TE_REPORT_REPO }}
           config_token: ${{ secrets.TE_REPORT_TOKEN }}
           config_version: ${{ inputs.config }}
-          lanes: ${{ !inputs.earlier && 'events pictures informacje powstaje wybory' || '' }}
+          lanes: ${{ !inputs.earlier && 'events pictures informacje powstaje wybory rada' || '' }}
           site: ${{ inputs.site }}
 
       - name: Write the site

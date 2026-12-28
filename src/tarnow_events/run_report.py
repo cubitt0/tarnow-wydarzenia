@@ -23,11 +23,11 @@ FAILED_CAP = 40
 MODES = {"full": "every source read", "sources": "only some sources read, the rest from the last build",
          "event": "one event read again, the rest from the last build", "city": "the city's pages read, no source",
          "site": "the site written again, no source read, no AI"}
-CITY = {"informacje": "Informacje", "powstaje": "Co tu powstaje", "wybory": "Wybory"}
+CITY = {"informacje": "Informacje", "powstaje": "Co tu powstaje", "wybory": "Wybory", "rada": "Jak kto głosował"}
 AI_ROWS = (("sources", "Reading sources and posters"), ("descriptions", "Descriptions"),
-           ("audiences", "Audiences, trips"), ("informacje", "Informacje, Co tu powstaje"),
+           ("audiences", "Audiences, trips"), ("informacje", "The city's pages"),
            ("informacje_open", "the same, open model"))
-SECTIONS = (("drogi", "Road works"), ("miasto", "Siren tests, citizens' budget"), ("powstaje", "Co tu powstaje"))
+SECTIONS = (("drogi", "Road works"), ("miasto", "Siren tests, citizens' budget"), ("powstaje", "Co tu powstaje"), ("rada", "Jak kto głosował"))
 
 
 # --- collected after the build --------------------------------------------------------------------------------------

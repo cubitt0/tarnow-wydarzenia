@@ -26,11 +26,11 @@ def push(tmp_path, message):
 @pytest.mark.parametrize("message, does", [
     ("A change", set()),
     ("A change [build: tests]", set()),
-    ("A change [build]", {"events", "site", "city", "informacje", "powstaje", "wybory"}),
+    ("A change [build]", {"events", "site", "city", "informacje", "powstaje", "wybory", "rada"}),
     ("A change [build: site]", {"site"}),
     ("A change\n\nIts body. [build: deploy]", {"deploy"}),
     ("[build: events] x", {"events", "site"}),
-    ("[build: city]", {"city", "informacje", "powstaje", "wybory"}),
+    ("[build: city]", {"city", "informacje", "powstaje", "wybory", "rada"}),
     ("[build: powstaje]", {"city", "powstaje"}),
     ("[build: site, wybory]", {"site", "city", "wybory"}),
     ("[build: site] and [build: wybory]", {"site", "city", "wybory"}),
@@ -62,7 +62,7 @@ def test_the_citys_turns():
     done = {"done": "2027-01-08", "waiting": 0}
     assert plan.due({p: done for p in plan.CITY}, today) == []
     assert plan.due({"informacje": {**done, "waiting": 3}, "powstaje": {**done, "error": True}, "wybory": {"done": "2027-01-07"}}, today) == list(plan.CITY)
-    assert plan.due({"informacje": done, "powstaje": done}, today) == ["wybory"]
+    assert plan.due({"informacje": done, "powstaje": done}, today) == ["wybory", "rada"]
 
 
 def test_the_days_build(tmp_path, monkeypatch):

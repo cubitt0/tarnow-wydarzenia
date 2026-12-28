@@ -574,10 +574,17 @@ const budgets = () => { const all = DATA.budzety || [], on = all.filter(boLive);
 // Elections: from three months before an announced one to its last round, hidden otherwise (owner, 26.12.2026). DATA.wybory: what the
 // official journal announced (wybory.py; the same rule as on() there), so the next election comes by itself.
 const voteNow = () => (DATA.wybory || []).find(e => { const d = D(e.d); d.setMonth(d.getMonth() - 3); return D(todayKey()) >= d && todayKey() <= e.end; });
+// The council: its next session as it comes (rada/site.py, tile()), else the last one with results.
+function radaTile() {
+  const r = DATA.rada, on = r && r.next && r.next >= todayKey(), za_ = on ? za(r.next) : "";
+  return r && {href: "jak-kto-glosowal/", img: "glosowania", ic: "how_to_vote", lab: "Rada Miejska", dot: on ? "trwa" : "quiet", h: "Jak kto głosował?", sub: "Radni, sesje i uchwały prostymi słowami",
+    ...(on ? {st: r.next === todayKey() ? "Sesja dziś" : "Sesja " + za_, dd: r.next === todayKey() && r.godz ? r.godz : fd(r.next)} : {st: "Ostatnie wyniki", dd: fd(r.last)})};
+}
 function tiles() {
   const t = testNow(), v = voteNow(), second = v && todayKey() > v.d, day = v && (second ? v.end : v.d), out = [
     v && {href: "wybory/", img: "wybory", ic: "how_to_vote", lab: "Wybory", dot: "trwa", st: second ? "Druga tura " + za(day) : za(day).replace(/^./, c => c.toUpperCase()), dd: fd(day), h: "Gdzie głosuję?", sub: v.n},
-    {href: "co-tu-powstaje/", img: "powstaje", ic: "apartment", lab: "Budowy", dot: "trwa", st: DATA.budowy ? odm(DATA.budowy, "miejsce", "miejsca", "miejsc") : "Na mapie", h: "Co tu powstaje?", sub: "Mapa nowych budów w Tarnowie"}].filter(Boolean);
+    {href: "co-tu-powstaje/", img: "powstaje", ic: "apartment", lab: "Budowy", dot: "trwa", st: DATA.budowy ? odm(DATA.budowy, "miejsce", "miejsca", "miejsc") : "Na mapie", h: "Co tu powstaje?", sub: "Mapa nowych budów w Tarnowie"},
+    radaTile()].filter(Boolean);
   if (DATA.syreny) out.push({it: DATA.syreny, img: "syreny", ...(t ? {dot: "konczy", st: t.d === todayKey() ? "Test dziś" : "Test " + za(t.d), dd: t.from && t.to ? `${t.from} do ${t.to}` : fd(t.d), sub: "Zapowiedziany test: " + (GDZIE[t.where] || "Tarnów")}
     : {dot: "quiet", st: "Alarm czy test?", sub: "Co oznacza każdy dźwięk"}), h: "Dlaczego wyją syreny?"});
   for (const e of budgets()) { const p = boPhase(e), end = p === "zgl" ? e.submit_to : e.vote_to, pool = e.pool ? zl(e.pool) + " do podziału" : `Budżet ${e.year}`;
@@ -601,7 +608,7 @@ function cityBody(it) {
 
 // ---------- start ----------
 function start(data) {
-  DATA = {items: data.items || [], done: data.done || [], syreny: data.syreny || null, budzety: data.budzety || [], budowy: data.budowy || 0, wybory: data.wybory || [], updated: data.updated || ""};
+  DATA = {items: data.items || [], done: data.done || [], syreny: data.syreny || null, budzety: data.budzety || [], budowy: data.budowy || 0, wybory: data.wybory || [], rada: data.rada || null, updated: data.updated || ""};
   if (window.INFO_REC) DATA.extra = [window.INFO_REC];  // a page of a work no longer listed (archive)
   BYID = Object.fromEntries([...DATA.items, ...DATA.done, ...(DATA.extra || []), DATA.syreny, ...DATA.budzety].filter(Boolean).map(i => [i.id, i]));
   window.infoRefresh();

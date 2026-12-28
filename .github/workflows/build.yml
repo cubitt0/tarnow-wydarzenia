@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "site · events · source=<id> · event=<page> · city · informacje · powstaje · wybory · deploy · deploy=<run id> · tests · all; joined with commas"
+        description: "site · events · source=<id> · event=<page> · city · informacje · powstaje · wybory · rada · deploy · deploy=<run id> · tests · all; joined with commas"
         type: string
         required: true
       forget:
@@ -64,6 +64,7 @@ jobs:
       informacje: ${{ steps.plan.outputs.informacje }}
       powstaje: ${{ steps.plan.outputs.powstaje }}
       wybory: ${{ steps.plan.outputs.wybory }}
+      rada: ${{ steps.plan.outputs.rada }}
       url: ${{ steps.pages.outputs.base_url }}
       config: ${{ steps.config.outputs.version }}
     steps:
@@ -126,6 +127,7 @@ jobs:
       informacje: ${{ needs.plan.outputs.informacje == 'true' }}
       powstaje: ${{ needs.plan.outputs.powstaje == 'true' }}
       wybory: ${{ needs.plan.outputs.wybory == 'true' }}
+      rada: ${{ needs.plan.outputs.rada == 'true' }}
       limit: ${{ inputs.city_limit || '' }}
       site: ${{ needs.plan.outputs.url }}
       config: ${{ needs.plan.outputs.config }}
@@ -159,7 +161,7 @@ jobs:
     needs: [plan, test, city]
     if: >-
       !cancelled() && needs.test.result == 'success'
-      && contains(format('{0} {1} {2}', needs.city.outputs.informacje, needs.city.outputs.powstaje, needs.city.outputs.wybory), 'success')
+      && contains(format('{0} {1} {2} {3}', needs.city.outputs.informacje, needs.city.outputs.powstaje, needs.city.outputs.wybory, needs.city.outputs.rada), 'success')
     concurrency: {group: publish, queue: max}
     permissions: *publishing
     uses: ./.github/workflows/publish.yml
@@ -170,4 +172,4 @@ jobs:
       site: ${{ needs.plan.outputs.url }}
       config: ${{ needs.plan.outputs.config }}
       what: ${{ needs.plan.outputs.what }}
-      failed: ${{ needs.city.outputs.informacje == 'failure' && 'Informacje ' || '' }}${{ needs.city.outputs.powstaje == 'failure' && 'Co tu powstaje ' || '' }}${{ needs.city.outputs.wybory == 'failure' && 'Wybory' || '' }}
+      failed: ${{ needs.city.outputs.informacje == 'failure' && 'Informacje ' || '' }}${{ needs.city.outputs.powstaje == 'failure' && 'Co tu powstaje ' || '' }}${{ needs.city.outputs.wybory == 'failure' && 'Wybory ' || '' }}${{ needs.city.outputs.rada == 'failure' && 'Jak kto głosował' || '' }}

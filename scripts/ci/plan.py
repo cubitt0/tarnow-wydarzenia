@@ -9,7 +9,7 @@ A push does what its last commit's tag says, a run by hand what its field `what`
   [build: events]          every source read
   [build: source=<id>]     only this source; also type:<type>, group:<group>; several: source=a, source=b
   [build: event=<page>]    only this event, by its page's address
-  [build: city]            all the city's pages; informacje, powstaje, wybory: one of them
+  [build: city]            all the city's pages; informacje, powstaje, wybory, rada: one of them
 
 Parts are joined with commas. The day's scheduled build reads every source, and those parts of the city whose turn it is:
 every CITY_DAYS days, or the day after one that left something waiting or failed. An unknown word stops the run before
@@ -25,7 +25,7 @@ import urllib.request
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-CITY = ("informacje", "powstaje", "wybory")
+CITY = ("informacje", "powstaje", "wybory", "rada")
 CITY_DAYS = 3
 TAG = re.compile(r"\[build(?:\s*:([^\]\n]*))?\]", re.I)
 SOURCE = re.compile(r"(?:(?:type|group|via):)?[A-Za-z0-9_.-]+")

@@ -1,0 +1,607 @@
+"""/jak-kto-glosowal/: how every member of Tarnów's council voted since the elections of 2024, a part of the city's pages
+(stages.CITY) with a job and a cache of its own.
+
+It keeps itself going: a new term of the council is found by its folder in the bulletin or its page on the city's site, with
+its councillors, clubs, chair, photographs and the president of the time; the term before it stays as it was (term()).
+Votes come from the minutes (protokol.py), papers and the next session from the bulletin (uchwaly.py, bip.py), people from
+the city's site (sklad.py), summaries from the open model, each checked by code: of a resolution (opis.py) and of what a
+member's votes of a year say (lata.py). A step that fails keeps what the last build had, and the next build asks again.
+radar.py picks the questions of /radar/; site.py writes the pages.
+
+In the cache: rada/stan.json (all that was read), rada/protokoly/ (the minutes' texts), rada/foto/, rada/dane.json (the page's data)."""
+
+from __future__ import annotations
+
+import html
+import io
+import json
+import logging
+import re
+import statistics
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import httpx
+
+from .. import http, strony
+from . import bip, lata, opis, protokol, radar, sklad, tematy, uchwaly
+from .protokol import MONTH, MONTHS, roman, slug
+
+log = logging.getLogger(__name__)
+
+DIR = "rada"
+RECORDINGS = "https://esesja.tv/transmisje_z_obrad/236/rada-miejska-w-tarnowie.htm"
+LIVE = "https://esesja.tv/transmisja_na_zywo/236/rada-miejska-w-tarnowie.htm"
+SECOND = ["gemma-4-26b-a4b-it"]  # asked when the larger open model stays overloaded (28.12.2026: 50 s for one word, this one 4)
+AGAIN = 6  # the newest sessions whose pages are read again each time: files and decisions are added later
+SAVE_EVERY = 10  # summaries
+TRIES = 3  # of a year's summary that does not pass the checks
+CITY_ICON = "tarnow-pl.png"  # in foto/
+PAGE = "strona"  # a summary taken back from the live page (recover())
+TOGETHER = 4  # pages of the bulletin asked for at once
+
+
+class Store:
+    """What earlier builds read, and what fails now."""
+
+    def __init__(self, folder: Path):
+        self.dir, self.failed = folder, []
+        try:
+            self.d = json.loads((folder / "stan.json").read_text())
+        except (OSError, ValueError):
+            self.d = {}
+        for k in ("terms", "articles", "photos", "opisy", "nagrania", "lata"):
+            self.d.setdefault(k, {})
+        self.d.setdefault("president", [])
+
+    def save(self) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.dir / "stan.tmp"
+        tmp.write_text(json.dumps(self.d, ensure_ascii=False))
+        tmp.replace(self.dir / "stan.json")
+
+    def attempt(self, what: str, fn, default=None):
+        try:
+            return fn()
+        except Exception as e:  # noqa: BLE001 - the last data stays
+            log.warning("rada: %s: %s: %s", what, type(e).__name__, str(e)[:160])
+            self.failed.append(what)
+            return default
+
+    def article(self, ident: str, again: bool = False) -> dict:
+        kept = self.d["articles"].get(ident)
+        if kept is None or again:
+            try:
+                x = bip.article(ident)
+                x["said"] = uchwaly.note(x.pop("html"))[:600]
+                self.d["articles"][ident] = kept = x
+            except Exception:
+                if kept is None:
+                    raise
+        return kept
+
+    def fetch(self, idents: list[str]) -> None:
+        """Articles not read yet, a few at a time; those that fail are asked for again one by one."""
+        new = [i for i in dict.fromkeys(idents) if i not in self.d["articles"]]
+        for k in range(0, len(new), 100):
+            with ThreadPoolExecutor(TOGETHER) as pool:
+                list(pool.map(lambda i: self.attempt(f"article {i}", lambda: self.article(i)), new[k:k + 100]))
+            self.save()
+
+    def text(self, attachment, ext: str) -> str:
+        f = self.dir / "protokoly" / f"{attachment}.txt"
+        if not f.exists():
+            t = uchwaly.words_of(bip.download(attachment), ext)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(t)
+        return f.read_text()
+
+
+def build(settings, ai, now: datetime) -> dict:
+    store, today = Store(settings.cache_dir / DIR), now.date().isoformat()
+    ai.section = "rada"
+    ai.info_daily_limit = 0  # the open model alone writes here; the quick ones' day is left to the road works
+    ai.info_fallback += [m for m in SECOND if m not in ai.info_fallback]
+    if not store.d.get("live"):  # until the live page was read once, or there is none
+        store.attempt("summaries of the live page", lambda: recover(store, settings.public_base_url))
+    minutes = store.attempt("terms", lambda: bip.terms(bip.MINUTES), {})
+    pages = store.attempt("councillors' pages", sklad.term_pages, {})
+    names = sorted({*store.d["terms"], *minutes, *(t for t in pages if int(t[:4]) >= bip.FIRST)}, reverse=True)
+    if not names:
+        raise ValueError("no term of the council found")
+    drafts = store.attempt("folders of drafts", lambda: bip.terms(bip.DRAFTS), {})
+    by_number = uchwaly.signed(store.attempt("signed resolutions", lambda: [a for m in bip.resolution_folders() for a in bip.articles(m)], []))
+    store.attempt("the president", lambda: president(store, today))
+    store.attempt("the city's icon", lambda: city_icon(store, today))
+    store.attempt("recordings", lambda: recordings(store))
+    for name in names:
+        term(store, name, newest=name == names[0], today=today, minutes=minutes.get(name), page=pages.get(name),
+             drafts=store.attempt(f"drafts of {name}", lambda n=name: bip.articles(drafts[n]), []) if name in drafts else [], by_number=by_number)
+    store.save()
+    store.attempt("the next session", lambda: ahead(store, names[0], today, store.attempt("drafts", lambda: bip.articles(drafts[names[0]]), []) if names[0] in drafts else []))
+    waiting = summaries(store, ai, names)
+    waiting += years(store, ai, names, today)
+    store.save()
+    data = payload(store, names)
+    (store.dir / "dane.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    t = data["terms"][0]
+    return {"terms": len(names), "sessions": len(t["S"]), "votes": len(t["V"]), "summaries": sum("ai" in v for x in data["terms"] for v in x["V"]),
+            "years": sum(len(r.get("lata", [])) for x in data["terms"] for r in x["R"]), "questions": len(t["Q"]), "ai_waiting": waiting, "failed": len(store.failed)}
+
+
+def recover(store: Store, base: str) -> None:
+    """The cache was lost: what the open model wrote over many days is taken back from the live page, not asked for again."""
+    try:
+        d = http.get(f"{base.rstrip('/')}/jak-kto-glosowal/dane.json").json()
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code != 404:
+            raise
+        d = {"terms": []}  # the first build of all
+    for t in d["terms"]:
+        named = lambda v, t=t: f"{t['n']} {key({**v, 'rom': t['S'][v['s']]['rom']})}"  # noqa: E731
+        if d.get("v") == opis.VERSION:
+            for v in t["V"]:
+                if v.get("ai"):
+                    store.d["opisy"].setdefault(named(v), {"src": PAGE, "v": opis.VERSION, "ai": {"t": v["t"], **v["ai"]}})
+        for r in t["R"]:
+            for y in r.get("lata", []):
+                named_ = lambda i, t=t: key({**t["V"][i], "rom": t["S"][t["V"][i]["s"]]["rom"]})  # noqa: E731
+                store.d["lata"].setdefault(f"{t['n']} {r['s']} {y['y']}", {"n": 1, "ai": _votes({k: x for k, x in y.items() if k != "y"}, named_)})
+    store.d["live"] = True
+    log.info("rada: %d summaries and %d years taken back from the live page", len(store.d["opisy"]), len(store.d["lata"]))
+
+
+def president(store: Store, today: str) -> None:
+    """Who is in office, kept with the day first seen, so a term that ended keeps its own."""
+    p = sklad.president()
+    was = store.d["president"]
+    if not was or was[-1]["n"] != p["n"]:
+        was.append({"n": p["n"], "od": today if was else ""})
+        log.info("rada: the president is %s", p["n"])
+    was[-1]["foto"] = sklad.photo(p["foto"], p["n"], store.dir / "foto", store.d["photos"]) or was[-1].get("foto")
+
+
+def city_icon(store: Store, today: str) -> None:
+    """The icon of the city's site, for the links to its pages about the councillors: our own copy, looked at once a month."""
+    f = store.dir / "foto" / CITY_ICON
+    if f.exists() and store.d.get("icon", "") > (date.fromisoformat(today) - timedelta(days=30)).isoformat():
+        return
+    if png := strony.icon(sklad.CITY):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(png)
+        store.d["icon"] = today
+
+
+def recordings(store: Store) -> None:
+    """{number: {rom, d (published), l, m (its picture)}}; the first page, all of them when there are none yet."""
+    known = store.d["nagrania"]
+    for p in range(1, 2 if known else 4):
+        t = http.get(RECORDINGS, params={"p": p}).text
+        small = {re.search(r"/(\d+)_", u)[1]: u for u in re.findall(r"https://media\.esesja\.tv/streaming/236/\d+_\w+?_small\.jpg", t)}
+        found = re.findall(r"class='title'><a href=\"(/transmisja/(\d+)/[^\"]+)\">([^<]+)</a></div><div class='publisher'>.*?fa-clock'></i>\s*([^<]+)<", t, re.S)
+        for href, n, title, day in found:
+            dd, mm, yy = day.split()[:3]
+            rom = re.search(r"\b([IVXLC]+)\b", re.sub(r"^(?:I|II) część ", "", html.unescape(title)))
+            if not rom:
+                continue
+            rec = known.setdefault(n, {"rom": rom[1], "d": f"{yy}-{MONTH[mm]:02d}-{int(dd):02d}", "l": f"https://esesja.tv{href}?hd=1"})
+            if "m" not in rec and n in small and int(yy) >= bip.FIRST:
+                rec["m"] = store.attempt(f"picture of recording {n}", lambda n=n: _picture(store, n, small[n]))
+        if not found:
+            break
+
+
+def _picture(store: Store, n: str, url: str) -> str:
+    from PIL import Image
+    im = Image.open(io.BytesIO(http.get(url).content)).convert("RGB").resize((560, 315))
+    (store.dir / "foto").mkdir(parents=True, exist_ok=True)
+    im.save(store.dir / "foto" / f"nagranie-{n}.webp", quality=72)
+    return f"nagranie-{n}.webp"
+
+
+# ── one term ─────────────────────────────────────────────────────────────────────────────────────
+def term(store: Store, name: str, *, newest: bool, today: str, minutes: str | None, page: str | None, drafts: list, by_number: dict) -> None:
+    """Reads a term into store.d["terms"][name]. Only the newest has its people read again: the city's page shows those in
+    office, and a term that ended keeps the council it had."""
+    t = store.d["terms"].setdefault(name, {"people": {}, "clubs": [], "chairs": [], "S": [], "V": []})
+    if page and (newest or not t["people"]):
+        if got := store.attempt(f"council of {name}", lambda: sklad.council(name, page)):
+            people(store, t, got, today)
+    listed = store.attempt(f"minutes of {name}", lambda: bip.articles(minutes), []) if minutes else []
+    if not listed:
+        return
+    store.fetch([a["id"] for a in listed])
+    texts = []
+    for i, a in enumerate(listed):
+        x = store.attempt(f"minutes {a['id']}", lambda a=a, i=i: store.article(a["id"], again=i < AGAIN))
+        f = next((f for f in (x or {}).get("files", []) if f[2] == "pdf"), None)
+        raw = f and store.attempt(f"text of {a['id']}", lambda f=f: store.text(f[0], f[2]))
+        if raw and re.search(r"Nr [XVILC]+", x["t"]):
+            texts.append((x, protokol.clean(raw)))
+    roster = [n for n, p in t["people"].items() if not p.get("do")]
+    names, alias = protokol.people([c for _, c in texts], roster)
+    for n in names[len(roster):]:  # left the council, or not on the city's page yet
+        t["people"].setdefault(n, {"klub": None})
+    order = [*roster, *(n for n in t["people"] if n not in roster)]
+    sessions, votes, read = [], [], []
+    chairs(t, [(protokol.session(x["t"], c)["d"], c) for x, c in texts], order, today)
+    for x, body in texts:
+        s = protokol.session(x["t"], body)
+        got, odd = protokol.votes(body, order, alias)
+        for o in odd:
+            log.info("rada: session %s: %s", s["rom"], o)
+        uchwaly.match(got, s["d"], by_number, drafts)
+        hidden = secret(s, got, body, by_number, order)
+        uchwaly.match(hidden, s["d"], by_number, drafts)
+        got += hidden
+        read.append((x, s, got, body))
+    store.fetch([a["id"] for _, _, got, _ in read for v in got for a in (*(v[k] for k in ("_u", "_p") if k in v), *v.get("_q", []))])
+    for x, s, got, body in read:
+        _, mm, dd = s["d"].split("-")
+        s.update(pub=x["pub"], bip=x["link"], s=f"{s['nr']}-{int(dd)}-{slug(MONTHS[int(mm) - 1])}-{s['d'][:4]}")
+        for v in got:
+            v["rom"] = s["rom"]
+            for k in ("_u", "_p"):
+                if k in v and not store.attempt(f"article {v[k]['id']}", lambda v=v, k=k: store.article(v[k]["id"], again=len(sessions) < 2)):
+                    del v[k]
+            by_whom = lambda a, s=s: uchwaly.whose(store.d["articles"][a["id"]]["said"], s["d"], t["clubs"], [{**c, "s": slug(c["n"])} for c in t["chairs"]])  # noqa: E731
+            if fits := [a for a in v.pop("_q", []) if a["id"] in store.d["articles"]]:
+                if (n := store.attempt(f"drafts of {v['nr']}", lambda v=v, fits=fits: which(store, v, fits))) is not None:
+                    v["_p"] = fits[n]
+                elif all(by_whom(a) == by_whom(fits[0]) for a in fits):  # not told apart, but all of one hand
+                    v["in"] = by_whom(fits[0])
+            v["dok"] = uchwaly.papers(v, store.d["articles"])
+            if v["u"] and "_p" in v:
+                v["in"] = by_whom(v["_p"])
+            if (by := v.pop("by", None)) and (who := uchwaly.moved(by, s["d"], t["clubs"], [{**c, "s": slug(c["n"])} for c in t["chairs"]], order)):
+                v["wn"] = who
+            v["ids"] = {k: v.pop(k)["id"] for k in ("_u", "_p") if k in v}
+        sessions.append(s)
+        votes += got
+    if len(sessions) < len(t["S"]):  # a list that came back shorter is not believed
+        store.failed.append(f"{name}: {len(sessions)} sessions, {len(t['S'])} before")
+        return
+    last = {n: next((s["d"] for s in sessions if any(v["rom"] == s["rom"] and v["g"][i] not in "-T" for v in votes)), None) for i, n in enumerate(order)}
+    for n in order[len(roster):]:
+        t["people"][n]["do"] = last[n]
+    seats(t["people"], roster, last, {n: next((s["d"] for s in reversed(sessions) if any(v["rom"] == s["rom"] and v["g"][i] not in "-T" for v in votes)), None) for i, n in enumerate(order)})
+    t.update(order=order, S=sessions, V=votes)
+
+
+def seats(members: dict, roster: list[str], last: dict, first: dict) -> None:
+    """The club of one who left before the page was first read: that of the only one who came after them. By law the seat goes
+    to the next candidate of the same list; when more came, nothing is guessed."""
+    for n, p in members.items():
+        if not p.get("klub") and last.get(n):
+            came = [m for m in roster if (first.get(m) or "") > last[n]]
+            if len(came) == 1 and sum(bool(last.get(m)) and last[m] < first[came[0]] for m in members) == 1:
+                p["klub"] = members[came[0]].get("klub")
+
+
+def chairs(t: dict, texts: list[tuple[str, str]], names: list[str], today: str) -> None:
+    """t["chairs"]: who presided over the council and when, from its minutes; the newest from the city's page."""
+    out: list[dict] = []
+    for day, body in sorted(texts):
+        n = protokol.chair(body, names)
+        if n and (not out or out[-1]["n"] != n):
+            out.append({"n": n, "od": day})
+        if n:
+            out[-1]["do"] = day
+    now = next((n for n, f in t.get("posts", {}).items() if not f.startswith("Wice")), None)
+    if out and out[-1]["n"] == now:
+        del out[-1]["do"]
+    elif now:
+        was = next((c for c in t["chairs"] if c["n"] == now and not c.get("do")), None)
+        out.append({"n": now, "od": was["od"] if was else today})
+    for c in out:  # "Przewodnicząca" or "Przewodniczący", as the minutes write it
+        said = Counter(re.findall(rf"(?<![Ww]ice)[Pp]rzewodnicząc([ya]) (?:Rady Miejskiej )?(?:w Tarnowie )?{re.escape(c['n'])}", " ".join(b for _, b in texts)))
+        c["f"] = t.get("posts", {}).get(c["n"]) if c["n"] == now else f"Przewodnicząc{said.most_common(1)[0][0]} Rady"
+    t["chairs"] = out
+
+
+def people(store: Store, t: dict, got: dict, today: str) -> None:
+    for n, p in got["people"].items():
+        rec = t["people"].setdefault(n, {})
+        rec.pop("do", None)
+        rec["foto"] = sklad.photo(p["foto"], n, store.dir / "foto", store.d["photos"]) or rec.get("foto")
+        rec["www"] = p.get("www") or rec.get("www") or ""
+    for n, rec in t["people"].items():
+        if n not in got["people"]:
+            rec.setdefault("do", today)
+    if got["clubs"]:
+        t["clubs"] = got["clubs"] + [c for c in t["clubs"] if c["n"] not in {x["n"] for x in got["clubs"]}]  # one that broke up stays for its votes
+        for c in got["clubs"]:
+            for n in c["r"]:
+                rec = t["people"][n]
+                if rec.get("klub") != c["s"]:
+                    rec.setdefault("kluby", []).append([today, c["s"]])
+                    rec["klub"] = c["s"]
+    where = {n: (i, c["r"].index(n)) for i, c in reversed(list(enumerate(got["clubs"]))) for n in c["r"]}
+    t["people"] = dict(sorted(t["people"].items(), key=lambda kv: (bool(kv[1].get("do")), where.get(kv[0], (99, 99)))))
+    t["posts"] = got["chair"] or t.get("posts", {})
+
+
+def secret(s: dict, votes: list[dict], body: str, by_number: dict, order: list[str]) -> list[dict]:
+    """The session's secret ballots: only the outcome is known, with the votes of each round. A resolution whose vote was not found is never called secret, only logged."""
+    out, have, there = [], {v["nr"] for v in votes}, [any(v["g"][i] not in "-N" for v in votes) for i in range(len(order))]
+    row = "".join("T" if x else "-" for x in there)
+    ballots = protokol.ballots(body)
+
+    def ballot(head: str, what: str, nr: str | None) -> dict:
+        got = protokol.tally(what, lambda said: uchwaly.councillor("radnego " + " ".join(said.split()[-2:]), order))
+        ok = got["w"] != "Nikogo nie wybrano" if got else bool(nr)
+        return {"nr": nr, "u": True, "taj": got or True, "typ": "Głosowanie tajne", "t": protokol.short(head), "full": head[:1].upper() + head[1:], "ok": ok, "g": row, "prot": what}
+    for nr, a in by_number.items():
+        if nr.split("/")[0] != s["rom"] or nr in have or not a["d"] or abs((date.fromisoformat(a["d"]) - date.fromisoformat(s["d"])).days) > 3:
+            continue
+        if b := next((b for b in ballots if nr in re.sub(r"\s*/\s*", "/", b[1])), None):
+            ballots.remove(b)
+            out.append(ballot(*b, nr))
+        else:
+            log.warning("rada: %s: no vote found in the minutes", nr)
+    for head, what in ballots:  # its resolution is not in the bulletin, or there is none: nobody was chosen
+        nr = re.search(rf"[Uu]chwał\w+ [Nn]r ?({s['rom']}/\d+/20\d\d)", what)
+        out.append(ballot(head, what, nr[1] if nr and nr[1] not in have else None))
+    return out
+
+
+# ── the summaries ────────────────────────────────────────────────────────────────────────────────
+def key(v: dict) -> str:
+    return v["nr"] or f"{v['rom']}#{slug(v['full'])[:70]}"
+
+
+def which(store: Store, v: dict, fits: list[dict]) -> int | None:
+    """The one of several drafts with the same title that this resolution was made of."""
+    def said(a: dict) -> str:
+        f = bip.text_file(store.d["articles"][a["id"]]["files"])
+        return store.text(f[0], f[2]) if f else ""
+    return uchwaly.chosen(said(v["_u"]), [said(a) for a in fits]) if "_u" in v else None
+
+
+def document(store: Store, v: dict) -> str:
+    """The signed text and the draft with its justification, whole; of a secret ballot also what the minutes say of it."""
+    parts, ids = [], v["ids"]
+    for k, head in (("u", "UCHWAŁA"), ("p", "PROJEKT Z UZASADNIENIEM")):
+        f = bip.text_file(store.d["articles"][ids["_" + k]]["files"]) if "_" + k in ids else None
+        if f and (t := store.text(f[0], f[2])):
+            parts.append(f"=== {head} ===\n{t}")
+    if v.get("prot"):
+        parts.append(f"=== Z PROTOKOŁU SESJI, GŁOSOWANIE TAJNE ===\n{v['prot']}")
+    return "\n\n".join(parts)
+
+
+def missing(store: Store, name: str, v: dict) -> tuple[str, str] | None:
+    """(its key, the papers it is of) of a summary still to be written."""
+    if not (v.get("ids") or v.get("prot")):
+        return None
+    k, src = f"{name} {key(v)}", ",".join(v["ids"].values()) or "protokół"
+    was = store.d["opisy"].get(k)
+    return None if was and was["src"] in (src, PAGE) and was["v"] == opis.VERSION else (k, src)
+
+
+def summaries(store: Store, ai, names: list[str]) -> int:
+    """Writes those missing; how many are left. First the next session's, then the newest session's and back from there, so
+    that what a visitor opens first has them first (owner, 28.12.2026)."""
+    todo = [(names[0], {**p, "rom": s["rom"], "nr": None}) for s in store.d["terms"][names[0]].get("next", []) for p in s["p"] if p.get("ids")]
+    for n in names:
+        day = {s["rom"]: s["d"] for s in store.d["terms"][n]["S"]}
+        todo += [(n, v) for v in sorted((v for v in store.d["terms"][n]["V"] if v["u"]), key=lambda v, day=day: day[v["rom"]], reverse=True)]
+    left = made = 0
+    for n, v in todo:
+        if not (new := missing(store, n, v)):
+            continue
+        k, src = new
+        if not ai.info_budget_left():
+            left += 1
+            continue
+        text = store.attempt(f"papers of {k}", lambda v=v: document(store, v))
+        if text is None:
+            left += 1
+            continue
+        got = opis.write(ai, v["full"], text) if len(text) > 200 else ({}, ["a scan without text"])
+        if got is None:
+            left += 1
+            continue
+        for g in got[1]:
+            log.info("rada: %s: left out: %s", k, g)
+        store.d["opisy"][k] = {"src": src, "v": opis.VERSION, "ai": got[0] or None}
+        made += 1
+        if made % SAVE_EVERY == 0:
+            store.save()
+            log.info("rada: %d summaries written", made)
+    return left
+
+
+def years(store: Store, ai, names: list[str], today: str) -> int:
+    """What the votes of every member say, for each year that is over: the oldest first, as each gets those before it. One
+    written stays as it is. How many are left."""
+    left, stopped = 0, set()
+    for t in reversed(payload(store, names)["terms"]):
+        raw = store.d["terms"][t["n"]]
+        for year in sorted({s["d"][:4] for s in t["S"]}):
+            if not lata.ready(year, today, raw.get("next", [])):
+                continue
+            votes = [v for v in t["V"] if v["u"] and not v.get("taj") and t["S"][v["s"]]["d"].startswith(year)]
+            unread = any(lata.split(v["g"]) and missing(store, t["n"], w) for v, w in zip(t["V"], raw["V"], strict=True) if v in votes)
+            for i, r in enumerate(t["R"]):
+                k = f"{t['n']} {r['s']} {year}"
+                was = store.d["lata"].get(k, {"n": 0, "ai": None})
+                if was["ai"] or was["n"] >= TRIES or sum(v["g"][i] in "ZPW" for v in votes) < lata.LEAST:
+                    continue
+                if r["s"] in stopped or unread or not ai.info_budget_left():
+                    left += 1
+                    stopped.add(r["s"])
+                    continue
+                club = t["K"][r["k"]]
+                alone = club["s"] == "bez-klubu"
+                mates = [j for j, x in enumerate(t["R"]) if x["k"] == r["k"] and not alone]
+                kept = {q.split(" ")[2]: x["ai"] for q, x in store.d["lata"].items() if q.split(" ")[1] == r["s"] and x["ai"]}
+                got = lata.write(ai, r["n"], "" if alone else club["n"], year, votes, i, mates, None if alone else club["s"], t["K"], kept)
+                if got is None:
+                    left += 1
+                    stopped.add(r["s"])
+                    continue
+                out, gone, listed = got
+                for g in gone:
+                    log.info("rada: %s: left out: %s", k, g)
+                store.d["lata"][k] = {"n": was["n"] + 1, "ai": out and _votes(out, lambda n, listed=listed, t=t: key({**listed[n - 1], "rom": t["S"][listed[n - 1]["s"]]["rom"]}))}
+                store.save()
+    return left
+
+
+def _votes(year: dict, change) -> dict:
+    """A year's summary with the votes it names (each v) put through change()."""
+    one = lambda x: {**x, "v": [n for n in map(change, x["v"]) if n is not None]}  # noqa: E731
+    return {k: [one(x) for x in w] if isinstance(w, list) else one(w) if isinstance(w, dict) else w for k, w in year.items()}
+
+
+# ── the next session ─────────────────────────────────────────────────────────────────────────────
+def ahead(store: Store, name: str, today: str, drafts: list[dict]) -> None:
+    """The sessions announced, each point with its draft, and the days of the year's plan: t["next"], t["plan"]."""
+    t = store.d["terms"][name]
+    since = (date.fromisoformat(today) - timedelta(days=60)).isoformat()
+    done = {s["rom"] for s in t["S"]}
+    first = t["S"][-1]["d"] if t["S"] else ""
+    t["next"] = [n for n in uchwaly.notices(bip.NOTICES, max(since, first)) if n["rom"] not in done]
+    for n in t["next"]:
+        points = [{**p, "nr": None} for p in n["p"] if p["u"]]
+        uchwaly.match(points, n["d"], {}, drafts)
+        store.fetch([p["_p"]["id"] for p in points if "_p" in p])
+        for p, q in zip([p for p in n["p"] if p["u"]], points, strict=True):
+            if "_p" in q and q["_p"]["id"] in store.d["articles"]:
+                p.update(ids={"_p": q["_p"]["id"]}, dok=uchwaly.papers(q, store.d["articles"]))
+    for v in t["V"]:
+        m = re.search(r"[Pp]lan\w* pracy Rady Miejskiej .*?(20\d\d)", v["full"]) if v["ok"] and v.get("ids", {}).get("_u") else None
+        if m and m[1] not in t.setdefault("plan", {}) and m[1] >= today[:4]:
+            f = bip.text_file(store.d["articles"][v["ids"]["_u"]]["files"])
+            if days := uchwaly.plan(store.text(f[0], f[2]), int(m[1])):
+                t["plan"][m[1]] = days
+
+
+# ── the page's data ──────────────────────────────────────────────────────────────────────────────
+def payload(store: Store, names: list[str]) -> dict:
+    out = []
+    for i, name in enumerate(names):
+        t = store.d["terms"][name]
+        clubs = list(t["clubs"])
+        if any(not p.get("klub") for p in t["people"].values()):
+            clubs.append({"n": "Bez klubu", "typ": "Radni", "sk": "", "s": "bez-klubu", "sz": None})
+        at = {c["s"]: k for k, c in enumerate(clubs)}
+        order = t.get("order") or list(t["people"])
+        leads = {c["sz"] for c in clubs}
+        people_ = [{"n": n, "s": slug(n), "k": at.get(p.get("klub") or "bez-klubu", len(clubs) - 1), "f": t.get("posts", {}).get(n, "") if not p.get("do") else "",
+                    "sz": n in leads, "foto": p.get("foto") or "", **({"www": p["www"]} if p.get("www") else {}), **({"do": p["do"]} if p.get("do") else {})} for n, p in ((n, t["people"][n]) for n in order)]
+        index = {s["rom"]: k for k, s in enumerate(t["S"])}
+        used, votes = set(), []
+        for v in t["V"]:
+            ai = (store.d["opisy"].get(f"{name} {key(v)}") or {}).get("ai") if v["u"] else None
+            title = (ai or {}).get("t") or v["t"]
+            base = address(v["t"])  # never from the model's title: an address stays
+            a = next(x for x in (base, *(f"{base}-{k}" for k in range(2, 99))) if (v["rom"], x) not in used)
+            used.add((v["rom"], a))
+            votes.append({"s": index[v["rom"]], "nr": v["nr"], "u": v["u"], "typ": v["typ"], "t": title, "full": v["full"], "ok": v["ok"], "g": v["g"], "a": a, "te": tematy.of(title, v["full"]),
+                          **({"taj": v["taj"]} if v.get("taj") else {}), **({"dok": v["dok"]} if v.get("dok") else {}), **({"in": v["in"]} if v.get("in") else {}), **({"wn": v["wn"]} if v.get("wn") else {}),
+                          **({"ai": {k: x for k, x in ai.items() if k != "t"}} if ai else {})})
+        first = t["S"][-1]["d"] if t["S"] else "9999"
+        until = out[-1]["od"] if out else "9999"  # the term after it began
+        recs = [r for r in store.d["nagrania"].values() if first <= r["d"] < until]
+        rec = lambda rom: sorted(({"l": r["l"], "d": r["d"], "m": r.get("m")} for r in recs if r["rom"] == rom), key=lambda r: r["l"])  # noqa: E731
+        lag = [(date.fromisoformat(s["pub"]) - date.fromisoformat(s["d"])).days for s in t["S"] if s.get("pub")] or [0]
+        place = {key({**v, "rom": t["S"][v["s"]]["rom"]}): k for k, v in enumerate(votes)}
+        for r in people_:
+            if said := [{"y": q.split(" ")[2], **_votes(x["ai"], place.get)} for q, x in sorted(store.d["lata"].items()) if x["ai"] and q.startswith(f"{name} {r['s']} ")]:
+                r["lata"] = said
+        authors = initiators(store, t, votes, people_, clubs)
+        for v in votes:
+            if "wn" in v:
+                v["wn"] = motion(store, v["wn"], t["S"][v["s"]]["d"], people_, clubs, {a["s"] for a in authors})
+        out.append({"n": name, "od": first, "I": authors, "Q": radar.asked(votes), "R": people_, "K": [{k: c[k] for k in ("s", "n", "sk", "typ")} for c in clubs],
+                    "S": [{**s, **came(k, s, votes), "nag": rec(s["rom"])} for k, s in enumerate(t["S"])], "V": votes, "lag": [min(lag), round(statistics.median(lag)), max(lag)],
+                    "next": [coming(store, name, n, rec(n["rom"])) for n in t.get("next", [])] if not i else [], "plan": sorted(d for y in t.get("plan", {}).values() for d in y) if not i else []})
+    return {"live": LIVE, "v": opis.VERSION, **({"ik": CITY_ICON} if (store.dir / "foto" / CITY_ICON).exists() else {}), "te": [[k, n, i] for k, n, i, _ in tematy.TOPICS], "terms": out}
+
+
+def initiators(store: Store, t: dict, votes: list[dict], members: list[dict], clubs: list[dict]) -> list[dict]:
+    """Everyone who put drafts forward in a term: [{s: the page's address, n, f: the office, foto, r: a councillor, k: a club}].
+    Each vote's "in" gets w: who of them, two for a draft put forward together. The president is the one of that day."""
+    out: dict[str, dict] = {}
+
+    def add(n: str, **more) -> int:
+        out.setdefault(slug(n), {"s": slug(n), "n": n, **more})
+        return list(out).index(slug(n))
+    for v in votes:
+        if not (i := v.get("in")):
+            continue
+        day, i = t["S"][v["s"]]["d"], dict(i)
+        boss = next((p for p in reversed(store.d["president"]) if p["od"] <= day), None)
+        chief = lambda boss=boss: add(boss["n"], f="Prezydent Miasta", foto=boss.get("foto") or "") if boss else add("Prezydent Miasta")  # noqa: E731
+        base = re.sub(r", na wniosek .*| i Prezydent Miasta$", "", i["n"])
+        who = next((m for m in members if m["s"] == i.get("r")), None)
+        if i["t"] == "prez":
+            i["w"] = [chief()]
+        elif who:
+            i["w"] = [add(who["n"], f=base, foto=who["foto"], r=who["s"])] + ([chief()] if i["n"].endswith(" i Prezydent Miasta") else [])
+        elif i["t"] == "klub":
+            i["w"] = [add(clubs[i["k"]]["n"], f=clubs[i["k"]]["typ"], k=i["k"])]
+        else:
+            i["w"] = [add("Mieszkańcy" if i["t"] == "mieszk" else base)]
+        v["in"] = i
+    return list(out.values())
+
+
+def motion(store: Store, i: dict, day: str, members: list[dict], clubs: list[dict], authors: set[str]) -> dict:
+    """Who asked for a vote held during the session: {i: with a draft of their own, w: [[office, name, the page's address]]}.
+    Not counted among the drafts put forward."""
+    drafts = lambda n: f"projekty/{slug(n)}/" if slug(n) in authors else ""  # noqa: E731
+    boss = (next((p for p in reversed(store.d["president"]) if p["od"] <= day), None) or {"n": ""})["n"]
+    chief = ["Prezydent Miasta", boss, drafts(boss)] if boss else ["", "Prezydent Miasta", ""]
+    base = re.sub(r", na wniosek .*| i Prezydent Miasta$", "", i["n"])
+    who = next((m for m in members if m["s"] == i.get("r") or i["t"] == "radny" and m["n"] == i["n"]), None)
+    if i["t"] == "prez":
+        w = [chief]
+    elif who:
+        w = [["" if i["t"] == "radny" else base, who["n"], f"radni/{who['s']}/"]] + ([chief] if i["n"].endswith(" i Prezydent Miasta") else [])
+    elif i["t"] == "klub":
+        w = [[clubs[i["k"]]["typ"], clubs[i["k"]]["n"], f"kluby/{clubs[i['k']]['s']}/"]]
+    else:
+        w = [["", base, drafts(base)]]
+    return {"i": i["i"], "w": w}
+
+
+def came(k: int, s: dict, votes: list[dict]) -> dict:
+    """{ob, ilu}: how many came, of how many members. The number the minutes give, or the members who voted at least once."""
+    rows = [v["g"] for v in votes if v["s"] == k and not v.get("taj")]
+    members = max((sum(c != "-" for c in g) for g in rows), default=0)
+    there = sum(any(g[i] not in "-N" for g in rows) for i in range(len(rows[0]))) if rows else 0
+    said = s.get("ob") or 0
+    return {"ob": said if 0 < said <= members else there, "ilu": members}
+
+
+def coming(store: Store, name: str, n: dict, recs: list) -> dict:
+    """An announced session with its resolutions, in plain words where the drafts were read."""
+    points = []
+    for p in n["p"]:
+        ai = (store.d["opisy"].get(f"{name} {key({**p, 'rom': n['rom'], 'nr': None})}") or {}).get("ai") or {}
+        if p["u"]:
+            points.append({"t": ai.get("t") or p["t"], **({"o": ai["o"]} if ai.get("o") else {}), **({"dok": p["dok"]} if p.get("dok") else {})})
+    return {k: n[k] for k in ("rom", "typ", "d", "bip", "godz", "gdzie")} | {"nr": roman(n["rom"]), "nag": recs, "p": points}
+
+
+def address(title: str) -> str:
+    """A vote's address: the first words of its title, up to about 70 letters."""
+    out = ""
+    for w in slug(title).split("-"):
+        if len(out) + len(w) > 70:
+            break
+        out += ("-" if out else "") + w
+    return out or "glosowanie"
+
+
+def load(folder: Path) -> dict | None:
+    """The page's data as the last build left it."""
+    try:
+        return json.loads((folder / DIR / "dane.json").read_text())
+    except (OSError, ValueError):
+        return None
