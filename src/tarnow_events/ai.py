@@ -899,6 +899,8 @@ class Gemini:
             for attempt, model in ((a, m) for m in models for a in range(6 if m in self.info_fallback else 3)):
                 if model in self._exhausted:
                     continue
+                if kind == "info" and not left():  # the part's time may end between two tries of a slow model
+                    return None
                 if not room(model):  # retries count too; the lite allowance spent: the open models still may
                     if kind == "info":
                         continue

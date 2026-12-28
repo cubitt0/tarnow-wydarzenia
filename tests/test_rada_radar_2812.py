@@ -179,3 +179,4 @@ def test_summaries_go_from_the_newest_session_back(tmp_path, monkeypatch):
     monkeypatch.setattr(opis, "write", lambda ai, title, text: ({"o": "Opis."}, []) if len(asked) < 30 else None)
     assert rada.summaries(store, Model(ANSWER), ["2029-2034"]) == 19  # the rest wait for the next build
     assert list(dict.fromkeys(asked)) == ["2031-3", "2031-2", "2031-1", "2030-3", "2030-2", "2030-1"]
+    assert len(json.loads((tmp_path / "stan.json").read_text())["opisy"]) == 29  # each kept at once: a job cut short loses none

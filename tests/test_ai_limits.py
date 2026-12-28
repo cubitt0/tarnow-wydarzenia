@@ -53,3 +53,13 @@ def test_a_part_of_the_city_stops_asking_in_time_to_hand_over(tmp_path, monkeypa
     g._info_until -= 270 * 60 + 1
     assert not g.info_budget_left() and g.info_out_of_time and g.ask_info("?", {}) is None and asked == []
     assert g.aud_budget_left()  # the events' own allowances have no end
+
+
+def test_the_time_ends_between_two_tries_too(tmp_path, monkeypatch):
+    """A slow model's tries, up to 5 minutes each, do not go on past the part's time (28.12.2026)."""
+    monkeypatch.setenv("TE_INFO_MINUTES", "270")
+    busy = Answer(503, {"error": {"message": "high demand"}})
+    g, asked, slept = gemini(tmp_path, monkeypatch, [busy] * 30)
+    g.info_fallback, g.info_daily_limit = ["open", "open-small"], 0
+    monkeypatch.setattr(ai_mod.time, "sleep", lambda s: slept.append(s) or (len(asked) == 2 and setattr(g, "_info_until", 0)))
+    assert g.ask_info("?", {}) is None and asked == ["open"] * 2 and g.info_out_of_time

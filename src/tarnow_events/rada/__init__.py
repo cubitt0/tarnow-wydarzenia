@@ -36,7 +36,7 @@ RECORDINGS = "https://esesja.tv/transmisje_z_obrad/236/rada-miejska-w-tarnowie.h
 LIVE = "https://esesja.tv/transmisja_na_zywo/236/rada-miejska-w-tarnowie.htm"
 SECOND = ["gemma-4-26b-a4b-it"]  # asked when the larger open model stays overloaded (28.12.2026: 50 s for one word, this one 4)
 AGAIN = 6  # the newest sessions whose pages are read again each time: files and decisions are added later
-SAVE_EVERY = 10  # summaries
+SAY_EVERY = 10  # summaries, in the log
 TRIES = 3  # of a year's summary that does not pass the checks
 CITY_ICON = "tarnow-pl.png"  # in foto/
 PAGE = "strona"  # a summary taken back from the live page (recover())
@@ -408,8 +408,8 @@ def summaries(store: Store, ai, names: list[str]) -> int:
             log.info("rada: %s: left out: %s", k, g)
         store.d["opisy"][k] = {"src": src, "v": opis.VERSION, "ai": got[0] or None}
         made += 1
-        if made % SAVE_EVERY == 0:
-            store.save()
+        store.save()  # each: a job cut short loses only the one being written
+        if made % SAY_EVERY == 0:
             log.info("rada: %d summaries written", made)
     return left
 
