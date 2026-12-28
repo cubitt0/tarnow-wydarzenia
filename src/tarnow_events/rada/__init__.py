@@ -36,6 +36,7 @@ DIR = "rada"
 RECORDINGS = "https://esesja.tv/transmisje_z_obrad/236/rada-miejska-w-tarnowie.htm"
 LIVE = "https://esesja.tv/transmisja_na_zywo/236/rada-miejska-w-tarnowie.htm"
 SECOND = ["gemma-4-26b-a4b-it"]  # asked when the larger open model stays overloaded (28.12.2026: 50 s for one word, this one 4)
+READER = 2  # of the files (uchwaly.words_of): 2 leaves out a page it cannot read, not the whole file
 AGAIN = 6  # the newest sessions whose pages are read again each time: files and decisions are added later
 SAY_EVERY = 10  # summaries, in the log
 TRIES = 3  # of a year's summary that does not pass the checks
@@ -124,6 +125,7 @@ def build(settings, ai, now: datetime) -> dict:
              drafts=store.attempt(f"drafts of {name}", lambda n=name: bip.articles(drafts[n]), []) if name in drafts else [], by_number=by_number)
     store.save()
     store.attempt("the next session", lambda: ahead(store, names[0], today, store.attempt("drafts", lambda: bip.articles(drafts[names[0]]), []) if names[0] in drafts else []))
+    store.attempt("files read again", lambda: again(store))
     waiting = summaries(store, ai, names)
     waiting += years(store, ai, names, today)
     store.save()
@@ -132,6 +134,28 @@ def build(settings, ai, now: datetime) -> dict:
     t = data["terms"][0]
     return {"terms": len(names), "sessions": len(t["S"]), "votes": len(t["V"]), "summaries": sum("ai" in v for x in data["terms"] for v in x["V"]),
             "years": sum(len(r.get("lata", [])) for x in data["terms"] for r in x["R"]), "questions": len(t["Q"]), "ai_waiting": waiting, "failed": len(store.failed)}
+
+
+def again(store: Store) -> None:
+    """Once after the reader of files changed (READER): those that came out empty are opened again, and what was written
+    without the ones that have a text now is written anew."""
+    if store.d.get("reader") == READER:
+        return
+    empty = {f.stem for f in (store.dir / "protokoly").glob("*.txt") if not f.read_text().strip()}
+    found = gone = 0
+    for ident, a in store.d["articles"].items():
+        f = bip.text_file(a["files"]) if a.get("files") else None
+        if not f or str(f[0]) not in empty or not (t := uchwaly.words_of(bip.download(f[0]), f[2])):
+            continue
+        for k in [k for k, x in store.d["opisy"].items() if ident in x["src"].split(",")]:
+            del store.d["opisy"][k]
+            gone += 1
+        store.save()  # before the text: cut short here, the file is still empty and comes again
+        (store.dir / "protokoly" / f"{f[0]}.txt").write_text(t)
+        found += 1
+    store.d["reader"] = READER
+    store.save()
+    log.info("rada: %d empty files opened again, %d have a text, %d summaries to write anew", len(empty), found, gone)
 
 
 def recover(store: Store, base: str) -> None:

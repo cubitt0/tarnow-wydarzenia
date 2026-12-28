@@ -161,17 +161,24 @@ def moved(by: tuple[str, str], day: str, clubs: list[dict], chairs: list[dict], 
 
 # ── the text a summary is written from ───────────────────────────────────────────────────────────
 def words_of(data: bytes, ext: str) -> str:
-    """The whole text of a file, "" of a scan."""
+    """The whole text of a file, "" of a scan. A page that cannot be read is left out alone: a plan's map has too many lines for
+    the reader, and the pages around it are the text (28.12.2026: whole files were lost for one map)."""
     if ext != "pdf":
         return ""
     import io
 
     from pypdf import PdfReader
     try:
-        pages = [p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages[:max(MAX_PAGES, 400)]]
+        leaves = list(PdfReader(io.BytesIO(data)).pages[:max(MAX_PAGES, 400)])
     except Exception as e:  # noqa: BLE001 - damaged or locked
         log.info("rada: a file not read: %s", type(e).__name__)
         return ""
+    pages = []
+    for n, p in enumerate(leaves, 1):
+        try:
+            pages.append(p.extract_text() or "")
+        except Exception as e:  # noqa: BLE001 - a map, or damaged
+            log.info("rada: page %d of %d not read, the rest is: %s", n, len(leaves), type(e).__name__)
     return re.sub(r"[ \t]{2,}", "  ", re.sub(r"\n{3,}", "\n\n", "\n".join(pages))).strip()
 
 

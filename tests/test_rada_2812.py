@@ -308,3 +308,30 @@ def test_a_title_does_not_end_at_a_street_named_after_a_bishop():
     import re
     assert not re.search(protokol.STOP, "w rejonie ulic: Błonie, Abp. Ablewicza i przedłużeniem Al. Piaskowej")
     assert re.search(protokol.STOP, "przyjęto plan. Opinia komisji")
+
+
+def test_a_map_the_reader_cannot_take_does_not_cost_the_whole_file(monkeypatch):
+    import pypdf
+
+    def page(text):
+        def extract_text():
+            if text is None:
+                raise pypdf.errors.LimitReachedError("too many tokens")
+            return text
+        return SimpleNamespace(extract_text=extract_text)
+    monkeypatch.setattr(pypdf, "PdfReader", lambda data: SimpleNamespace(pages=[page("Plan w rejonie"), page(None), page("ulicy Lwowskiej")]))
+    assert uchwaly.words_of(b"", "pdf") == "Plan w rejonie\nulicy Lwowskiej"
+
+
+def test_files_lost_for_a_map_are_read_again_once(tmp_path, monkeypatch):
+    store, opened = rada.Store(tmp_path), []
+    (tmp_path / "protokoly").mkdir()
+    for n, text in (("1", ""), ("2", ""), ("3", "kept")):
+        (tmp_path / "protokoly" / f"{n}.txt").write_text(text)
+    store.d["articles"] = {f"a{n}": {"files": [[n, "x", "pdf"]]} for n in "123"}
+    store.d["opisy"] = {k: {"src": src, "v": "2", "ai": None} for k, src in (("plan", "a9,a1"), ("scan", "a2"), ("other", "a3"))}
+    monkeypatch.setattr(rada.bip, "download", lambda n: opened.append(n) or n)
+    monkeypatch.setattr(uchwaly, "words_of", lambda data, ext: "the plan" if data == "1" else "")
+    rada.again(store)
+    rada.again(store)
+    assert opened == ["1", "2"] and set(store.d["opisy"]) == {"scan", "other"} and store.text("1", "pdf") == "the plan"
