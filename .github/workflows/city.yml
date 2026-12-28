@@ -1,0 +1,84 @@
+# The city's pages, each part read apart from the events and from the others, in a cache of its own: one that is slow or
+# fails holds up nobody (src/tarnow_events/pipeline.py, city). What a part does not get to waits in its cache, and the next
+# day's build goes on with it (scripts/ci/plan.py). Writes no page: the site is publish.yml's. Called by build.yml.
+name: city
+on:
+  workflow_call:
+    inputs:
+      informacje: {type: boolean, default: false}
+      powstaje: {type: boolean, default: false}
+      wybory: {type: boolean, default: false}
+      limit: {type: string, default: ""}  # Gemini requests for this run's parts instead of the daily allowance
+      site: {type: string, required: true}
+      config: {type: string, required: true}  # the version of the private configuration this run works with
+    outputs:
+      informacje: {value: "${{ jobs.informacje.result }}"}
+      powstaje: {value: "${{ jobs.powstaje.result }}"}
+      wybory: {value: "${{ jobs.wybory.result }}"}
+
+permissions:
+  contents: read
+
+jobs:
+  informacje:
+    name: Informacje
+    if: inputs.informacje
+    runs-on: ubuntu-latest
+    timeout-minutes: 330  # the open fallback model is slow: a long run is better than work left (GitHub stops at 360)
+    concurrency: {group: city-informacje, queue: max}
+    steps: &part
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/prepare
+        with:
+          config_repo: ${{ secrets.TE_REPORT_REPO }}
+          config_token: ${{ secrets.TE_REPORT_TOKEN }}
+          config_version: ${{ inputs.config }}
+          lanes: ${{ github.job }}
+      - name: Pages from the proxy
+        env:
+          GH_TOKEN: ${{ secrets.TE_PROXY_CACHE_TOKEN }}
+          REPO: ${{ secrets.TE_PROXY_REPO }}
+        run: |
+          mkdir -p proxy-bundle
+          if [ -n "$GH_TOKEN" ] && [ -n "$REPO" ]; then
+            gh release download proxy -R "$REPO" -p 'bundle-*.zip' -D proxy-bundle --clobber \
+              || echo "::warning::no pages from the proxy"
+          fi
+      - name: Read this part
+        env:
+          TE_CACHE_DIR: cache/city/${{ github.job }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Requests a day to the quick models, for each part; past them its open fallback model reads on, uncounted.
+          TE_AI_INFO_DAILY_LIMIT: ${{ inputs.limit || vars.TE_AI_INFO_DAILY_LIMIT || '40' }}
+          TE_INFO_MINUTES: "270"  # of a part's AI reading, within the job's time; the rest waits for the next day
+          TE_PUBLIC_BASE_URL: ${{ inputs.site }}
+          TE_PROXY_BUNDLE: proxy-bundle
+          TE_PROXY_KEY: ${{ secrets.TE_PROXY_KEY }}
+          TE_PROXY_URL: ${{ secrets.TE_PROXY_URL }}
+          TE_PROXY_TOKEN: ${{ secrets.TE_PROXY_TOKEN }}
+          TE_RELAY_URL: ${{ secrets.TE_RELAY_URL }}
+          TE_RELAY_TOKEN: ${{ secrets.TE_RELAY_TOKEN }}
+          TE_PROXY_REPO: ${{ secrets.TE_PROXY_REPO }}
+          TE_PROXY_CACHE_TOKEN: ${{ secrets.TE_PROXY_CACHE_TOKEN }}
+        run: mkdir -p "$TE_CACHE_DIR" && tarnow-events city "$GITHUB_JOB"
+      - uses: ./.github/actions/caches
+        if: always()
+        with:
+          lane: ${{ github.job }}
+          stage: read
+
+  powstaje:
+    name: Co tu powstaje
+    if: inputs.powstaje
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    concurrency: {group: city-powstaje, queue: max}
+    steps: *part
+
+  wybory:
+    name: Wybory
+    if: inputs.wybory
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency: {group: city-wybory, queue: max}
+    steps: *part

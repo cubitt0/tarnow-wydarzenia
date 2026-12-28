@@ -1,0 +1,173 @@
+# The build of tarnow-wydarzenia.pl. What a run does is said by a tag in the commit message ([build: site]) or by the field
+# "what" of a run by hand, in the same words: the list is in scripts/ci/plan.py. Ask for as little as needed:
+# a full build reads every source and spends the day's AI allowance.
+#
+#   plan ─┬─ test ────────────────────────────────────────┐
+#         ├─ events: read sources ─ join events ─ AI texts ─┴─ publish: write site ─ check ─ deploy
+#         └─ city: Informacje, Co tu powstaje, Wybory ─────── publish-city: the same, once they are read
+#
+# When it has ended, clean-caches.yml deletes the saved data no run needs any more.
+name: build-feeds
+run-name: ${{ github.event_name == 'schedule' && 'The day''s build' || inputs.what || '' }}  # empty: the commit's message
+
+on:
+  schedule:
+    # Once a day, at work, so that what was announced since is in it (owner, 28.12.2026), and after 9:00, when the AI's
+    # daily allowance is renewed. Not on the hour: GitHub queues those longest, and starts any schedule late, by hours at times.
+    - cron: "15 9 * * *"
+      timezone: Europe/Warsaw
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "site · events · source=<id> · event=<page> · city · informacje · powstaje · wybory · deploy · deploy=<run id> · tests · all; joined with commas"
+        type: string
+        required: true
+      forget:
+        description: "Read again, for the events read in this run: pages (their own pages), ai (the AI's answers; not for all events at once)"
+        type: string
+        default: ""
+      accept_changes:
+        description: "Deploy even if many upcoming events are lost against the live site (a change made on purpose)"
+        type: boolean
+        default: false
+      city_limit:
+        description: "Gemini requests for each part of the city in this run (empty: the usual daily allowance)"
+        type: string
+        default: ""
+      again:
+        description: "Set by the job \"retry failed sources\", not by hand: how many times it has been done"
+        type: string
+        default: "0"
+
+# Third-party actions are pinned to commit SHAs: a moved tag cannot inject code into a job that holds secrets.
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      what: ${{ steps.plan.outputs.what }}
+      events: ${{ steps.plan.outputs.events }}
+      sources: ${{ steps.plan.outputs.sources }}
+      event: ${{ steps.plan.outputs.event }}
+      site: ${{ steps.plan.outputs.site }}
+      deploy: ${{ steps.plan.outputs.deploy }}
+      run_id: ${{ steps.plan.outputs.run_id }}
+      city: ${{ steps.plan.outputs.city }}
+      informacje: ${{ steps.plan.outputs.informacje }}
+      powstaje: ${{ steps.plan.outputs.powstaje }}
+      wybory: ${{ steps.plan.outputs.wybory }}
+      url: ${{ steps.pages.outputs.base_url }}
+      config: ${{ steps.config.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - id: plan
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          WHAT: ${{ inputs.what }}
+          SITE: ${{ steps.pages.outputs.base_url }}
+        run: python3 scripts/ci/plan.py
+      # The sources and their settings are in the owner's private repository: one version of them for all of the run's jobs,
+      # whatever is pushed there meanwhile.
+      - id: config
+        env:
+          GH_TOKEN: ${{ secrets.TE_REPORT_TOKEN }}
+          REPO: ${{ secrets.TE_REPORT_REPO }}
+        run: echo "version=$(scripts/ci/config.sh version)" >> "$GITHUB_OUTPUT"
+
+  # On every push, whatever its tag. Nothing is published when they fail. The name is looked up by scripts/ci/earlier_site.sh.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/prepare
+        with:
+          config_repo: ${{ secrets.TE_REPORT_REPO }}
+          config_token: ${{ secrets.TE_REPORT_TOKEN }}
+      - name: Names that do not exist
+        run: ruff check --select E9,F821,F823 src scripts tests
+      - run: pytest -q
+
+  # One run at a time in each lane, a running one never cancelled, every waiting one in its turn (queue: max): what a
+  # waiting run was asked for is not lost to a newer one.
+  events:
+    needs: plan
+    if: needs.plan.outputs.events == 'true'
+    concurrency: {group: events, queue: max}
+    permissions:
+      contents: read
+      actions: write  # its last job may start a run for sources that failed
+    uses: ./.github/workflows/events.yml
+    secrets: inherit
+    with:
+      sources: ${{ needs.plan.outputs.sources }}
+      event: ${{ needs.plan.outputs.event }}
+      forget: ${{ inputs.forget || '' }}
+      again: ${{ inputs.again || '0' }}
+      site: ${{ needs.plan.outputs.url }}
+      config: ${{ needs.plan.outputs.config }}
+
+  city:
+    needs: plan
+    if: needs.plan.outputs.city == 'true'
+    uses: ./.github/workflows/city.yml
+    secrets: inherit
+    with:
+      informacje: ${{ needs.plan.outputs.informacje == 'true' }}
+      powstaje: ${{ needs.plan.outputs.powstaje == 'true' }}
+      wybory: ${{ needs.plan.outputs.wybory == 'true' }}
+      limit: ${{ inputs.city_limit || '' }}
+      site: ${{ needs.plan.outputs.url }}
+      config: ${{ needs.plan.outputs.config }}
+
+  # The events as soon as they are finished; also the site alone, and an earlier run's site.
+  publish:
+    needs: [plan, test, events]
+    if: >-
+      !cancelled() && needs.test.result == 'success' && (needs.plan.outputs.deploy == 'true'
+      || needs.plan.outputs.site == 'true' && contains(fromJSON('["success", "skipped"]'), needs.events.result))
+    concurrency: {group: publish, queue: max}
+    permissions: &publishing
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    secrets: inherit
+    with:
+      earlier: ${{ needs.plan.outputs.deploy == 'true' }}
+      run_id: ${{ needs.plan.outputs.run_id }}
+      accept_changes: ${{ inputs.accept_changes || false }}
+      site: ${{ needs.plan.outputs.url }}
+      config: ${{ needs.plan.outputs.config }}
+      what: ${{ needs.plan.outputs.what }}
+      forget: ${{ inputs.forget || '' }}
+      again: ${{ inputs.again || '0' }}
+
+  # The city's pages once all of its parts have ended: those that were read, with the last good data of one that failed.
+  publish-city:
+    needs: [plan, test, city]
+    if: >-
+      !cancelled() && needs.test.result == 'success'
+      && contains(format('{0} {1} {2}', needs.city.outputs.informacje, needs.city.outputs.powstaje, needs.city.outputs.wybory), 'success')
+    concurrency: {group: publish, queue: max}
+    permissions: *publishing
+    uses: ./.github/workflows/publish.yml
+    secrets: inherit
+    with:
+      artifact: site-city
+      accept_changes: ${{ inputs.accept_changes || false }}
+      site: ${{ needs.plan.outputs.url }}
+      config: ${{ needs.plan.outputs.config }}
+      what: ${{ needs.plan.outputs.what }}
+      failed: ${{ needs.city.outputs.informacje == 'failure' && 'Informacje ' || '' }}${{ needs.city.outputs.powstaje == 'failure' && 'Co tu powstaje ' || '' }}${{ needs.city.outputs.wybory == 'failure' && 'Wybory' || '' }}

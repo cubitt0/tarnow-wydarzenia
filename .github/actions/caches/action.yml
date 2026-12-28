@@ -1,0 +1,35 @@
+# Saves one lane of the caches (see the action "prepare"). Used with if: always(), so what the AI answered, paid from the
+# day's allowance, is not lost with a stage that failed or was cancelled.
+name: caches
+description: Save a lane of the build's caches
+inputs:
+  lane: {description: "events, pictures, informacje, powstaje or wybory", required: true}
+  stage: {description: "the stage that saves it", required: true}
+runs:
+  using: composite
+  steps:
+    - if: inputs.lane == 'events'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          cache/*
+          !cache/img
+          !cache/fb_pages
+          !cache/fb_pages.json
+          !cache/archive.json.gz
+          !cache/city
+        key: te-events-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.stage }}
+    - if: inputs.lane == 'pictures'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          cache/img
+          cache/fb_pages
+          cache/fb_pages.json
+          cache/archive.json.gz
+        key: te-pictures-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.stage }}
+    - if: inputs.lane != 'events' && inputs.lane != 'pictures'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: cache/city/${{ inputs.lane }}
+        key: te-${{ inputs.lane }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.stage }}

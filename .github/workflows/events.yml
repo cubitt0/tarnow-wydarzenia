@@ -1,0 +1,152 @@
+# The events, from the sources to the finished ones, in three stages (src/tarnow_events/pipeline.py). Each leaves its work in
+# the cache "events", so a stage that failed can be run again by itself ("Re-run failed jobs"). Called by build.yml, which
+# lets one run at a time into it. Writes no page: the site is publish.yml's.
+name: events
+on:
+  workflow_call:
+    inputs:
+      sources: {type: string, default: ""}  # only these (ids, type:, group:, via:proxy); empty: all
+      event: {type: string, default: ""}    # only this event, by its page's address
+      forget: {type: string, default: ""}   # read again: pages, ai
+      site: {type: string, required: true}  # the live site's address
+      config: {type: string, required: true}  # the version of the private configuration this run works with
+      again: {type: string, default: "0"}   # how many times failed sources were already read again
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    name: read sources
+    runs-on: ubuntu-latest
+    # The AI reads the news one article after another and its free models are slow at times: a long run is better than one
+    # cut before its end (what it read is saved all the same). GitHub's hosted runners stop at 360.
+    timeout-minutes: 330
+    outputs:
+      failed: ${{ steps.failed.outputs.sources }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/prepare
+        with:
+          config_repo: ${{ secrets.TE_REPORT_REPO }}
+          config_token: ${{ secrets.TE_REPORT_TOKEN }}
+          config_version: ${{ inputs.config }}
+          lanes: events pictures
+          site: ${{ inputs.site }}
+      # Pages fetched by the proxy (it reads proxy-wanted.json from the site): zips in a private repository's
+      # release, each signed with TE_PROXY_KEY and checked before use (src/tarnow_events/http.py).
+      - &proxy-pages
+        name: Pages from the proxy
+        env:
+          GH_TOKEN: ${{ secrets.TE_PROXY_CACHE_TOKEN }}
+          REPO: ${{ secrets.TE_PROXY_REPO }}
+        run: |
+          mkdir -p proxy-bundle
+          if [ -n "$GH_TOKEN" ] && [ -n "$REPO" ]; then
+            gh release download proxy -R "$REPO" -p 'bundle-*.zip' -D proxy-bundle --clobber \
+              || echo "::warning::no pages from the proxy"
+          fi
+      - name: Read the sources
+        # Secrets go to the stages' own steps only. The run's choices come in the environment, never pasted into the script.
+        env: &stage
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Gemini requests per day, for the sources, the descriptions and the audiences, and per stage of a run
+          # (Settings → Secrets and variables → Actions → Variables).
+          TE_AI_DAILY_LIMIT: ${{ vars.TE_AI_DAILY_LIMIT || '100' }}
+          TE_AI_MAX_CALLS: ${{ vars.TE_AI_MAX_CALLS || '100' }}
+          TE_AI_DESC_DAILY_LIMIT: ${{ vars.TE_AI_DESC_DAILY_LIMIT || '75' }}
+          TE_AI_AUD_DAILY_LIMIT: ${{ vars.TE_AI_AUD_DAILY_LIMIT || '40' }}
+          TE_PUBLIC_BASE_URL: ${{ inputs.site }}
+          # Sources marked `proxy:` are fetched through the proxy: its copy (the zips above) first, the live
+          # proxy (proxy/gcp/) only for a page it has no copy of.
+          TE_PROXY_BUNDLE: proxy-bundle
+          TE_PROXY_KEY: ${{ secrets.TE_PROXY_KEY }}
+          TE_PROXY_URL: ${{ secrets.TE_PROXY_URL }}
+          TE_PROXY_TOKEN: ${{ secrets.TE_PROXY_TOKEN }}
+          # Pages a stage missed are asked of the proxy at once (src/tarnow_events/call.py); without these they only go on
+          # its list.
+          TE_RELAY_URL: ${{ secrets.TE_RELAY_URL }}
+          TE_RELAY_TOKEN: ${{ secrets.TE_RELAY_TOKEN }}
+          TE_PROXY_REPO: ${{ secrets.TE_PROXY_REPO }}
+          TE_PROXY_CACHE_TOKEN: ${{ secrets.TE_PROXY_CACHE_TOKEN }}
+          # The owner's Google Form of events: its Sheet's published CSV and the one email whose rows count.
+          TE_PRIVATE_EVENTS_CSV: ${{ secrets.TE_PRIVATE_EVENTS_CSV }}
+          TE_OWNER_EMAIL: ${{ secrets.TE_OWNER_EMAIL }}
+          SOURCES: ${{ inputs.sources }}
+          EVENT: ${{ inputs.event }}
+          FORGET: ${{ inputs.forget }}
+        run: |
+          rm -f cache/read-again.txt  # the last run's, from the restored cache
+          tarnow-events read ${SOURCES:+--sources "$SOURCES"} ${EVENT:+--event "$EVENT"} ${FORGET:+--forget "$FORGET"}
+      # Many sources that failed in this run (src/tarnow_events/pipeline.py, read_again), for the job "retry failed sources".
+      - id: failed
+        run: echo "sources=$(head -n 1 cache/read-again.txt 2>/dev/null | tr -cd 'A-Za-z0-9_,.-')" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/caches
+        if: always()
+        with: {lane: events, stage: sources}
+
+  merge:
+    name: join events
+    needs: sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps: &next-stage
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/prepare
+        with:
+          config_repo: ${{ secrets.TE_REPORT_REPO }}
+          config_token: ${{ secrets.TE_REPORT_TOKEN }}
+          config_version: ${{ inputs.config }}
+          lanes: events pictures
+          site: ${{ inputs.site }}
+      - *proxy-pages
+      - name: Run the stage
+        env: *stage
+        run: tarnow-events "$GITHUB_JOB"
+      - uses: ./.github/actions/caches
+        if: always()
+        with:
+          lane: events
+          stage: ${{ github.job }}
+      # The finished events without the owner's private ones, to check a change against real events before pushing it
+      # (`gh run download`). The repository is public: so is the artifact (src/tarnow_events/snapshot.py).
+      - name: Snapshot of the events
+        if: github.job == 'texts'
+        run: tarnow-events export-snapshot snapshot-export || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.job == 'texts'
+        with:
+          name: snapshot
+          path: snapshot-export
+          retention-days: 14
+          if-no-files-found: ignore
+
+  texts:
+    name: AI texts
+    needs: merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps: *next-stage
+
+  # Many sources failed that were read within the last day: they are read again in a run of their own, twice at most. Not
+  # while another run is on its way: it may be reading them.
+  retry:
+    name: retry failed sources
+    needs: [sources, texts]
+    if: needs.sources.outputs.failed != '' && contains(fromJSON('["", "0", "1"]'), inputs.again)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start a run for them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCES: ${{ needs.sources.outputs.failed }}
+          DONE: ${{ inputs.again || '0' }}
+        run: |
+          others=$(gh run list --workflow build.yml -L 30 --json databaseId,status \
+            --jq "[.[] | select(.status != \"completed\" and .databaseId != $GITHUB_RUN_ID)] | length")
+          if [ "$others" != 0 ]; then echo "another run is on its way"; exit 0; fi
+          gh workflow run build.yml --ref "$GITHUB_REF_NAME" -f what="source=${SOURCES//,/, source=}" -f again=$((DONE + 1))

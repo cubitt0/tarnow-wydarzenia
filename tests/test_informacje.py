@@ -1,0 +1,884 @@
+"""Informacje (road works): street lines from OSM ways, the AI's steps in order, rebuilding a work from all its texts,
+the site's files and pages. Neutral names throughout; no network (fake ways, a fake AI)."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tarnow_events import informacje
+from tarnow_events.informacje import Informacje, fetch, mentions, prompts, site
+from tarnow_events.informacje.streets import Net, Resolver, name_matches
+
+
+# ── street names and lines ─────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("osm,said,ok", [
+    ("Zygmunta Krasińskiego", "Krasińskiego", True),
+    ("Generała Józefa Bema", "Bema", True),
+    ("Rondo Zesłańców Sybiru", "rondo Zesłańców Sybiru", True),
+    ("Krakowska", "ul. Krakowska", True),
+    ("Krakowska", "Krakowskiej Wsi", False),
+    ("Lwowska", "Lwowskiego", False),
+    ("Narutowicza", "", False),
+])
+def test_name_matches(osm, said, ok):
+    assert name_matches(osm, said) is ok
+
+
+def _way(i, name, pts, nodes):
+    return {"type": "way", "id": i, "tags": {"name": name, "highway": "secondary"}, "nodes": nodes,
+            "geometry": [{"lat": a, "lon": b} for a, b in pts]}
+
+
+class FakeStreets:
+    """A main street running east with two cross streets, and a town border between them and the east end."""
+
+    def __init__(self):
+        main = _way(1, "Główna", [(50.0, 20.000), (50.0, 20.002), (50.0, 20.004), (50.0, 20.006), (50.0, 20.008)], [1, 2, 3, 4, 5])
+        west = _way(2, "Józefa Zachodniego", [(50.001, 20.002), (50.0, 20.002), (49.999, 20.002)], [20, 2, 21])
+        east = _way(3, "Wschodnia", [(50.001, 20.004), (50.0, 20.004)], [30, 3])
+        self.all = [main, west, east]
+        self.asked = 0
+
+    def ways(self, names, lat, lon, radius):
+        return self.all
+
+    def boundary(self, town):
+        return [[(49.99, 19.99), (50.01, 19.99), (50.01, 20.005), (49.99, 20.005)]]
+
+
+def test_stretch_between_cross_streets():
+    r = Resolver(FakeStreets(), "Miasto", 50.0, 20.004, ["Główna", "Zachodniego", "Wschodnia"])
+    line = r.stretch("Główna", "Zachodniego", "Wschodnia")
+    assert line == [[20.002, 50.0], [20.004, 50.0]]
+
+
+def test_stretch_to_town_border_ends_inside():
+    r = Resolver(FakeStreets(), "Miasto", 50.0, 20.004, [])
+    line = r.stretch("Główna", "Zachodniego", "granica miasta")
+    assert line[0] == [20.002, 50.0] and line[-1] == [20.004, 50.0]  # 20.006 is past the border
+
+
+def test_unknown_street_or_end_gives_nothing():
+    r = Resolver(FakeStreets(), "Miasto", 50.0, 20.004, [])
+    assert r.stretch("Boczna", "Zachodniego", "Wschodnia") is None
+    assert r.stretch("Główna", "Zachodniego", "Północna") is None
+    assert r.point("Główna", "Wschodnia") == [20.004, 50.0]
+
+
+def test_net_path_prefers_own_street():
+    net = Net(FakeStreets().all)
+    assert net.path(net.named("Główna"), {1}, {5}) == [1, 2, 3, 4, 5]
+
+
+# ── finding the news ─────────────────────────────────────────────────────────────────────────
+
+def test_mentions_any_case_form():
+    assert mentions("Remont ulicy Lwowskiej w Tarnowie", "Lwowska")
+    assert mentions("Remont ulicy Lwowskiej w Tarnowie", "Tarnów")
+    assert mentions("Na skrzyżowaniu Krakowskiej z Dworcową", "Krakowska Dworcowa")
+    assert not mentions("Na Krakowskiej znów korek", "Krakowska Dworcowa")
+
+
+def test_wordpress_post_becomes_whole_text():
+    t = fetch._wp_text({"link": "https://board.example/x/", "date": "2026-10-01T09:00:00",
+                        "title": {"rendered": "Zmiana &#8211; organizacji"},
+                        "content": {"rendered": "<p>Od <a href='/a'>1 października</a></p><p>Główna zamknięta.</p>"}},
+                       {"id": "board", "name": "Zarząd"}, "board")
+    assert t.title == "Zmiana – organizacji" and t.date == "2026-10-01"
+    assert "Od 1 października" in t.body and "Główna zamknięta." in t.body and "](" not in t.body
+
+
+# ── the AI's steps ───────────────────────────────────────────────────────────────────────────
+
+class FakeAI:
+    def __init__(self, budget=99):
+        self.budget, self.asked = budget, []
+
+    def info_budget_left(self):
+        return self.budget > 0
+
+    def ask_info(self, prompt, schema):
+        if self.budget <= 0:
+            return None
+        self.budget -= 1
+        if schema is prompts.LINK_SCHEMA:
+            self.asked.append("link")
+            if "kasy biletowe" in prompt:
+                return {"road": False, "why": "kasy"}
+            known = "2026-10-01/przebudowa-ronda" in prompt.split("Znane inwestycje")[1].split("Wpis (")[0]
+            return {"road": True, "work": "2026-10-01/przebudowa-ronda" if known else None, "name": "Przebudowa ronda",
+                    "place": "Główna / Wschodnia", "town": "Miasto", "keywords": ["rondo Główna"], "why": "ruch"}
+        if schema is prompts.REFUSED_SCHEMA:
+            self.asked.append("discover")
+            assert "\n2026-10-01/przebudowa-ronda: " not in prompt  # the work that refused it is off the list
+            return {"works": [{"articles": ["A1"], "stretch": "przy wiadukcie", "work": None, "large": True, "name": "Remont przy wiadukcie",
+                               "place": "Lwowa / Torowa", "town": "Tarnów", "keywords": ["Lwowa wiadukt"], "why": "inny odcinek"}]}
+        if schema is prompts.DISCOVER_SCHEMA:
+            self.asked.append("discover")
+            arts = prompt.split("Artykuły:")[1]
+            if "wiadukcie" in arts:
+                return {"items": [{"id": "A1", "new": {"name": "Remont przy wiadukcie", "place": "Lwowa / Torowa", "town": "Tarnów",
+                                                       "keywords": ["Lwowa wiadukt"]}, "ty": "postep", "why": "duży remont"}]}
+            return {"items": [{"id": "A1", "why": "nie o pracy drogowej"}]}
+        if schema is prompts.STRETCH_SCHEMA:
+            self.asked.append("stretch")
+            return {"stretch": "rondo Główna"}
+        if schema is prompts.RELEVANT_SCHEMA:
+            self.asked.append("relevant")
+            return {"items": [{"id": "A1", "about": "rondzie" in prompt, "ty": "zmiana", "why": "o rondzie"}]}
+        self.asked.append("fill")
+        texts = prompt.split("Teksty:")[1]
+        closed = "znów otwarta" not in texts
+        return {"title": "Przebudowa ronda", "place": "Główna / Wschodnia", "short": "Główna · Wschodnia", "what": "Rondo.",
+                "status": "trwa", "from": "2026-10-01", "to": None,
+                "changes": [{"k": "closed", "w": "Wschodnia zamknięta", "d": "Objazd Główną.", "src": ["T1", "T9"],
+                             "geo": [{"street": "Wschodnia", "at": "Główna"}]}] if closed else [],
+                "marker": {"street": "Wschodnia", "at": "Główna", "t": "Rondo"},
+                "milestones": [{"d": "2026-10-01", "t": "start", "n": "Start", "src": ["T1"]}],
+                "kinds": [{"id": "T1", "ty": "oficjalne"}],
+                "diff": [] if closed else [{"op": "usunieto", "what": "Wschodnia zamknięta", "why": "otwarta", "src": ["T3"]}]}
+
+
+def _texts(*items):
+    return [fetch.Text(u, d, t, b, "board", "Zarząd", "board") for u, d, t, b in items]
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch):
+    settings = SimpleNamespace(cache_dir=tmp_path, sources_file=tmp_path / "s.yaml", radius_km=50)
+    geo = SimpleNamespace(town=lambda town: (50.0121, 20.9858), query=lambda q: None)
+    cfg = {"boards": [{"id": "board"}], "news": [{"id": "news", "name": "Gazeta"}]}
+    board = []
+    news = [fetch.Text("https://news.example/1", "2026-10-02", "Utrudnienia przy rondzie", "Na rondzie Główna w Miasto korki.",
+                       "news", "Gazeta", "news")]
+    monkeypatch.setattr(fetch, "board_texts", lambda src, since: list(board))
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: (list(news), True))
+    monkeypatch.setattr(informacje, "Streets", lambda cache: FakeStreets())
+
+    def go(ai, posts, today="2026-10-05"):
+        board[:] = posts
+        return Informacje(settings, ai, geo, datetime.fromisoformat(today + "T12:00"), dict(cfg)).run()
+    return go
+
+
+def test_a_work_from_its_post_with_its_news(run):
+    ai = FakeAI()
+    out = run(ai, _texts(("https://board.example/kasy", "2026-09-30", "Kasy", "kasy biletowe nieczynne"),
+                         ("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta od 1.10")))
+    assert ai.asked == ["link", "link", "stretch", "relevant", "fill"]
+    [r] = out["items"]
+    assert r["id"] == "2026-10-01/przebudowa-ronda" and r["slug"] == r["id"]
+    assert r["changes"][0]["src"] == ["https://board.example/rondo"]  # T9 was made up: dropped
+    assert r["changes"][0]["points"] == [[20.004, 50.0]]
+    assert [t["u"] for t in r["timeline"]] == ["https://news.example/1", "https://board.example/rondo"]
+    assert r["official"]["url"] == "https://board.example/rondo"
+    assert out["report"]["not_road"][0]["u"] == "https://board.example/kasy"
+
+
+def test_a_later_post_rebuilds_the_work_and_says_what_changed(run):
+    first = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta od 1.10"))
+    run(FakeAI(), first)
+    ai = FakeAI()
+    out = run(ai, first + _texts(("https://board.example/rondo-2", "2026-10-04", "Rondo 2", "Wschodnia znów otwarta")))
+    assert ai.asked == ["link", "stretch", "fill"]  # the old post and the article are not asked again
+    [r] = out["items"]
+    assert r["changes"] == []
+    hist = out["report"]["works"][0]["history"]
+    assert hist[0]["diff"][0]["op"] == "usunieto" and hist[0]["diff"][0]["src"] == ["https://board.example/rondo-2"]
+
+
+def test_nothing_is_asked_twice(run):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    ai = FakeAI()
+    run(ai, posts, today="2026-10-05")
+    assert ai.asked == []
+
+
+def test_out_of_allowance_the_rest_waits(run):
+    ai = FakeAI(budget=1)
+    out = run(ai, _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta")))
+    assert out["items"] == [] and out["stats"]["ai_waiting"] >= 1
+    out = run(FakeAI(), _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta")))
+    assert len(out["items"]) == 1
+
+
+def test_owner_corrections_win(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    settings = SimpleNamespace(cache_dir=tmp_path, sources_file=tmp_path / "s.yaml", radius_km=50)
+    geo = SimpleNamespace(town=lambda town: (50.0121, 20.9858), query=lambda q: None)
+    cfg = {"boards": [{"id": "board"}], "news": [], "poprawki": {"2026-10-01/przebudowa-ronda": {"ustaw": {"title": "Rondo przy Głównej"}}}}
+    out = Informacje(settings, FakeAI(), geo, datetime(2026, 10, 5, 12), cfg).run()
+    assert out["items"][0]["title"] == "Rondo przy Głównej"
+    cfg["poprawki"] = {"2026-10-01/przebudowa-ronda": {"ukryj": True}}
+    out = Informacje(settings, FakeAI(), geo, datetime(2026, 10, 5, 12), cfg).run()
+    assert out["items"] == []
+
+
+# ── the site ─────────────────────────────────────────────────────────────────────────────────
+
+def _data():
+    r = {"id": "2026-10-01/przebudowa-ronda", "slug": "2026-10-01/przebudowa-ronda", "title": "Przebudowa <ronda>",
+         "place": "Główna / Wschodnia", "town": "Miasto", "what": "Rondo.", "status": "trwa", "from": "2026-10-01",
+         "changes": [{"k": "closed", "w": "Wschodnia zamknięta", "d": "Objazd.", "lines": []}], "timeline": [
+             {"d": "2026-10-01", "s": "Zarząd", "title": "Rondo", "u": "https://board.example/rondo", "ty": "oficjalne"}],
+         "updated": "2026-10-05", "flags": ["nie znaleziono na mapie: X"]}
+    return {"updated": "2026-10-05T12:00", "items": [r], "done": [], "all": [r],
+            "report": {"works": [{"id": r["id"], "name": r["title"], "posts": [], "articles": [], "history": []}], "not_road": []},
+            "stats": {"works": 1}}
+
+
+def test_site_files_and_pages(tmp_path):
+    data = _data()
+    assets = site.write_assets(tmp_path, data)
+    assert "--k-informacje" in assets["chip_css"] and "/*" not in assets["chip_css"]
+    assert assets["crest"].startswith('<svg class="sipe"') and "sodipodi" not in assets["crest"]
+    assert {"construction", "sports_score"} <= assets["icons"]
+    assert "flags" not in json.loads((tmp_path / "informacje.json").read_text())["items"][0]
+    calendar = ('<html><head><meta charset="utf-8"><title>K</title><link rel="canonical" href="https://x/">'
+                '<link href="https://fonts.googleapis.com/css2?icon_names=close,info&display=block"></head><body>'
+                '<section class="static-list">lista</section><!--INFO-LOADER--><script src="data.js"></script></body></html>')
+    page = site.calendar_page(calendar, assets, data)
+    assert 'id="info-head"' in page and '"n":2' in page  # the work, and the tile of what is being built
+    names = page.split("icon_names=")[1].split("&")[0].split(",")
+    assert names == sorted(names) and {"close", "info", "construction"} <= set(names)
+    urls = site.write_pages(tmp_path, "https://site.example", data, assets, page)
+    work = (tmp_path / "informacje/2026-10-01/przebudowa-ronda/index.html").read_text()
+    assert 'window.INFO_OPEN="2026-10-01/przebudowa-ronda"' in work
+    assert "Przebudowa &lt;ronda&gt;" in work and "<ronda>" not in work.split("<body>")[1]
+    assert 'href="https://site.example/informacje/2026-10-01/przebudowa-ronda/"' in work
+    assert 'src="/data.js"' in work
+    assert urls[0][0] == "https://site.example/informacje/2026-10-01/przebudowa-ronda/"
+    assert not (tmp_path / "informacje/raport.html").exists()  # the report is never on the site
+    site.write_report(tmp_path / "cache/raport.md", data)
+    report = (tmp_path / "cache/raport.md").read_text()
+    assert report.startswith("# Informacje: raport") and "⚠ nie znaleziono na mapie: X" in report
+    assert "## Przebudowa \\<ronda\\>" in report
+
+
+def test_one_notice_on_two_boards_is_one_text(run):
+    ai = FakeAI()
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo – zmiana", "Wschodnia zamknięta"),
+                   ("https://other.example/rondo", "2026-10-01", "Rondo - zmiana", "Wschodnia zamknięta"))
+    out = run(ai, posts)
+    assert ai.asked.count("link") == 1 and [t["u"] for t in out["items"][0]["timeline"]][-1] == "https://board.example/rondo"
+
+
+ARTICLE = ('<html><head><meta property="og:title" content="Utrudnienia przy rondzie">'
+           '<meta property="article:published_time" content="2026-10-02T10:00:00+02:00"></head>'
+           '<body><article><p>Na rondzie Główna w Miasto kierowcy stoją w korkach od rana.</p>'
+           '<p>Krótko</p></article></body></html>')
+
+
+def test_search_page_through_proxy_copies(monkeypatch):
+    from tarnow_events import http
+    pages = {"https://news.example/szukaj/?q=rondo+G%C5%82%C3%B3wna":
+             '<a href="/rondo-korki/ar/c1-1">Utrudnienia</a><a href="/inne">x</a><a href="https://elsewhere.example/ar/2">y</a>',
+             "https://news.example/rondo-korki/ar/c1-1": ARTICLE}
+    asked = []
+
+    def get(url, **kw):
+        asked.append(url)
+        if url not in pages:
+            raise http.ProxyLimitReached("no copy yet")
+        return SimpleNamespace(text=pages[url])
+    monkeypatch.setattr(http, "get", get)
+    src = {"id": "nm", "name": "Gazeta", "type": "search_page", "search": "https://news.example/szukaj/?q={q}", "proxy": "render"}
+    texts, complete = fetch.news_search(src, ["rondo Główna"], datetime(2026, 1, 1))
+    assert complete and [t.url for t in texts] == ["https://news.example/rondo-korki/ar/c1-1"]
+    assert texts[0].date == "2026-10-02" and texts[0].title == "Utrudnienia przy rondzie" and "Krótko" not in texts[0].body
+    assert "https://news.example/rondo-korki/ar/c1-1" in http._copy_only_urls
+    del pages["https://news.example/rondo-korki/ar/c1-1"]
+    texts, complete = fetch.news_search(src, ["rondo Główna"], datetime(2026, 1, 1))
+    assert texts == [] and not complete  # the article waits for the proxy: the search is asked again next time
+
+
+def test_numbered_road_between_villages():
+    road = {"type": "way", "id": 9, "tags": {"highway": "tertiary", "ref": "1390K"}, "nodes": [1, 2, 3, 4],
+            "geometry": [{"lat": 49.80, "lon": 20.90}, {"lat": 49.81, "lon": 20.91}, {"lat": 49.82, "lon": 20.92}, {"lat": 49.83, "lon": 20.93}]}
+
+    class Roads(FakeStreets):
+        def __init__(self):
+            self.all, self.asked = [road], 0
+    villages = {"Wieś A": [20.9005, 49.8004], "Wieś B": [20.9198, 49.8195]}
+    r = Resolver(Roads(), "Wieś A", 49.80, 20.90, [], place=villages.get)
+    assert r.stretch("droga powiatowa nr 1390K", "Wieś A", "Wieś B") == [[20.9, 49.8], [20.91, 49.81], [20.92, 49.82]]
+    assert r.stretch("droga powiatowa nr 1391K", "Wieś A", "Wieś B") is None
+
+
+def test_our_text_without_dashes():
+    from tarnow_events.informacje import _no_dashes
+    f = _no_dashes({"title": "Roboty budowlane – ul. Komunalna", "what": "Rondo - etap II", "changes": [{"w": "A — B", "d": "x – y"}]})
+    assert f["title"] == "Roboty budowlane: ul. Komunalna" and f["what"] == "Rondo, etap II"
+    assert f["changes"][0] == {"w": "A: B", "d": "x, y"}
+    assert Informacje._one("Narutowicza i Sikorskiego") == "Narutowicza" and Informacje._one(" ") is None
+
+
+def test_a_large_work_from_the_news_alone(run, monkeypatch):
+    news = [fetch.Text("https://news.example/wiadukt", "2026-09-10", "Remont przy wiadukcie potrwa do grudnia",
+                       "Przebudowa ulicy Lwowa pod wiaduktem w Tarnowie, jeden pas, do 20 grudnia.", "news", "Gazeta", "news")]
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: (list(news), True))
+    ai = FakeAI()
+    out = run(ai, [])
+    assert "discover" in ai.asked and "fill" in ai.asked
+    [r] = out["items"]
+    assert r["id"] == "2026-09-10/remont-przy-wiadukcie" and r["media"] is True and r["official"] is None
+    assert [t["u"] for t in r["timeline"]] == ["https://news.example/wiadukt"]
+    assert out["report"]["works"][0]["media"] is True
+    ai = FakeAI()
+    run(ai, [])
+    assert "discover" not in ai.asked  # an article is put to the AI once
+
+
+def test_an_article_another_work_rejected_goes_to_discovery(run, monkeypatch):
+    from tarnow_events.informacje import DISCOVER_PHRASES
+    wiadukt = fetch.Text("https://news.example/wiadukt", "2026-10-03", "Remont przy wiadukcie dobiega końca",
+                         "Prace przy wiadukcie w Tarnowie, Miasto, inny odcinek niż rondo Główna.", "news", "Gazeta", "news")
+    # the work's own search finds it; the general search for road works does not
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: ([] if words == DISCOVER_PHRASES else [wiadukt], True))
+    ai = FakeAI()
+    out = run(ai, _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta")))
+    assert ai.asked.index("relevant") < ai.asked.index("discover") and ai.asked.count("discover") == 1
+    ids = {r["id"] for r in out["all"]}
+    assert "2026-10-03/remont-przy-wiadukcie" in ids
+
+
+def test_a_work_from_the_news_only_in_tarnow(run, monkeypatch):
+    elsewhere = fetch.Text("https://news.example/sacz", "2026-09-10", "Remont przy wiadukcie w Nowym Sączu",
+                           "Przebudowa ulicy pod wiaduktem w Nowym Sączu.", "news", "Gazeta", "news")
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: ([elsewhere], True))
+    ai = FakeAI()
+    out = run(ai, [])
+    assert "discover" not in ai.asked and out["all"] == []  # filtered before any AI: not a town news works may start in
+
+
+def test_open_model_is_the_road_works_last_resort_and_counts_apart(tmp_path, monkeypatch):
+    import httpx
+    from tarnow_events import ai as ai_mod
+    from tarnow_events.config import Settings
+    asked = []
+
+    class Resp:
+        def __init__(self, code, text='{"road": true, "why": "ok"}'):
+            self.status_code, self.text, self.headers = code, text, {}
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": self.text}]}}]}
+
+    def post(url, json, **kw):
+        model = url.split("/models/")[1].split(":")[0]
+        asked.append((model, "responseJsonSchema" in json["generationConfig"]))
+        return Resp(429 if model == "lite" else 200)
+    monkeypatch.setattr(ai_mod.httpx, "post", post)
+    monkeypatch.setattr(ai_mod.time, "sleep", lambda s: None)
+    s = Settings(root=tmp_path, out_dir=tmp_path, cache_dir=tmp_path, sources_file=tmp_path / "s", gemini_api_key="k",
+                 gemini_models=["lite"], ai_max_calls=9, ai_daily_limit=9, radius_km=50, days_back=7, days_ahead=365,
+                 public_base_url="https://x.pl", ai_info_daily_limit=1, gemini_info_fallback=["gemma-x"])
+    g = ai_mod.Gemini(s)
+    assert g.ask_info("p", prompts.LINK_SCHEMA) == {"road": True, "why": "ok"}
+    assert asked == [("lite", False), ("gemma-x", True)]  # the open model with plain JSON Schema
+    assert g._usage().get("info_open") == 1 and g.info_open_calls == 1
+    # the lite allowance spent (1 a day here): the open model still answers, uncounted against it
+    asked.clear()
+    for _ in range(3):
+        assert g.ask_info("p", prompts.LINK_SCHEMA)
+    assert [m for m, _ in asked] == ["gemma-x"] * 3 and g.info_budget_left()
+    # the sources never reach it
+    asked.clear()
+    assert g.classify("p", prompts.LINK_SCHEMA) is None and all(m == "lite" for m, _ in asked)
+    assert ai_mod.json_schema({"type": "string", "nullable": True}) == {"type": ["string", "null"]}
+
+
+def test_out_of_time_the_rest_waits(run, monkeypatch):
+    monkeypatch.setenv("TE_INFO_MINUTES", "0")
+    ai = FakeAI()
+    out = run(ai, _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta")))
+    assert ai.asked == [] and out["stats"]["out_of_time"] and out["items"] == []
+
+
+def _state(tmp_path):
+    return tmp_path / "informacje" / "state.json"
+
+
+def _edit_state(tmp_path, change):
+    import json
+    p = _state(tmp_path)
+    s = json.loads(p.read_text())
+    change(s)
+    p.write_text(json.dumps(s, ensure_ascii=False))
+
+
+def test_works_from_the_news_outside_the_chosen_towns_go(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    _edit_state(tmp_path, lambda s: (s["works"].__setitem__("2026-09-01/remont-w-saczu", {
+        "id": "2026-09-01/remont-w-saczu", "name": "Remont w Sączu", "town": "Nowy Sącz", "posts": [], "media": True,
+        "news_checked": {}}), s["rel"].__setitem__("2026-09-01/remont-w-saczu", {})))
+    out = run(FakeAI(), posts)
+    assert [w["id"] for w in out["report"]["works"]] == ["2026-10-01/przebudowa-ronda"]
+    assert out["stats"]["media_dropped"] == 1
+
+
+def test_a_work_from_the_news_that_is_an_authoritys_work_is_joined_to_it(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    arts = [f"https://news.example/a{n}" for n in range(4)]
+
+    def twin(s):
+        for n, u in enumerate(arts):
+            s["texts"][u] = {"url": u, "date": f"2026-10-0{n + 1}", "title": f"Rondo {n}", "body": "Rondo Główna.",
+                             "kind": "news", "name": "Gazeta", "src": "news", "h": "x"}
+        s["works"]["2026-07-01/rondo-przy-kosciele"] = {"id": "2026-07-01/rondo-przy-kosciele", "name": "Rondo przy kościele",
+                                                         "town": "Tarnów", "posts": [], "media": True, "news_checked": {}}
+        v = informacje.prompts.RELEVANT_VERSION
+        s["rel"]["2026-07-01/rondo-przy-kosciele"] = {u: {"v": v, "about": True} for u in arts}
+        s["rel"]["2026-10-01/przebudowa-ronda"].update({u: {"v": v, "about": True} for u in arts[:3]})
+    _edit_state(tmp_path, twin)
+    ai = FakeAI()
+    out = run(ai, posts)
+    [r] = out["items"]
+    assert r["id"] == "2026-10-01/przebudowa-ronda" and "https://news.example/a3" in [t["u"] for t in r["timeline"]]
+    twin_row = next(w for w in out["report"]["works"] if w["id"] == "2026-07-01/rondo-przy-kosciele")
+    assert twin_row["merged_into"] == "2026-10-01/przebudowa-ronda" and twin_row["auto_merged"]
+    assert "fill" in ai.asked  # the work that gained articles is filled again
+
+
+def test_an_article_a_work_took_back_is_put_to_discovery_once_more(run, tmp_path, monkeypatch):
+    from tarnow_events.informacje import DISCOVER_PHRASES
+    wiadukt = fetch.Text("https://news.example/wiadukt", "2026-10-03", "Remont przy wiadukcie dobiega końca",
+                         "Prace przy wiadukcie w Tarnowie, Miasto, inny odcinek niż rondo Główna.", "news", "Gazeta", "news")
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: ([] if words == DISCOVER_PHRASES else [wiadukt], True))
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(budget=3), posts)  # link, relevant, fill: discovery's turn does not come
+
+    def joined_then_rejected(s):
+        s["disc"]["https://news.example/wiadukt"] = {"v": informacje.prompts.DISCOVER_VERSION, "work": "2026-10-01/przebudowa-ronda"}
+        s["rel"]["2026-10-01/przebudowa-ronda"]["https://news.example/wiadukt"] = {
+            "v": informacje.prompts.RELEVANT_VERSION, "about": False, "why": "inny odcinek"}
+    _edit_state(tmp_path, joined_then_rejected)
+    ai = FakeAI()
+    out = run(ai, posts)
+    assert ai.asked.count("discover") == 1
+    assert "2026-10-03/remont-przy-wiadukcie" in {r["id"] for r in out["all"]}
+    ai = FakeAI()
+    run(ai, posts)
+    assert "discover" not in ai.asked  # once more only
+
+
+@pytest.mark.parametrize("title,known,ok", [
+    ("Modernizacja linii kolejowej nr 115", ["Przebudowa ulicy Mościckiego", "Przeniesiony przystanek Mościckiego – Czysta"], False),
+    ("Przebudowa ronda przy kościele Misjonarzy", ["Rozbudowa ronda Krakowska – Narutowicza (OWINTAR)"], True),
+    ("Remont drogi powiatowej 1390K", ["Zamknięcie DP nr 1390K w m. Ciężkowice"], True),
+    ("Remont ulicy", ["Przebudowa ulicy Mościckiego"], True),  # nothing to tell by
+])
+def test_a_fills_title_must_be_the_works(title, known, ok):
+    assert informacje._same_subject(title, known) is ok
+
+
+def test_a_wrong_title_already_given_gives_way_without_a_new_fill(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo Główna", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    _edit_state(tmp_path, lambda s: s["works"]["2026-10-01/przebudowa-ronda"]["fill"].__setitem__(
+        "title", "Modernizacja linii kolejowej nr 115"))
+    ai = FakeAI()
+    out = run(ai, posts)
+    assert "fill" not in ai.asked
+    assert out["items"][0]["title"] == "Przebudowa ronda" and out["report"]["works"][0]["name"] == "Przebudowa ronda"
+
+
+def test_the_report_says_what_became_of_articles_every_work_rejected(run, monkeypatch):
+    from tarnow_events.informacje import DISCOVER_PHRASES
+    sacz = fetch.Text("https://news.example/sacz", "2026-10-03", "Remont przy wiadukcie w Nowym Sączu",
+                      "Przebudowa pod wiaduktem w Nowym Sączu, objazd przez rondo Główna w Miasto.", "news", "Gazeta", "news")
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: ([] if words == DISCOVER_PHRASES else [sacz], True))
+    out = run(FakeAI(), _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta")))
+    [o] = out["report"]["orphans"]
+    assert o["u"] == "https://news.example/sacz" and o["by"] == ["2026-10-01/przebudowa-ronda"]
+    assert o["said"].startswith("miejscowość: Nowy Sącz")
+
+
+def test_an_article_naming_tarnow_and_another_town_reaches_discovery():
+    from tarnow_events.geo import towns_named
+    text = "Przestój za miliony. Przebudowa Lwowskiej od wiaduktu w Tarnowie w stronę Skrzyszowa stoi."
+    assert {"Tarnów", "Skrzyszów"} <= towns_named(text)
+    me = Informacje.__new__(Informacje)
+    me.cfg = {}
+    assert me._near_town(text) and not me._near_town("Remont w Nowym Sączu przy Grunwaldzkiej.")
+
+
+@pytest.mark.parametrize("changes,marker,shown", [
+    ([{"lines": [], "points": [[20.0, 50.0]]}], None, True),
+    ([{"lines": [], "geo": [{"street": "Zagumnie", "from": "Klikowska", "to": "łącznik"}]}], {"at": [20.9, 50.0]}, False),
+    ([], {"at": [20.9, 50.0]}, True),  # finished and reopened: its marker where it was found
+    ([], {"at": [20.9858, 50.0121], "approx": True}, False),  # nothing but the town's middle
+])
+def test_what_counts_as_drawn(changes, marker, shown):
+    assert informacje._drawn(changes, marker) is shown
+
+
+def test_a_work_the_map_cannot_draw_is_not_shown(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    _edit_state(tmp_path, lambda s: s["works"]["2026-10-01/przebudowa-ronda"]["fill"].__setitem__("changes", [
+        {"k": "info", "w": "Zmiana", "d": "Coś", "src": [], "geo": [{"street": "Nieznana", "from": "Gdzieś", "to": "Nigdzie"}]}]))
+    out = run(FakeAI(), posts)
+    assert out["items"] == [] and out["all"] == [] and [r["id"] for r in out["unshown"]] == ["2026-10-01/przebudowa-ronda"]
+    assert out["stats"]["not_drawn"] == 1
+    from tarnow_events.informacje.site import write_report
+    write_report(tmp_path / "r.md", out)
+    assert "niepokazana: nic do narysowania na mapie" in (tmp_path / "r.md").read_text()
+
+
+def test_a_start_given_only_as_a_milestone_is_the_start(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    _edit_state(tmp_path, lambda s: s["works"]["2026-10-01/przebudowa-ronda"]["fill"].pop("from"))
+    [r] = run(FakeAI(), posts)["items"]
+    assert r["from"] == "2026-10-01"
+
+
+def test_every_icon_the_section_draws_is_in_the_font():
+    from pathlib import Path
+    from tarnow_events.informacje.site import icons
+    js = (Path(informacje.__file__).parent.parent / "web" / "informacje.js").read_text()
+    assert {"timeline", "sports_score", "fork_right", "info", "construction"} <= icons(js)
+
+
+def test_a_work_whose_fill_names_no_street_is_drawn_by_its_place(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+
+    def bare(s):
+        f = s["works"]["2026-10-01/przebudowa-ronda"]["fill"]
+        f["changes"], f["marker"], f["status"] = [], None, "zakonczone"
+    _edit_state(tmp_path, bare)
+    out = run(FakeAI(), posts)
+    [r] = out["done"]
+    assert r["marker"].get("from_place") and not r["marker"].get("approx") and r["drawn"]
+
+
+def test_a_change_on_a_street_without_a_stretch_draws_the_whole_street():
+    res = Resolver(FakeStreets(), "Miasto", 50.0, 20.004, ["Główna"])
+    line = res.whole("Główna")
+    assert line[0] in ([20.0, 50.0], [20.008, 50.0]) and len(line) == 5
+    res.WHOLE_MAX_M = 100  # longer than that: not one street
+    assert res.whole("Główna") is None and res.point("Główna", None)
+
+
+def test_a_change_says_when_it_came(run):
+    out = run(FakeAI(), _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta od 1.10")))
+    [r] = out["items"]
+    assert r["changes"][0]["since"] == "2026-10-01"  # its newest text (T9, made up, is dropped)
+
+
+@pytest.mark.parametrize("rec, end", [
+    ({"to": "2027-08-31"}, "2027-08-31"),
+    ({"milestones": [{"t": "koniec_plan", "d": "2027-06-04"}], "to_text": "czerwiec 2027"}, "2027-06-04"),
+    ({"to_text": "listopad 2026"}, "2026-11-30"),
+    ({"to_text": "do końca lutego 2027 r."}, "2027-02-28"),
+    ({"to_text": "grudzień 2026"}, "2026-12-31"),
+    ({"to_text": "2027"}, "2027-12-31"),
+    ({"to_text": "przełom 2026 i 2027"}, "2027-12-31"),
+    ({"to_text": "do odwołania"}, None),
+    ({}, None),
+])
+def test_planned_end(rec, end):
+    assert informacje._planned_end(rec) == end
+
+
+@pytest.mark.parametrize("rec, quiet", [
+    # a water main from September, detour "until revoked": nothing since → off the lists
+    ({"status": "trwa", "timeline": [{"d": "2026-09-23"}, {"d": "2026-09-11"}]}, "2026-09-23"),
+    # named three weeks ago: still on
+    ({"status": "trwa", "timeline": [{"d": "2026-12-02"}], "to_text": "listopad 2026"}, None),
+    # quiet, but its planned end is ahead (a year-long rebuild): still on
+    ({"status": "trwa", "timeline": [{"d": "2026-11-13"}], "to": "2027-09-30"}, None),
+    ({"status": "trwa", "timeline": [{"d": "2026-09-04"}], "milestones": [{"t": "koniec_plan", "d": "2027-06-04"}]}, None),
+    # quiet and its planned end passed
+    ({"status": "konczy", "timeline": [{"d": "2026-10-01"}], "to": "2026-11-30"}, "2026-10-01"),
+    ({"status": "planowane", "timeline": [{"d": "2026-10-06"}]}, "2026-10-06"),
+    # finished ones keep their own list
+    ({"status": "zakonczone", "timeline": [{"d": "2026-09-01"}]}, None),
+])
+def test_quiet_works(rec, quiet):
+    from datetime import date
+    assert informacje._quiet(rec, date(2026, 12, 23)) == quiet
+
+
+class RoundaboutStreets(FakeStreets):
+    """Główna and Wschodnia meet at a roundabout nobody named; elsewhere in town a named one ("Rondo Fieldorfa") that a
+    name search or the geocoder would take for "rondo"."""
+
+    def __init__(self):
+        super().__init__()
+        self.all.append(_way(4, "Rondo Generała Fieldorfa", [(50.01, 20.0), (50.011, 20.0)], [40, 41]))
+        # Północna ends 30 m short of Główna's node at Wschodnia (drawn apart, as a roundabout under construction is)
+        self.all.append(_way(5, "Północna", [(50.003, 20.0042), (50.00027, 20.0042)], [50, 51]))
+
+
+@pytest.mark.parametrize("said, junction", [
+    ("rondo", True), ("ronda", True), ("rondzie", True), ("tymczasowe rondo", True), ("skrzyżowanie", True),
+    ("Rondo Fieldorfa", False), ("rondo Owintar", False), ("Krakowska", False), (None, False),
+])
+def test_junction_words(said, junction):
+    from tarnow_events.informacje.streets import is_junction_word
+    assert is_junction_word(said) is junction
+
+
+def test_a_roundabout_without_a_name_is_where_the_works_streets_meet():
+    """Owintar: "Sikorskiego od Mościckiego do ronda" was drawn up to another roundabout in town (the geocoder's)."""
+    r = Resolver(RoundaboutStreets(), "Miasto", 50.0, 20.004, ["Główna"], hub=["Wschodnia", "Północna", "Główna"],
+                 place=lambda name: [20.0, 50.01])  # the geocoder: the named roundabout, the wrong one
+    assert r.stretch("Główna", "Zachodniego", "rondo") == [[20.002, 50.0], [20.004, 50.0]]
+    assert r.point("Główna", "rondo") == [20.004, 50.0]
+    assert r.between("Zachodniego", "rondo") is None
+    # no other street of the work's place: nothing, not a guess
+    lone = Resolver(RoundaboutStreets(), "Miasto", 50.0, 20.004, ["Główna"], hub=["Główna"])
+    assert lone.point("Główna", "rondo") is None
+
+
+# ── two works on one street (Lwowska, 26.12.2026) ────────────────────────────────────────────
+
+EAST, VIADUCT = "2026-04-28/rozbudowa-ulicy-lwowskiej", "2026-07-15/przebudowa-lwowskiej-pod-wiaduktem"
+
+
+class LwowskaAI(FakeAI):
+    """Discovery takes every Lwowska article for the known work, as the real one did; the work itself compares stretches."""
+
+    def ask_info(self, prompt, schema):
+        import re
+        self.budget -= 1
+        if schema is prompts.LINK_SCHEMA:
+            return {"road": True, "work": None, "name": "Rozbudowa ulicy Lwowskiej", "place": "Lwowska / Szara", "town": "Tarnów",
+                    "keywords": ["Lwowska szpital"], "why": "ruch"}
+        if schema is prompts.DISCOVER_SCHEMA:
+            self.asked.append("discover")
+            items = []
+            for n in re.findall(r"\n\[A(\d+)\]", prompt):
+                items.append({"id": f"A{n}", "why": "Lwowska", "work": EAST})
+            return {"items": items}
+        if schema is prompts.REFUSED_SCHEMA:
+            self.asked.append("discover")
+            assert f"\n{EAST}: " not in prompt and "Rozbudowa ulicy Lwowskiej" not in prompt
+            return {"works": [{"articles": [f"A{n}" for n in re.findall(r"\n\[A(\d+)\]", prompt)], "stretch": "od Orkana do ronda",
+                               "large": True, "name": "Przebudowa Lwowskiej pod wiaduktem", "place": "Lwowska / Orkana",
+                               "town": "Tarnów", "keywords": ["Lwowska Orkana"], "why": "inny odcinek"}]}
+        if schema is prompts.STRETCH_SCHEMA:
+            assert "Praca drogowa: Rozbudowa" in prompt  # the viaduct's is known from the articles it was made of
+            return {"stretch": "od szpitala do granicy miasta"}
+        if schema is prompts.RELEVANT_SCHEMA:
+            self.asked.append("relevant")
+            head, arts = prompt.split("Artykuły:")
+            assert ("odcinek: od szpitala" if "Inwestycja: Rozbudowa" in head else "odcinek: od Orkana") in head
+            east = "Inwestycja: Rozbudowa" in head
+            items = []
+            for n, body in re.findall(r"\[A(\d+)\](.*?)(?=\n\n\[A|\Z)", arts, re.S):
+                here, there = ("szpital" in body, "Orkana" in body) if east else ("Orkana" in body, "szpital" in body)
+                # "about" is wrong on purpose: the answer on the stretch decides
+                items.append({"id": f"A{n}", "section": "oba" if here and there else "ten" if here else "inny", "about": True,
+                              "ty": "postep", "why": "odcinek"})
+            return {"items": items}
+        ans = super().ask_info(prompt, schema)
+        return {**ans, "title": "Przebudowa ulicy Lwowskiej"} if schema is prompts.FILL_SCHEMA else ans
+
+
+LWOWSKA_POST = ("https://board.example/lwowska", "2026-04-28", "Rozbudowa ul. Lwowskiej rusza",
+                "Lwowska w Tarnowie od szpitala do granicy miasta.")
+LWOWSKA_NEWS = [fetch.Text(f"https://news.example/{u}", d, t, b, "news", "Gazeta", "news") for u, d, t, b in [
+    ("oba", "2026-05-06", "Źle przygotowano przebudowę Lwowskiej",
+     "Tarnów: Lwowska od szpitala do granicy miasta rusza, a odcinek od ronda do Orkana stoi."),
+    ("ulewa", "2026-07-15", "Kolejny etap remontu Lwowskiej opóźni się", "Tarnów, Lwowska: tymczasowe rondo przy Orkana."),
+    ("rondo", "2026-07-23", "Zmiana organizacji ruchu na tymczasowym rondzie", "Tarnów, Lwowska / Orkana / Słoneczna."),
+    ("szpital", "2026-08-03", "Zmiana organizacji ruchu pod szpitalem", "Tarnów, Lwowska / Szara, dojazd pod szpital."),
+    ("finisz", "2026-12-24", "Przebudowa ul. Lwowskiej pod wiaduktem na finiszu", "Tarnów, Lwowska między Orkana a rondem."),
+]]
+
+
+@pytest.mark.parametrize("already_wrong", [False, True])
+def test_two_stretches_of_one_street_are_two_works(run, tmp_path, monkeypatch, already_wrong):
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: (list(LWOWSKA_NEWS), True))
+    posts = _texts(LWOWSKA_POST)
+    if already_wrong:  # the live state: every article taken at discovery's word, under the older prompts
+        run(LwowskaAI(), posts, today="2026-12-25")
+
+        def before_the_fix(s):
+            s["works"].pop(VIADUCT), s["rel"].pop(VIADUCT)
+            for t in LWOWSKA_NEWS:
+                s["rel"][EAST][t.url] = {"v": prompts.RELEVANT_VERSION - 1, "about": True, "why": "jest już na liście"}
+                s["disc"][t.url] = {"v": prompts.DISCOVER_VERSION - 1, "work": EAST}
+        _edit_state(tmp_path, before_the_fix)
+    out = run(LwowskaAI(), posts, today="2026-12-26")
+    on = {r["id"]: {t["u"].rsplit("/", 1)[1] for t in r["timeline"]} for r in out["all"]}
+    assert on == {EAST: {"lwowska", "oba", "szpital"}, VIADUCT: {"oba", "ulewa", "rondo", "finisz"}}
+    ai = LwowskaAI()  # the next build changes nothing and asks nothing
+    again = run(ai, posts, today="2026-12-26")
+    assert ai.asked == [] and {r["id"] for r in again["all"]} == {EAST, VIADUCT}
+
+
+def test_a_work_made_from_an_article_another_refused_is_not_its_twin(run, tmp_path, monkeypatch):
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: (list(LWOWSKA_NEWS), True))
+    posts = _texts(LWOWSKA_POST)
+    run(LwowskaAI(), posts, today="2026-12-26")
+
+    def shared(s):  # articles on both stretches: most of the viaduct's
+        for n in range(6):
+            u = f"https://news.example/oba{n}"
+            s["texts"][u] = {**s["texts"]["https://news.example/oba"], "url": u}
+            for w in (EAST, VIADUCT):
+                s["rel"][w][u] = {"v": prompts.RELEVANT_VERSION, "about": True}
+    _edit_state(tmp_path, shared)
+    out = run(LwowskaAI(), posts, today="2026-12-26")
+    assert {r["id"] for r in out["all"]} == {EAST, VIADUCT}
+
+
+def test_a_place_the_map_does_not_know_draws_the_works_own_stretch(run, tmp_path):
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+
+    def under_the_viaduct(s):
+        w = s["works"]["2026-10-01/przebudowa-ronda"]
+        w["place"] = "ul. Główna / ul. Zachodniego / Wschodnia"
+        w["fill"]["changes"] = [{"k": "narrow", "w": "Zwężenie", "d": "Pod wiaduktem.", "geo": [{"street": "Główna", "at": "wiadukt kolejowy"}]},
+                                {"k": "narrow", "w": "Inna", "d": "Gdzie indziej.", "geo": [{"street": "Boczna", "at": "wiadukt kolejowy"}]}]
+    _edit_state(tmp_path, under_the_viaduct)
+    [r] = run(FakeAI(), posts)["items"]
+    assert r["changes"][0]["lines"] == [[[20.002, 50.0], [20.004, 50.0]]]
+    assert not r["changes"][1]["lines"] and not r["changes"][1].get("points")  # another street: nothing made up
+
+
+def test_older_answers_the_new_question_cannot_change_stand(run, tmp_path, monkeypatch):
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: (list(LWOWSKA_NEWS), True))
+    posts = _texts(LWOWSKA_POST)
+    run(LwowskaAI(), posts, today="2026-12-26")
+
+    def older(s):
+        for rel in s["rel"].values():
+            for r in rel.values():
+                if r.get("about") is False:
+                    r["v"] = 4
+        for d in s["disc"].values():
+            d["v"] = 2
+    _edit_state(tmp_path, older)
+    ai = LwowskaAI()
+    assert {r["id"] for r in run(ai, posts, today="2026-12-26")["all"]} == {EAST, VIADUCT} and ai.asked == []
+
+
+def test_works_of_one_street_are_read_first(run, tmp_path, monkeypatch):
+    posts = _texts(LWOWSKA_POST)
+    run(LwowskaAI(), posts, today="2026-12-26")
+
+    def more(s):
+        for wid, place, d in [("2026-12-20/a", "Zgody / Zuchów", "2026-12-20"), ("2026-09-16/b", "Plac Drzewny / Lwowska", "2026-09-16")]:
+            u = f"https://board.example/{wid}"
+            s["texts"][u] = {"url": u, "date": d, "title": wid, "body": "x", "kind": "board", "name": "Z", "src": "z", "h": "x"}
+            s["works"][wid] = {"id": wid, "name": wid, "place": place, "town": "Tarnów", "keywords": [], "posts": [u], "news_checked": {}}
+            s["rel"][wid] = {}
+    _edit_state(tmp_path, more)
+    order = []
+    monkeypatch.setattr(Informacje, "_stretch", lambda self, w: True)
+    monkeypatch.setattr(Informacje, "fill", lambda self, works=None: None)
+    monkeypatch.setattr(Informacje, "search_news", lambda self, works=None: order.extend(w["id"] for w in works))
+    run(LwowskaAI(), posts, today="2026-12-26")
+    assert order.index("2026-09-16/b") < order.index("2026-12-20/a") and order.index(EAST) < order.index("2026-12-20/a")
+
+
+def test_a_stretch_discovery_passed_over_gets_its_page(run, tmp_path, monkeypatch):
+    """The live state of 27.12.2026: the known work refused the newest article, asked alone and answered badly; the
+    others were once "neither known nor new" and no work ever had them."""
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: (list(LWOWSKA_NEWS), True))
+    posts = _texts(LWOWSKA_POST)
+    run(LwowskaAI(), posts, today="2026-12-26")
+    ours = [t.url for t in LWOWSKA_NEWS if t.url.rsplit("/", 1)[1] in ("ulewa", "finisz")]
+
+    def dead_end(s):
+        s["works"].pop(VIADUCT), s["rel"].pop(VIADUCT)
+        for u in ours:
+            s["rel"][EAST].pop(u, None)
+            s["disc"][u] = {"v": 2, "why": "już trwa"}
+        s["rel"][EAST][ours[1]] = {"v": prompts.RELEVANT_VERSION, "about": False, "why": "inny odcinek"}
+        s["disc"][ours[1]] = {"v": prompts.DISCOVER_VERSION, "why": "żadna duża praca drogowa", "again": True}
+    _edit_state(tmp_path, dead_end)
+
+    class Together(LwowskaAI):
+        def ask_info(self, prompt, schema):
+            if schema is prompts.REFUSED_SCHEMA:  # both in one question; the refusing work is named all the same
+                self.asked.append("discover")
+                assert "[A2]" in prompt
+                return {"works": [{"articles": ["[A1]", "[A2]"], "stretch": "od Orkana do ronda", "work": EAST, "large": True,
+                                   "name": "Przebudowa Lwowskiej pod wiaduktem", "place": "Lwowska / Orkana", "town": "Tarnów",
+                                   "keywords": ["Lwowska Orkana"], "why": "inny odcinek"}]}
+            return super().ask_info(prompt, schema)
+    out = run(Together(), posts, today="2026-12-27")
+    [new] = [r for r in out["all"] if r["id"] != EAST]
+    assert "wiaduktem" in new["id"].replace("-", " ") and set(ours) <= {t["u"] for t in new["timeline"]}
+    ai = Together()
+    assert len(run(ai, posts, today="2026-12-27")["all"]) == 2 and ai.asked == []
+
+
+def test_a_work_of_passed_over_articles_is_on_the_known_works_street(run, tmp_path, monkeypatch):
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: (list(LWOWSKA_NEWS), True))
+    posts = _texts(LWOWSKA_POST)
+    run(LwowskaAI(), posts, today="2026-12-26")
+    market = "2026-05-18/remont-placu-targowego"
+
+    def elsewhere(s):
+        s["works"][VIADUCT]["apart"] = EAST
+        s["works"][market] = {**s["works"][VIADUCT], "id": market, "name": "Remont placu targowego", "place": "Plac Targowy",
+                              "keywords": ["plac targowy", "remont"]}
+        s["rel"][market] = {}
+    _edit_state(tmp_path, elsewhere)
+    assert {r["id"] for r in run(LwowskaAI(), posts, today="2026-12-26")["all"]} == {EAST, VIADUCT}  # one made before goes
+
+    def passed_over(s):
+        s["works"].pop(VIADUCT), s["rel"].pop(VIADUCT)
+        for t in LWOWSKA_NEWS:
+            s["disc"][t.url] = {"v": 2, "why": "nie"}
+    _edit_state(tmp_path, passed_over)
+
+    class Market(LwowskaAI):
+        def ask_info(self, prompt, schema):
+            if schema is prompts.REFUSED_SCHEMA:
+                return {"works": [{"articles": ["A1"], "stretch": "plac", "large": True, "name": "Remont placu targowego",
+                                   "place": "Plac Targowy", "town": "Tarnów", "keywords": ["plac targowy"], "why": "kostka"}]}
+            return super().ask_info(prompt, schema)
+    assert {r["id"] for r in run(Market(), posts, today="2026-12-26")["all"]} == {EAST}
+
+
+def test_a_work_from_the_news_is_not_taken_over_by_another(run, tmp_path, monkeypatch):
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: (list(LWOWSKA_NEWS), True))
+    posts = _texts(LWOWSKA_POST)
+    run(LwowskaAI(), posts, today="2026-12-26")
+    side, seed = "2026-10-16/remont-ulicy-srodkowej", "https://news.example/srodkowa"
+
+    def taken_over(s):
+        s["texts"][seed] = {**s["texts"][LWOWSKA_NEWS[0].url], "url": seed, "title": "Utrudnienia na ul. Środkowej",
+                            "body": "Remont ulicy Środkowej w Tarnowie."}
+        s["works"][side] = {**s["works"][VIADUCT], "id": side, "name": "Remont ulicy Środkowej", "place": "Środkowa",
+                            "keywords": ["Środkowa", "Wiadukt"], "seed": seed}
+        s["works"][side].pop("apart", None)
+        s["rel"][side] = {u: {"v": prompts.RELEVANT_VERSION, "about": True} for u in [seed, *(t.url for t in LWOWSKA_NEWS)]}
+        s["disc"][seed] = {"v": prompts.DISCOVER_VERSION, "work": side, "new": True}
+    _edit_state(tmp_path, taken_over)
+    given = []
+
+    class Fill(LwowskaAI):
+        def ask_info(self, prompt, schema):
+            if schema is prompts.STRETCH_SCHEMA:
+                return {"stretch": "cała ulica"}
+            ans = super().ask_info(prompt, schema)
+            if schema is prompts.FILL_SCHEMA:
+                given.append(prompt)
+                ans = {**ans, "title": self.title}
+            return ans
+    ai = Fill()
+    ai.title = "Przebudowa Lwowskiej"  # still about the other one: not shown
+    out = run(ai, posts, today="2026-12-26")
+    assert len(given) == 1 and "Środkowej" in given[0] and "Lwowsk" not in given[0].split("Środkowej", 1)[1]
+    assert side in {r["id"] for r in out["unshown"]} and {r["id"] for r in out["all"]} == {EAST, VIADUCT}

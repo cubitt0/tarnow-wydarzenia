@@ -1,0 +1,18 @@
+.env
+public/
+cache/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+design/
+
+# GCP proxy secrets
+proxy/gcp/env.yaml
+
+# Source configuration, not published (CI: secrets TE_SOURCES_GZ, TE_CATALOGUE_GZ)
+sources.yaml
+docs/sources-catalogue.json
+
+# Local notes, not published
+docs/*
+specifications/

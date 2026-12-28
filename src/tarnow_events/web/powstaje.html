@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>__TITLE__</title>
+<meta name="description" content="__DESC__">
+<link rel="canonical" href="__URL__">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pl_PL">
+<meta property="og:title" content="__TITLE__">
+<meta property="og:description" content="__DESC__">
+<meta property="og:url" content="__URL__">
+<meta property="og:image" content="https://tarnow-wydarzenia.pl/udostepnij/powstaje.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="__TITLE__">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://tarnow-wydarzenia.pl/udostepnij/powstaje.png">
+<meta name="theme-color" content="#faf8f5">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script>try{const t=JSON.parse(localStorage.getItem("twc:theme"));if(t&&t!=="system")document.documentElement.dataset.theme=t}catch{}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=__ICONS__">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css">
+<link rel="stylesheet" href="__CSS__">
+</head>
+<body class="cp" data-open="__OPEN__" data-json="__DATA__">
+<header class="cp-top">
+  <a class="cp-home" href="/"><span class="logo" aria-hidden="true">__LOGO__</span><b>Tarnów – wydarzenia</b></a>
+  <a class="btn tonal cp-back" href="/"><span class="ms">calendar_month</span><span>Kalendarz<i> wydarzeń</i></span></a>
+  <button class="icon-btn sl" id="theme" aria-label="Zmień motyw" title="Motyw: systemowy"><span class="ms">brightness_auto</span></button>
+</header>
+<main class="cp-main">
+  <div class="cp-side">
+    <div class="cp-hd"><h1 class="cp-h">Co tu powstaje?</h1>
+      <p class="cp-lead">Pozwolenia na budowę w Tarnowie od 2024 roku: bloki, osiedla domów, sklepy, hale, szkoły. Co jest w budowie, a co już gotowe.</p>
+      <label class="cp-q"><span class="ms">search</span><input id="cpQ" type="search" placeholder="Szukaj: Dino, Krakowska, Aura…" aria-label="Szukaj budowy" autocomplete="off" enterkeyhint="search"></label>
+      <div class="cp-fil" role="group" aria-label="Rodzaj"></div></div>
+    <div class="cp-list"><!--TEXT--></div>
+  </div>
+  <div class="cp-map"><div id="cpMap" aria-label="Mapa budów"></div></div>
+</main>
+<aside id="cpDet" role="dialog" aria-label="Szczegóły budowy" tabindex="-1" hidden></aside>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js" defer></script>
+<script src="__JS__" defer></script>
+<script src="__WIDGETS__" defer></script>
+</body>
+</html>

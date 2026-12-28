@@ -1,0 +1,132 @@
+# The site: the only place where it is written, checked and deployed, whatever the run was asked for. Written from the
+# finished events and the city's data as the caches have them (tarnow-events site: no source read, no AI), or taken from an
+# earlier run as it was. Called by build.yml, which lets one run at a time into it.
+name: publish
+on:
+  workflow_call:
+    inputs:
+      artifact: {type: string, default: site}     # one run may publish twice: the events, later the city
+      earlier: {type: boolean, default: false}    # publish an earlier run's finished site (run_id, or the newest one)
+      run_id: {type: string, default: ""}
+      accept_changes: {type: boolean, default: false}
+      site: {type: string, required: true}        # the live site's address
+      config: {type: string, required: true}  # the version of the private configuration this run works with
+      # for the owner's report: what the run was asked for and what failed in it
+      what: {type: string, default: ""}
+      forget: {type: string, default: ""}
+      again: {type: string, default: "0"}
+      failed: {type: string, default: ""}
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    name: write site
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      check: ${{ steps.compare.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 30  # the commits since the last report (src/tarnow_events/run_report.py)
+      - uses: ./.github/actions/prepare
+        with:
+          config_repo: ${{ secrets.TE_REPORT_REPO }}
+          config_token: ${{ secrets.TE_REPORT_TOKEN }}
+          config_version: ${{ inputs.config }}
+          lanes: ${{ !inputs.earlier && 'events pictures informacje powstaje wybory' || '' }}
+          site: ${{ inputs.site }}
+
+      - name: Write the site
+        if: ${{ !inputs.earlier }}
+        env:
+          TE_CITY_DIR: cache/city
+          TE_PUBLIC_BASE_URL: ${{ inputs.site }}
+          TE_PROXY_BUNDLE: proxy-bundle  # the proxy's list is written with the site; its zips are the stages' to read
+          TE_PROXY_KEY: ${{ secrets.TE_PROXY_KEY }}
+          # AdSense (Actions → Variables). CLIENT alone: verification meta tag + ads.txt; with SLOT also the banner.
+          TE_ADSENSE_CLIENT: ${{ vars.TE_ADSENSE_CLIENT }}
+          TE_ADSENSE_SLOT: ${{ vars.TE_ADSENSE_SLOT }}
+          # The owner's Google Form of promotions, and the one email whose rows count
+          TE_PROMO_CSV: ${{ secrets.TE_PROMO_CSV }}
+          TE_OWNER_EMAIL: ${{ secrets.TE_OWNER_EMAIL }}
+        run: tarnow-events site
+
+      - name: An earlier run's site
+        if: inputs.earlier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WANTED: ${{ inputs.run_id }}
+        run: scripts/ci/earlier_site.sh "$WANTED"
+
+      # What upcoming events lost against the live site (src/tarnow_events/compare.py). Too much holds the deploy, in the job
+      # "check": the site is kept all the same, and can be published without building it again.
+      - name: Compare with the live site
+        id: compare
+        continue-on-error: true
+        env:
+          TE_ACCEPT_CHANGES: ${{ inputs.accept_changes }}
+        run: tarnow-events compare live-events.json public/events.json --out public/build-diff.json
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          name: ${{ inputs.artifact }}
+          path: public
+          retention-days: 7
+
+      - name: The owner's report
+        if: ${{ !inputs.earlier && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.TE_REPORT_TOKEN || secrets.TE_PROXY_CACHE_TOKEN }}
+          REPO: ${{ secrets.TE_REPORT_REPO }}
+          TE_PUBLIC_BASE_URL: ${{ inputs.site }}  # the report links each event to its page
+          RUN_WHAT: ${{ inputs.what }}
+          RUN_FORGET: ${{ inputs.forget }}
+          RUN_AGAIN: ${{ inputs.again }}
+          RUN_FAILED: ${{ inputs.failed }}
+          TE_ACCEPT_CHANGES: ${{ inputs.accept_changes }}
+        run: scripts/ci/report.sh
+
+      - uses: ./.github/actions/caches
+        if: ${{ !inputs.earlier }}
+        with: {lane: pictures, stage: site}
+
+  check:
+    name: check
+    needs: site
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Not too many events lost
+        env:
+          CHECK: ${{ needs.site.outputs.check }}
+          ACCEPTED: ${{ inputs.accept_changes }}
+        run: |
+          if [ "$CHECK" = success ]; then exit 0; fi
+          echo "::error::held: see \"Compare with the live site\" in the job before. To publish it all the same, without building it again: gh workflow run build.yml -f what=deploy=$GITHUB_RUN_ID -f accept_changes=true"
+          exit 1
+
+  deploy:
+    name: deploy
+    needs: check
+    if: github.ref == 'refs/heads/main'  # a branch may try a build, it never publishes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ inputs.artifact }}

@@ -1,0 +1,126 @@
+# What every job that runs the build's code starts with: Python, the package, the source list and the caches it works on.
+# The caches are lanes: "events" (sources, AI answers, finished events), "pictures" (the site's copies of pictures, the page
+# archive), "informacje", "powstaje", "wybory" (each part of the city's pages, a folder of its own). A lane is saved only by
+# the jobs that own it (the action "caches"), and those never run side by side: nothing is lost to another job's copy.
+name: prepare
+description: Python, the package, the source configuration and the caches
+inputs:
+  config_repo: {description: "the owner's private repository with the sources and their settings", required: true}
+  config_token: {description: "a token that reads it", required: true}
+  config_version: {description: "its commit; empty: the newest", default: ""}
+  lanes: {description: "the caches to restore, space-separated", default: ""}
+  site: {description: "the live site's address: its state is fetched too", default: ""}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.12"
+        cache: pip
+
+    - shell: bash
+      run: pip install -q -e '.[dev]'
+
+    # The source list and the sources catalogue are not in this repository.
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.config_token }}
+        REPO: ${{ inputs.config_repo }}
+        VERSION: ${{ inputs.config_version }}
+      run: |
+        mkdir -p docs cache public
+        scripts/ci/config.sh sources.yaml sources.yaml
+        scripts/ci/config.sh docs/sources-catalogue.json docs/sources-catalogue.json
+
+    # This run's copy first (what the stage before left, or a stage run again), else the last run's.
+    - id: events
+      if: contains(inputs.lanes, 'events')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        # the same list as in the action "caches": a cache is found only by the paths it was saved with
+        path: |
+          cache/*
+          !cache/img
+          !cache/fb_pages
+          !cache/fb_pages.json
+          !cache/archive.json.gz
+          !cache/city
+        key: te-events-${{ github.run_id }}-
+        restore-keys: te-events-
+    - id: pictures
+      if: contains(inputs.lanes, 'pictures')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          cache/img
+          cache/fb_pages
+          cache/fb_pages.json
+          cache/archive.json.gz
+        key: te-pictures-${{ github.run_id }}-
+        restore-keys: te-pictures-
+    - id: informacje
+      if: contains(inputs.lanes, 'informacje')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: cache/city/informacje
+        key: te-informacje-${{ github.run_id }}-
+        restore-keys: te-informacje-
+    - id: powstaje
+      if: contains(inputs.lanes, 'powstaje')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: cache/city/powstaje
+        key: te-powstaje-${{ github.run_id }}-
+        restore-keys: te-powstaje-
+    - id: wybory
+      if: contains(inputs.lanes, 'wybory')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: cache/city/wybory
+        key: te-wybory-${{ github.run_id }}-
+        restore-keys: te-wybory-
+
+    # Until 28.12.2026 everything was in one cache: a lane not saved yet starts from it. Can go once every lane has been saved.
+    - id: before
+      if: >-
+        contains(inputs.lanes, 'events') && !steps.events.outputs.cache-matched-key
+        || contains(inputs.lanes, 'pictures') && !steps.pictures.outputs.cache-matched-key
+        || contains(inputs.lanes, 'informacje') && !steps.informacje.outputs.cache-matched-key
+        || contains(inputs.lanes, 'powstaje') && !steps.powstaje.outputs.cache-matched-key
+        || contains(inputs.lanes, 'wybory') && !steps.wybory.outputs.cache-matched-key
+      shell: bash
+      run: mv cache cache-lanes && echo "from=te-cache-" >> "$GITHUB_OUTPUT"
+    - if: steps.before.outputs.from
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: cache
+        key: te-cache-${{ github.run_id }}
+        restore-keys: te-cache-
+    - if: steps.before.outputs.from
+      shell: bash
+      env:
+        LANES: ${{ inputs.lanes }}
+      run: |
+        mkdir -p cache
+        for part in informacje powstaje wybory; do  # a part's own folder: its data, the map points and pages it had
+          case " $LANES " in *" $part "*) ;; *) continue ;; esac
+          [ -d "cache-lanes/city/$part" ] && continue
+          mkdir -p "cache/city/$part"
+          for f in "$part" geocode.sqlite proxy short_links.json; do
+            if [ -e "cache/$f" ]; then cp -r "cache/$f" "cache/city/$part/"; fi
+          done
+        done
+        cp -r cache-lanes/. cache/ && rm -r cache-lanes
+
+    # The state that lives beside the feeds: the events' UIDs (calendar apps see updates, not delete and create), the page
+    # archive (src/tarnow_events/archive.py), the handled submissions (submissions.py), the live events for the comparison.
+    - if: inputs.site
+      shell: bash
+      env:
+        SITE: ${{ inputs.site }}
+      run: |
+        curl -fsSL "$SITE/state.json" -o public/state.json || echo '{"uids":{}}' > public/state.json
+        for f in archive.json.gz submissions.json; do
+          curl -fsSL "$SITE/$f" -o "public/$f" || rm -f "public/$f"
+        done
+        curl -fsSL "$SITE/events.json" -o live-events.json || rm -f live-events.json
