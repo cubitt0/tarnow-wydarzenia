@@ -577,6 +577,8 @@ class Gemini:
         self.waiting: dict[str, int] = {}
         self.by_model: dict[str, dict[str, int]] = {}
         self._usage_path = self.cache_dir / "usage.json"
+        # Google counts per project: a new key's day starts from 0, whatever the key before it used (28.12.2026).
+        self._key_tag = hashlib.sha256(f"usage:{self.key}".encode()).hexdigest()[:8] if self.key else ""
         self._pages_path = self.cache_dir / "pages.json"
         try:
             self._pages: dict[str, dict] = json.loads(self._pages_path.read_text())
@@ -602,7 +604,8 @@ class Gemini:
             u = json.loads(self._usage_path.read_text())
         except (OSError, ValueError):
             u = {}
-        return u if u.get("date") == date.today().isoformat() else {"date": date.today().isoformat(), "calls": 0}
+        today = {"date": date.today().isoformat(), "key": self._key_tag}
+        return u if all(u.get(k) == v for k, v in today.items()) else {**today, "calls": 0}
 
     def calls_today(self) -> int:
         return self._usage()["calls"]
