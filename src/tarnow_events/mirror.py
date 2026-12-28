@@ -128,6 +128,16 @@ SAME_HASH_BITS = 8
 _AREA_SIDE, _AREA = 256, 8
 SAME_AREA_DIFF = 12  # of 255: mean grey difference in the most different area
 SAME_RATIO = 0.05
+# The same poster in other colours: a print file (CMYK) turned into a web picture by two programs came out in two
+# greens ("Mościce kolędują", 28.12.2026), 14 in every area of the plain background and nothing in its text. So for
+# what the check above calls different, the shapes alone are compared: each picture less its own blurred self, at
+# _DETAIL_SIDE px, both first brought to the smaller one's size (a sharper copy has more detail). Measured on 2,900
+# pictures: a poster's two copies are mostly within 15, and one digit of the hour changed gives 28 or more. Only for
+# pictures large enough to show a changed digit.
+RECOLOURED_HASH_BITS = 16  # a plain background's bits are chance: other colours flip some
+RECOLOURED_MIN_SIDE = 500  # px, shorter side of both
+RECOLOURED_AREA_DIFF = 18
+_DETAIL_SIDE, _DETAIL_AREA = 768, 8
 # A crop of another picture: ticket shops and portals cut the organiser's poster to their own shapes (16:9, 2:1, a
 # square), which the whole-frame comparison above never matches (a concert's poster was shown ten times, 21.12.2026).
 # The narrower picture is slid along the other at the side both keep whole (_CROP_SIDE px there), and must match it
@@ -147,6 +157,7 @@ class _Look:
     """What two copies are compared by."""
 
     def __init__(self, path: Path):
+        self.path = path
         with Image.open(path) as im:
             self.size = im.size
             grey = im.convert("L")
@@ -173,11 +184,33 @@ class _Look:
         (w, h), (ow, oh) = self.size, other.size
         if abs(w * oh / (h * ow) - 1) > SAME_RATIO:
             return self.crop_of(other) is not None or other.crop_of(self) is not None
-        if (self.hash ^ other.hash).bit_count() > SAME_HASH_BITS:
+        bits = (self.hash ^ other.hash).bit_count()
+        if bits <= SAME_HASH_BITS:
+            diff = ImageChops.difference(self.areas, other.areas)
+            side = _AREA_SIDE // _AREA
+            if max(diff.resize((side, side), Image.Resampling.BOX).tobytes()) <= SAME_AREA_DIFF:
+                return True
+        return bits <= RECOLOURED_HASH_BITS and self.recoloured(other)
+
+    def recoloured(self, other: _Look) -> bool:
+        """The same shapes everywhere, whatever the colours. Reads both files again: few pairs get here."""
+        if min(*self.size, *other.size) < RECOLOURED_MIN_SIDE:
             return False
-        diff = ImageChops.difference(self.areas, other.areas)
-        side = _AREA_SIDE // _AREA
-        return max(diff.resize((side, side), Image.Resampling.BOX).tobytes()) <= SAME_AREA_DIFF
+        size = min(self.size, other.size)
+        diff = ImageChops.difference(self._detail(size), other._detail(size))
+        side = _DETAIL_SIDE // _DETAIL_AREA
+        return max(diff.resize((side, side), Image.Resampling.BOX).tobytes()) <= RECOLOURED_AREA_DIFF
+
+    def _detail(self, size: tuple[int, int]) -> Image.Image:
+        """The picture's edges and letters around mid grey, without its light and dark areas."""
+        with Image.open(self.path) as im:
+            grey = im.convert("L")
+        if grey.width > size[0]:
+            grey = grey.resize(size, Image.Resampling.BOX)
+        shrinks = min(size) >= _DETAIL_SIDE
+        grey = grey.resize((_DETAIL_SIDE, _DETAIL_SIDE), Image.Resampling.BOX if shrinks else Image.Resampling.BICUBIC)
+        grey = grey.filter(ImageFilter.GaussianBlur(1))
+        return ImageChops.subtract(grey, grey.filter(ImageFilter.GaussianBlur(4)), 1, 128)
 
     def _scaled(self, across: bool) -> Image.Image:
         """The picture _CROP_SIDE px wide (across) or high, blurred a little: crops cut at any pixel."""
