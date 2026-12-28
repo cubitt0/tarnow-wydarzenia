@@ -25,14 +25,14 @@ def _name(text: str | None) -> str | None:
     return (text.title() if text.isupper() and len(text) > 4 else text) or None
 
 
-def events_in(html: str) -> list[dict]:
-    """The events in the data a page carries for its own script."""
-    found: dict[str, dict] = {}
+def _having(html: str, *keys: str) -> list[dict]:
+    """The objects with all these keys in the data a page carries for its own script."""
+    found: list[dict] = []
 
     def walk(node) -> None:
         if isinstance(node, dict):
-            if node.get("dateStart") and node.get("name") and node.get("url"):
-                found.setdefault(node["url"], node)
+            if all(node.get(k) is not None for k in keys):
+                found.append(node)
                 return
             for v in node.values():
                 walk(v)
@@ -42,7 +42,23 @@ def events_in(html: str) -> list[dict]:
 
     if m := STATE.search(html):
         walk(json.loads(m[1]))
-    return list(found.values())
+    return found
+
+
+def events_in(html: str) -> list[dict]:
+    return list({e["url"]: e for e in _having(html, "dateStart", "name", "url")}.values())
+
+
+def price_in(html: str) -> str | None:
+    """What the tickets on sale cost, the shop's fee included: "75,20–85,20 zł". All of them when none is on sale."""
+    pools = _having(html, "ticketsType", "price")
+    pools = [p for p in pools if p.get("status") == "AVAILABLE"] or pools
+    costs = sorted({p["price"] and p["price"] + (p.get("serviceFee") or 0) for p in pools})
+    if not costs:
+        return None
+    if costs[-1] == 0:
+        return "Wstęp wolny"
+    return "–".join(f"{c:.2f}".replace(".", ",") for c in dict.fromkeys((costs[0], costs[-1]))) + " zł"
 
 
 class Stage24Source(Source):
@@ -65,11 +81,18 @@ class Stage24Source(Source):
                 if item.get("test") or norm_town(town) not in towns:
                     continue
                 street = " ".join(p for p in (_name(place.get("address")), place.get("number")) if p)
+                url = f"https://stage24.pl/wydarzenia/{item['url']}"
+                try:
+                    price = price_in(http.get(url).text)
+                except Exception as e:  # the event is known without its price
+                    log.info("stage24: %s: no price: %s", url, e)
+                    price = None
                 ev = self.make_event(
                     title=item["name"],
                     start=item["dateStart"],
                     end=item.get("dateEnd"),
-                    url=f"https://stage24.pl/wydarzenia/{item['url']}",
+                    url=url,
+                    price=price,
                     description=item.get("description"),
                     location_name=_name(place.get("name")),
                     address=street or None,
@@ -77,4 +100,5 @@ class Stage24Source(Source):
                     image=((item.get("thumbnail") or {}).get("lg") or {}).get("url"),
                 )
                 if ev:
+                    ev.tickets = url  # the shop's own page
                     yield ev

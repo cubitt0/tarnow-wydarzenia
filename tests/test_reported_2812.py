@@ -9,6 +9,7 @@ from tarnow_events.config import SourceConfig
 from tarnow_events.dedup import deduplicate
 from tarnow_events.models import TZ, Event, SourceRef
 from tarnow_events.sources import stage24
+from tarnow_events.tickets import infer_free
 from tarnow_events.timeinfer import new_years_midnight
 
 NIGHT = datetime(2026, 12, 31, 20, tzinfo=TZ)
@@ -92,6 +93,16 @@ def _page(*items):
     return f'<script id="ng-state" type="application/json">{json.dumps({"q": {"b": {"items": items}}})}</script>'
 
 
+def test_stage24_prices():
+    def pool(price, status="AVAILABLE"):
+        return {"ticketsType": "STANDARD", "price": price, "serviceFee": 5.2 if price else 0, "status": status}
+    assert stage24.price_in(_page(pool(70))) == "75,20 zł"
+    assert stage24.price_in(_page(pool(50, "SOLD_OUT"), pool(70))) == "75,20 zł"
+    assert stage24.price_in(_page(pool(50, "SOLD_OUT"))) == "55,20 zł"
+    assert stage24.price_in(_page(pool(0))) == "Wstęp wolny"
+    assert stage24.price_in(_page()) is None
+
+
 def test_stage24_reads_the_towns_it_lists(monkeypatch):
     item = {"name": "SYLWESTER", "dateStart": "2026-12-31T19:00:00.000Z", "dateEnd": "2027-01-01T03:00:00.000Z",
             "url": "sylwester-10869", "description": "<p>DJ&nbsp;Pele</p>", "test": False,
@@ -109,12 +120,18 @@ def test_stage24_reads_the_towns_it_lists(monkeypatch):
         asked.append(url)
         if url == stage24.CITIES:
             return Page("".join(f"<loc>https://stage24.pl/miasta/{s}</loc>" for s in ("gorlice", "warszawa")))
+        if url.endswith("/sylwester-10869"):
+            return Page(_page({"ticketsType": "STANDARD", "price": 70, "serviceFee": 5.2, "status": "AVAILABLE"},
+                              {"ticketsType": "STANDARD", "price": 80, "serviceFee": 5.2, "status": "AVAILABLE"}))
         return Page(_page(item, far))
 
     monkeypatch.setattr(stage24.http, "get", get)
     cfg = SourceConfig(id="stage24", name="Stage24", type="stage24", url="https://stage24.pl/", group="bilety")
     [e] = stage24.Stage24Source(cfg, None).fetch()
-    assert asked == [stage24.CITIES, "https://stage24.pl/miasta/gorlice"]
+    assert asked == [stage24.CITIES, "https://stage24.pl/miasta/gorlice", "https://stage24.pl/wydarzenia/sylwester-10869"]
+    assert e.price == "75,20–85,20 zł"
+    infer_free(e, "Zgarnij jedną z 5 darmowych wejściówek")  # the club's giveaway
+    assert e.price == "75,20–85,20 zł"
     assert e.start.astimezone(TZ) == NIGHT and e.end.astimezone(TZ).hour == 4
     assert (e.location_name, e.address, e.town) == ("Paradise Club Gorlice", "Słoneczna 16", "Gorlice")
-    assert e.source.url == "https://stage24.pl/wydarzenia/sylwester-10869" and e.image == "https://p.example/lg.webp"
+    assert e.source.url == e.tickets == "https://stage24.pl/wydarzenia/sylwester-10869" and e.image == "https://p.example/lg.webp"
