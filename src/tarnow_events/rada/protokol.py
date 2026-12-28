@@ -21,7 +21,7 @@ SEEN = 10  # votes a person not on the city's page must be named in to count as 
 
 
 # a full stop that ends a sentence, not "ul.", "Sp. z o.o.", "im. E. Szczeklika"
-STOP = "".join(rf"(?<!\b{a})" for a in (r"[^\W\d_]", "ul", "al", "pl", "os", "nr", "im", "św", "ks", "bł", "dr", "Sp", "sp", "tys", "tzw", "woj", "prof", "gen", "ds")) + r"\. "
+STOP = "".join(rf"(?<!\b{a})" for a in (r"[^\W\d_]", "ul", "al", "pl", "os", "nr", "im", "św", "ks", "bł", "dr", "Sp", "sp", "tys", "tzw", "woj", "prof", "gen", "ds", "Al", "Ul", "Pl", "Os", "Ks", "Św", "Bł", "abp", "Abp", "bp", "Bp", "kard", "Kard")) + r"\. "
 
 
 def fold(text: str) -> str:
@@ -230,6 +230,17 @@ def _vote(groups: dict, known: list[str], what: str, after: str, ctx: str, *, nr
 def cut(t: str, most: int = 230) -> str:
     """A very long title ends with a whole word and "…"."""
     return t if len(t) <= most else t[:most].rsplit(" ", 1)[0].rstrip(" ,;:–-„") + "…"
+
+
+def plain(t: str) -> str:
+    """A title as it is shown: a spatial plan's without the words that every such title starts with, as they hid where the plan
+    is. The address keeps the whole one (short())."""
+    if "zagospodarowania przestrzennego" not in t:
+        return t
+    t = re.sub(r"(?i)\bmiejscow(?:y|ego) planu? zagospodarowania przestrzennego", lambda m: "Plan zagospodarowania" if m[0][0] == "M" else "planu zagospodarowania", t)
+    t = re.sub(r"(zagospodarowania),? (?:(?:w obszarze|obszaru) miasta Tarnowa|terenu położonego w Tarnowie),?(?: obejmujący teren)?(?= )", r"\1", t)
+    t = re.sub(r"\bPrzystąpienie do sporządzenia (zmiany )?(?:w części tekstowej )?(?=planu)", lambda m: "Rozpoczęcie prac nad " + ("zmianą " if m[1] else ""), t)
+    return re.sub(r"(prac nad )planu", r"\1planem", t)
 
 
 def short(t: str) -> str:

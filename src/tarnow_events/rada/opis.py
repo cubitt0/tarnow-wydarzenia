@@ -12,6 +12,7 @@ log = logging.getLogger(__name__)
 VERSION = "2"  # 2: possible good and bad effects
 ROOM = 13_500  # tokens of one request, as tokens() counts them. The open model takes 16,000 a minute (measured 28.12.2026):
 # a longer request is refused however long one waits, and the model is then left alone for the whole run
+LONG = 120_000  # of a quick model, in a run that may ask them (quick()): nearly every document in one request
 MOST = 180_000  # characters of a budget; its tables are cut to their main lines. Any other document is read whole, in parts
 MONEY = re.compile(r"budżet\w* (?:miasta|gminy)|uchwał\w+ budżetow|prognoz\w+ finansow|planie finansowym", re.I)
 
@@ -191,9 +192,9 @@ def parts(text: str, most: int) -> list[str]:
     return [*out, "\n".join(now)]
 
 
-def noted(ai, title: str, text: str) -> str | None:
+def noted(ai, title: str, text: str, room: int) -> str | None:
     """A long document read whole, a part at a time: the facts and amounts of each."""
-    pieces, out = parts(text, ROOM - tokens(NOTES) - 200), []
+    pieces, out = parts(text, room - tokens(NOTES) - 200), []
     for n, piece in enumerate(pieces, 1):
         ans = ai.ask_info(NOTES.format(n=n, all=len(pieces), title=title[:300], text=piece), NOTES_SCHEMA)
         if ans is None:
@@ -203,18 +204,36 @@ def noted(ai, title: str, text: str) -> str | None:
     return "\n\n".join(out)
 
 
+def quick(ai) -> bool:
+    """May the quick models still be asked in this run? Only one started by hand with an allowance for them (rada.build)."""
+    return bool(getattr(ai, "info_daily_limit", 0)) and ai._info_lite_left() and any(m not in ai._exhausted for m in ai.models)
+
+
 def write(ai, title: str, text: str) -> tuple[dict | None, list[str]] | None:
-    """None: no answer came (asked again in a later build)."""
+    """None: no answer came (asked again in a later build). The quick models first where the run has them, with whole documents:
+    the open one refuses a request that long, so it is not asked with it."""
+    if quick(ai):
+        kept, ai.info_fallback = ai.info_fallback, []
+        try:
+            got = _write(ai, title, text, LONG)
+        finally:
+            ai.info_fallback = kept
+        if got is not None:
+            return got
+    return _write(ai, title, text, ROOM)
+
+
+def _write(ai, title: str, text: str, room: int) -> tuple[dict | None, list[str]] | None:
     money = bool(MONEY.search(title))
     text = fitted(text) if money else text
     ask = lambda t: PROMPT.format(title=title[:600], text=t, points=MONEY_POINTS if money else OTHER_POINTS, groups=MONEY_GROUPS if money else OTHER_GROUPS)  # noqa: E731
     read = text
-    if tokens(ask(read)) > ROOM:
+    if tokens(ask(read)) > room:
         read = once(read)
     for _ in range(3):  # the notes of a very long one may need reading in parts themselves
-        if tokens(ask(read)) <= ROOM:
+        if tokens(ask(read)) <= room:
             break
-        if (read := noted(ai, title, read)) is None:
+        if (read := noted(ai, title, read, room)) is None:
             return None
     ans = ai.ask_info(ask(read), SCHEMA)
     if not ans:

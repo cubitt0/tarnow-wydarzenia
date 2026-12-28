@@ -290,3 +290,21 @@ def test_the_club_of_one_who_left():
     p["C"]["klub"] = None
     rada.seats(p, ["A", "B"], {"A": "2026-01-01", "B": "2026-01-01", "C": "2024-06-19"}, {"A": "2024-07-17", "B": "2024-07-17", "C": "2024-05-06"})
     assert p["C"]["klub"] is None  # two came: not guessed
+
+
+def test_a_spatial_plans_title_says_first_where_it_is():
+    plain, address = protokol.plain, rada.address
+    title = "Miejscowy plan zagospodarowania przestrzennego obszaru miasta Tarnowa pomiędzy ulicami Lwowską i Skrzyszowską"
+    assert plain(title) == "Plan zagospodarowania pomiędzy ulicami Lwowską i Skrzyszowską"
+    assert plain("Przystąpienie do sporządzenia zmiany w części tekstowej miejscowego planu zagospodarowania przestrzennego terenu położonego "
+                 "w Tarnowie, w rejonie ulicy Komunalnej") == "Rozpoczęcie prac nad zmianą planu zagospodarowania w rejonie ulicy Komunalnej"
+    assert plain("Przystąpienie do sporządzenia miejscowego planu zagospodarowania przestrzennego obszaru miasta Tarnowa w rejonie ulicy "
+                 "Kalinowej") == "Rozpoczęcie prac nad planem zagospodarowania w rejonie ulicy Kalinowej"
+    assert plain("Opłata miejscowa") == "Opłata miejscowa"
+    assert address(title) == "miejscowy-plan-zagospodarowania-przestrzennego-obszaru-miasta-tarnowa"  # the address stays
+
+
+def test_a_title_does_not_end_at_a_street_named_after_a_bishop():
+    import re
+    assert not re.search(protokol.STOP, "w rejonie ulic: Błonie, Abp. Ablewicza i przedłużeniem Al. Piaskowej")
+    assert re.search(protokol.STOP, "przyjęto plan. Opinia komisji")

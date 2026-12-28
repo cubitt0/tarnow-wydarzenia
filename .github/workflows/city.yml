@@ -52,6 +52,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # Requests a day to the quick models, for each part; past them its open fallback model reads on, uncounted.
           TE_AI_INFO_DAILY_LIMIT: ${{ inputs.limit || vars.TE_AI_INFO_DAILY_LIMIT || '40' }}
+          TE_RADA_QUICK: ${{ inputs.limit }}  # Jak kto głosował asks them only in a run by hand that says how many times
           TE_INFO_MINUTES: "270"  # of a part's AI reading, within the job's time; the rest waits for the next day
           TE_PUBLIC_BASE_URL: ${{ inputs.site }}
           TE_PROXY_BUNDLE: proxy-bundle

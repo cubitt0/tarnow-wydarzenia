@@ -16,6 +16,7 @@ import html
 import io
 import json
 import logging
+import os
 import re
 import statistics
 from collections import Counter
@@ -102,7 +103,9 @@ class Store:
 def build(settings, ai, now: datetime) -> dict:
     store, today = Store(settings.cache_dir / DIR), now.date().isoformat()
     ai.section = "rada"
-    ai.info_daily_limit = 0  # the open model alone writes here; the quick ones' day is left to the road works
+    # The open model alone writes here: the quick ones' day is left to the events and the road works. But a run started by hand may
+    # give it some of that day, once (city_limit in build.yml; owner, 28.12.2026: to write the first 450 summaries).
+    ai.info_daily_limit = int(os.environ.get("TE_RADA_QUICK") or 0)
     ai.info_fallback += [m for m in SECOND if m not in ai.info_fallback]
     if not store.d.get("live"):  # until the live page was read once, or there is none
         store.attempt("summaries of the live page", lambda: recover(store, settings.public_base_url))
@@ -497,7 +500,7 @@ def payload(store: Store, names: list[str]) -> dict:
         used, votes = set(), []
         for v in t["V"]:
             ai = (store.d["opisy"].get(f"{name} {key(v)}") or {}).get("ai") if v["u"] else None
-            title = (ai or {}).get("t") or v["t"]
+            title = (ai or {}).get("t") or protokol.plain(v["t"])
             base = address(v["t"])  # never from the model's title: an address stays
             a = next(x for x in (base, *(f"{base}-{k}" for k in range(2, 99))) if (v["rom"], x) not in used)
             used.add((v["rom"], a))
@@ -585,7 +588,7 @@ def coming(store: Store, name: str, n: dict, recs: list) -> dict:
     for p in n["p"]:
         ai = (store.d["opisy"].get(f"{name} {key({**p, 'rom': n['rom'], 'nr': None})}") or {}).get("ai") or {}
         if p["u"]:
-            points.append({"t": ai.get("t") or p["t"], **({"o": ai["o"]} if ai.get("o") else {}), **({"dok": p["dok"]} if p.get("dok") else {})})
+            points.append({"t": ai.get("t") or protokol.plain(p["t"]), **({"o": ai["o"]} if ai.get("o") else {}), **({"dok": p["dok"]} if p.get("dok") else {})})
     return {k: n[k] for k in ("rom", "typ", "d", "bip", "godz", "gdzie")} | {"nr": roman(n["rom"]), "nag": recs, "p": points}
 
 

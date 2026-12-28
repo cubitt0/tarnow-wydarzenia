@@ -180,3 +180,28 @@ def test_summaries_go_from_the_newest_session_back(tmp_path, monkeypatch):
     assert rada.summaries(store, Model(ANSWER), ["2029-2034"]) == 19  # the rest wait for the next build
     assert list(dict.fromkeys(asked)) == ["2031-3", "2031-2", "2031-1", "2030-3", "2030-2", "2030-1"]
     assert len(json.loads((tmp_path / "stan.json").read_text())["opisy"]) == 29  # each kept at once: a job cut short loses none
+
+
+def test_quick_models_write_only_in_a_run_that_gives_them_an_allowance(monkeypatch):
+    text = "\n".join(f"Wiersz numer {n} o drodze, parkingu i chodniku w mieście." for n in range(3000)) + "\nDroga kosztuje 77 zł."
+
+    class Quick(Model):
+        models, info_fallback, _exhausted, info_daily_limit = ["quick"], ["open"], set(), 500
+
+        def _info_lite_left(self):
+            return True
+
+        def ask_info(self, prompt, schema):
+            if not self.info_fallback:  # asked alone: the open model would refuse a request this long
+                self.whole = getattr(self, "whole", 0) + 1
+                return None if self.dead else super().ask_info("short", schema)
+            return super().ask_info(prompt, schema)
+    ai = Quick()
+    ai.dead = False
+    assert opis.write(ai, "Budowa drogi", text)[0]["py"] and ai.whole == 1 and len(ai.asked) == 1 and ai.info_fallback == ["open"]
+    ai = Quick()
+    ai.dead = True  # its day is used up: the open model, in parts
+    assert opis.write(ai, "Budowa drogi", text)[0]["py"] and ai.whole == 1 and len(ai.asked) > 3 and ai.info_fallback == ["open"]
+    ai = Quick()
+    ai.info_daily_limit, ai.dead = 0, False  # every other run
+    assert opis.write(ai, "Budowa drogi", text) and not hasattr(ai, "whole")
