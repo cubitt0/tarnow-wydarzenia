@@ -7,7 +7,7 @@ from datetime import datetime
 
 import pytest
 
-from tarnow_events import powstaje as P
+from tarnow_events import nawigacja, powstaje as P
 from tarnow_events.informacje import fetch
 from tarnow_events.models import TZ
 
@@ -147,9 +147,10 @@ def test_seed_and_pages(tmp_path):
     assert all(p["inw"] == P.investor(p["inw"]) for p in seed["permits"])
 
 
-def test_the_link_is_in_the_footer_only():
+def test_the_link_is_in_the_menu_and_the_footer_only():
     page = (P.WEB / "kalendarz.html").read_text()
-    assert page.count("/co-tu-powstaje/") == 1 and page.index("/co-tu-powstaje/") > page.index('<footer class="foot-page">')
+    menu, foot = nawigacja.menu(), nawigacja.footer()
+    assert page.count("/co-tu-powstaje/") == 2 and menu.count("/co-tu-powstaje/") == foot.count("/co-tu-powstaje/") == 1
 
 
 def test_a_build_without_informacje_asks_nobody(tmp_path, monkeypatch):

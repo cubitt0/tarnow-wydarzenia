@@ -21,7 +21,7 @@
 .cp-pl{flex:none;display:grid;place-items:center;width:62px;height:62px;padding:7px;border-radius:12px;background:var(--cc);color:var(--ci)}.cp-pl svg{width:100%;height:100%;display:block}
 .cp-pl path{fill:color-mix(in srgb,currentColor 26%,transparent);stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;vector-effect:non-scaling-stroke}.cp-pl .ms{font-size:28px}
 .cp-src{padding:18px 12px 28px;margin:0;font-size:12.5px;color:var(--on-surface-var)}.cp-src a{color:inherit}
-.cp-list article{padding:12px}
+.cp-list article{padding:12px}.cp .foot-page{margin:8px 12px 0}
 #cpDet{--k-informacje:var(--cc);--ka-informacje:var(--c);--koa-informacje:#fff;--kas-informacje:var(--c);--koas-informacje:#fff;--kas:var(--c);--koas:#fff;
   position:fixed;z-index:9;left:0;top:64px;bottom:0;width:clamp(360px,33vw,460px);display:flex;flex-direction:column;background:var(--surface-c-low);border-right:1px solid var(--outline-var);outline:0;animation:cpIn .26s var(--ease-dec)}
 #cpDet[hidden]{display:none}#cpDet .isheet{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}#cpDet .actions{position:static;flex:none;flex-wrap:nowrap;padding:12px 16px 18px}#cpDet .key{flex:1 1 auto;justify-content:center;padding:0 10px;font-size:13.5px}
@@ -38,12 +38,30 @@
 .cp-web>span:nth-child(2){flex:1;min-width:0}.cp-web b{display:block;font:750 15px/1.2 var(--font)}.cp-web small{display:block;margin-top:2px;font-size:13px;overflow:hidden;text-overflow:ellipsis}.cp-web .ms{font-size:22px}.cp-web .ms:last-child{font-size:18px}
 .cp-more{display:flex;gap:8px;margin-top:8px}.cp-more a{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border-radius:14px;border:1px solid var(--outline-var);font:650 14px/1 var(--font)}.cp-more a:hover{background:var(--surface)}.cp-more .ms{font-size:20px}
 @keyframes cpIn{from{transform:translateX(-24px);opacity:0}}@keyframes cpUp{from{transform:translateY(40px);opacity:0}}
+/* a phone: the map or the list, one at a time (.cp-main.li: the list). The page scrolls as a whole, the footer under either; the
+   list's filters and switch stay on the screen, under the header, until the footer comes */
+.cp-fil .ms,.cp-sw{display:none}
 @media(max-width:800px){
-  .cp{height:auto;overflow:visible;display:block}.cp-top{padding:0 16px}.cp-home b{font-size:17px;white-space:normal}.cp-back i{display:none}
-  .cp-main{display:flex;flex-direction:column}.cp-side{display:contents}.cp-hd{order:0;padding:18px 16px 14px}.cp-h{font-size:40px}
-  .cp-fil{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}.cp-fil button{flex:none}
-  .cp-map{order:1;height:48dvh;position:sticky;top:0;z-index:2;border-block:1px solid var(--outline-var)}.cp-list{order:2;padding:0 6px}
-  #cpDet{top:auto;right:0;width:auto;height:88dvh;border:0;border-radius:28px 28px 0 0;box-shadow:0 -6px 30px rgb(0 0 0/.3);overflow:hidden;animation-name:cpUp}}
+  .cp{--mh:36dvh;height:auto;overflow:visible;display:block}
+  .cp-top{position:sticky;top:0;z-index:8;height:56px;padding:0 16px;gap:6px;background:var(--surface)}.cp-home{gap:10px}.cp-home .logo{width:36px;height:36px;border-radius:10px}.cp-home b{font-size:min(20px,calc((100vw - 134px)/10.2))}.cp-top .cp-back,.cp-top #theme{display:none}  /* they are in the menu */
+  .cp-main{display:flex;flex-direction:column}.cp-side{display:contents}.cp-hd{order:0;padding:14px 16px 12px;background:var(--surface)}.cp-h{font-size:40px}.pw .cp-h{font-size:34px}.cp .foot-page{order:9;margin:16px 16px 0}
+  .cp-fil{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+  .cp-fil button{display:grid;grid-template:"i n" 20px "l l" 28px/auto auto;place-content:center;place-items:center;gap:4px 5px;height:66px;padding:0 2px;font-size:12px}
+  .cp-fil i{display:none}.cp-fil .ms{grid-area:i;display:block;font-size:20px;color:var(--c)}.cp-fil button[aria-pressed=true] .ms{color:#fff}.cp-fil b{grid-area:n;font-size:14px;font-weight:700;opacity:1}.cp-fil .l{grid-area:l;line-height:14px}
+  .cp-sw{display:grid;grid-template-columns:1fr 1fr;margin-top:10px;padding:4px;border-radius:16px;background:var(--surface-c)}
+  .cp-sw button{display:flex;align-items:center;justify-content:center;gap:8px;height:40px;border:0;border-radius:12px;background:none;color:var(--on-surface-var);font:700 14.5px/1 var(--font)}.cp-sw .ms{font-size:20px}
+  .cp-sw button[aria-pressed=true]{background:var(--on-surface);color:var(--surface)}
+  .cp-map{order:1;height:max(300px,calc(100dvh - 330px));margin:0 16px;background:none}.cp-list{order:2;padding:0 6px}
+  #cpMap{border:2px solid var(--on-surface);border-radius:20px;overflow:hidden;background:#e9e5d9}#cpMap .maplibregl-ctrl-attrib{font-size:10.5px}
+  .pw .cp-lead{display:none}.pw .cp-q{margin-top:10px}.cp-main.ma .cp-list{display:none}.cp-main:not(.ma,.li) .cp-sw{visibility:hidden}
+  .cp-main.li .cp-hd{position:sticky;top:-50px;z-index:3;border-bottom:1px solid var(--outline-var);transition:transform .2s}.cp-main.li .cp-hd.up{transform:translateY(-105%)}
+  .cp-main.li .cp-map{position:absolute;left:-200vw;width:calc(100vw - 32px);visibility:hidden}
+  /* a place is open: the map comes to the top of the screen, its details take the rest; the list stays where it was */
+  .cp:has(#cpDet:not([hidden])) #cpMap{position:fixed;z-index:10;inset:10px 10px auto;height:var(--mh);visibility:visible}
+  #cpDet .pst{padding-top:18px;padding-bottom:16px}
+  #cpDet{top:auto;right:0;width:auto;height:calc(100dvh - var(--mh) - 20px);border:0;border-radius:28px 28px 0 0;box-shadow:0 0 0 100vmax rgb(0 0 0/.5);overflow:hidden;animation-name:cpUp}
+  html:has(#cpDet:not([hidden])){overflow:hidden}
+}
 @media(prefers-reduced-motion:reduce){#cpDet{animation:none}}
 #cpDet .pk{color:var(--ci)}
 .cp-st{display:inline-block;font:700 11.5px/1 var(--font);font-style:normal;padding:4px 7px;border-radius:7px;background:var(--c);color:#fff;margin-right:2px}.cp-st.g{background:#2f9e57}.cp-st.p{background:transparent;color:var(--on-surface);box-shadow:inset 0 0 0 1.5px var(--c)}

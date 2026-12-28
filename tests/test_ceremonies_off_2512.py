@@ -30,4 +30,4 @@ def test_main_feeds(tmp_path, monkeypatch):
 
 def test_off_by_default():
     page = (Path(pipeline.__file__).parent / "web/kalendarz.html").read_text()
-    assert '"konkursy", "uroczystosci"]))' in page and 'store.get("uroczystosci-default"' in page
+    assert '"konkursy", "uroczystosci"];' in page and 'store.get("off", OFF_AT_START)' in page and 'store.get("uroczystosci-default"' in page

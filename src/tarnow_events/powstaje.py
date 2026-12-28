@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta
 from html import escape
 from pathlib import Path
 
-from . import http, inwestor, projekty, przetargi, strony
+from . import http, inwestor, nawigacja, projekty, przetargi, strony
 from .informacje import fetch
 
 log = logging.getLogger(__name__)
@@ -993,7 +993,7 @@ def write_pages(out: Path, base: str, data: dict, icons: Path | None = None) -> 
         (root / name).write_text(text, encoding="utf-8")
     if not (out / "informacje.js").exists():
         (out / "informacje.js").write_text(widgets, encoding="utf-8")
-    page = (WEB / "powstaje.html").read_text(encoding="utf-8")
+    page = nawigacja.fill((WEB / "powstaje.html").read_text(encoding="utf-8"))
     logo = re.search(r'class="logo"[^>]*>\s*(<svg.*?</svg>)', calendar, re.S)[1]
     icons = ",".join(sorted(info_site.icons(widgets) & {"timeline", "newspaper", "verified", "open_in_new", "flag", "fork_right", "construction", "hourglass_bottom", "event_upcoming",
                                                         "sports_score", "directions_bus"} | {"photo_library", "grid_view", "inventory_2", "handshake"} | info_site.icons(js) | info_site.icons(page)))

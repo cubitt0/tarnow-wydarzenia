@@ -4,6 +4,7 @@ the site's files and pages. Neutral names throughout; no network (fake ways, a f
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -239,23 +240,30 @@ def test_site_files_and_pages(tmp_path):
     data = _data()
     assets = site.write_assets(tmp_path, data)
     assert "--k-informacje" in assets["chip_css"] and "/*" not in assets["chip_css"]
-    assert assets["crest"].startswith('<svg class="sipe"') and "sodipodi" not in assets["crest"]
+    assert site.crest().startswith('<svg class="sipe"') and "sodipodi" not in site.crest()
     assert {"construction", "sports_score"} <= assets["icons"]
-    assert "flags" not in json.loads((tmp_path / "informacje.json").read_text())["items"][0]
+    tiles = json.loads((tmp_path / "informacje.json").read_text())
+    assert tiles["utrudnienia"] == 1 and "items" not in tiles  # the calendar gets the number of works, not the works
     calendar = ('<html><head><meta charset="utf-8"><title>K</title><link rel="canonical" href="https://x/">'
                 '<link href="https://fonts.googleapis.com/css2?icon_names=close,info&display=block"></head><body>'
                 '<section class="static-list">lista</section><!--INFO-LOADER--><script src="data.js"></script></body></html>')
     page = site.calendar_page(calendar, assets, data)
-    assert 'id="info-head"' in page and '"n":2' in page  # the work, and the tile of what is being built
+    assert 'id="info-head"' in page and '"n":1' in page  # the one road work; nothing is being built
     names = page.split("icon_names=")[1].split("&")[0].split(",")
     assert names == sorted(names) and {"close", "info", "construction"} <= set(names)
     urls = site.write_pages(tmp_path, "https://site.example", data, assets, page)
     work = (tmp_path / "informacje/2026-10-01/przebudowa-ronda/index.html").read_text()
-    assert 'window.INFO_OPEN="2026-10-01/przebudowa-ronda"' in work
-    assert "Przebudowa &lt;ronda&gt;" in work and "<ronda>" not in work.split("<body>")[1]
+    assert 'data-open="2026-10-01/przebudowa-ronda"' in work and "window.INFO_REC=null" in work
+    assert "Przebudowa &lt;ronda&gt;" in work and "<ronda>" not in work.split("<body")[1]
     assert 'href="https://site.example/informacje/2026-10-01/przebudowa-ronda/"' in work
-    assert 'src="/data.js"' in work
-    assert urls[0][0] == "https://site.example/informacje/2026-10-01/przebudowa-ronda/"
+    assert 'src="/data.js"' not in work and "/udostepnij/utrudnienia.png" in work  # a page of its own, not the calendar
+    assert [u[0] for u in urls[:2]] == ["https://site.example/informacje/utrudnienia/", "https://site.example/informacje/2026-10-01/przebudowa-ronda/"]
+    listed = (tmp_path / "informacje/utrudnienia/index.html").read_text()
+    assert '<a href="/informacje/2026-10-01/przebudowa-ronda/">Przebudowa &lt;ronda&gt;</a>' in listed
+    works = json.loads((tmp_path / "informacje/utrudnienia.json").read_text())
+    assert len(works["items"]) == 1 and "flags" not in works["items"][0]
+    for f in (tmp_path / "informacje").rglob("index.html"):
+        assert not re.search(r"__[A-Z]+__|<!--TEXT-->", f.read_text()), f
     assert not (tmp_path / "informacje/raport.html").exists()  # the report is never on the site
     site.write_report(tmp_path / "cache/raport.md", data)
     report = (tmp_path / "cache/raport.md").read_text()

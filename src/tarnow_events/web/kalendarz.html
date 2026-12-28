@@ -34,7 +34,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=accessible,account_balance,add,air,all_inclusive,arrow_forward,assignment,assignment_ind,bedtime,bloodtype,brightness_auto,cake,calendar_add_on,calendar_month,call,campaign,card_membership,category,chat,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,description,diamond,download,east,edit_note,elderly,emoji_events,escalator_warning,event,event_available,event_busy,event_upcoming,expand_more,family_restroom,favorite,featured_seasonal_and_gifts,festival,forest,forum,groups,handshake,hiking,history,home_pin,hourglass_bottom,how_to_vote,inventory_2,light_mode,link,local_fire_department,local_hospital,location_city,location_on,mail,man,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,pause,person,person_heart,photo_camera,play_arrow,public,radar,radio,redeem,rule,savings,schedule,school,search,skateboarding,sms,sports,sports_soccer,storefront,stroller,theater_comedy,thermostat,thumb_up,today,toys,visibility,volunteer_activism,water_drop,weekend,west,woman,work,zoom_in,zoom_out&amp;display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=accessible,account_balance,add,air,all_inclusive,arrow_forward,assignment,assignment_ind,bedtime,bloodtype,brightness_auto,cake,calendar_add_on,calendar_month,calendar_view_day,calendar_view_month,calendar_view_week,call,campaign,card_membership,category,chat,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,description,diamond,done_all,download,east,edit_note,elderly,emoji_events,escalator_warning,event,event_available,event_busy,event_upcoming,expand_more,family_restroom,favorite,featured_seasonal_and_gifts,festival,forest,forum,groups,handshake,hiking,history,home_pin,hourglass_bottom,how_to_vote,inventory_2,light_mode,link,local_fire_department,local_hospital,location_city,location_on,mail,man,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,pause,person,person_heart,photo_camera,play_arrow,public,radar,radio,redeem,remove_done,restart_alt,rule,savings,schedule,school,search,skateboarding,sms,sports,sports_soccer,storefront,stroller,theater_comedy,thermostat,thumb_up,today,toys,visibility,volunteer_activism,water_drop,weekend,west,woman,work,zoom_in,zoom_out&amp;display=block">
 <link rel="stylesheet" href="planer.css">
 <style>
 /* ============================================================
@@ -200,18 +200,7 @@ kbd{font:500 11px/1 var(--font);padding:3px 6px;border-radius:6px;border:1px sol
 .where button .ms{font-size:18px}
 .where button[aria-pressed="true"]{background:var(--on-surface);color:var(--surface)}
 @media (max-width:860px){
-  .toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-  .toolbar .where,.toolbar .seg{display:flex;width:100%}
-  .toolbar .where button,.toolbar .seg button{flex:1;justify-content:center;padding:0 6px;font-size:13px}
-  .toolbar .where button .ms{display:none}
-  .when{border-radius:20px;padding:6px;margin:0 calc(-1 * var(--gutter) + 8px)}
   .controls .when .quick{display:none}  /* phones: the day tiles alone; Dziś/Jutro/Weekend only cost width */
-  .when .days{margin:0!important;padding:2px!important}
-  /* phones: one swipeable row, faded right edge says "there is more" */
-  .controls .cats{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;margin:0 calc(-1 * var(--gutter))!important;
-    padding:2px var(--gutter) 8px!important;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
-  .controls .cats::-webkit-scrollbar{display:none}
-  .controls .cats.at-end{-webkit-mask-image:none;mask-image:none}
 }
 /* ---- scrollbars: thin, rounded, theme-coloured ---- */
 html{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--on-surface) 28%,transparent) transparent}
@@ -249,7 +238,8 @@ html{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--on-surface) 28
 .days::-webkit-scrollbar{display:none}
 .dchip{flex:1 1 0;max-width:96px;min-width:54px;scroll-snap-align:center;border:0;border-radius:18px;background:var(--surface-c-low);padding:8px 6px 9px;
   display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--on-surface);transition:background-color .25s var(--ease),color .25s,transform .25s var(--ease)}
-.dchip:first-child{scroll-snap-align:start}
+.dchip:first-child,.dchip.today{scroll-snap-align:start}
+.dchip.gone:not(.on){background:transparent;box-shadow:inset 0 0 0 1px var(--outline-var)}.dchip.gone:not(.on)>*{opacity:.65}
 .dchip .dw{font-size:11px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--on-surface-var)}
 .dchip .dn{font:800 24px/1 var(--font);font-stretch:80%;font-variant-numeric:tabular-nums;margin:2px 0}
 .dchip .dc{font-size:11px;color:var(--on-surface-var);font-variant-numeric:tabular-nums;line-height:14px}
@@ -475,14 +465,50 @@ html{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--on-surface) 28
 .legend{display:flex;align-items:center;gap:6px;justify-content:flex-end;margin-top:12px;color:var(--on-surface-var);font-size:12px}
 .legend i{width:18px;height:12px;border-radius:4px;background:color-mix(in oklab,var(--heat) var(--h),var(--surface-c-low))}
 
-/* ---------- footer ---------- */
-.foot-page{color:var(--on-surface-var);font-size:12.5px;padding:24px 0 40px;border-top:1px solid var(--outline-var);display:flex;gap:16px;flex-wrap:wrap;align-items:center}
-.foot-page kbd{margin:0 2px}
-/* Stopka: „13 Leliwa 30 / TARNÓW” (rok praw miejskich 1330, design/logo/make.py → herb-1330.svg), maska w kolorze tekstu;
-   na dużych ekranach w lewym rogu, na telefonie nad wszystkimi linkami, na środku */
-.herb{width:110px;height:55px;flex:none;margin-right:8px;background:currentColor;opacity:.85;
-  -webkit-mask:url(herb-1330.svg) center/contain no-repeat;mask:url(herb-1330.svg) center/contain no-repeat}
-@media (max-width:600px){.foot-page{justify-content:center;text-align:center}.foot-page .herb{flex-basis:100%;margin:0 0 4px}}
+/* ---------- menu, footer ---------- */
+/* NAV-CSS-START: the phones' menu and the footer, the same on every page (nawigacja.py takes both from this file).
+   One list of sections; the menu needs no script to open (popover). */
+.mn-b,.mn-x{position:relative;width:44px;height:44px;padding:0;border:0;border-radius:14px;background:var(--primary);color:var(--on-primary);cursor:pointer;flex:none}.mn-b{display:none}
+.mn-b i,.mn-x i{position:absolute;left:12px;top:14px;width:20px;height:2.5px;border-radius:2px;background:currentColor;transition:transform .32s cubic-bezier(.3,0,.1,1),width .32s,opacity .16s}
+:is(.mn-b,.mn-x) i:nth-child(2){top:20.5px}:is(.mn-b,.mn-x) i:nth-child(3){top:27px;width:13px}
+.mn{--at:calc(100% - var(--gutter,16px) - 22px) calc(var(--bar-h,56px)/2);display:none;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0 var(--gutter,16px) max(24px,env(safe-area-inset-bottom));border:0;background:var(--surface);color:var(--on-surface);overflow:auto;overscroll-behavior:contain;
+  pointer-events:none;clip-path:circle(0 at var(--at));transition:clip-path .4s cubic-bezier(.4,0,.2,1),display .4s allow-discrete,overlay .4s allow-discrete}
+.mn:popover-open{display:block;pointer-events:auto;clip-path:circle(125vmax at var(--at))}
+html:has(.mn:popover-open){overflow:hidden}html:has(.mn:popover-open) body{overflow:visible}
+.mn-t{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:10px;height:var(--bar-h,56px);margin:0 calc(-1*var(--gutter,16px));padding:0 var(--gutter,16px);border-bottom:1px solid var(--outline-var);background:var(--surface)}.mn-t b{flex:1;font:800 min(20px,calc((100vw - 134px)/10.2))/1.1 var(--font);font-stretch:85%;letter-spacing:-.2px;white-space:nowrap}
+.mn .logo{display:grid!important;width:36px;height:36px;border-radius:10px}
+.mn-x{transition:background .32s,color .32s}.mn:popover-open .mn-x{background:var(--surface-c-high);color:var(--on-surface)}
+.mn:popover-open .mn-x i:nth-child(1){transform:translateY(6.5px) rotate(45deg)}.mn:popover-open .mn-x i:nth-child(2){transform:scaleX(0);opacity:0}.mn:popover-open .mn-x i:nth-child(3){width:20px;transform:translateY(-6.5px) rotate(-45deg)}
+.mn>.nv-h,.mn>ul{opacity:0;transform:translateY(18px);transition:opacity .2s,transform .2s}
+.mn:popover-open>:is(.nv-h,ul){opacity:1;transform:none;transition:opacity .3s,transform .4s cubic-bezier(.05,.7,.1,1);transition-delay:.1s}.mn:popover-open>:nth-child(n+4){transition-delay:.15s}.mn:popover-open>:nth-child(n+6){transition-delay:.2s}
+@starting-style{.mn:popover-open{clip-path:circle(0 at var(--at))}.mn:popover-open>:is(.nv-h,ul){opacity:0;transform:translateY(18px)}.mn:popover-open .mn-x{background:var(--primary);color:var(--on-primary)}
+  .mn:popover-open .mn-x i:nth-child(n){transform:none;opacity:1}.mn:popover-open .mn-x i:nth-child(3){width:13px}}
+.nv-h{margin:0;font:700 12.5px/1 var(--font);letter-spacing:1.2px;text-transform:uppercase;color:var(--on-surface-var)}
+.mn .nv-h{padding:16px 0 4px}.mn ul,.foot-page ul{list-style:none;margin:0;padding:0}
+.mn li+li{border-top:1px solid var(--outline-var)}
+.mn li>*{display:flex;align-items:center;gap:14px;width:100%;min-height:50px;padding:0;border:0;background:none;color:inherit;font:700 19px/1.15 var(--font);font-stretch:90%;text-align:left;text-decoration:none;cursor:pointer}
+.mn li>*::before{content:"";flex:none;width:24px;height:24px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.mn small{margin-left:auto;font:500 14px/1 var(--font);color:var(--on-surface-var)}
+.mn [aria-current]{margin:0 -10px;width:calc(100% + 20px);padding:0 10px;border-radius:14px;background:var(--primary);color:var(--on-primary)}.mn li:has([aria-current]),.mn li:has([aria-current])+li{border-color:transparent}
+.mn :focus-visible,.mn-b:focus-visible,.foot-page a:focus-visible{outline:3px solid var(--on-surface);outline-offset:2px;border-radius:8px}
+@media(max-width:860px){.mn-b{display:block}}@media(min-width:861px){.mn{display:none!important}}
+@media(prefers-reduced-motion:reduce){.mn,.mn *{transition:none!important}}
+.mi-kal{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M200-80q-33 0-56.5-23.5T120-160v-560q0-33 23.5-56.5T200-800h40v-40q0-17 11.5-28.5T280-880q17 0 28.5 11.5T320-840v40h320v-40q0-17 11.5-28.5T680-880q17 0 28.5 11.5T720-840v40h40q33 0 56.5 23.5T840-720v560q0 33-23.5 56.5T760-80H200Zm0-80h560v-400H200v400Zm0-480h560v-80H200v80Zm0 0v-80 80Zm280 240q-17 0-28.5-11.5T440-440q0-17 11.5-28.5T480-480q17 0 28.5 11.5T520-440q0 17-11.5 28.5T480-400Zm-188.5-11.5Q280-423 280-440t11.5-28.5Q303-480 320-480t28.5 11.5Q360-457 360-440t-11.5 28.5Q337-400 320-400t-28.5-11.5ZM640-400q-17 0-28.5-11.5T600-440q0-17 11.5-28.5T640-480q17 0 28.5 11.5T680-440q0 17-11.5 28.5T640-400ZM480-240q-17 0-28.5-11.5T440-280q0-17 11.5-28.5T480-320q17 0 28.5 11.5T520-280q0 17-11.5 28.5T480-240Zm-188.5-11.5Q280-263 280-280t11.5-28.5Q303-320 320-320t28.5 11.5Q360-297 360-280t-11.5 28.5Q337-240 320-240t-28.5-11.5ZM640-240q-17 0-28.5-11.5T600-280q0-17 11.5-28.5T640-320q17 0 28.5 11.5T680-280q0 17-11.5 28.5T640-240Z'/%3E%3C/svg%3E")}.mi-map{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m574-129-214-75-186 72q-10 4-19.5 2.5T137-136q-8-5-12.5-13.5T120-169v-561q0-13 7.5-23t20.5-15l186-63q6-2 12.5-3t13.5-1q7 0 13.5 1t12.5 3l214 75 186-72q10-4 19.5-2.5T823-824q8 5 12.5 13.5T840-791v561q0 13-7.5 23T812-192l-186 63q-6 2-12.5 3t-13.5 1q-7 0-13.5-1t-12.5-3Zm-14-89v-468l-160-56v468l160 56Zm80 0 120-40v-474l-120 46v468Zm-440-10 120-46v-468l-120 40v474Zm440-458v468-468Zm-320-56v468-468Z'/%3E%3C/svg%3E")}.mi-sub{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M680-200h-80q-17 0-28.5-11.5T560-240q0-17 11.5-28.5T600-280h80v-80q0-17 11.5-28.5T720-400q17 0 28.5 11.5T760-360v80h80q17 0 28.5 11.5T880-240q0 17-11.5 28.5T840-200h-80v80q0 17-11.5 28.5T720-80q-17 0-28.5-11.5T680-120v-80Zm-480 40q-33 0-56.5-23.5T120-240v-480q0-33 23.5-56.5T200-800h40v-40q0-17 11.5-28.5T280-880q17 0 28.5 11.5T320-840v40h240v-40q0-17 11.5-28.5T600-880q17 0 28.5 11.5T640-840v40h40q33 0 56.5 23.5T760-720v200q0 17-11.5 28.5T720-480q-17 0-28.5-11.5T680-520v-40H200v320h240q17 0 28.5 11.5T480-200q0 17-11.5 28.5T440-160H200Zm0-480h480v-80H200v80Zm0 0v-80 80Z'/%3E%3C/svg%3E")}.mi-inf{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M508.5-291.5Q520-303 520-320v-160q0-17-11.5-28.5T480-520q-17 0-28.5 11.5T440-480v160q0 17 11.5 28.5T480-280q17 0 28.5-11.5Zm0-320Q520-623 520-640t-11.5-28.5Q497-680 480-680t-28.5 11.5Q440-657 440-640t11.5 28.5Q463-600 480-600t28.5-11.5ZM480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z'/%3E%3C/svg%3E")}.mi-bud{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M714-162 537-339l84-84 177 177q17 17 17 42t-17 42q-17 17-42 17t-42-17Zm-569-42q0-25 17-42l234-234-68-68q-11 11-28 11t-28-11l-23-23v90q0 14-12 19t-22-5L106-576q-10-10-5-22t19-12h90l-22-22q-12-12-12-28t12-28l114-114q20-20 43-29t47-9q20 0 37.5 6t34.5 18q8 5 8.5 14t-6.5 16l-76 76 22 22q11 11 11 28t-11 28l68 68 90-90q-4-11-6.5-23t-2.5-24q0-59 40.5-99.5T701-841q8 0 15 .5t14 2.5q9 3 11.5 12.5T737-809l-65 65q-6 6-6 14t6 14l44 44q6 6 14 6t14-6l65-65q7-7 16.5-5t12.5 12q2 7 2.5 14t.5 15q0 59-40.5 99.5T701-561q-12 0-24-2t-23-7L246-162q-17 17-42 17t-42-17q-17-17-17-42Z'/%3E%3C/svg%3E")}.mi-wyb{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M200-80q-33 0-56.5-23.5T120-160v-152q0-14 5-28t15-25l62-70q11-13 28.5-13.5T260-437q11 11 12 27t-10 28l-55 62h546l-53-60q-11-12-10-28t12-27q12-12 29.5-11.5T760-433l60 68q10 11 15 25t5 28v152q0 33-23.5 56.5T760-80H200Zm0-80h560v-80H200v80Zm225-225L284-526q-23-23-22.5-56.5T285-639l196-196q23-23 57-24t57 22l141 141q23 23 24 56t-22 56L538-384q-23 23-56.5 22.5T425-385Zm255-254L539-780 341-582l141 141 198-198ZM200-160v-80 80Z'/%3E%3C/svg%3E")}.mi-rad{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M40-240q-17 0-28.5-11.5T0-280v-23q0-43 44-70t116-27q13 0 25 .5t23 2.5q-14 21-21 44t-7 48v65H40Zm240 0q-17 0-28.5-11.5T240-280v-25q0-32 17.5-58.5T307-410q32-20 76.5-30t96.5-10q53 0 97.5 10t76.5 30q32 20 49 46.5t17 58.5v25q0 17-11.5 28.5T680-240H280Zm500 0v-65q0-26-6.5-49T754-397q11-2 22.5-2.5t23.5-.5q72 0 116 26.5t44 70.5v23q0 17-11.5 28.5T920-240H780Zm-455-80h311q-10-20-55.5-35T480-370q-55 0-100.5 15T325-320ZM160-440q-33 0-56.5-23.5T80-520q0-34 23.5-57t56.5-23q34 0 57 23t23 57q0 33-23 56.5T160-440Zm640 0q-33 0-56.5-23.5T720-520q0-34 23.5-57t56.5-23q34 0 57 23t23 57q0 33-23 56.5T800-440Zm-320-40q-50 0-85-35t-35-85q0-51 35-85.5t85-34.5q51 0 85.5 34.5T600-600q0 50-34.5 85T480-480Zm0-80q17 0 28.5-11.5T520-600q0-17-11.5-28.5T480-640q-17 0-28.5 11.5T440-600q0 17 11.5 28.5T480-560Zm1 240Zm-1-280Z'/%3E%3C/svg%3E")}.mi-zro{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M400-160q-33 0-56.5-23.5T320-240q0-33 23.5-56.5T400-320h400q33 0 56.5 23.5T880-240q0 33-23.5 56.5T800-160H400Zm0-240q-33 0-56.5-23.5T320-480q0-33 23.5-56.5T400-560h400q33 0 56.5 23.5T880-480q0 33-23.5 56.5T800-400H400Zm0-240q-33 0-56.5-23.5T320-720q0-33 23.5-56.5T400-800h400q33 0 56.5 23.5T880-720q0 33-23.5 56.5T800-640H400Zm-296.5-23.5Q80-687 80-720t23.5-56.5Q127-800 160-800t56.5 23.5Q240-753 240-720t-23.5 56.5Q193-640 160-640t-56.5-23.5ZM160-400q-33 0-56.5-23.5T80-480q0-33 23.5-56.5T160-560q33 0 56.5 23.5T240-480q0 33-23.5 56.5T160-400Zm0 240q-33 0-56.5-23.5T80-240q0-33 23.5-56.5T160-320q33 0 56.5 23.5T240-240q0 33-23.5 56.5T160-160Z'/%3E%3C/svg%3E")}.mi-kon{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm640-480L501-453q-5 3-10.5 4.5T480-447q-5 0-10.5-1.5T459-453L160-640v400h640v-400ZM480-520l320-200H160l320 200ZM160-640v10-59 1-32 32-.5 58.5-10 400-400Z'/%3E%3C/svg%3E")}.mi-mot{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M324-111.5Q251-143 197-197t-85.5-127Q80-397 80-480t31.5-156Q143-709 197-763t127-85.5Q397-880 480-880t156 31.5Q709-817 763-763t85.5 127Q880-563 880-480t-31.5 156Q817-251 763-197t-127 85.5Q563-80 480-80t-156-31.5ZM520-163q119-15 199.5-104.5T800-480q0-123-80.5-212.5T520-797v634Z'/%3E%3C/svg%3E")}.mi-bob{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M237-120q-23 0-44.5-16T164-175q-25-84-41-145.5t-25.5-108Q88-475 84-511t-4-69q0-92 64-156t156-64h200q27-36 68.5-58t91.5-22q25 0 42.5 17.5T720-820q0 6-1.5 12t-3.5 11q-4 11-7.5 22t-5.5 24l91 91h47q17 0 28.5 11.5T880-620v210q0 13-7.5 23T852-372l-85 28-50 167q-8 26-29 41.5T640-120h-80q-33 0-56.5-23.5T480-200h-80q0 33-23.5 56.5T320-120h-83Zm3-80h80v-80h240v80h80l62-206 98-33v-141h-40L620-720q0-20 2.5-39t7.5-37q-29 8-51 27.5T547-720H300q-58 0-99 41t-41 99q0 41 21 140.5T240-200Zm428.5-331.5Q680-543 680-560t-11.5-28.5Q657-600 640-600t-28.5 11.5Q600-577 600-560t11.5 28.5Q623-520 640-520t28.5-11.5ZM480-600q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680H360q-17 0-28.5 11.5T320-640q0 17 11.5 28.5T360-600h120Zm0 102Z'/%3E%3C/svg%3E")}.mi-syr{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M840-440h-80q-17 0-28.5-11.5T720-480q0-17 11.5-28.5T760-520h80q17 0 28.5 11.5T880-480q0 17-11.5 28.5T840-440ZM664-288q10-14 26-16t30 8l64 48q14 10 16 26t-8 30q-10 14-26 16t-30-8l-64-48q-14-10-16-26t8-30Zm120-424-64 48q-14 10-30 8t-26-16q-10-14-8-30t16-26l64-48q14-10 30-8t26 16q10 14 8 30t-16 26ZM200-360h-40q-33 0-56.5-23.5T80-440v-80q0-33 23.5-56.5T160-600h160l139-84q20-12 40.5 0t20.5 35v338q0 23-20.5 35t-40.5 0l-139-84h-40v120q0 17-11.5 28.5T240-200q-17 0-28.5-11.5T200-240v-120Zm240-22v-196l-98 58H160v80h182l98 58Zm120 36v-268q27 24 43.5 58.5T620-480q0 41-16.5 75.5T560-346ZM300-480Z'/%3E%3C/svg%3E")}.mi-co{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2.2v1.6'/%3E%3Cpath d='M6.2 8.2c0-2.6 2.6-4.3 5.8-4.3s5.8 1.7 5.8 4.3z'/%3E%3Cpath d='M7.6 8.2v12.6M16.4 8.2v12.6'/%3E%3Cpath d='M5.4 21h13.2'/%3E%3Crect x='10' y='11.2' width='4' height='5.2' rx='.6' stroke-width='1.7'/%3E%3C/svg%3E")}
+.foot-page{container-type:inline-size;margin-top:32px;border-top:1px solid var(--outline-var);color:var(--on-surface);font:400 13px/1.5 var(--font)}
+.ft-cta{display:flex;flex-direction:column;align-items:center;gap:18px;margin-top:24px;padding:24px 20px 26px;border-radius:24px;background:var(--surface-c-low);text-align:center}
+.ft-cta p{max-width:46ch;margin:0;font-size:15px;line-height:1.45;color:var(--on-surface-var)}.ft-cta b{display:block;margin-bottom:6px;font:850 24px/1.1 var(--font);font-stretch:85%;color:var(--on-surface)}
+.foot-page .ft-cta a{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:0 26px;border:2px solid #1c1b1a;border-radius:16px;background:#f0b400;color:#1c1b1a;box-shadow:4px 4px 0 #1c1b1a;font:750 17px/1 var(--font);text-decoration:none;white-space:nowrap;transition:transform .12s,box-shadow .12s}
+.foot-page .ft-cta a:active{transform:translate(4px,4px);box-shadow:0 0 0 #1c1b1a}.ft-cta a::before{content:"";width:22px;height:22px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.ft-in{display:flex;flex-direction:column;align-items:center;gap:26px;padding:28px 0 24px;text-align:center}
+.foot-page li a{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:4px;font:450 16px/1.2 var(--font);color:var(--on-surface-var);text-decoration:none}.foot-page li a:hover{color:var(--on-surface);text-decoration:underline;text-underline-offset:4px}
+.ft-in nav{width:100%}/* a category: big and heavy on a yellow bar; its links: plain, smaller lines under it */
+.ft-in .nv-h{display:grid;justify-items:center;gap:7px;margin-bottom:4px;font:850 21px/1.1 var(--font);font-stretch:85%;letter-spacing:0;text-transform:none;color:var(--on-surface)}.ft-in .nv-h::after{content:"";width:28px;height:4px;border-radius:2px;background:#f0b400}
+.ft-x{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;margin:0;padding:0 0 32px;color:var(--on-surface-var)}.ft-x kbd{margin:0 2px}.ft-x a{color:inherit;text-underline-offset:3px}
+@media(max-width:860px){.ft-x .kb{display:none}}
+/* „13 Leliwa 30 / TARNÓW” (rok praw miejskich 1330, design/logo/make.py → herb-1330.svg), maska w kolorze tekstu */
+.herb{width:128px;height:64px;flex:none;background:currentColor;opacity:.85;-webkit-mask:url(/herb-1330.svg) center/contain no-repeat;mask:url(/herb-1330.svg) center/contain no-repeat}
+@container(min-width:640px){.ft-cta b{white-space:nowrap}.ft-cta{flex-direction:row;justify-content:space-between;gap:32px;padding:24px 32px;text-align:left}.ft-in{flex-direction:row;align-items:flex-start;justify-content:space-between;gap:32px;text-align:left}.ft-in nav{width:auto}.ft-in .nv-h{justify-items:start}.foot-page li a{min-height:30px;padding:0;font-size:15px}.ft-x{justify-content:flex-start}}
+/* NAV-CSS-END */
 
 /* ---------- dialog / bottom sheet ---------- */
 dialog{border:0;padding:0;background:transparent;max-width:none;max-height:none;color:var(--on-surface);overflow:visible}
@@ -896,7 +922,6 @@ summary.aud-sum::-webkit-details-marker{display:none}
    Picture viewer: full screen, the picture fitted; zoomed in it scrolls (drag or swipe). Selectors beat
    the generic dialog rules above (bottom sheet on phones) by specificity. */
 [data-zoom]:not(.noimg){cursor:zoom-in}
-[data-pics]{touch-action:pan-y pinch-zoom}  /* a sideways swipe switches the pictures; the page still scrolls */
 html:has(dialog.lb[open]){overflow:hidden}
 dialog.lb[open]{position:fixed;inset:0;margin:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;padding:0;border:0;
   background:transparent;overflow:hidden}
@@ -923,16 +948,20 @@ dialog.lb.multi .lb-arrow{display:grid}
 .lb-x .ms,.lb-zoom .ms{font-size:24px}
 @keyframes lbFade{from{opacity:0}}
 @keyframes lbIn{from{transform:scale(.96);opacity:0}}
-/* Several pictures on one poster (the poster, then the description's): arrows and dots switch them. */
-.pv-btn{position:absolute;top:50%;z-index:2;width:40px;height:40px;margin-top:-20px;padding:0;border:0;border-radius:20px;display:grid;place-items:center;
-  background:rgb(0 0 0 / .5);color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);cursor:pointer;transition:background-color .2s}
-.pv-btn:hover{background:rgb(0 0 0 / .72)}
-.pv-btn.l{left:10px}.pv-btn.r{right:10px}
-.pv-btn .ms{font-size:26px}
-.pv-dots{position:absolute;left:50%;bottom:12px;z-index:2;transform:translateX(-50%);display:flex;gap:6px;padding:6px 8px;border-radius:12px;
-  background:rgb(0 0 0 / .45);pointer-events:none}
-.pv-dots i{width:7px;height:7px;border-radius:50%;background:#fff;opacity:.45;transition:opacity .2s}
-.pv-dots i.on{opacity:1}
+dialog.lb::after{content:"";position:fixed;inset:0;margin:auto;width:46px;height:46px;border:4px solid #fff;border-right-color:transparent;border-radius:50%;filter:drop-shadow(0 0 4px #000);opacity:0;pointer-events:none}
+dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s linear infinite}
+@keyframes lbTurn{to{transform:rotate(1turn)}}
+/* Several pictures on one event (PICS): a collage. A tile shimmers until its picture covers it. */
+.hero.cl,.poster.cl{display:grid;gap:4px;background:none}
+.cl.n2{grid-template:minmax(0,1fr)/repeat(2,minmax(0,1fr))}.poster.cl.n2{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}.cl.n3{grid-template:repeat(2,minmax(0,1fr))/minmax(0,1.7fr) minmax(0,1fr)}.cl.n3 .ph:first-child{grid-row:1/3}
+.cl .ph{position:relative;overflow:hidden;cursor:zoom-in;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--surface) 60%,transparent) 50%,transparent 70%) 0 0/220% 100% var(--surface-c-highest);animation:clWait 1.3s linear infinite}
+.cl .ph.ok{animation:none;background:var(--surface-c-high)}@keyframes clWait{from{background-position:120% 0}to{background-position:-100% 0}}
+.cl .ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 20%}.cl.n1 .ph img{object-fit:contain}
+.cl .ph:focus-visible{outline:3px solid var(--on-surface);outline-offset:-5px}
+.cl .more{position:absolute;inset:0;display:grid;place-items:center;background:rgb(0 0 0/.68);color:#fff;font:850 30px/1 var(--font)}
+.hero.cl{height:340px}
+@media(max-width:860px){.hero.cl.n2{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}.hero.cl{height:300px}.poster.cl{aspect-ratio:auto;height:320px}}
+@media(prefers-reduced-motion:reduce){.cl .ph,dialog.lb.wait::after{animation-duration:4s}}
 /* LIGHTBOX-CSS-END */
 
 /* ---------- responsive ---------- */
@@ -948,10 +977,8 @@ dialog.lb.multi .lb-arrow{display:grid}
 }
 @media (max-width:860px){
   :root{--gutter:16px;--bar-h:56px}
-  .search{display:none;position:absolute;left:var(--gutter);right:var(--gutter);top:6px;width:auto;z-index:3}
-  .bar.searching .search{display:flex}
-  .bar.searching .brand,.bar.searching .bar-act{visibility:hidden}
-  .s-open{display:grid!important}
+  .bar .search{display:none}
+  .bar-act{align-items:center;gap:6px!important}.bar-act .icon-btn{display:none}  /* they are in the menu */
   .seg-row{display:flex!important;padding:0 0 4px}
   .seg-row .seg{flex:1}
   .seg-row .seg button{flex:1;padding:0 6px}
@@ -978,6 +1005,7 @@ dialog.lb.multi .lb-arrow{display:grid}
   .card .lbl{top:8px;left:8px;font-size:11px;padding:3px 7px 3px 5px}
   .card .lbl .t{display:none}
   .foot .sname{display:none}
+  .foot .price:not(.free){display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.foot .price .ms{vertical-align:-3px;margin-right:3px}
   .slim{flex-basis:244px}
   .rail{margin:0 calc(-1 * var(--gutter));padding:2px var(--gutter) 10px;scroll-padding:0 var(--gutter)}
   .mdow{gap:3px}.mgrid{gap:3px}
@@ -1008,21 +1036,63 @@ dialog.lb.multi .lb-arrow{display:grid}
   .key{flex:1 1 auto;min-width:0;justify-content:center;gap:5px;height:46px;padding:0 6px;font-size:12.5px}
   .key .ms{font-size:18px}
   .key .lg{display:none}.key .sh{display:inline}
-  .foot-page .kb{display:none}
 }
 @media (max-width:380px){
   .key:not(.pri) .ms{display:none}  /* three labels and the shadow do not fit a 360 px phone with icons */
 }
 @keyframes sheetIn{from{transform:translateY(100%)}}
 @keyframes sheetOut{to{transform:translateY(100%)}}
-/* phones: four icons + title don't fit — drop the decorative logo, tighten icons, scale the title to the space left */
+/* phones: the title takes the space left beside the logo, the search and the menu */
 @media (max-width:480px){
-  .bar .logo{display:none}
-  .bar .bar-act .icon-btn{width:36px;height:36px}
-  .brand h1{font-size:max(14px,min(20px,calc((100vw - 200px) / 9.6)))}
+  .brand{gap:10px}
+  .brand h1{font-size:max(13px,min(20px,calc((100vw - 190px) / 9.6)))}
 }
 @media (max-width:380px){ .grid{grid-template-columns:minmax(0,1fr)} }
-.seg-row,.s-open{display:none}
+/* phones: the days, then search and "Filtry" in one row that stays under the header; place, view and categories are
+   in the panel it opens (placeControls moves the page's own controls there). The picked day's tile is its title. */
+.frow{display:none}
+@media (max-width:860px){
+  .controls{display:contents}.toolbar{display:none}
+  .when{margin:8px 0 0;padding:0;border-radius:0;background:none}
+  .when .days{margin:0!important;padding:2px var(--gutter)!important;scroll-padding:0 var(--gutter)}
+  .when .dchip:not(.on,.inrange,.gone),.when .dghost{background:var(--surface-c-low)}
+  .frow{position:sticky;top:var(--bar-h);z-index:5;display:flex;gap:8px;padding:8px var(--gutter);background:var(--surface);transition:box-shadow .25s var(--ease)}
+  .frow.lifted{box-shadow:0 1px 0 var(--outline-var)}
+  .frow .search{flex:1;width:auto;min-width:0;height:48px;padding:0 0 0 14px;border-radius:14px}
+  .frow .search input{font-size:16px;text-overflow:ellipsis}  /* under 16 px an iPhone zooms the page in */
+  .frow .search .clr{display:none;width:48px;height:48px;border-radius:0 14px 14px 0;background:var(--primary);color:var(--on-primary)}
+  .frow .search:is(.has,:focus-within) .clr{display:grid;visibility:visible}.frow .search .clr .ms{font-size:24px}
+  .fbtn{flex:none;display:flex;align-items:center;gap:8px;height:48px;padding:0 16px 0 14px;border:0;border-radius:14px;background:var(--primary);color:var(--on-primary);font:700 15px/1 var(--font)}
+  .fbtn i{display:grid;gap:4px}.fbtn i::before,.fbtn i::after{content:"";width:16px;height:2px;border-radius:2px;background:currentColor}.fbtn i::after{width:10px;margin-left:3px}
+  .fbtn b{min-width:20px;padding:4px 6px;border-radius:10px;background:#f0b400;color:#1c1b1a;font:750 12px/1 var(--font)}.fbtn b:empty{display:none}
+  .head{align-items:center;flex-wrap:nowrap;gap:10px;padding:8px 0}
+  .head h2{flex:0 1 auto;font:850 24px/1.1 var(--font);font-stretch:78%;letter-spacing:-.2px;text-transform:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .head h2::first-letter{text-transform:uppercase}.head h2 .k{display:none}
+  .head .meta{flex:none;padding:0;white-space:nowrap}
+  .head:is(.d,.s){padding:2px 0}.head:is(.d,.s) :is(h2,.nav),.head.d .meta{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .head:is(.d,.s) .nav{visibility:hidden}.head.s .meta{padding:6px 0 8px;font-weight:650;font-size:14px}
+  .sec.done{position:relative;overflow:hidden;min-height:48px;margin:18px 0 0;padding:0 16px;border-radius:14px;background:var(--surface-c-low);font:600 14px/1.2 var(--font);letter-spacing:0;text-transform:none}
+  .sec.done button{position:static;margin-left:auto;font:700 14px/1 var(--font);color:var(--on-surface)}.sec.done button::after{pointer-events:auto}.sec.done+.collapse:not(.closed){margin-top:10px}  /* the whole row is the button */
+}
+@media (max-width:380px){.flt :is(.where,.seg,.sets) button{font-size:13px!important;letter-spacing:-.1px}}
+@media (max-width:340px){.head:not(.s) .meta{display:none}}
+.flt{display:flex;flex-direction:column;overflow:hidden;background:var(--surface)}
+.flt-t{display:flex;align-items:center;padding:14px 14px 6px 20px}.flt-t h3{flex:1;margin:0;font:850 24px/1.1 var(--font);font-stretch:85%}
+.flt-t .icon-btn{width:44px;height:44px;border-radius:14px;background:var(--primary);color:var(--on-primary)}.flt-t .ms{font-size:24px}
+.flt-in{overflow:auto;overscroll-behavior:contain;padding:0 20px 14px}
+.flt h4{display:flex;align-items:center;gap:8px;min-height:36px;margin:10px 0 4px;font:700 12.5px/1 var(--font);letter-spacing:1.2px;text-transform:uppercase;color:var(--on-surface-var)}
+.flt h4 small{font:600 13px/1 var(--font);letter-spacing:0;text-transform:none}
+.flt .sets button[data-flt]{height:48px;background:none;font-size:13.5px}.flt .sets button[data-flt] .ms{font-size:19px}.flt #fltCats{margin-top:12px}
+.flt :is(.where,.seg,.sets){display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;height:auto;margin:0;border:0;border-radius:0;overflow:visible}
+.seg .vi{display:none}
+.flt :is(.where,.seg,.sets) button{flex-direction:column;justify-content:center;gap:5px;height:66px;padding:0 4px;border:1px solid var(--outline-var);border-radius:14px;color:var(--on-surface);font:650 14px/1.1 var(--font)}
+.flt :is(.where,.seg,.sets) button .ms{display:block;font-size:24px}.flt .seg button .chk{display:none}.flt :is(.where,.seg,.sets) button[aria-pressed="true"]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.flt .cats{display:grid;grid-template-columns:1fr 1fr;gap:8px!important;padding:0!important;margin:0!important;overflow:visible}
+.flt .chip{width:100%;height:50px;padding:0 10px 0 12px;gap:8px;border-radius:14px;font-size:14.5px}.flt .chip .lbl{flex:1;text-align:left;white-space:normal;line-height:1.1;opacity:1!important}
+.flt .chip[aria-pressed="false"]{border:1px dashed var(--outline);opacity:1}
+.flt-f{padding:10px 20px max(16px,env(safe-area-inset-bottom,0px));border-top:1px solid var(--outline-var)}
+.flt-f button{width:100%;height:52px;border:0;border-radius:16px;background:var(--primary);color:var(--on-primary);font:750 16px/1 var(--font)}
+.seg-row{display:none}
 @media (prefers-reduced-motion:reduce){
   /* iteration-count 1: a 1 ms infinite loop (the "teraz" pulse) would strobe instead of stopping */
   *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:1ms!important;scroll-behavior:auto!important}
@@ -1034,6 +1104,8 @@ dialog.lb.multi .lb-arrow{display:grid}
 .lcard.soon .until{background:var(--k);color:var(--ko)}
 .lcard.txt .until{background:color-mix(in srgb,var(--koa) 16%,transparent);color:var(--koa);backdrop-filter:none}
 .lcard .lbl.new{background:var(--primary);color:var(--on-primary)}
+/* Phones: how long it still runs and a contest's prize are told by the open event only (owner, 28.12.2026). */
+@media (max-width:860px){.lcard .until,.lcard .kprow{display:none}}
 /* Plain event list for crawlers without JavaScript (filled at build time). html.js is set by the
    script below before <body> is parsed, so with scripts on the list is never drawn, not even briefly. */
 .js .static-list{display:none}
@@ -1224,14 +1296,57 @@ dialog.lb.multi .lb-arrow{display:grid}
       <button class="icon-btn clr sl" id="qclr" aria-label="Wyczyść wyszukiwanie" type="button"><span class="ms">close</span></button>
     </label>
     <div class="bar-act" style="display:flex;gap:2px">
-      <button class="icon-btn sl s-open" id="sOpen" aria-label="Szukaj" title="Szukaj (/)"><span class="ms">search</span></button>
       <button class="icon-btn sl" id="plOpen" aria-label="Co robić? Planer" title="Co robić? (c)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.2v1.6"/><path d="M6.2 8.2c0-2.6 2.6-4.3 5.8-4.3s5.8 1.7 5.8 4.3z"/><path d="M7.6 8.2v12.6M16.4 8.2v12.6"/><path d="M5.4 21h13.2"/><rect x="10" y="11.2" width="4" height="5.2" rx=".6" stroke-width="1.7"/></svg></button>
       <button class="icon-btn sl" id="theme" aria-label="Zmień motyw" title="Motyw: systemowy"><span class="ms" id="themeIcon">brightness_auto</span></button>
       <button class="icon-btn sl" id="mapBtn" aria-label="Mapa wydarzeń" title="Mapa wydarzeń (p)"><span class="ms">map</span></button>
       <button class="icon-btn sl" id="subscribe" aria-label="Dodaj do swojego kalendarza" title="Dodaj do swojego kalendarza"><span class="ms">calendar_add_on</span></button>
+      <button class="mn-b" type="button" popovertarget="menu" aria-label="Menu"><i></i><i></i><i></i></button>
     </div>
   </div>
 </header>
+<!-- MENU-START -->
+<nav class="mn" id="menu" popover aria-label="Menu">
+  <div class="mn-t"><span class="logo" aria-hidden="true"><svg viewBox="0 0 48 48"><path fill-rule="evenodd" d="M41.9 14.3 41.5 13.6 40.9 13 40.2 12.5 39.4 12.3 8.9 12.3 8.3 12.4 7.5 12.6 7.1 13 6.5 13.6 6.2 14.1 6.1 14.6 6 15.2 6 20.4 6.7 20.5 7.4 20.7 8.1 21.1 8.6 21.5 9 22.1 9.4 22.7 9.6 23.5 9.6 24.2 9.5 24.8 9.3 25.5 8.9 26.1 8.5 26.6 7.9 27 7.3 27.4 6.6 27.5 6 27.6 6 33.1 6.1 33.7 6.3 34.2 6.8 34.9 7.3 35.2 8 35.6 8.9 35.7 39.1 35.7 39.7 35.6 40.5 35.4 40.9 35 41.3 34.6 41.8 33.9 41.9 33.4 42 32.8 42 27.6 41.2 27.5 40.5 27.3 39.9 26.9 39.3 26.4 38.9 25.9 38.6 25.2 38.4 24.4 38.4 23.7 38.5 23.1 38.7 22.5 39.1 21.9 39.6 21.3 40.1 20.9 40.7 20.6 41.3 20.5 42 20.4 42 15.2ZM21.6 19.8 20.1 17.8 20 17.6 20.1 17.5 20.2 17.4 20.3 17.4 22.8 17.7 23.8 15.4 23.9 15.2 24.1 15.2 24.3 15.4 25.2 17.7 27.7 17.4 27.8 17.4 27.9 17.5 28 17.6 27.9 17.8 26.4 19.8 27.9 21.7 28 22 27.9 22.1 27.7 22.2 25.2 21.9 24.2 24.2 24.1 24.3 23.9 24.3 23.7 24.1 22.8 21.9 20.3 22.2 20.2 22.1 20.1 22 20 21.9 20.1 21.8ZM16.3 23.3 16.7 24.6 17.3 25.6 18 26.5 18.8 27.4 19.7 28.1 20.8 28.6 21.9 29 23 29.2 24.4 29.3 25.2 29.2 25.9 29.1 27.2 28.6 27.9 28.3 28.6 27.9 29.6 27 30.5 25.9 30.9 25.3 31.3 24.6 31.7 23.2 31.8 23.1 32 23 32.2 23.1 32.4 23.3 32.4 24.3 32.4 25.4 32.2 26.2 32 27 31.7 27.8 31.3 28.5 30.9 29.2 30.4 29.9 29.8 30.5 29.2 31 28.5 31.5 27.8 31.9 27 32.2 26.2 32.5 25.4 32.7 24.6 32.8 23.8 32.8 23 32.7 22.1 32.6 21.2 32.3 20.4 32 19.7 31.6 19 31.1 18.2 30.5 17.6 29.9 17.1 29.2 16.7 28.5 16.2 27.6 15.9 26.6 15.6 25.6 15.6 24.3 15.6 23.3 15.8 23.1 16 23 16.2 23.1Z"/></svg></span><b>Tarnów – wydarzenia</b><button class="mn-x" type="button" popovertarget="menu" popovertargetaction="hide" aria-label="Zamknij menu"><i></i><i></i><i></i></button></div>
+  <p class="nv-h">Wydarzenia</p>
+  <ul>
+    <li><a class="mi-kal" href="/">Kalendarz wydarzeń</a></li>
+    <li><a class="mi-co" href="/co-robic/" data-for=plOpen>Co robić w Tarnowie?</a></li>
+    <li><button type="button" class="mi-map" data-for="mapBtn">Mapa wydarzeń</button></li>
+    <li><button type="button" class="mi-sub" data-for="subscribe">Dodaj do swojego kalendarza</button></li>
+  </ul>
+  <p class="nv-h">Miasto</p>
+  <ul>
+    <li><a class="mi-inf" href="/informacje/utrudnienia/">Utrudnienia w ruchu</a></li>
+    <li><a class="mi-bud" href="/co-tu-powstaje/">Nowe budowy</a></li>
+    <li><a class="mi-bob" href="/informacje/budzet-obywatelski/">Budżet obywatelski</a></li>
+    <li><a class="mi-rad" href="/jak-kto-glosowal/">Jak głosują radni</a></li>
+    <li><a class="mi-wyb" href="/wybory/">Lokale wyborcze</a></li>
+    <li><a class="mi-syr" href="/informacje/syreny/">Syreny alarmowe</a></li>
+  </ul>
+  <p class="nv-h">O stronie</p>
+  <ul>
+    <li><a class="mi-zro" href="/zrodla.html">Źródła wydarzeń</a></li>
+    <li><a class="mi-kon" href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Napisz do nas</a></li>
+    <li><button type="button" class="mi-mot" data-for="theme">Motyw<small></small></button></li>
+  </ul>
+</nav>
+<script>(() => {  // the rows that stand for a button of this page's header; the row of the page one is on
+  const m = document.getElementById("menu"), at = id => document.getElementById(id), th = m.querySelector('[data-for="theme"]');
+  for (const b of m.querySelectorAll("button[data-for]")) if (!at(b.dataset.for)) b.parentElement.remove();
+  const say = () => { if (at("theme")) th.lastChild.textContent = at("theme").title.replace("Motyw: ", ""); };
+  m.addEventListener("beforetoggle", () => {  // each time: the calendar changes its address as things open
+    const path = location.pathname.replace(/^\/informacje\/\d.*/, "/informacje/utrudnienia/"), own = a => a.getAttribute("href"), all = [...m.querySelectorAll("a")];
+    const here = all.filter(a => own(a) === "/" ? path === "/" : path.startsWith(own(a))).sort((a, b) => own(b).length - own(a).length)[0];  // /informacje/syreny/ before /informacje/
+    for (const a of all) a === here ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  });
+  addEventListener("pagehide", () => { if (m.matches(":popover-open")) m.hidePopover(); });  // closed when one comes back to this page
+  m.addEventListener("beforetoggle", say);
+  m.addEventListener("click", e => {
+    const b = e.target.closest("[data-for]"), to = b && at(b.dataset.for); if (!to) return;
+    e.preventDefault(); if (b !== th) m.hidePopover(); to.click(); say();
+  });
+})();</script>
+<!-- MENU-END -->
 
 <div class="wrap controls">
   <!-- WHERE + VIEW: one 40px row -->
@@ -1242,9 +1357,9 @@ dialog.lb.multi .lb-arrow{display:grid}
       <button class="sl" data-w="okolice"><span class="ms">forest</span>Okolice</button>
     </div>
     <div class="seg" role="group" aria-label="Widok" id="seg">
-      <button data-v="day" class="sl"><span class="ms chk">check</span>Dzień</button>
-      <button data-v="week" class="sl"><span class="ms chk">check</span>Tydzień</button>
-      <button data-v="month" class="sl"><span class="ms chk">check</span>Miesiąc</button>
+      <button data-v="day" class="sl"><span class="ms vi">calendar_view_day</span><span class="ms chk">check</span>Dzień</button>
+      <button data-v="week" class="sl"><span class="ms vi">calendar_view_week</span><span class="ms chk">check</span>Tydzień</button>
+      <button data-v="month" class="sl"><span class="ms vi">calendar_view_month</span><span class="ms chk">check</span>Miesiąc</button>
     </div>
   </div>
   <!-- WHEN: quick ranges + day scroller in one card -->
@@ -1258,10 +1373,12 @@ dialog.lb.multi .lb-arrow{display:grid}
   </div>
   <!-- WHAT: categories, one scrolling row -->
   <div class="cats" id="cats" role="group" aria-label="Kategorie"></div>
+  <!-- phones: the search box comes here from the header -->
+  <div class="frow" id="frow"><button class="fbtn sl" id="fltOpen" type="button" aria-haspopup="dialog"><i></i>Filtry<b id="fltN"></b></button></div>
 </div>
 
 <main class="wrap">
-  <div class="head">
+  <div class="head" id="head">
     <h2 id="title"></h2>
     <div class="meta" id="meta"></div>
     <!--NAV--><div class="nav">
@@ -1275,18 +1392,23 @@ dialog.lb.multi .lb-arrow{display:grid}
   <!--AD-SLOT-->
   <section class="utr" id="utr" hidden aria-label="Informacje"></section>
   <footer class="foot-page">
-    <span class="herb" role="img" aria-label="Tarnów, od 1330"></span>
-    <span id="gen"></span>
-    <span class="kb">Skróty: <kbd>←</kbd><kbd>→</kbd> przewijanie · <kbd>t</kbd> dziś · <kbd>d</kbd><kbd>w</kbd><kbd>m</kbd> widok · <kbd>/</kbd> szukaj · <kbd>p</kbd> mapa</span>
-    <a href="/wybory/">Gdzie głosuję?</a>
-    <a href="/co-tu-powstaje/">Co tu powstaje?</a>
-    <a href="/jak-kto-glosowal/">Jak kto głosował?</a>
-    <a href="zrodla.html">Źródła wydarzeń</a>
-    <a href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Kontakt</a>
+    <div class="ft-cta"><p><b>Chcesz wypromować swoje wydarzenie?</b>Napisz też, gdy brakuje u nas wydarzenia albo widzisz błąd. Odpowiemy na <span style="white-space:nowrap">e-mail</span>.</p><a class="mi-kon" href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Napisz do nas</a></div>
+    <div class="ft-in"><span class="herb" role="img" aria-label="Tarnów, od 1330"></span>
+    <nav aria-label="Wydarzenia"><p class="nv-h">Wydarzenia</p><ul><li><a href="/">Kalendarz wydarzeń</a></li><li><a href="/co-robic/">Co robić w Tarnowie?</a></li></ul></nav>
+    <nav aria-label="Miasto"><p class="nv-h">Miasto</p><ul><li><a href="/informacje/utrudnienia/">Utrudnienia w ruchu</a></li><li><a href="/co-tu-powstaje/">Nowe budowy</a></li><li><a href="/informacje/budzet-obywatelski/">Budżet obywatelski</a></li><li><a href="/jak-kto-glosowal/">Jak głosują radni</a></li><li><a href="/wybory/">Lokale wyborcze</a></li><li><a href="/informacje/syreny/">Syreny alarmowe</a></li></ul></nav>
+    <nav aria-label="O stronie"><p class="nv-h">O stronie</p><ul><li><a href="/zrodla.html">Źródła wydarzeń</a></li></ul></nav>
+    </div>
+    <p class="ft-x"><span>Pogoda: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></span><!--CAL--><span id="gen"></span><span class="kb">Skróty: <kbd>←</kbd><kbd>→</kbd> przewijanie · <kbd>t</kbd> dziś · <kbd>d</kbd><kbd>w</kbd><kbd>m</kbd> widok · <kbd>/</kbd> szukaj · <kbd>p</kbd> mapa</span><!--/CAL--></p>
   </footer>
 </main>
 
 <dialog id="dlg" aria-label="Szczegóły"><div class="sheet" id="sheet"></div></dialog>
+<dialog id="fltDlg" aria-labelledby="fltT"><div class="sheet flt">
+  <div class="flt-t"><h3 id="fltT">Filtry</h3><button class="icon-btn sl" data-flt="close" aria-label="Zamknij filtry"><span class="ms">close</span></button></div>
+  <div class="flt-in"><h4>Gdzie</h4><div id="fltWhere"></div><h4>Widok</h4><div id="fltView"></div>
+    <h4>Kategorie <small id="fltOn"></small></h4><div class="sets" role="group" aria-label="Które kategorie"><button type="button" data-flt="own"><span class="ms">restart_alt</span>Domyślne</button><button type="button" data-flt="all"><span class="ms">done_all</span>Wszystkie</button><button type="button" data-flt="none"><span class="ms">remove_done</span>Żadne</button></div><div id="fltCats"></div></div>
+  <div class="flt-f"><button class="sl" data-flt="close" id="fltShow"></button></div>
+</div></dialog>
 <dialog id="mapDlg" aria-label="Mapa wydarzeń"><div class="sheet msheet">
   <div class="mhead">
     <div class="mt"><h3 id="mapTitle">Mapa</h3><small id="mapSub"></small></div>
@@ -1387,10 +1509,11 @@ const BY_ID = new Map(EVENTS.map(e => [e.id, e]));
 
 // ================= state =================
 const T0 = todayKey();
+const OFF_AT_START = ["kino", "wycieczki", "kursy", "konkursy", "uroczystosci"];
 const state = {
   view: store.get("view", "day"),
   from: T0, to: T0,
-  off: new Set(store.get("off", ["kino", "wycieczki", "kursy", "konkursy", "uroczystosci"])),
+  off: new Set(store.get("off", OFF_AT_START)),
   q: "",
   theme: store.get("theme", "system"),
   pastOpen: false,
@@ -1716,7 +1839,7 @@ function dayView() {
   const a = searching ? T : state.from, b = searching ? (EVENTS.reduce((m, e) => e.ek > m ? e.ek : m, T)) : state.to;
   let h = `<section class="view">`;
   let total = 0, shownDays = 0, i = 0;
-  const multiDay = a !== b;
+  const multiDay = a !== b, phone = stripPhone.matches;  // phones: no title over the day's list, what is over goes under it
   for (const k of daysOf(a, b)) {
     // All-day and multi-day events open the day (on the first day of the range they are visible in).
     const spans = EVENTS.filter(e => e.span && !inBox(e) && visible(e) && overlaps(e, k, k) && (e.sk < a ? a : e.sk) === k)
@@ -1726,18 +1849,20 @@ function dayView() {
     if (!list.length) continue;
     shownDays++;
     if (multiDay) h += `<button class="dayhead" data-day="${k}"><b>${DOW_LONG[dow(k)]} ${dayNum(k)}</b><span>${MONTHS_GEN[mon(k)]} · ${list.length} ${plural(list.length)}</span><span class="ms">arrow_forward</span></button>`;
-    else if (k !== T) h += `<div class="sec"><span class="ms">schedule</span>W programie<span class="cnt">${list.length}</span><span class="line"></span></div>`;
+    else if (k !== T && !phone) h += `<div class="sec"><span class="ms">schedule</span>W programie<span class="cnt">${list.length}</span><span class="line"></span></div>`;
     if (k === T) {
       const past = list.filter(isPast), next = list.filter(e => !isPast(e));
+      let over = "";
       if (past.length) {
         const pOpen = !!state.pastOpen;
-        h += `<div class="sec${pOpen ? "" : " closed"}"><span class="ms">history</span>Zakończone<span class="cnt">${past.length}</span><span class="line"></span>
+        over = `<div class="sec${phone ? " done" : ""}${pOpen ? "" : " closed"}"><span class="ms">history</span>Zakończone<span class="cnt">${past.length}</span>${phone ? "" : `<span class="line"></span>`}
           <button class="sl" data-act="togglepast" aria-expanded="${pOpen}"><span class="ms exp">expand_more</span>${pOpen ? "Zwiń" : "Pokaż"}</button></div>
           <div class="collapse${pOpen ? "" : " closed"}"><div><div class="grid" style="padding:2px 2px 8px">${past.map(e => cardHTML(e, k, 0)).join("")}</div></div></div>`;
       }
-      h += `<div class="sec"><span class="ms">schedule</span>Zaplanowane na dziś<span class="cnt">${next.length}</span><span class="line"></span></div>`;
+      if (!phone) h += `${over}<div class="sec"><span class="ms">schedule</span>Zaplanowane na dziś<span class="cnt">${next.length}</span><span class="line"></span></div>`;
       if (next.length) h += `<div class="grid">${next.map(e => cardHTML(e, k, i++)).join("")}</div>`;
-      else h += `<div class="hint" style="border-style:solid"><span class="ms">bedtime</span><span>Na dziś to już wszystko${past.length ? " - wyżej to, co już się odbyło" : ""}.</span><button class="btn tonal sl" data-act="tomorrow"><span class="ms">arrow_forward</span>Zobacz jutro</button></div>`;
+      else h += `<div class="hint" style="border-style:solid"><span class="ms">bedtime</span><span>Na dziś to już wszystko${past.length ? ` - ${phone ? "niżej" : "wyżej"} to, co już się odbyło` : ""}.</span><button class="btn tonal sl" data-act="tomorrow"><span class="ms">arrow_forward</span>Zobacz jutro</button></div>`;
+      if (phone) h += over;
     } else {
       h += `<div class="grid">${list.map(e => cardHTML(e, k, i++)).join("")}</div>`;
     }
@@ -1843,6 +1968,8 @@ function titleFor(total) {
   }
   t.innerHTML = `<span class="k">${esc(kicker)}</span>${main}`;
   m.textContent = `${total} ${plural(total)}`;
+  const hd = document.getElementById("head");  // phones: a picked day needs no title, its tile above says it
+  hd.classList.toggle("s", !!state.q); hd.classList.toggle("d", !state.q && state.view === "day");
 }
 function isWeekend(a, b) { return dow(a) === 5 && diffDays(a, b) === 1; }
 // Always Saturday + Sunday: on a Sunday that is yesterday and today, never today alone (that is "Dziś").
@@ -1856,12 +1983,15 @@ function weekendRange() {
 // arrows below it): two placeholder tiles at the end turn into the next days, up to the week of the last event.
 const STRIP_START = 14, STRIP_STEP = 7;
 const STRIP_LAST = (() => { let m = todayKey(); for (const e of EVENTS) if (e.sk > m) m = e.sk; return addDays(weekStart(m), 6); })();
+// Phones: swiped the other way it shows the days before today, as far back as the data has every day (the build keeps a week).
+const STRIP_FIRST = (() => { const had = new Set(EVENTS.filter(e => !e.multi).map(e => e.sk)); let k = todayKey(); while (had.has(addDays(k, -1))) k = addDays(k, -1); return k; })();
+const stripPhone = matchMedia("(max-width:860px)");
 let stripAnchor = null, stripLen = STRIP_START, stripGrowing = false;
 function dayTile(k, i, T, fresh) {
   const evs = dayItems(k);
   const by = {}; evs.forEach(e => by[e.cat] = (by[e.cat] || 0) + 1);
   const segs = CATS.filter(c => by[c]).map(c => `<i style="${catVars(c)};flex:${by[c]}"></i>`).join("");
-  return `<button class="dchip sl${k === T ? " today" : ""}${dow(k) >= 5 ? " we" : ""}${dayNum(k) === 1 || i === 0 ? " month-start" : ""}${fresh ? " fresh" : ""}"${fresh ? ` style="--i:${fresh - 1}"` : ""} role="option" data-day="${k}" aria-label="${esc(longDate(k))}, ${evs.length} ${plural(evs.length)}">
+  return `<button class="dchip sl${k === T ? " today" : k < T ? " gone" : ""}${dow(k) >= 5 ? " we" : ""}${dayNum(k) === 1 || i === 0 ? " month-start" : ""}${fresh ? " fresh" : ""}"${fresh ? ` style="--i:${fresh - 1}"` : ""} role="option" data-day="${k}" aria-label="${esc(longDate(k))}, ${evs.length} ${plural(evs.length)}">
         ${dayNum(k) === 1 && i > 0 ? `<span class="mo">${MON_SHORT[mon(k)]}</span>` : ""}
         <span class="dw">${k === T ? "dziś" : DOW[dow(k)]}</span><span class="dn">${dayNum(k)}</span><span class="dc">${evs.length}</span><span class="mbar">${segs}</span></button>`;
 }
@@ -1869,6 +1999,7 @@ function stripGhosts(anchor) {
   return addDays(anchor, stripLen) > STRIP_LAST ? "" : '<div class="dghost" aria-hidden="true"><i></i><i></i><i></i></div>'.repeat(2);
 }
 function stripSel() {
+  if (state.q && stripPhone.matches) return ["", ""];  // what is found is not of one day
   return state.view === "day" ? [state.from, state.to] : state.view === "week" ? [weekStart(state.from), addDays(weekStart(state.from), 6)] : ["", ""];
 }
 function paintStrip(box, sel) {
@@ -1903,22 +2034,27 @@ function stripNearEnd() {
 function renderStrip() {
   const T = todayKey();
   const box = document.getElementById("days");
-  let anchor = state.from >= T && state.from <= addDays(T, stripLen - 1) ? T : weekStart(state.from);
+  const first = stripPhone.matches ? STRIP_FIRST : T;
+  let anchor = state.from >= first && state.from <= addDays(T, stripLen - 1) ? T : weekStart(state.from);
   const sel = stripSel();
+  let built = false;
   if (anchor !== stripAnchor) {
     stripAnchor = anchor;
     if (anchor !== T) stripLen = STRIP_START;
     let h = "";
+    if (anchor === T) for (let k = first; k < T; k = addDays(k, 1)) h += dayTile(k, 1, T, 0);
     for (let i = 0; i < stripLen; i++) h += dayTile(addDays(anchor, i), i, T, 0);
     box.innerHTML = h + stripGhosts(anchor);
+    built = true;
   }
   paintStrip(box, sel);
   const target = box.querySelector(".dchip.on,.dchip.inrange");
   if (target) {
     // Centre the selected day, measured inside the strip (offsetLeft would include the quick-pick box).
     const t = target.getBoundingClientRect(), bx = box.getBoundingClientRect();
-    const r = target === box.firstElementChild ? 0 : box.scrollLeft + (t.left - bx.left) - box.clientWidth / 2 + t.width / 2;
-    box.scrollTo({left: Math.max(0, r), behavior: reduced() ? "auto" : "smooth"});
+    const at = box.scrollLeft + (t.left - bx.left);  // today stands first, the edge of yesterday showing before it
+    const r = target === box.firstElementChild ? 0 : target.dataset.day === T ? at - parseFloat(getComputedStyle(box).paddingLeft) : at - box.clientWidth / 2 + t.width / 2;
+    box.scrollTo({left: Math.max(0, r), behavior: built || reduced() ? "auto" : "smooth"});
   }
   // quick ranges
   const [wa, wb] = weekendRange();
@@ -1929,6 +2065,7 @@ function renderStrip() {
   });
 }
 function refreshStripCounts() { stripAnchor = null; renderStrip(); }
+stripPhone.addEventListener("change", () => { placeControls(); refreshStripCounts(); render("zoom"); });
 document.getElementById("days").addEventListener("scroll", stripNearEnd, {passive: true});
 
 function periodRange() {
@@ -1948,9 +2085,9 @@ function renderChips(first) {
   if (first) {
     box.innerHTML = list.map(([c, n, , col]) => `<button class="chip sl" data-c="${c}" style="${catVars(col)}" title="${esc(c === "wystawy" ? "Wystawy oraz wydarzenia trwające ponad tydzień" : CAL.categories[c] || n)}">
       <span class="ms ci" aria-hidden="true">${ICONS[c] || "event"}</span><span class="lbl">${esc(n)}</span><span class="n"></span></button>`).join("");
-    // Informacje (road works): its chip from the first paint, its number until informacje.js counts per period
+    // Informacje: its chip from the first paint
     if (window.INFO) box.insertAdjacentHTML("beforeend", `<button class="chip sl uchip" data-c="informacje" style="${catVars("informacje")}"
-      title="Informacje: utrudnienia w ruchu (pod kalendarzem i na mapie)" aria-pressed="${!state.off.has("informacje")}"><span class="ms ci" aria-hidden="true">info</span>
+      title="Informacje o mieście (pod kalendarzem)" aria-pressed="${!state.off.has("informacje")}"><span class="ms ci" aria-hidden="true">info</span>
       <span class="lbl">Informacje</span><span class="n">${INFO.n}</span></button>`);
   }
   for (const [c, , n] of list) {
@@ -1980,13 +2117,14 @@ function render(dir = "zoom") {
   titleFor(total);
   renderStrip();
   renderChips(false);
-  window.infoRefresh?.();  // Informacje (informacje.js): its chip's number and its section for this period
+  window.infoRefresh?.();  // Informacje (informacje.js): its chip and its tiles
   document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state.view)));
+  paintFilters();
   writeHash();
 }
 function scrollToContent() {
-  const top = document.querySelector(".head").getBoundingClientRect().top;
-  if (top < 0) scrollTo({top: scrollY + top - document.getElementById("bar").offsetHeight - 8, behavior: reduced() ? "auto" : "smooth"});
+  const top = document.getElementById("head").getBoundingClientRect().top, over = document.getElementById("bar").offsetHeight + document.getElementById("frow").offsetHeight;
+  if (top < (stripPhone.matches ? over - 8 : 0)) scrollTo({top: scrollY + top - over - (stripPhone.matches ? 0 : 8), behavior: reduced() ? "auto" : "smooth"});
 }
 
 // ================= navigation =================
@@ -2152,11 +2290,10 @@ function openEvent(id, fromHash) {
   const e = BY_ID.get(id); if (!e) { if (fromHash) toast("Nie znaleziono wydarzenia"); return; }
   lastFocus = document.activeElement;
   const cats = CAL.categories || {};
-  const pics = e.img ? [e.img, ...(e.im || [])] : [];  // the poster, then the description's pictures
+  const pics = e.img ? [e.img, ...(e.im || [])] : [], many = pics.length > 1;  // the poster, then the description's pictures
   sheet.innerHTML = `<div class="handle"></div>
-    <div class="hero${e.img ? "" : " noimg"}" style="${catVars(e.cat)}"${e.img ? ` data-zoom="${esc(e.img)}" data-alt="${esc(e.t)}" role="button" tabindex="0" aria-label="Powiększ zdjęcie"` : ""}${pics.length > 1 ? ` data-pics="${esc(JSON.stringify(pics))}"` : ""}>
-      ${e.img ? `<img class="bg" src="${esc(e.img)}" alt="" referrerpolicy="no-referrer" onerror="imgFail(this)"><img class="fg" src="${esc(e.img)}" alt="" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ""}
-      ${PICS.controls(pics)}
+    <div class="hero${!e.img ? " noimg" : many ? " " + PICS.cls(pics) : ""}" style="${catVars(e.cat)}"${many ? ` data-pics="${esc(JSON.stringify(pics))}"` : e.img ? ` data-zoom="${esc(e.img)}" data-alt="${esc(e.t)}" role="button" tabindex="0" aria-label="Powiększ zdjęcie"` : ""}>
+      ${many ? PICS.tiles(pics, e.t) : e.img ? `<img class="bg" src="${esc(e.img)}" alt="" referrerpolicy="no-referrer" onerror="imgFail(this)"><img class="fg" src="${esc(e.img)}" alt="" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ""}
       <span class="ms glyph" aria-hidden="true">${ICONS[e.cat]}</span>
     </div>
     <button class="closex sl" data-act="close" aria-label="Zamknij"><span class="ms">close</span></button>
@@ -2554,7 +2691,7 @@ sheet.addEventListener("touchstart", ev => { sy = sheet.scrollTop <= 0 ? ev.touc
 sheet.addEventListener("touchmove", ev => {
   if (sy === null) return;
   const dy = ev.touches[0].clientY - sy, dx = ev.touches[0].clientX - sx;
-  // Sideways is the poster's swipe between pictures (PICS), not pulling the sheet down.
+  // Sideways is not pulling the sheet down.
   if (Math.abs(dx) > 10 && Math.abs(dx) > dy) { sy = null; sheet.style.transform = ""; return; }
   sheet.style.transition = "none";
   sheet.style.transform = dy > 0 ? `translateY(${dy}px)` : "";
@@ -2652,11 +2789,10 @@ function copyText(text, msg) {
 // Picture viewer. A [data-zoom] element (the poster) opens its picture full screen. Click zooms in where you
 // click, Ctrl+click (⌘+click) zooms out, the mouse drags a zoomed picture, fingers scroll it. Clicking beside
 // the picture, the X or Esc closes; the buttons at the bottom zoom too (touch screens have no Ctrl).
-// Opened from a poster with several pictures ([data-pics], PICS below), arrows, ← → and a swipe switch them
-// here too, and the poster follows.
+// Opened from an event with several pictures ([data-pics], PICS below), arrows, ← → and a swipe go through them.
 const LB = (() => {
   const LEVELS = [1, 2, 4];  // × the fitted size
-  let dlg, view, img, from = null, nat = [1, 1], fit = 1, z = 1, drag = null, touch = null;
+  let dlg, view, img, pics = [], at = 0, name = "", asked = 0, nat = [1, 1], fit = 1, z = 1, drag = null, touch = null;
   function build() {
     dlg = document.createElement("dialog");
     dlg.className = "lb";
@@ -2704,8 +2840,8 @@ const LB = (() => {
     addEventListener("pointerup", () => { dlg.classList.remove("panning"); setTimeout(() => drag = null); });  // after the click
     const mod = ev => dlg.open && dlg.classList.toggle("out", (ev.ctrlKey || ev.metaKey) && z > 1);
     addEventListener("keydown", mod); addEventListener("keyup", mod);
-    addEventListener("resize", () => { if (dlg.open) { measure(); apply(); } });
-    dlg.addEventListener("close", () => { view.replaceChildren(); from = null; });
+    addEventListener("resize", () => { if (dlg.open && img) { measure(); apply(); } });
+    dlg.addEventListener("close", () => { asked++; img = null; view.replaceChildren(); dlg.classList.remove("wait", "multi"); });
   }
   function measure() {
     const pad = innerWidth < 600 ? 12 : 56;
@@ -2721,7 +2857,7 @@ const LB = (() => {
   }
   function zoom(dir, ev) {
     const i = LEVELS.indexOf(z) + dir;
-    if (i < 0 || i >= LEVELS.length) return;
+    if (!img || i < 0 || i >= LEVELS.length) return;
     // The point under the cursor (buttons: the middle of the screen) stays where it is.
     const r = img.getBoundingClientRect();
     const cx = ev ? ev.clientX : innerWidth / 2, cy = ev ? ev.clientY : innerHeight / 2;
@@ -2732,35 +2868,39 @@ const LB = (() => {
     view.scrollTop = img.offsetTop + py * img.offsetHeight - cy;
     dlg.classList.toggle("out", !!ev && (ev.ctrlKey || ev.metaKey) && z > 1);
   }
-  const count = () => from?.isConnected ? JSON.parse(from.dataset.pics || "[]").length : 0;
-  function go(d) {  // the poster switches (PICS), the viewer shows what it shows now
-    if (count() < 2) return;
-    PICS.step(from, d);
-    show(from.dataset.zoom, img.alt);
+  function go(d) {
+    if (pics.length < 2) return;
+    at = (at + d + pics.length) % pics.length;
+    show();
   }
   function open(src, alt, el) {
     if (!dlg) build();
-    from = el?.dataset.pics ? el : null;
-    show(src, alt);
+    try { pics = JSON.parse(el?.closest("[data-pics]")?.dataset.pics || "[]"); } catch { pics = []; }
+    if (!pics.includes(src)) pics = [src];
+    at = pics.indexOf(src); name = alt || ""; img = null;
+    show();
     dlg.classList.remove("out", "max", "panning");
     dlg.showModal();
   }
-  function show(src, alt) {
-    z = 1;
-    const n = count();
-    dlg.classList.toggle("multi", n > 1);
-    dlg.querySelector(".lb-n").textContent = n > 1 ? `${(+from.dataset.i || 0) + 1} / ${n}` : "";
-    view.scrollLeft = view.scrollTop = 0;
-    img = new Image();
-    img.referrerPolicy = "no-referrer";  // as on the page: some sites refuse hotlinked pictures
-    img.alt = alt || "";
-    img.draggable = false;
-    img.style.opacity = "0";
-    const ready = () => { nat = [img.naturalWidth || 800, img.naturalHeight || 600]; measure(); apply(); img.style.opacity = ""; };
-    img.onload = ready;
-    img.src = src;
-    view.replaceChildren(img);
-    if (img.complete && img.naturalWidth) ready();
+  const load = src => { const im = new Image(); im.referrerPolicy = "no-referrer"; im.src = src; return im; };  // as on the page: some sites refuse hotlinked pictures
+  // The picture on screen and its number stay until the next one is here; both change at once (a ring turns meanwhile).
+  function show() {
+    const turn = ++asked, next = load(pics[at]);
+    const ready = () => {
+      if (turn !== asked) return;
+      img = next; z = 1; nat = [img.naturalWidth || 800, img.naturalHeight || 600];
+      img.alt = name; img.draggable = false;
+      view.replaceChildren(img); measure(); apply();
+      view.scrollLeft = view.scrollTop = 0;
+      dlg.classList.remove("wait");
+      dlg.classList.toggle("multi", pics.length > 1);
+      dlg.querySelector(".lb-n").textContent = pics.length > 1 ? `${at + 1} / ${pics.length}` : "";
+      if (pics.length > 1) for (const d of [1, -1]) load(pics[(at + d + pics.length) % pics.length]);  // the ones beside it
+    };
+    dlg.classList.add("wait");
+    if (next.complete && next.naturalWidth) return ready();
+    next.onload = ready;
+    next.onerror = () => { if (turn !== asked) return; pics.splice(at, 1); if (!pics.length) return dlg.close(); at %= pics.length; show(); };
   }
   const target = ev => { const t = ev.target.closest?.("[data-zoom]"); return t && !t.classList.contains("noimg") ? t : null; };
   document.addEventListener("click", ev => { const t = target(ev); if (t) open(t.dataset.zoom, t.dataset.alt, t); });
@@ -2770,75 +2910,27 @@ const LB = (() => {
   });
   return {open};
 })();
-// Several pictures on one poster: [data-pics] lists them (the poster first, then the description's), its
-// img.bg / img.fg show one. The arrows, ← → and a swipe switch them; the viewer above opens the one shown.
-// A picture that fails to load leaves the list; with none left the poster is a colour block (.noimg).
+// Several pictures on one event: a collage (.cl), the poster first, all of them there at once: nothing to switch. Three at
+// most, "+2" on the last; the viewer above goes through all of [data-pics]. Until a picture comes its tile shimmers.
+// One that fails to load leaves the list; with none left the poster is a colour block (.noimg). The same markup in seo.py, collage().
 const PICS = (() => {
-  const list = el => { try { return JSON.parse(el.dataset.pics || "[]"); } catch { return []; } };
-  const dots = n => `<span class="pv-dots" aria-hidden="true">${"<i></i>".repeat(n)}</span>`;
-  // The arrows and dots for a poster with these pictures ("" for one): both pages build the poster with it.
-  const controls = pics => pics.length < 2 ? "" :
-    `<button class="pv-btn l" type="button" data-step="-1" aria-label="Poprzednie zdjęcie"><span class="ms">chevron_left</span></button>` +
-    `<button class="pv-btn r" type="button" data-step="1" aria-label="Następne zdjęcie"><span class="ms">chevron_right</span></button>` +
-    dots(pics.length).replace("<i>", '<i class="on">');
-  const load = (src, ok, fail) => { const im = new Image(); im.referrerPolicy = "no-referrer"; im.onload = ok; im.onerror = fail; im.src = src; };
-  function show(el, i) {
-    const pics = list(el);
-    if (!pics.length) return;
-    i = (i + pics.length) % pics.length;
-    el.dataset.i = i;
-    el.dataset.zoom = pics[i];
-    el.querySelectorAll("img.bg, img.fg").forEach(im => { if (im.getAttribute("src") !== pics[i]) im.src = pics[i]; });
-    el.querySelectorAll(".pv-dots i").forEach((d, k) => d.classList.toggle("on", k === i));
-    if (pics.length > 1) load(pics[(i + 1) % pics.length]);  // the next one is ready when asked for
+  const E = t => String(t || "").replace(/[&"<>]/g, c => ({"&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;"}[c]));
+  const tiles = (pics, alt) => pics.slice(0, 3).map((src, i, l) => `<div class="ph" data-zoom="${E(src)}" data-alt="${E(alt)}" role="button" tabindex="0" aria-label="Powiększ zdjęcie ${i + 1} z ${pics.length}">`
+    + `<img src="${E(src)}" alt="" decoding="async" referrerpolicy="no-referrer">${i === 2 && pics.length > 3 ? `<span class="more" aria-hidden="true">+${pics.length - 3}</span>` : ""}</div>`).join("");
+  const cls = pics => `cl n${Math.min(3, pics.length)}`;
+  function drop(box, src) {
+    const left = JSON.parse(box.dataset.pics).filter(p => p !== src), alt = box.querySelector(".ph")?.dataset.alt;
+    box.dataset.pics = JSON.stringify(left);
+    box.querySelectorAll(".ph").forEach(p => p.remove());
+    box.classList.remove("n1", "n2", "n3");
+    if (!left.length) { box.classList.remove("cl"); box.classList.add("noimg"); return; }
+    box.classList.add(...cls(left).split(" "));
+    box.insertAdjacentHTML("afterbegin", tiles(left, alt));
   }
-  const step = (el, d) => el && show(el, (+el.dataset.i || 0) + d);
-  function drop(el, bad) {
-    const pics = list(el), left = pics.filter(p => p !== bad);
-    if (left.length === pics.length) return;
-    el.dataset.pics = JSON.stringify(left);
-    if (!left.length) {
-      el.classList.add("noimg");
-      el.querySelectorAll("img, .pv-btn, .pv-dots").forEach(n => n.remove());
-      return;
-    }
-    if (left.length < 2) el.querySelectorAll(".pv-btn, .pv-dots").forEach(n => n.remove());
-    else el.querySelector(".pv-dots").outerHTML = dots(left.length);
-    const at = left.indexOf(el.dataset.zoom);
-    show(el, at >= 0 ? at : Math.min(+el.dataset.i || 0, left.length - 1));
-  }
-  // Capture phase, before the viewer's own listeners: an arrow is not a click on the poster.
-  document.addEventListener("click", ev => {
-    const b = ev.target.closest?.("[data-pics] [data-step]");
-    if (b) { ev.stopPropagation(); step(b.closest("[data-pics]"), +b.dataset.step); }
-  }, true);
-  document.addEventListener("keydown", ev => {
-    const el = ev.target.closest?.("[data-pics]");
-    if (!el) return;
-    if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") { ev.preventDefault(); step(el, ev.key === "ArrowLeft" ? -1 : 1); }
-    else if ((ev.key === "Enter" || ev.key === " ") && ev.target.closest("[data-step]")) ev.stopPropagation();  // the button clicks itself
-  }, true);
-  let touch = null;
-  document.addEventListener("touchstart", ev => {
-    const el = ev.target.closest?.("[data-pics]");
-    touch = el && ev.touches.length === 1 ? {el, x: ev.touches[0].clientX, y: ev.touches[0].clientY} : null;
-  }, {passive: true});
-  document.addEventListener("touchend", ev => {
-    if (!touch) return;
-    const dx = ev.changedTouches[0].clientX - touch.x, dy = ev.changedTouches[0].clientY - touch.y;
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) step(touch.el, dx < 0 ? 1 : -1);
-    touch = null;
-  }, {passive: true});
-  // The page's own onerror would empty the whole poster. Which picture failed is checked once more on its own:
-  // an error event that arrives after the picture was switched names the new src, not the broken one.
-  document.addEventListener("error", ev => {
-    const im = ev.target, el = im.closest?.("[data-pics]");
-    if (!el || !im.matches?.("img.bg, img.fg")) return;
-    ev.stopPropagation();
-    const src = im.getAttribute("src");
-    load(src, null, () => drop(el, src));
-  }, true);
-  return {controls, step};
+  const done = im => { const box = im.closest("[data-pics]"); im.naturalWidth ? im.parentNode.classList.add("ok") : box && drop(box, im.getAttribute("src")); };
+  for (const kind of ["load", "error"]) document.addEventListener(kind, ev => { if (ev.target.matches?.(".cl .ph>img")) done(ev.target); }, true);
+  document.querySelectorAll(".cl .ph>img").forEach(im => { if (im.complete) done(im); });  // came before this script
+  return {tiles, cls};
 })();
 // LIGHTBOX-JS-END
 
@@ -2993,17 +3085,54 @@ let qT;
 q.addEventListener("input", () => {
   sBox.classList.toggle("has", !!q.value);
   clearTimeout(qT);
-  qT = setTimeout(() => { const v = q.value.trim().toLowerCase(); if (v === state.q) return; state.q = v; if (v) state.view = "day"; render("zoom"); }, 200);
+  qT = setTimeout(() => { const v = q.value.trim().toLowerCase(); if (v === state.q) return; state.q = v; if (v) state.view = "day"; render("zoom"); if (stripPhone.matches) scrollToContent(); }, 200);
 });
 function clearSearch(rerender = true) {
   if (!state.q && !q.value) return;
   q.value = ""; state.q = ""; sBox.classList.remove("has");
   if (rerender) render("zoom");
 }
-document.getElementById("qclr").onclick = () => { clearSearch(); if (innerWidth <= 860) bar.classList.remove("searching"); else q.focus(); };
-document.getElementById("sOpen").onclick = () => { bar.classList.add("searching"); q.focus(); };
-q.addEventListener("blur", () => { if (!q.value) bar.classList.remove("searching"); });
-q.addEventListener("keydown", ev => { if (ev.key === "Escape") { clearSearch(); q.blur(); bar.classList.remove("searching"); } });
+document.getElementById("qclr").onclick = () => { clearSearch(); if (stripPhone.matches) q.blur(); else q.focus(); };
+document.getElementById("qclr").onmousedown = e => e.preventDefault();  // the box stays until the click
+q.addEventListener("keydown", ev => { if (ev.key === "Escape") { clearSearch(); q.blur(); } else if (ev.key === "Enter" && stripPhone.matches) q.blur(); });
+
+// ================= filters on phones =================
+// The page's own controls, moved: into the panel (and the search box into the row that opens it), and back on a wide screen.
+const fltDlg = document.getElementById("fltDlg");
+function placeControls() {
+  const phone = stripPhone.matches, at = id => document.getElementById(id), tools = document.querySelector(".toolbar");
+  (phone ? at("fltWhere") : tools).append(at("where")); (phone ? at("fltView") : tools).append(at("seg"));
+  if (phone) { at("fltCats").append(at("cats")); at("frow").prepend(sBox); q.placeholder = "Szukaj wydarzeń"; }
+  else { at("frow").before(at("cats")); bar.querySelector(".bar-act").before(sBox); q.placeholder = "Szukaj: jazz, Dębica, teatr…"; fltDlg.close(); }
+}
+function paintFilters() {
+  const chips = [...document.querySelectorAll("#cats .chip")], on = chips.filter(c => !state.off.has(c.dataset.c)).length;
+  const own = chips.some(c => state.off.has(c.dataset.c) !== OFF_AT_START.includes(c.dataset.c));  // other than what everyone starts with
+  document.getElementById("fltOn").textContent = `${on} z ${chips.length}`;
+  for (const [k, is] of [["own", !own], ["all", on === chips.length], ["none", !on]]) fltDlg.querySelector(`[data-flt="${k}"]`).setAttribute("aria-pressed", String(is));
+  document.getElementById("fltShow").textContent = `Pokaż: ${document.getElementById("meta").textContent}`;
+  const n = (state.where !== "all") + own;
+  document.getElementById("fltN").textContent = n || "";
+  document.getElementById("fltOpen").setAttribute("aria-label", n ? `Filtry, zmienione: ${n}` : "Filtry");
+}
+let fltWas = "";
+const fltNow = () => [state.where, state.view, ...[...state.off].sort()].join();
+document.getElementById("fltOpen").onclick = () => { fltWas = fltNow(); fltDlg.classList.remove("closing"); fltDlg.showModal(); fltDlg.querySelector(".flt-in").scrollTop = 0; };
+function closeFilters() {
+  if (!fltDlg.open || fltDlg.classList.contains("closing")) return;
+  const fin = () => { fltDlg.classList.remove("closing"); fltDlg.close(); if (fltNow() !== fltWas) scrollToContent(); };
+  if (reduced()) fin(); else { fltDlg.classList.add("closing"); setTimeout(fin, 210); }
+}
+fltDlg.addEventListener("cancel", ev => { ev.preventDefault(); closeFilters(); });
+fltDlg.addEventListener("click", ev => {
+  const what = ev.target === fltDlg ? "close" : ev.target.closest("[data-flt]")?.dataset.flt;
+  if (what === "close") closeFilters();
+  else if (what) {
+    for (const c of document.querySelectorAll("#cats .chip")) state.off[what === "none" || what === "own" && OFF_AT_START.includes(c.dataset.c) ? "add" : "delete"](c.dataset.c);
+    store.set("off", [...state.off]); refreshStripCounts(); render("zoom");
+  }
+});
+placeControls();
 
 // ================= wiring =================
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { if (state.q) clearSearch(false); setView(b.dataset.v); });
@@ -3074,13 +3203,13 @@ document.addEventListener("click", ev => {
   }
 });
 addEventListener("keydown", ev => {
-  if (ev.target.closest("input,textarea") || dlg.open || mapDlg.open || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (ev.target.closest("input,textarea") || dlg.open || mapDlg.open || fltDlg.open || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const k = ev.key;
   if (k === "ArrowLeft") step(-1); else if (k === "ArrowRight") step(1);
   else if (k === "t") goToday();
   else if (k === "p") openMap();
   else if (k === "d") setView("day"); else if (k === "w") setView("week"); else if (k === "m") setView("month");
-  else if (k === "/") { ev.preventDefault(); bar.classList.add("searching"); q.focus(); }
+  else if (k === "/") { ev.preventDefault(); q.focus(); }
   else return;
 });
 // swipe left/right on the content (not on horizontal rails)
@@ -3091,7 +3220,10 @@ host.addEventListener("touchend", e => {
   const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty; tx = null;
   if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) step(dx < 0 ? 1 : -1);
 });
-addEventListener("scroll", () => bar.classList.toggle("lifted", scrollY > 4), {passive: true});
+addEventListener("scroll", () => {  // phones: the line goes under the row with the search once that one is stuck to the header
+  const row = document.getElementById("frow"), stuck = row.offsetHeight > 0 && row.getBoundingClientRect().top <= bar.offsetHeight + 1;
+  row.classList.toggle("lifted", stuck); bar.classList.toggle("lifted", scrollY > 4 && !stuck);
+}, {passive: true});
 let rT, lastW = innerWidth;
 addEventListener("resize", () => { clearTimeout(rT); rT = setTimeout(() => { if (Math.abs(innerWidth - lastW) > 40 && state.view === "month") { lastW = innerWidth; current?.remove(); current = null; render(); } }, 200); });
 addEventListener("hashchange", () => {
@@ -3140,7 +3272,6 @@ const SPRING = {
 };
 function tuneMap() {
   addRegions();
-  window.infoMapLayers?.();  // Informacje: the road works' lines
   if (map.getLayer("poi_transit")) map.setLayoutProperty("poi_transit", "visibility", "none");  // bus stops compete with the pins
   if (mapDark) return;
   for (const [id, paint] of Object.entries(SPRING))
@@ -3322,7 +3453,6 @@ function drawPins(d) {
   if (d.places.length) map.fitBounds(bounds, {padding: {top: 64, bottom: 64, left: 56, right: 56}, maxZoom: 14, duration: 0});
   else map.jumpTo({center: TARNOW, zoom: 9.5});
   zoomClass();
-  window.infoMapPins?.();  // Informacje: the road works' signs
 }
 async function openMap() {
   const d = mapData();

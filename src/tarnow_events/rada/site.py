@@ -12,6 +12,7 @@ import shutil
 from html import escape
 from pathlib import Path
 
+from .. import nawigacja
 from . import DIR, load
 from .protokol import MONTHS
 from .tematy import TOPICS
@@ -176,7 +177,7 @@ def pages(data: dict):
 # ── the files ────────────────────────────────────────────────────────────────────────────────────
 def _shell(calendar: str, css: str, js: str, payload: str) -> str:
     ver = lambda t: hashlib.sha1(t.encode()).hexdigest()[:10]  # noqa: E731
-    shell = (WEB / "rada.html").read_text(encoding="utf-8")
+    shell = nawigacja.fill((WEB / "rada.html").read_text(encoding="utf-8"))
     for key, value in {"LOGO": re.search(r'class="logo"[^>]*>\s*(<svg.*?</svg>)', calendar, re.S)[1], "ICONS": icons(js, shell), "CSS": f"/{ROOT}/strona.css?v={ver(css)}",
                        "JS": f"/{ROOT}/strona.js?v={ver(js)}", "DATA": f"/{ROOT}/dane.json?v={ver(payload)}"}.items():
         shell = shell.replace(f"__{key}__", value)

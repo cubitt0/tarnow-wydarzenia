@@ -2,7 +2,8 @@
 .jg{--z:#057836;--p:#af2934;--w:#f0b400;--zi:#fff;--pi:#fff;--wi:#2e2300;--zc:var(--k-sport);--pc:var(--k-imprezy);--wc:var(--k-wystawy);--bc:var(--surface-c-highest);
   height:auto;min-height:100dvh;display:block;overflow:visible;font-size:15px}
 .jg .cp-top{position:sticky;top:0;z-index:20;background:var(--surface)}
-.jg main{max-width:1080px;margin:0 auto;padding:22px 24px 130px}
+.jg main{max-width:1080px;margin:0 auto;padding:22px 24px 40px}
+.jg-ft{max-width:1080px;margin:0 auto;padding:0 24px}@media(max-width:800px){.jg-ft{padding:0 16px}.jg .jg-ft .foot-page{margin:16px 0 0}}
 :where(.jg) .ms{width:1em;overflow:hidden;flex:none}.jg [id]{scroll-margin-top:84px}.jg a{color:inherit}:where(.jg) :is(h1,h2,h3,p){margin:0}.jg .ms.f{font-variation-settings:"FILL" 1,"opsz" 20}
 .jg h1{font:900 clamp(38px,6vw,68px)/.94 var(--font);font-stretch:75%;text-transform:uppercase;letter-spacing:-.6px;text-wrap:balance}
 .jg h1.zd{font-size:clamp(30px,4.6vw,50px);line-height:1;text-transform:none;font-stretch:80%;letter-spacing:-.4px}

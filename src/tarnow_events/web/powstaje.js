@@ -40,8 +40,9 @@ addEventListener("DOMContentLoaded", async () => {
   let q = []; const hit = i => q.every(w => TXT.get(i).includes(w));
   // on the map: the chosen kinds without the long finished ones, and the open place whatever it is
   const sift = () => { if (map?.getLayer("cp-p")) for (const l of ["cp-a", "cp-l", "cp-p", "cp-n"]) map.setFilter(l, ["any", ["==", ["get", "id"], sel], ["all", ["!", ["get", "h"]], ["in", ["get", "id"], ["literal", SHOWN.filter(hit).map(i => i.id)]], ["in", ["get", "t"], ["literal", [...on]]]]]); };
+  const again = () => { draw(); if (phone() && main.classList.contains("li")) { left = 0; if (scrollY > listTop()) scrollTo(0, listTop()); } };  // other places: from the list's first one
   function draw() {
-    $(".cp-fil").innerHTML = Object.entries(TY).map(([k, v]) => `<button class="t-${k}" data-f="${k}" aria-pressed="${on.has(k)}"><i></i>${v} <b>${SHOWN.filter(i => i.t === k && hit(i)).length}</b></button>`).join("");
+    $(".cp-fil").innerHTML = Object.entries(TY).map(([k, v]) => `<button class="t-${k}" data-f="${k}" aria-pressed="${on.has(k)}"><i></i><span class="ms">${TIC[k].ic}</span><span class="l">${v.replace(" i ", " i\u00a0")}</span> <b>${SHOWN.filter(i => i.t === k && hit(i)).length}</b></button>`).join("");
     const years = {}; for (const i of SHOWN) if (on.has(i.t) && hit(i)) (years[i.st === "gotowe" ? "Gotowe" : i.d.slice(0, 4)] ||= []).push(i);
     $(".cp-list").innerHTML = Object.keys(years).sort((a, b) => (a === "Gotowe") - (b === "Gotowe") || b.localeCompare(a)).map(y => `<h3 class="cp-y">${y}</h3>${years[y].map(row).join("")}`).join("")
       + (Object.keys(years).length ? "" : `<p class="cp-none" role="status">Nic nie znaleziono.${on.size < 4 ? " Szukasz tylko w wybranych rodzajach." : ""}</p>`)
@@ -117,35 +118,51 @@ addEventListener("DOMContentLoaded", async () => {
     sel = id; nameplateFont(); dlg.className = "t-" + it.t; dlg.innerHTML = detail(it); dlg.hidden = false; fitOs(dlg); dlg.focus({preventScroll: true}); mark();
     if (push && web) history.pushState({id}, "", HOME + id + "/");
     document.title = it.title + " · co tu powstaje · Tarnów";
-    fly(it);
+    frame(); fly(it);
   }
+  const frame = () => { if (phone()) map?.resize(); };  // a phone: the open place's map is at the top of the screen
   const fly = it => map?.flyTo({center: it.at, zoom: it.g.length ? 16.2 : 15, duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 900});
   function hide(push = true) {
     if (!sel) return;
-    const id = sel; sel = ""; dlg.hidden = true; dlg.innerHTML = ""; mark(); document.title = "Co tu powstaje? Nowe budowy w Tarnowie na mapie";
+    const id = sel; sel = ""; dlg.hidden = true; dlg.innerHTML = ""; mark(); frame(); document.title = "Co tu powstaje? Nowe budowy w Tarnowie na mapie";
     if (push && web) history.pushState({}, "", HOME);
     (from?.isConnected ? from : document.querySelector(`.cp-row[data-id="${id}"]`))?.focus({preventScroll: true});
   }
   const box = $("#cpQ");
-  box.addEventListener("input", () => { q = bare(box.value).split(/\s+/).filter(Boolean); draw(); });
-  box.addEventListener("keydown", e => { if (e.key === "Enter") { box.blur(); if (phone()) $(".cp-map").scrollIntoView({block: "start"}); } else if (e.key === "Escape" && box.value) { e.stopPropagation(); box.value = ""; box.dispatchEvent(new Event("input")); } });
+  box.addEventListener("input", () => { q = bare(box.value).split(/\s+/).filter(Boolean); again(); });
+  box.addEventListener("keydown", e => { if (e.key === "Enter") { box.blur();  } else if (e.key === "Escape" && box.value) { e.stopPropagation(); box.value = ""; box.dispatchEvent(new Event("input")); } });
   addEventListener("popstate", () => { const id = location.pathname.slice(HOME.length).replace(/\/$/, ""); BY[id] ? show(id, false) : hide(false); });
   addEventListener("keydown", e => { if (e.key === "Escape") hide(); });
+  // a phone: a tap on the dimmed page closes the place, and does nothing else; the map above it still works
+  document.addEventListener("click", e => { if (sel && phone() && !dlg.contains(e.target) && !$("#cpMap").contains(e.target)) { e.preventDefault(); e.stopPropagation(); hide(); } }, true);
   document.addEventListener("click", e => {
     const f = e.target.closest("[data-f]"), r = e.target.closest(".cp-row");
-    if (f) { const k = f.dataset.f; on = on.size === 4 ? new Set([k]) : on.has(k) ? new Set([...on].filter(x => x !== k)) : new Set([...on, k]); if (!on.size) on = new Set(Object.keys(TY)); draw(); }
+    if (f) { const k = f.dataset.f; on = on.size === 4 ? new Set([k]) : on.has(k) ? new Set([...on].filter(x => x !== k)) : new Set([...on, k]); if (!on.size) on = new Set(Object.keys(TY)); again(); }
     else if (r && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button)) { e.preventDefault(); show(r.dataset.id); }
     else if (e.target.closest("[data-close]")) hide();
     else if (e.target.closest("[data-copy]")) navigator.clipboard?.writeText(new URL(HOME + sel + "/", location.href).href).then(() => { const t = $("#toast"); t.textContent = "Skopiowano link"; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2200); });
   });
+  // a phone: the map or the list; the list opens again where it was left
+  const main = $(".cp-main"), listTop = () => $(".cp-list").getBoundingClientRect().top + scrollY - $(".cp-hd").offsetHeight + 50;
+  let left = 0;
+  main.classList.add("ma");
+  const turn = v => {
+    const li = v === "li"; if (li === main.classList.contains("li")) return;
+    if (!li) left = scrollY;
+    main.classList.toggle("li", li); main.classList.toggle("ma", !li); document.querySelectorAll(".cp-sw button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v));
+    scrollTo(0, li ? left : 0); map?.resize();
+  };
+  $(".cp-sw").addEventListener("click", e => { const b = e.target.closest("button"); if (b) turn(b.dataset.v); });
+  new IntersectionObserver(([e]) => $(".cp-hd").classList.toggle("up", e.isIntersecting), {rootMargin: "0px 0px -45% 0px"}).observe($(".foot-page"));
   draw();
   const first = body.dataset.open; if (BY[first]) show(first, false);
 
   // ---------- the map ----------
   if (!window.maplibregl) return;
   map = window.cpMap = new maplibregl.Map({container: "cpMap", style: pageTheme.style(), center: BY[first]?.at || [20.975, 50.018], zoom: BY[first] ? 16.2 : phone() ? 11.6 : 12.6,
-    attributionControl: {compact: true}, cooperativeGestures: phone()});
+    attributionControl: {compact: true}, cooperativeGestures: false});
   map.addControl(new maplibregl.NavigationControl({showCompass: false}), "bottom-right");
+  if (sel) frame();
   pageTheme.follow(map);
   map.on("style.load", () => {  // again after each change of the theme
     const DARK = pageTheme.dark();

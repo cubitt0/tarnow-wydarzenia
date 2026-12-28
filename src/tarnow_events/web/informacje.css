@@ -1,6 +1,6 @@
-/* Informacje (informacje.js): the section under the calendar, the chip, the map's lines and signs, the detail's widgets. */
+/* Informacje (informacje.js): the tiles under the calendar, the chip, the widgets of their pages. */
 /*COLOURS*/
-/* The chip is orange (road works), in the categories' four tones. */
+/* The chip is orange, in the categories' four tones. */
 :root{--k-informacje:#ffdcc4;--ko-informacje:#4a1d00;--ka-informacje:#e8650c;--koa-informacje:#ffffff;--kas-informacje:#e8650c;--koas-informacje:#ffffff;
   --sign:#ffd23f;--signr:#d23b2f;--board:#f5c02e;
   --t-ban:#fde3df;--t-ban-b:#d23b2f;--t-blue:#e2eafb;--t-blue-b:#1f5fbf;--t-warn:#fbefc8;--t-warn-b:#d9a400;--t-good:#ddf1e2;--t-good-b:#2f9e57;--t-box:var(--surface-c);--t-tile:var(--surface-c-lowest)}
@@ -47,36 +47,12 @@
 .ufoot{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:4px}
 .ua{margin-left:auto;font-size:11.5px;color:var(--on-surface-var);display:inline-flex;align-items:center;white-space:nowrap;gap:3px}
 .ua .ms{font-size:18px}
-.ugl{display:inline-flex;gap:5px}
-.ug{position:relative;width:28px;height:28px;border-radius:50%;display:inline-grid;place-items:center;background:var(--surface-c-high);color:var(--on-surface-var);flex:none}
-.ug .ms{font-size:17px}
 /* one tooltip for the page, fixed to the window */
 .utip{position:fixed;z-index:10000;width:max-content;padding:7px 10px;border-radius:10px;background:var(--inverse);color:var(--on-inverse);font:500 12px/1.35 var(--font);
   box-shadow:0 4px 12px rgb(0 0 0 / .25);pointer-events:none}
 .utip[hidden]{display:none}
 .utip::after{content:"";position:absolute;left:var(--ax);bottom:-5px;margin-left:-5px;border:5px solid transparent;border-top-color:var(--inverse);border-bottom:0}
 .utip.dn::after{bottom:auto;top:-5px;border-top:0;border-bottom:5px solid var(--inverse)}
-.udone{margin-top:14px;display:flex;flex-direction:column;gap:6px}
-.udl{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--on-surface-var);text-decoration:none}
-.udl b{color:var(--on-surface)}
-.udl .ms{font-size:16px}
-/* road-sign pin (cards, detail, main map) */
-.usign{width:26px;height:26px;display:grid;place-items:center;background:var(--sign);color:#1c1b1a;border:2.5px solid var(--signr);border-radius:5px;
-  transform:rotate(45deg);box-shadow:0 2px 5px rgb(0 0 0 / .35);cursor:pointer}
-.usign .ms{transform:rotate(-45deg);font-size:15px}
-.usign.big{width:32px;height:32px}
-.usign.big .ms{font-size:18px}
-.usign.mc{width:34px;height:34px;flex:none;margin:0 6px 0 4px;cursor:default}
-.ustop{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#1f4fa3;box-shadow:0 1px 4px rgb(0 0 0 / .35)}
-.ustop .ms{font-size:14px}
-.ustop::after{content:"";position:absolute;width:26px;height:2.5px;background:var(--signr);transform:rotate(-45deg);border-radius:2px}
-.umc{padding:0 12px 6px 14px;display:flex;flex-direction:column;gap:8px}
-.umc p{margin:0;font-size:13.5px;line-height:1.4}
-.ulegend{position:absolute;left:8px;bottom:8px;display:flex;gap:4px;flex-wrap:wrap;z-index:2;pointer-events:none}
-.ulegend span{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:11px;background:color-mix(in srgb,var(--surface-c-lowest) 90%,transparent);
-  font-size:11px;font-weight:650;color:var(--on-surface);box-shadow:0 1px 3px rgb(0 0 0 / .18)}
-.ulegend i{width:14px;height:4px;border-radius:2px;background:var(--c)}
-.ulegend i.d{background:repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 7px)}
 /* ---- detail ---- */
 .ibody{display:flex;flex-direction:column;gap:16px;padding:18px 20px 20px}
 /* header: calm, one cone */
@@ -119,29 +95,6 @@
 .ch.lead p span{color:#4b4844;font-size:14px}
 .rsq.big{width:44px;height:44px;flex:none;margin:0}
 .rsq.big .ms{font-size:28px}
-/* oś czasu */
-.osw{padding:12px 0 2px;overflow-x:clip}
-.os{position:relative;height:200px}
-.os>i{position:absolute;top:98px;height:4px;border-radius:2px}
-.os .past{left:6%;background:var(--on-surface)}
-.os .fut{background:repeating-linear-gradient(90deg,var(--on-surface-var) 0 6px,transparent 6px 11px)}
-.os .fut.open{-webkit-mask:linear-gradient(90deg,#000 60%,transparent);mask:linear-gradient(90deg,#000 60%,transparent)}
-/* dziś: a red tick through the line, its word right under it */
-.os .today{position:absolute;top:80px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;z-index:2;pointer-events:none}
-.os .today i{width:4px;height:40px;border-radius:2px;background:#c0392b;box-shadow:0 0 0 3px var(--surface-c-low)}
-.os .today b{margin-top:6px;font:800 10.5px/1 var(--font);letter-spacing:1.2px;text-transform:uppercase;color:#c0392b}
-.od{position:absolute;top:86px;transform:translateX(-50%);width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--on-surface);color:var(--surface);z-index:1}
-.od .ms{font-size:16px}
-.od.fut{background:var(--surface-c-low);color:var(--on-surface);box-shadow:inset 0 0 0 2px var(--on-surface-var)}
-.ol{position:absolute;left:50%;transform:translateX(-50%);width:118px;text-align:center;font-size:11px;line-height:1.25;color:var(--on-surface-var)}
-.ol b{display:block;color:var(--on-surface);font-size:11.5px}
-.od .ol{bottom:34px}
-/* a label stacked further out gets a thin leader to its dot (fitOs sets --lead) */
-.od[style*="--lead"]::before{content:"";position:absolute;left:50%;width:1px;height:var(--lead);bottom:28px;background:var(--outline-var)}
-.od.dn[style*="--lead"]::before{bottom:auto;top:28px}
-@media (max-width:600px){.ol{width:96px;font-size:10.5px}}
-.od.le .ol{left:0;transform:none;text-align:left}
-.od.re .ol{left:auto;right:0;transform:none;text-align:right}
 /* tablica informacyjna: as on Polish sites, a yellow board, black border and lettering, numbered fields, alarm number at the foot */
 .wtb{display:flex;flex-direction:column;align-items:stretch}
 .tb{position:relative;width:100%;box-sizing:border-box;background:linear-gradient(180deg,color-mix(in srgb,var(--board) 82%,#fff) 0,var(--board) 38%,color-mix(in srgb,var(--board) 92%,#7a4a00) 100%);color:#111;border:3px solid #111;border-radius:3px;padding:12px 16px 10px;
@@ -290,25 +243,9 @@
   filter:drop-shadow(0 0 2px color-mix(in srgb,var(--c) 70%,transparent))}
 .sipst,.sipn1{flex:1;min-width:0}
 @media (max-width:600px){.led{font-size:14.5px}.sipc{font-size:17px}.siph{gap:8px}.siph b{font-size:13.5px}.sipi .led{font-size:13px}}
-/* the cards' maps: a picture the hidden map drew (informacje.js snapNext), the sign over it where the work is */
-.umsnap{position:relative;background:var(--surface-c-high)}
-.umsnap img{display:block;width:100%;height:100%;object-fit:cover;user-select:none}
-.umsnap .usign{position:absolute;transform:translate(-50%,-50%);pointer-events:none}
-.umsnap.nomap{background:repeating-linear-gradient(-45deg,var(--surface-c-high) 0 10px,var(--surface-c) 10px 20px)}
 /* ---- siren tests and the citizens' budget: the sounds, the results ---- */
 .nh .nik{flex:none;width:64px;height:64px;border-radius:20px;display:grid;place-items:center;background:var(--ka-informacje);color:var(--koa-informacje)}.nik .ms{font-size:38px}
 .sopis{margin:-6px 4px 0;font-size:15px;line-height:1.45}
-.sbrak{display:flex;gap:14px;align-items:flex-start;padding:16px}.sbrak>.ms{font-size:30px;color:var(--ka-informacje)}.sbrak b{font-size:17px}.sbrak p{margin:4px 0 6px;font-size:14.5px;line-height:1.45}.sbrak small{color:var(--on-surface-var);font-size:12.5px}
-.dzq{list-style:none;margin:0 0 12px;padding:4px 14px;border-radius:14px;background:var(--t-tile);font-size:14px}
-.dzq li{display:flex;justify-content:space-between;gap:14px;padding:8px 0}.dzq li+li{border-top:1px solid var(--outline-var)}.dzq b{text-align:right}
-.dz{display:flex;flex-direction:column;gap:8px}
-.dzr{background:var(--t-tile);border-radius:14px;padding:14px 16px 15px;--w:var(--on-surface-var)}.dzr.al{--w:#d23b2f}.dzr.odw{--w:#2f9e57}
-.dzh{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-bottom:10px}.dzh h3{margin:0;font:750 17px/1.25 var(--font)}
-.dzt{display:inline-flex;align-items:center;gap:4px;font-weight:700;font-size:13px;white-space:nowrap}.dzt .ms{font-size:17px}
-.dzw .fala{display:block;width:100%;height:40px;fill:var(--w)}.dzs{display:flex;justify-content:space-between;margin-top:3px;font-size:11px;color:var(--on-surface-var)}
-.dzr dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:10px 0 0;font-size:14px;line-height:1.42}.dzr dt{font-weight:700}.dzr dd{margin:0}
-.dzp{margin:12px 4px 0;font-size:12.5px;line-height:1.45;color:var(--on-surface-var)}.dzp a{color:inherit}
-.crb{margin:0;padding:0 0 2px 24px;display:flex;flex-direction:column;gap:7px;font-size:14.5px;line-height:1.4}.crb li::marker{font-weight:800;color:var(--ka-informacje)}
 .rsq.bo{background:var(--ka-informacje);color:var(--koa-informacje);filter:none}
 .bow{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}.bow h3{margin:0 0 8px 2px;font:750 14px/1.2 var(--font)}
 .bow ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:11px}.bow li{display:flex;gap:10px}.bow li>div{flex:1;min-width:0;font-size:12.5px;color:var(--on-surface-var)}
@@ -320,7 +257,6 @@
 .edl a:hover{background:var(--surface-c-high)}.edl b{font-size:16px}.edl small{display:block;color:var(--on-surface-var);font-size:12.5px}
 /* ---- the standing tiles: their pictures (web/kafle); two in a row on a phone ---- */
 .utile .umap img{display:block;width:100%;height:100%;object-fit:cover}
-.uh3{display:flex;align-items:center;gap:8px;margin:26px 0 12px;font:750 16px/1.2 var(--font)}.uh3 .ms{font-size:20px;color:var(--ka-informacje)}
 @media(min-width:1000px){.ustand{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}}
 @media(max-width:640px){.ustand>:last-child:nth-child(odd){grid-column:1/-1}.ustand{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ustand .umap{height:104px}.ustand .ubody{padding:9px 11px 11px;gap:4px}.ustand .ut{font-size:15px}.ustand .up{white-space:normal}
   .ustand .lbl{top:7px;left:7px;max-width:calc(100% - 14px)}.ustand .lbl .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}

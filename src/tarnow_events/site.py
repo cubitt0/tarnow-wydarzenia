@@ -13,7 +13,7 @@ from html import escape
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import fbpages
+from . import fbpages, nawigacja
 from .models import TZ
 from .submissions import page_keys
 
@@ -114,6 +114,7 @@ def render_index(settings, feeds, events, configs, stats, groups: dict[str, str]
     "Dodaj wydarzenie" section and the pages whose events it accepts (submissions.py)."""
     # `hidden: true` sources (the owner's private forms) are not listed anywhere here.
     configs = [c for c in configs if not c.options.get("hidden")]
+    from .seo import LOGO_SVG
     base = settings.public_base_url
     now = datetime.now(TZ)
     groups = groups or {}
@@ -209,14 +210,17 @@ def render_index(settings, feeds, events, configs, stats, groups: dict[str, str]
   --mut:#cbc6c0;--line:#4a4743;--ink:#f0ece8;--on-ink:#1c1b1a;--ok:#7cd591;--err:#ffb4ab;color-scheme:dark}}}}
 :root[data-theme="dark"]{{--bg:#141312;--card:#1c1b1a;--low:#201f1e;--fg:#e9e5e1;--mut:#cbc6c0;--line:#4a4743;--ink:#f0ece8;
   --on-ink:#1c1b1a;--ok:#7cd591;--err:#ffb4ab;color-scheme:dark}}
+:root{{--on-surface:var(--fg);--on-surface-var:var(--mut);--outline-var:var(--line);--surface:var(--bg);--surface-c-high:var(--low);--surface-c-low:var(--low);--primary:var(--ink);--on-primary:var(--on-ink);--bar-h:64px}}
 *{{box-sizing:border-box}}
 body{{margin:0;background:var(--bg);color:var(--fg);font:400 15px/1.5 var(--font);-webkit-font-smoothing:antialiased}}
 a{{color:inherit}}
 .wrap{{max-width:880px;margin:0 auto;padding:0 16px}}
-header{{border-bottom:1px solid var(--line)}}
-header .wrap{{display:flex;align-items:center;justify-content:space-between;gap:12px;height:60px}}
-header .brand{{font:800 19px/1 var(--font);font-stretch:85%;text-decoration:none}}
-header .back{{text-decoration:none;font-weight:600;padding:8px 14px;border-radius:999px;border:1px solid var(--line)}}
+header{{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line)}}
+header .wrap{{display:flex;align-items:center;gap:12px;height:var(--bar-h)}}
+.logo{{width:40px;height:40px;border-radius:12px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}}.logo svg{{width:80%;height:80%;fill:currentColor}}
+header .brand{{display:flex;align-items:center;gap:12px;margin-right:auto;font:800 22px/1.1 var(--font);font-stretch:85%;letter-spacing:-.2px;text-decoration:none;white-space:nowrap}}
+header .back{{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px 0 12px;border-radius:20px;background:var(--line);font-weight:550;text-decoration:none}}header .back i{{width:20px;height:20px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}}
+@media(max-width:860px){{:root{{--bar-h:56px}}header .back{{display:none}}header .brand{{gap:10px;font-size:min(20px,calc((100vw - 134px)/10.2))}}.logo{{width:36px;height:36px;border-radius:10px}}}}
 .hero{{padding:36px 0 20px}}
 h1{{font:800 clamp(30px,6vw,46px)/1.04 var(--font);font-stretch:80%;letter-spacing:-.5px;margin:0 0 12px}}
 .lead{{color:var(--mut);font-size:17px;max-width:640px;margin:0}}
@@ -255,14 +259,10 @@ details[open] .chev{{transform:rotate(180deg)}}
 .box .srcs li:first-child{{border-top:0}}
 .srcs li:has(.why){{align-items:flex-start}}
 .why{{margin:4px 0 0;font-size:13.5px;color:var(--fg)}}
-footer{{border-top:1px solid var(--line);margin-top:48px;padding:20px 0 48px;color:var(--mut);font-size:13px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}}
-/* stopka: „13 Leliwa 30 / TARNÓW” jak w kalendarzu (herb-1330.svg) */
-.herb{{width:110px;height:55px;flex:none;margin-right:8px;background:currentColor;opacity:.85;
-  -webkit-mask:url({escape(base)}/herb-1330.svg) center/contain no-repeat;mask:url({escape(base)}/herb-1330.svg) center/contain no-repeat}}
-@media (max-width:600px){{footer{{justify-content:center}}footer .herb{{flex-basis:100%;margin:0 0 4px}}}}
-footer a{{color:var(--mut)}}
+{nawigacja.css()}
 </style></head><body>
-<header><div class="wrap"><a class="brand" href="{escape(base)}/">Tarnów – wydarzenia</a><a class="back" href="{escape(base)}/">← Kalendarz</a></div></header>
+<header><div class="wrap"><a class="brand" href="{escape(base)}/"><span class="logo" aria-hidden="true">{LOGO_SVG}</span>Tarnów – wydarzenia</a><a class="back" href="{escape(base)}/"><i class="mi-kal"></i>Kalendarz</a>{nawigacja.BUTTON}</div></header>
+{nawigacja.menu()}
 <main class="wrap">
 <section class="hero">
 <h1>Źródła wydarzeń</h1>
@@ -278,7 +278,7 @@ Niżej także źródła, które sprawdziliśmy, ale (jeszcze) nie używamy.</p>
 <div class="tiles">{tiles_html}</div>
 <p class="upd">Ostatnia aktualizacja: {now:%d.%m.%Y, %H:%M}. Stan źródeł i liczby wydarzeń pochodzą z tej aktualizacji.</p>
 </main>
-<footer class="wrap"><span class="herb" role="img" aria-label="Tarnów, od 1330"></span><a href="{escape(base)}/">Kalendarz</a><a href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Kontakt</a></footer>
+<div class="wrap">{nawigacja.footer()}</div>
 <script>
 {_favicon_js(base)}
 document.querySelectorAll(".fi[data-site]").forEach(t => t.insertAdjacentHTML("afterbegin", favHTML(t.dataset.site, t.dataset.name, "fav", t.dataset.page)));

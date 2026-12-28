@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 from html import escape
 from pathlib import Path
 
-from . import documents, http
+from . import documents, http, nawigacja
 
 log = logging.getLogger(__name__)
 
@@ -158,7 +158,7 @@ def write_pages(out: Path, base: str, elections: list[dict] = ()) -> list[tuple[
     for name, body in (("strona.css", css), ("strona.js", js), ("dane.json", payload)):
         (root / name).write_text(body, encoding="utf-8")
     ver = lambda t: hashlib.sha1(t.encode()).hexdigest()[:10]  # noqa: E731
-    page = (WEB / "wybory.html").read_text(encoding="utf-8")
+    page = nawigacja.fill((WEB / "wybory.html").read_text(encoding="utf-8"))
     logo = re.search(r'class="logo"[^>]*>\s*(<svg.*?</svg>)', calendar, re.S)[1]
     url = f"{base.rstrip('/')}/{ROOT}/"
     for key, value in {"LOGO": logo, "ICONS": ",".join(sorted(info_site.icons(js) | info_site.icons(page))), "CSS": f"/{ROOT}/strona.css?v={ver(css)}",

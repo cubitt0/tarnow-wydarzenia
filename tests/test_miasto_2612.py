@@ -133,7 +133,7 @@ def test_pages_and_sitemap(run, tmp_path):
     out.mkdir()
     assets = site.write_assets(out, data)
     urls = site.write_pages(out, "https://x.pl", data, assets, calendar)
-    assert [u[0] for u in urls] == ["https://x.pl/informacje/", "https://x.pl/informacje/syreny/", "https://x.pl/informacje/budzet-obywatelski/2027/",
+    assert [u[0] for u in urls] == ["https://x.pl/informacje/utrudnienia/", "https://x.pl/informacje/", "https://x.pl/informacje/syreny/", "https://x.pl/informacje/budzet-obywatelski/2027/",
                                     "https://x.pl/informacje/budzet-obywatelski/2026/"]
     for u in urls:
         assert (out / u[0].removeprefix("https://x.pl/") / "index.html").exists()
@@ -176,3 +176,9 @@ def test_past_editions_come_back_from_our_own_site(run, tmp_path, monkeypatch):
 def test_articles_are_searched_three_years_back_but_never_before_2026(tmp_path):
     since = lambda *a: miasto.City(tmp_path, AI({}, 0), datetime(*a, tzinfo=TZ), CFG).since.date().isoformat()  # noqa: E731
     assert since(2026, 12, 26) == since(2028, 6, 1) == "2026-01-01" and since(2030, 1, 5) == "2027-01-03"
+
+
+def test_siren_page_icons_are_in_its_font():
+    from tarnow_events.informacje import site
+    names = site.icons((site.WEB / "informacja.js").read_text(encoding="utf-8"))
+    assert {"play_arrow", "stop", "timer", "hearing", "checklist", "check_circle", "notification_important"} <= names

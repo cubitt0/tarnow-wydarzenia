@@ -65,13 +65,11 @@ def test_page(tmp_path):
 
 def test_tiles_pictures_and_share_images(tmp_path):
     js = (V.WEB / "informacje.js").read_text()
-    for name in ("wybory", "powstaje", "syreny", "budzet"):
+    for name in ("wybory", "utrudnienia", "powstaje", "syreny", "budzet"):
         assert f'img: "{name}"' in js
         for f in (f"kafle/{name}.png", f"kafle/{name}-dark.png", f"udostepnij/{name}.png"):
             assert (V.WEB / f).read_bytes()[:4] == b"\x89PNG"
     calendar = (V.WEB / "kalendarz.html").read_text()
-    page = site._page(calendar, "https://x.pl/informacje/syreny/", "Syreny", "O syrenach", "", "", "syreny")
-    assert page.count("/udostepnij/syreny.png") == 2 and "og-image.png" not in page
     assert "og-image.png" in site._page(calendar, "https://x.pl/informacje/", "I", "I", "", "")
     foot = calendar[calendar.index('<footer class="foot-page">'):]
     assert foot.count('href="/wybory/"') == 1

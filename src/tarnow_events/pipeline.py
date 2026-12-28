@@ -1251,7 +1251,7 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         planer.patch_404(out)
     except Exception:  # noqa: BLE001
         log.exception("planer: strony /co-robic/ pominięte w tej aktualizacji")
-    if info and info_assets:  # each work's page (the calendar with its detail open) and the sitemap
+    if info and info_assets:  # the pages its tiles open and the sitemap
         try:
             from .informacje import site as info_site
             planer.add_to_sitemap(out, info_site.write_pages(out, settings.public_base_url, info, info_assets, calendar))

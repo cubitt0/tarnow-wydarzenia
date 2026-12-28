@@ -1,6 +1,7 @@
-"""The Informacje section on the site: its files next to the calendar, the calendar's hooks filled in, a page per
-work (/informacje/<date>/<slug>/: the calendar with the work's detail open over it) and the sitemap. The owner's report
-is written to the build's cache only, never to the site.
+"""Informacje on the site: the tiles under the calendar, and the pages they open: /informacje/utrudnienia/ (the road works on
+a map, web/utrudnienia.*; each work at its own address, /informacje/<date>/<slug>/), /informacje/syreny/ and
+/informacje/budzet-obywatelski/ (web/informacja.*), with the sitemap. The owner's report is written to the build's cache only,
+never to the site.
 
 Nothing of it is in the calendar's way: the page carries only the chip's colours and number and a loader that fetches
 informacje.js, informacje.css and informacje.json after the calendar is drawn (kalendarz.html <!--INFO-LOADER-->).
@@ -16,11 +17,12 @@ from datetime import datetime
 from html import escape
 from pathlib import Path
 
-from .. import wybory
+from .. import nawigacja, wybory
 from . import miasto
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 ROOT = "informacje"
+WORKS = "utrudnienia"
 CREST_FILE = "herb-tarnow.svg"
 
 
@@ -61,8 +63,7 @@ def write_assets(out: Path, data: dict) -> dict:
     js = (WEB / "informacje.js").read_text(encoding="utf-8")
     css = (WEB / "informacje.css").read_text(encoding="utf-8")
     city = data.get("miasto") or {}
-    payload = json.dumps({"updated": data["updated"], "items": [slim(r) for r in data["items"]],
-                          "done": [slim(r) for r in data["done"]], "syreny": city.get("syreny"), "budzety": city.get("budzet") or [],
+    payload = json.dumps({"updated": data["updated"], "utrudnienia": len(data["items"]), "syreny": city.get("syreny"), "budzety": city.get("budzet") or [],
                           "budowy": data.get("budowy") or 0, "wybory": data.get("wybory") or [], "rada": data.get("rada")},
                          ensure_ascii=False, separators=(",", ":"))
     for name, text in (("informacje.js", js), ("informacje.css", css), ("informacje.json", payload)):
@@ -71,40 +72,33 @@ def write_assets(out: Path, data: dict) -> dict:
     m = re.search(r"/\*COLOURS\*/(.*?)/\*/COLOURS\*/", css, flags=re.S)
     chip_css = re.sub(r"/\*.*?\*/|\s*\n\s*", "", m.group(1), flags=re.S) if m else ""
     return {"js": f"/informacje.js?v={_version(js)}", "css": f"/informacje.css?v={_version(css)}",
-            "json": f"/informacje.json?v={_version(payload)}", "chip_css": chip_css, "icons": icons(js), "crest": crest()}
+            "json": f"/informacje.json?v={_version(payload)}", "chip_css": chip_css, "icons": icons(js)}
 
 
 def slim(r: dict) -> dict:
-    """A work as the calendar needs it (the report's fields stay out)."""
+    """A work as its page needs it (the report's fields stay out)."""
     return {k: v for k, v in r.items() if k not in ("flags",)}
 
 
 def count(data: dict) -> int:
-    """The chip's number: the works listed and the standing tiles (what is being built, sirens, the budget; elections when
-    they are near)."""
-    return len(data["items"]) + 1 + bool(data.get("rada")) + bool(wybory.on(data.get("wybory") or [], data["updated"][:10])) + miasto.tiles(data.get("miasto"), data["updated"][:10])
+    """The chip's number, everything behind the tiles: each road work and each building site, and one for each of the other tiles
+    (sirens, the budget, the council; elections when they are near). As total() in informacje.js."""
+    return (len(data["items"]) + (data.get("budowy") or 0) + bool(data.get("rada")) + bool(wybory.on(data.get("wybory") or [], data["updated"][:10]))
+            + miasto.tiles(data.get("miasto"), data["updated"][:10]))
 
 
-def head(assets: dict, count: int, open_id: str | None = None, record: dict | None = None, listing_page: bool = False) -> str:
+def head(assets: dict, count: int, listing_page: bool = False) -> str:
     """In the head: what the calendar's first paint needs (the chip and its number), before its script runs."""
-    info = {"n": count, "js": assets["js"], "css": assets["css"], "json": assets["json"], "crest": assets["crest"]}
-    compact = {"ensure_ascii": False, "separators": (",", ":")}
-    js = f"window.INFO={json.dumps(info, **compact)};"
-    if open_id:
-        js += f"window.INFO_OPEN={json.dumps(open_id)};"
-    if listing_page:
-        js += "window.INFO_LIST=1;"
-    if record:
-        js += f"window.INFO_REC={json.dumps(slim(record), **compact)};"
-    safe = js.replace("</", "<\\/")
+    info = json.dumps({"n": count, "js": assets["js"], "css": assets["css"], "json": assets["json"]}, ensure_ascii=False, separators=(",", ":"))
+    safe = f"window.INFO={info};{'window.INFO_LIST=1;' if listing_page else ''}".replace("</", "<\\/")
     return f'<script id="info-head">{safe}</script>'
 
 
 def loader() -> str:
-    """At the end of the body: informacje.js and .css fetched when the calendar is done (at once on a work's page)."""
+    """At the end of the body: informacje.js and .css fetched when the calendar is done (at once on /informacje/)."""
     js = ("(()=>{if(!window.INFO)return;const go=()=>{document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:INFO.css}));"
           "document.body.append(Object.assign(document.createElement('script'),{src:INFO.js}))};"
-          "if(window.INFO_OPEN||window.INFO_LIST)return go();addEventListener('load',()=>window.requestIdleCallback?requestIdleCallback(go,{timeout:3000}):setTimeout(go,300))})();")
+          "if(window.INFO_LIST)return go();addEventListener('load',()=>window.requestIdleCallback?requestIdleCallback(go,{timeout:3000}):setTimeout(go,300))})();")
     safe = js.replace("</", "<\\/")
     return f"<script>{safe}</script>"
 
@@ -150,32 +144,49 @@ def listing(r: dict) -> str:
             f'{f"<h2>Kronika</h2><ul>{kronika}</ul>" if kronika else ""}</article>')
 
 
-def work_page(calendar: str, base: str, r: dict, assets: dict, count: int, listed: bool) -> str:
-    """A work's page: the calendar (index.html as built) with the work's detail open over it, its own title,
-    description and address, and the work as text where the calendar's list for search engines is."""
-    title = f"{r['title']} · utrudnienia w ruchu · {r.get('town') or 'Tarnów'}"
-    first = (r.get("changes") or [{}])[0]
-    desc = f"{r.get('place', '')}: {first.get('w', r.get('what', ''))}. {first.get('d', '')}".strip()
-    return _page(calendar, f"{base.rstrip('/')}/{ROOT}/{r['slug']}/", title, desc, listing(r),
-                 head(assets, count, r["id"], None if listed else r))
+class _Template:
+    """A page of its own (web/<name>.html): its files written once under /informacje/, then an address after another. The
+    calendar's sheet and informacje.js/.css are used as they are, as on /co-tu-powstaje/."""
+
+    def __init__(self, out: Path, assets: dict, name: str, sheets: tuple[str, ...], data_url: str):
+        def read(f: str) -> str:
+            return (WEB / f).read_text(encoding="utf-8")
+        calendar = read("kalendarz.html")
+        css = re.search(r"<style>\n?(.*?)</style>", calendar, re.S)[1] + "".join(read(f"{x}.css") for x in ("informacje", *sheets, name))
+        js = read(f"{name}.js").replace("/*__SPRING__*/", re.search(r"const SPRING = \{.*?\n\};", calendar, re.S)[0], 1).replace("/*__MOTYW__*/", read("motyw.js"), 1)
+        self.root = out / ROOT
+        self.root.mkdir(parents=True, exist_ok=True)
+        for ext, text in (("css", css), ("js", js)):
+            (self.root / f"{name}.{ext}").write_text(text, encoding="utf-8")
+        page = nawigacja.fill(read(f"{name}.html"))
+        for key, value in {"LOGO": re.search(r'class="logo"[^>]*>\s*(<svg.*?</svg>)', calendar, re.S)[1],
+                           "ICONS": ",".join(sorted(assets["icons"] | icons(js) | icons(page) | {"light_mode", "dark_mode"})),
+                           "CSS": f"/{ROOT}/{name}.css?v={_version(css)}", "JS": f"/{ROOT}/{name}.js?v={_version(js)}",
+                           "WIDGETS": assets["js"], "DATA": data_url, "CREST": crest()}.items():
+            page = page.replace(f"__{key}__", value)
+        self.page = page
+
+    def put(self, slug: str, url: str, title: str, desc: str, text: str, open_id: str = "", image: str = "", record: dict | None = None) -> None:
+        """record: a work the list no longer has, carried by its own page."""
+        page = self.page.replace("__REC__", json.dumps(record and slim(record), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"), 1)
+        for key, value in {"URL": url, "TITLE": title, "DESC": desc[:300], "OPEN": open_id, "IMAGE": image}.items():
+            page = page.replace(f"__{key}__", escape(value, quote=True))
+        (self.root / slug).mkdir(parents=True, exist_ok=True)
+        (self.root / slug / "index.html").write_text(page.replace("<!--TEXT-->", text, 1), encoding="utf-8")
 
 
-def _page(calendar: str, url: str, title: str, desc: str, text: str, info_head: str, image: str = "") -> str:
-    """The calendar under another address: its title, description, canonical address, text for search engines and what
-    it opens (info_head). image: its own share image (web/udostepnij) instead of the calendar's."""
+def _page(calendar: str, url: str, title: str, desc: str, text: str, info_head: str) -> str:
+    """The calendar under another address (/informacje/): its title, description, canonical address, text for search engines
+    and what its script starts with (info_head)."""
     t, d, u = escape(title), escape(desc[:300], quote=True), escape(url, quote=True)
     page = calendar.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<script>{HEAD_JS}</script>', 1)
     page = re.sub(r"<title>.*?</title>", lambda _: f"<title>{t}</title>", page, count=1, flags=re.S)
     for attr, value in (('name="description"', d), ('property="og:title"', t), ('property="og:description"', d),
                         ('property="og:url"', u), ('name="twitter:title"', t), ('name="twitter:description"', d)):
         page = re.sub(rf'<meta {attr} content="[^"]*">', lambda _: f'<meta {attr} content="{value}">', page, count=1)
-    if image:
-        page = re.sub(r'(<meta (?:property="og:image"|name="twitter:image") content="https?://[^/"]+/)[^"]*"', lambda m: f'{m[1]}udostepnij/{image}.png"', page)
-        page = re.sub(r'<meta property="og:image:alt" content="[^"]*">', lambda _: f'<meta property="og:image:alt" content="{t}">', page, count=1)
     page = re.sub(r'<link rel="canonical" href="[^"]*">', lambda _: f'<link rel="canonical" href="{u}">', page, count=1)
     page = re.sub(r'<section class="static-list".*?</section>',
                   lambda _: f'<section class="static-list" aria-label="{t}">{text}</section>', page, count=1, flags=re.S)
-    # the calendar's loader data replaced by one that opens this record (with it when the list no longer has it)
     page = re.sub(r'<script id="info-head">.*?</script>', lambda _: info_head, page, count=1, flags=re.S)
     return _RELATIVE.sub(lambda m: f'{m.group(1)}="/{m.group(2)}"', page)
 
@@ -185,8 +196,8 @@ def _links(rows: list[dict]) -> str:
                    for t in rows)
 
 
-SOUNDS = (("Alarm dla ludności", "3 minuty, dźwięk faluje bez przerw"), ("Odwołanie alarmu", "3 minuty, jeden równy ton"),
-          ("Wezwanie straży pożarnej", "3 minuty, trzy razy narasta i opada, z przerwami po 30 sekund"),
+SOUNDS = (("Wezwanie straży pożarnej", "3 minuty, trzy razy narasta i opada, z przerwami po 30 sekund"),
+          ("Alarm dla ludności", "3 minuty, dźwięk faluje bez przerw"), ("Odwołanie alarmu", "3 minuty, jeden równy ton"),
           ("Alarm ćwiczebny", "1 minuta, jeden równy ton"), ("Próba techniczna", "kilka sekund"))
 
 
@@ -217,24 +228,19 @@ def budget_text(e: dict, others: list[dict]) -> str:
 
 
 def write_city_pages(out: Path, base: str, data: dict, assets: dict, calendar: str) -> list[tuple[str, str, str, str]]:
-    """/informacje/ (the section), /informacje/syreny/, a page per edition of the citizens' budget
+    """/informacje/ (the calendar at its tiles), /informacje/syreny/, a page per edition of the citizens' budget
     (/informacje/budzet-obywatelski/2027/: it stays when the next one starts) and /informacje/budzet-obywatelski/, which
-    opens the newest edition and names its page as the canonical one. Returns their sitemap entries."""
-    city, root, n = data.get("miasto") or {}, f"{base.rstrip('/')}/{ROOT}", count(data)
+    is the newest edition's and names its page as the canonical one. Returns their sitemap entries."""
+    city, root = data.get("miasto") or {}, f"{base.rstrip('/')}/{ROOT}"
     today, urls = data["updated"][:10], []
-
-    def put(slug: str, url: str, title: str, desc: str, text: str, open_id: str | None, image: str = ""):
-        d = out / ROOT / slug
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "index.html").write_text(_page(calendar, url, title, desc, text, head(assets, n, open_id, listing_page=not open_id), image), encoding="utf-8")
-    links = [("/wybory/", "Gdzie głosuję? Obwody i lokale wyborcze"), ("/co-tu-powstaje/", "Co tu powstaje?")]
+    template = _Template(out, assets, "informacja", (), assets["json"])
+    links = [(f"/{ROOT}/{WORKS}/", "Utrudnienia w ruchu"), ("/wybory/", "Gdzie głosuję? Obwody i lokale wyborcze"), ("/co-tu-powstaje/", "Co tu powstaje?")]
     links += [("/jak-kto-glosowal/", "Jak kto głosował? Rada Miejska w Tarnowie")] if data.get("rada") else []
-    links += [(f"/{ROOT}/{r['slug']}/", r["title"]) for r in data["items"] + data["done"]]
     if r := city.get("syreny"):
-        put("syreny", f"{root}/syreny/", "Dlaczego wyją syreny w Tarnowie? Co oznacza dźwięk i kiedy są testy",
-            "Czy to test czy alarm: zapowiedziane testy syren w Tarnowie i okolicy, co znaczy każdy dźwięk, ile trwa i co zrobić.", sirens_text(r), "syreny", "syreny")
+        template.put("syreny", f"{root}/syreny/", "Dlaczego wyją syreny w Tarnowie? Co oznacza dźwięk i kiedy są testy",
+                     "Czy to test czy alarm: zapowiedziane testy syren w Tarnowie i okolicy, co znaczy każdy dźwięk, ile trwa i co zrobić.", sirens_text(r), "syreny", "syreny")
         urls.append((f"{root}/syreny/", today, "daily", "0.7"))
-        links.insert(0, (f"/{ROOT}/syreny/", "Dlaczego wyją syreny?"))
+        links.insert(1, (f"/{ROOT}/syreny/", "Dlaczego wyją syreny?"))
     editions = city.get("budzet") or []
     for e in editions:
         done = bool(e.get("projects"))
@@ -242,32 +248,44 @@ def write_city_pages(out: Path, base: str, data: dict, assets: dict, calendar: s
         desc = (f"Co wygrało w Budżecie Obywatelskim Tarnowa na {e['year']} rok: projekty, liczba głosów i kwoty." if done else
                 f"Budżet Obywatelski Tarnowa na {e['year']} rok: do kiedy zgłosić projekt, kiedy głosować i ile jest do podziału.")
         text, page = budget_text(e, [o for o in editions if o is not e]), f"{root}/{e['slug']}/"
-        put(e["slug"], page, title, desc, text, e["id"], "budzet")
-        if e is editions[0]:
-            put("budzet-obywatelski", page, title, desc, text, e["id"], "budzet")
+        for slug in (e["slug"], "budzet-obywatelski") if e is editions[0] else (e["slug"],):
+            template.put(slug, page, title, desc, text, e["id"], "budzet")
         urls.append((page, today if e is editions[0] else e.get("results_date") or today, "daily" if e is editions[0] else "yearly", "0.6" if e is editions[0] else "0.4"))
         links.append((f"/{ROOT}/{e['slug']}/", f"Budżet Obywatelski Tarnowa {e['year']}"))
     text = "<article><h1>Informacje: Tarnów i okolice</h1><ul>" + "".join(f'<li><a href="{escape(u, quote=True)}">{escape(t)}</a></li>' for u, t in links) + "</ul></article>"
-    put("", f"{root}/", "Informacje: utrudnienia w ruchu, syreny, budżet obywatelski · Tarnów",
-        "Utrudnienia w ruchu, testy syren alarmowych i budżet obywatelski w Tarnowie i okolicy.", text, None)
+    (out / ROOT / "index.html").write_text(_page(calendar, f"{root}/", "Informacje: utrudnienia w ruchu, syreny, budżet obywatelski · Tarnów",
+                                                 "Utrudnienia w ruchu, testy syren alarmowych i budżet obywatelski w Tarnowie i okolicy.", text,
+                                                 head(assets, count(data), listing_page=True)), encoding="utf-8")
     return [(f"{root}/", today, "daily", "0.6"), *urls]
 
 
-def write_pages(out: Path, base: str, data: dict, assets: dict, calendar: str) -> list[tuple[str, str, str, str]]:
-    """A page per work, finished ones too (they stay, like past events); returns their sitemap entries."""
-    shutil.rmtree(out / ROOT, ignore_errors=True)
-    listed = {r["id"] for r in data["items"] + data["done"]}
-    urls = []
+def write_works(out: Path, base: str, data: dict, assets: dict) -> list[tuple[str, str, str, str]]:
+    """/informacje/utrudnienia/ and a page per work, finished ones too (they stay, like past events): the same page with the
+    work open. Returns their sitemap entries."""
+    base, payload = base.rstrip("/"), json.dumps({"updated": data["updated"], "items": [slim(r) for r in data["items"]], "done": [slim(r) for r in data["done"]]},
+                                                 ensure_ascii=False, separators=(",", ":"))
+    template = _Template(out, assets, WORKS, ("powstaje",), f"/{ROOT}/{WORKS}.json?v={_version(payload)}")
+    (out / ROOT / f"{WORKS}.json").write_text(payload, encoding="utf-8")
+    rows = "".join(f'<li><a href="/{ROOT}/{escape(r["slug"], quote=True)}/">{escape(r["title"])}</a></li>' for r in data["items"] + data["done"])
+    url = f"{base}/{ROOT}/{WORKS}/"
+    template.put(WORKS, url, "Utrudnienia w ruchu w Tarnowie i okolicy na mapie",
+                 "Remonty dróg, zamknięte ulice i objazdy w Tarnowie i okolicy na mapie: co się zmieniło, do kiedy potrwa i którędy przejechać.", f"<article><ul>{rows}</ul></article>")
+    urls, listed = [(url, data["updated"][:10], "daily", "0.7")], {r["id"] for r in data["items"] + data["done"]}
     for r in data["all"]:
         if not re.fullmatch(r"\d{4}-\d\d-\d\d/[a-z0-9-]+", r["slug"]):
             continue
-        d = out / ROOT / r["slug"]
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "index.html").write_text(work_page(calendar, base, r, assets, count(data), r["id"] in listed), encoding="utf-8")
+        first, page = (r.get("changes") or [{}])[0], f"{base}/{ROOT}/{r['slug']}/"
+        template.put(r["slug"], page, f"{r['title']} · utrudnienia w ruchu · {r.get('town') or 'Tarnów'}",
+                     f"{r.get('place', '')}: {first.get('w', r.get('what', ''))}. {first.get('d', '')}".strip(), listing(r), r["id"], record=None if r["id"] in listed else r)
         live = r.get("status") != "zakonczone"
-        urls.append((f"{base.rstrip('/')}/{ROOT}/{r['slug']}/", (r.get("updated") or r["slug"][:10]),
-                     "daily" if live else "monthly", "0.6" if live else "0.3"))
-    return urls + write_city_pages(out, base, data, assets, calendar)
+        urls.append((page, r.get("updated") or r["slug"][:10], "daily" if live else "monthly", "0.6" if live else "0.3"))
+    return urls
+
+
+def write_pages(out: Path, base: str, data: dict, assets: dict, calendar: str) -> list[tuple[str, str, str, str]]:
+    """Every page of Informacje; returns their sitemap entries."""
+    shutil.rmtree(out / ROOT, ignore_errors=True)
+    return write_works(out, base, data, assets) + write_city_pages(out, base, data, assets, calendar)
 
 
 def write_report(path: Path, data: dict) -> None:

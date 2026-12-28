@@ -27,7 +27,7 @@ from .audience import ICONS as AUD_ICONS, display as audience_display
 from .howto import app_icon
 from .ical_out import event_ics
 from .mdtext import LINK, _contacts as md_contacts, desc_html as md_desc, plain as md_plain
-from . import churches, fbpages
+from . import churches, fbpages, nawigacja
 from .models import CATEGORIES, TZ, Event
 from .places import holiday_note, place
 from .prices import Price, price_parts, shown_price
@@ -456,17 +456,11 @@ dialog.sh[open]{position:fixed;inset:0;margin:auto}
 .appi.ms{display:grid;place-items:center;font-size:22px;color:var(--on-surface-var)}
 .nf{padding:48px 0 8px;max-width:640px}
 .nf p{color:var(--on-surface-var);font-size:17px;margin:12px 0 24px}
-footer{margin-top:56px;border-top:1px solid var(--outline-var)}
-footer .wrap{display:flex;gap:16px;flex-wrap:wrap;align-items:center;padding:24px var(--gutter) 40px;color:var(--on-surface-var);font-size:13px}
-/* Stopka: „13 Leliwa 30 / TARNÓW” (rok praw miejskich 1330, design/logo/make.py → herb-1330.svg), maska w kolorze tekstu;
-   na dużych ekranach w lewym rogu, na telefonie nad wszystkimi linkami, na środku */
-.herb{width:110px;height:55px;flex:none;margin-right:8px;background:currentColor;opacity:.85;
-  -webkit-mask:url(/herb-1330.svg) center/contain no-repeat;mask:url(/herb-1330.svg) center/contain no-repeat}
-@media (max-width:600px){footer .wrap{justify-content:center}footer .herb{flex-basis:100%;margin:0 0 4px}}
-footer a{color:var(--on-surface-var)}
+body>.wrap>.foot-page{margin-top:56px}
 @media (max-width:860px){
   :root{--gutter:16px;--bar-h:56px}
-  .brand b{font-size:20px}.brand small{display:none}.logo{width:36px;height:36px;border-radius:10px}
+  .bar .btn{display:none}.brand{gap:10px}  /* the calendar is in the menu */
+  .brand b{font-size:min(20px,calc((100vw - 134px)/10.2))}.brand small{display:none}.logo{width:36px;height:36px;border-radius:10px}
   .crumbs{margin:14px 0 12px}
   .ev{grid-template-columns:minmax(0,1fr);gap:20px}
   .poster{position:relative;top:0;aspect-ratio:4/3;border-radius:24px}
@@ -482,7 +476,6 @@ footer a{color:var(--on-surface-var)}
   dialog.sh[open]{margin:0;inset:auto 0 0 0;width:100%}
   .shs{width:100%;border-radius:28px 28px 0 0;padding-bottom:max(20px,env(safe-area-inset-bottom,0px))}
 }
-@media (max-width:420px){.bar .btn{width:40px;padding:0}.bar .bt{display:none}}
 @media (max-width:380px){.grid{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:1ms!important}}
 /* Drawn venues (venues.py): map buttons; venue pages (cards carry no grey building any more). */
@@ -629,7 +622,7 @@ share?.addEventListener("click", ev => {{
 def _shared(base: str) -> dict[str, str]:
     """The pages' style and script, the same on each: two files beside them, not a copy in every page (28.12.2026: 90 KB of a
     page's 108, half of the whole site). {file name: its content}."""
-    return {"strona.css": "\n".join([_tokens(), STYLE, _lightbox()[0], _boxes()[0], _desc_css()]) + "\n",
+    return {"strona.css": "\n".join([_tokens(), nawigacja.css(), STYLE, _lightbox()[0], _boxes()[0], _desc_css()]) + "\n",
             "strona.js": _tail_js(base)}
 
 
@@ -685,11 +678,13 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
 <header class="bar"><div class="wrap">
 <a class="brand" href="/"><span class="logo" aria-hidden="true">{LOGO_SVG}</span><span><b>Tarnów – wydarzenia</b><small>Tarnów i 50 km dookoła</small></span></a>
 <a class="btn tonal" href="/" aria-label="Kalendarz"><span class="ms">calendar_month</span><span class="bt">Kalendarz</span></a>
+{nawigacja.BUTTON}
 </div></header>
+{nawigacja.menu()}
 <main class="wrap">
 {body}
 </main>
-<footer><div class="wrap"><span class="herb" role="img" aria-label="Tarnów, od 1330"></span><a href="/">Kalendarz</a><a href="/wybory/">Gdzie głosuję?</a><a href="/co-tu-powstaje/">Co tu powstaje?</a><a href="/jak-kto-glosowal/">Jak kto głosował?</a><a href="/zrodla.html">Źródła wydarzeń</a><a href="https://forms.gle/WqNTic7Jr65s3XFE8" target="_blank" rel="noopener">Kontakt</a></div></footer>
+<div class="wrap">{nawigacja.footer()}</div>
 </body>
 </html>
 """
@@ -1110,19 +1105,17 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
         more = (f'<section class="more-sec"><h2 class="sec">{heading}<span class="cnt">{min(len(siblings), 12)}</span>'
                 f'<span class="line"></span></h2><div class="grid">{cards}</div></section>')
 
-    img = ""
-    if e.image:
+    pics = [e.image, *e.images] if e.image else []
+    many = len(pics) > 1  # the poster, then the description's pictures (a programme, a price list): a collage
+    img = zoom = ""
+    if many:
+        img, zoom = collage(pics, e.title), f' data-pics="{escape(json.dumps(pics))}"'
+    elif e.image:
         fail = "onerror=\"this.closest('.poster').classList.add('noimg');this.remove()\""
         img = (f'<img class="bg" src="{escape(e.image)}" alt="" referrerpolicy="no-referrer" {fail}>'
                f'<img class="fg" src="{escape(e.image)}" alt="{escape(e.title)}" referrerpolicy="no-referrer" {fail}>')
-    zoom = (f' data-zoom="{escape(e.image)}" data-alt="{escape(e.title)}" role="button" tabindex="0" aria-label="Powiększ zdjęcie"'
-            if e.image else "")
-    # The description's pictures (a programme, a price list) after the poster: arrows switch them (PICS in the calendar's script).
-    pics = [e.image, *e.images] if e.image else []
-    if len(pics) > 1:
-        zoom += f' data-pics="{escape(json.dumps(pics))}"'
-        img += pics_controls(len(pics))
-    poster = (f'<div class="poster{"" if e.image else " noimg"}" style="{cat_vars(main_cat)}"{zoom}>{img}'
+        zoom = f' data-zoom="{escape(e.image)}" data-alt="{escape(e.title)}" role="button" tabindex="0" aria-label="Powiększ zdjęcie"'
+    poster = (f'<div class="poster{" noimg" if not e.image else f" cl n{min(3, len(pics))}" if many else ""}" style="{cat_vars(main_cat)}"{zoom}>{img}'
               f'<span class="ms glyph" aria-hidden="true">{ICONS.get(main_cat, "event")}</span>'
               + (f'<div class="pdate"><span>zgłoszenia do</span><b>{dl.day}</b><span>{MONTHS[dl.month - 1]} {dl.year}</span></div></div>'
                  if (dl := contest_deadline(e) if is_contest(e) else None)  # its first day is when it was announced
@@ -1193,12 +1186,12 @@ Ikona OpenStreetMap: Ken Vermette, CC BY-SA 3.0.</p>"""
     return _page(base, path, f"{v.name} – wydarzenia | {SITE}", desc, body, image=f"{base}/miejsca/{v.key}.svg", ld=[ld])
 
 
-def pics_controls(n: int) -> str:
-    """The arrows and dots of a poster with n pictures: the same markup as PICS.controls() in kalendarz.html."""
-    dots = '<i class="on"></i>' + "<i></i>" * (n - 1)
-    return ('<button class="pv-btn l" type="button" data-step="-1" aria-label="Poprzednie zdjęcie"><span class="ms">chevron_left</span></button>'
-            '<button class="pv-btn r" type="button" data-step="1" aria-label="Następne zdjęcie"><span class="ms">chevron_right</span></button>'
-            f'<span class="pv-dots" aria-hidden="true">{dots}</span>')
+def collage(pics: list[str], title: str) -> str:
+    """An event's pictures side by side, three at most: the same markup as PICS.tiles() in kalendarz.html."""
+    more = f'<span class="more" aria-hidden="true">+{len(pics) - 3}</span>' if len(pics) > 3 else ""
+    return "".join(f'<div class="ph" data-zoom="{escape(p)}" data-alt="{escape(title)}" role="button" tabindex="0" aria-label="Powiększ zdjęcie {i} z {len(pics)}">'
+                   f'<img src="{escape(p)}" alt="{escape(title) if i == 1 else ""}" decoding="async" referrerpolicy="no-referrer">{more if i == 3 else ""}</div>'
+                   for i, p in enumerate(pics[:3], 1))
 
 
 def related(e: Event, upcoming: list[Event], paths: dict[str, str], n: int = 6) -> list[tuple[Event, str]]:

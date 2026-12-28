@@ -1,11 +1,10 @@
-// Informacje: road works, siren tests and the citizens' budget under the calendar (the works also on the map), each with
-// a page of its own (src/tarnow_events/informacje/).
-// Loaded after the calendar is drawn (kalendarz.html: window.INFO): nothing here holds up the first paint. The cards'
-// maps are pictures one hidden map draws in turn, only as they scroll into view; the main map gets the lines when opened.
+// Informacje. On the calendar: the section of tiles under it, each a link to a page of its own, and the section's chip
+// (loaded after the calendar is drawn, kalendarz.html: window.INFO; nothing here holds up the first paint).
+// On those pages (INFO.lib: /informacje/…, /co-tu-powstaje/) it is a library of widgets: window.InfoWidgets.
 (() => {
 const INFO = window.INFO || {};
 const TODAY = new Date(todayKey() + "T12:00:00");
-let DATA = {items: [], done: [], syreny: null, budzety: [], updated: ""}, BYID = {};
+let DATA = {utrudnienia: 0, syreny: null, budzety: []};
 
 const KIND = {
   closed: {ic: "block", lab: "Zamknięta", line: "closed"},
@@ -39,13 +38,6 @@ const isOn = () => !state.off.has("informacje");
 const artykuly = n => n + " " + (n === 1 ? "artykuł" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "artykuły" : "artykułów");
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
 
-// ---------- what is on in a period ----------
-// A work not confirmed finished stays on after its planned end ("planowany termin minął").
-const startOf = it => isDate(it.from) ? it.from : (it.timeline?.at(-1)?.d || todayKey());
-const endOf = it => it.status === "zakonczone" ? (isDate(it.to) ? it.to : it.timeline?.[0]?.d || startOf(it)) : "9999-12-31";
-const activeIn = (it, a, b) => startOf(it) <= b && endOf(it) >= a;
-const period = () => state.q ? [todayKey(), todayKey()] : periodRange();
-
 function statusTxt(it) {
   // nothing new about it for a month (the build's rule): off the lists, its page says since when
   if (it.quiet && it.status !== "zakonczone") return ["quiet", "Brak wieści od " + fd(it.quiet)];
@@ -54,14 +46,6 @@ function statusTxt(it) {
   if (it.status === "planowane") return ["plan", "Wkrótce"];
   return ["trwa", "Trwa"];
 }
-function glyphs(it, max = 5) {
-  const seen = new Set(), out = [];  // one icon once: a "bus" change and the bus display are one bus
-  for (const c of it.changes || []) if (KIND[c.k] && !seen.has(KIND[c.k].ic) && !["info", "good"].includes(c.k)) { seen.add(KIND[c.k].ic); out.push([KIND[c.k], `${c.w}. ${c.d}`]); }
-  if (it.bus?.lines?.length && !seen.has(KIND.bus.ic)) out.push([KIND.bus, "Linie " + it.bus.lines.join(", ")]);
-  return `<span class="ugl">${out.slice(0, max).map(([k, t]) =>
-    `<span class="ug" tabindex="0" data-tip="${H(k.lab + ": " + t)}" aria-label="${H(k.lab + ": " + t)}"><span class="ms">${k.ic}</span></span>`).join("")}</span>`;
-}
-
 // ---------- map drawing ----------
 function featsOf(items) {
   const F = [], mk = [];
@@ -82,169 +66,39 @@ function bboxOf(items) {
   const pad = .0012;  // a lone point still shows its streets
   return [[a[0] - pad, a[1] - pad], [a[2] + pad, a[3] + pad]];
 }
-function addLines(m, items, pre = "u") {
-  const {F} = featsOf(items);
-  for (const id of [`${pre}-good`, `${pre}-case`, `${pre}-line`, `${pre}-dash`]) if (m.getLayer(id)) m.removeLayer(id);
-  if (m.getSource(pre)) m.removeSource(pre);
-  m.addSource(pre, {type: "geojson", data: {type: "FeatureCollection", features: F}});
+function addLines(m, items, pre, before) {  // before: the layer they go under
+  const {F} = featsOf(items), data = {type: "FeatureCollection", features: F};
+  if (m.getSource(pre)) return m.getSource(pre).setData(data);
+  m.addSource(pre, {type: "geojson", data});
   const z = (a, b) => ["interpolate", ["linear"], ["zoom"], 11, a, 17, b];
-  m.addLayer({id: `${pre}-good`, type: "line", source: pre, filter: ["==", ["get", "thin"], 1], layout: {"line-cap": "round"}, paint: {"line-color": ["get", "c"], "line-width": z(2, 6)}});
+  m.addLayer({id: `${pre}-good`, type: "line", source: pre, filter: ["==", ["get", "thin"], 1], layout: {"line-cap": "round"}, paint: {"line-color": ["get", "c"], "line-width": z(2, 6)}}, before);
   m.addLayer({id: `${pre}-case`, type: "line", source: pre, filter: ["==", ["get", "thin"], 0], layout: {"line-cap": "round", "line-join": "round"},
-    paint: {"line-color": "#fff", "line-width": z(5, 16), "line-opacity": .9}});
+    paint: {"line-color": "#fff", "line-width": z(5, 16), "line-opacity": .9}}, before);
   m.addLayer({id: `${pre}-line`, type: "line", source: pre, filter: ["all", ["==", ["get", "dash"], 0], ["==", ["get", "thin"], 0]], layout: {"line-cap": "round", "line-join": "round"},
-    paint: {"line-color": ["get", "c"], "line-width": z(3, 11)}});
+    paint: {"line-color": ["get", "c"], "line-width": z(3, 11)}}, before);
   m.addLayer({id: `${pre}-dash`, type: "line", source: pre, filter: ["==", ["get", "dash"], 1], layout: {"line-join": "round"},
-    paint: {"line-color": ["get", "c"], "line-width": z(2.5, 8), "line-dasharray": [1.2, 1]}});
+    paint: {"line-color": ["get", "c"], "line-width": z(2.5, 8), "line-dasharray": [1.2, 1]}}, before);
 }
-function signEl(it, big) {
-  const e = document.createElement("div"); e.className = "usign" + (big ? " big" : "");
-  e.innerHTML = `<span class="ms">construction</span>`; e.title = it.title; return e;
-}
-function tune(m) {
-  if (!isDark()) for (const [id, paint] of Object.entries(SPRING)) if (m.getLayer(id)) for (const [k, v] of Object.entries(paint)) m.setPaintProperty(id, k, v);
-  if (m.getLayer("poi_transit")) m.setLayoutProperty("poi_transit", "visibility", "none");
-}
-
-// The cards' maps: one hidden map draws each card's view in turn and hands it over as a picture (one WebGL context for
-// any number of cards); a card asks only when it comes near the screen. Pictures are kept per theme for this page view.
-let snapMap = null, snapQueue = [], snapBusy = false;
-const snaps = new Map();
-function snapKey(it, w, h) { return [it.id, isDark() ? "d" : "l", it.updated || "", w, h].join("|"); }
-async function snapNext() {
-  if (snapBusy || !snapQueue.length) return;
-  snapBusy = true;
-  const {it, w, h, done} = snapQueue.shift();
-  try {
-    const ml = await loadMapLib();
-    const dark = isDark();
-    if (!snapMap || snapMap._dark !== dark) {
-      snapMap?.remove();
-      const el = Object.assign(document.createElement("div"), {className: "usnap"});
-      el.style.cssText = `position:fixed;left:-10000px;top:0;width:${w}px;height:${h}px`;
-      document.body.append(el);
-      snapMap = new ml.Map({container: el, style: mapStyle(dark), interactive: false, attributionControl: false, preserveDrawingBuffer: true,
-                            pixelRatio: Math.min(2, devicePixelRatio || 1), fadeDuration: 0});
-      snapMap._dark = dark;
-      await new Promise(r => snapMap.once("load", r));
-      tune(snapMap);
-    }
-    const c = snapMap.getContainer();  // drawn at the card's own size: no cropping, the sign stays on its road
-    if (c.offsetWidth !== w || c.offsetHeight !== h) { c.style.width = w + "px"; c.style.height = h + "px"; snapMap.resize(); }
-    const box = bboxOf([it]);
-    if (box) snapMap.fitBounds(box, {padding: {top: 44, bottom: 16, left: 22, right: 22}, maxZoom: 16.5, animate: false});
-    addLines(snapMap, [it]);
-    await new Promise(r => snapMap.once("idle", r));
-    const pins = featsOf([it]).mk.map(m => { const p = snapMap.project(m.at); return [p.x / w * 100, p.y / h * 100]; });
-    const url = snapMap.getCanvas().toDataURL("image/jpeg", .82);
-    snaps.set(snapKey(it, w, h), {url, pins});
-    done(snaps.get(snapKey(it, w, h)));
-  } catch (e) { done(null); }
-  snapBusy = false;
-  snapNext();
-}
-function drawSnap(el, it) {
-  const put = s => { if (!s) { el.classList.add("nomap"); return; }
-    el.innerHTML = `<img src="${s.url}" alt="" draggable="false">${s.pins.map(([x, y]) => `<span class="usign" style="left:${x}%;top:${y}%"><span class="ms">construction</span></span>`).join("")}`; };
-  const w = Math.round(el.clientWidth) || 320, h = Math.round(el.clientHeight) || 150;
-  const have = snaps.get(snapKey(it, w, h));
-  if (have) return put(have);
-  snapQueue.push({it, w, h, done: put});
-  snapNext();
-}
-const lazy = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { lazy.unobserve(e.target); e.target._draw(); } }), {rootMargin: "300px"});
-function cardMap(it) {
-  const id = "um" + Math.random().toString(36).slice(2, 8);
-  queueMicrotask(() => { const el = document.getElementById(id); if (!el) return; el._draw = () => drawSnap(el, it); lazy.observe(el); });
-  return `<div class="umap umsnap" id="${id}"></div>`;
-}
-// The detail's map is live (one at a time): moved and zoomed by hand.
-function liveMap(el, it) {
-  loadMapLib().then(ml => {
-    const box = bboxOf([it]);
-    // No key with undefined: MapLibre takes {zoom: undefined} over its default, the zoom is NaN and nothing draws
-    const m = new ml.Map({container: el, style: mapStyle(isDark()), ...(box ? {bounds: box} : {center: [20.9858, 50.0121], zoom: 13}),
-      fitBoundsOptions: {padding: 50, maxZoom: 16.5}, attributionControl: {compact: true}, cooperativeGestures: true});
-    m.on("style.load", () => { tune(m); addLines(m, [it]); });
-    for (const k of featsOf([it]).mk) new ml.Marker({element: signEl(k.it)}).setLngLat(k.at).addTo(m);
-    m.addControl(new ml.NavigationControl({showCompass: false}), "top-right");
-  });
-}
-function legend(it) {
-  const ls = [...new Set((it.changes || []).filter(c => c.lines?.length).map(c => KIND[c.k]?.line || "restr"))];
-  return `<div class="ulegend">${ls.map(l => `<span><i style="--c:${LINE[l].c}" class="${LINE[l].dash ? "d" : ""}"></i>${LINE[l].lab}</span>`).join("")}</div>`;
-}
-
-// ---------- the chip (kalendarz.html draws it from the first paint; here its number per period) ----------
-function chip() {
+// ---------- the chip (kalendarz.html draws it from the first paint) and the section ----------
+function chip(n) {
   const b = document.querySelector('#cats [data-c="informacje"]');
   if (!b) return;
-  const [a, z] = period(), n = DATA.items.filter(it => activeIn(it, a, z)).length + tiles().length;
   b.setAttribute("aria-pressed", String(isOn()));
   b.querySelector(".n").textContent = n;
   b.classList.toggle("zero", !n);
 }
-
-// ---------- the section ----------
-function card(it) {
-  const [st, sl] = statusTxt(it);
-  const end = isDate(it.to) ? (it.status === "konczy" ? "plan " + fd(it.to) : "do " + fd(it.to)) : "";
-  return `<a class="ucard" href="/${urlOf(it)}" data-info="${H(it.id)}" style="${catVars("informacje")}">${cardMap(it)}
-    <span class="lbl"><span class="ms f">construction</span><span class="t">Utrudnienia w ruchu</span></span>
-    <span class="ubody"><span class="ust"><i class="dot ${st}"></i>${sl}${end ? `<span class="dd">${H(end)}</span>` : ""}</span>
-    <span class="ut">${H(it.title)}</span><span class="up">${H(it.short || it.place)}</span><span class="ufoot">${glyphs(it)}</span></span></a>`;
-}
-function section() {
-  const box = document.getElementById("utr");
+// How much there is behind the tiles: a tile of a list counts what is on it (n), the others are one each. As count() in site.py.
+const total = all => all.reduce((sum, x) => sum + (x.n ?? 1), 0);
+window.infoRefresh = () => {
+  const box = document.getElementById("utr"), all = tiles();
+  chip(total(all));
   if (!box) return;
-  const [a, b] = period();
-  const live = DATA.items.filter(it => activeIn(it, a, b)), done = DATA.done.filter(d => activeIn(d, a, b));
-  const city = tiles();
-  if (!isOn()) { box.hidden = true; box.innerHTML = ""; box.dataset.key = ""; return; }
-  box.hidden = false;
-  const key = city.map(i => i.img + i.st).join() + todayKey() + "|" + live.map(i => i.id).join() + "|" + done.map(i => i.id).join() + "|" + (isDark() ? "d" : "l");
+  box.hidden = !isOn();
+  const key = isOn() ? all.map(i => i.img + i.st).join() + todayKey() + (isDark() ? "d" : "l") : "";
   if (box.dataset.key === key) return;
   box.dataset.key = key;
-  box.innerHTML = `<div class="sec"><span class="ms">info</span>Informacje<span class="cnt">${city.length + live.length + done.length}</span><span class="line"></span></div>
-    <div class="ugrid ustand">${city.map(tile).join("")}</div>${live.length ? `<h3 class="uh3"><span class="ms">construction</span>Utrudnienia w ruchu</h3><div class="ugrid">${live.map(card).join("")}</div>` : ""}` +
-    (done.length ? `<div class="udone"><span class="plab">Zakończone w tym okresie</span>${done.map(d => `<a href="/${urlOf(d)}" data-info="${H(d.id)}" class="udl"><span class="ms">check</span>
-      <b>${H(d.title)}</b><span>${H(d.what || d.place)}${isDate(d.to) ? " · do " + fd(d.to) : ""}</span></a>`).join("")}</div>` : "");
-}
-window.infoRefresh = () => { chip(); section(); };
-
-// ---------- the main map ----------
-let infoMarkers = [];
-const liveNow = () => { const [a, b] = period(); return DATA.items.filter(it => activeIn(it, a, b)); };
-window.infoMapLayers = () => {
-  if (!map?.getStyle()) return;
-  try { addLines(map, isOn() ? liveNow() : [], "info"); } catch { map.once("idle", window.infoMapLayers); }  // the style is still loading
+  box.innerHTML = key && `<div class="sec"><span class="ms">info</span>Informacje<span class="cnt">${total(all)}</span><span class="line"></span></div><div class="ugrid ustand">${all.map(tile).join("")}</div>`;
 };
-window.infoMapPins = () => {
-  if (!map) return;
-  infoMarkers.forEach(m => m.remove()); infoMarkers = [];
-  window.infoMapLayers();
-  if (!isOn()) return;
-  for (const it of liveNow()) {
-    if (!it.marker?.at) continue;
-    const el = signEl(it, true); el.setAttribute("role", "button"); el.setAttribute("aria-label", "Utrudnienie: " + it.title);
-    el.addEventListener("click", ev => { ev.stopPropagation(); infoCard(it); });
-    infoMarkers.push(new window.maplibregl.Marker({element: el}).setLngLat(it.marker.at).addTo(map));
-  }
-  if (!map._infoClick) { map._infoClick = 1;
-    for (const l of ["info-line", "info-dash"]) {
-      map.on("click", l, e => { const id = e.features?.[0]?.properties.id; if (id && BYID[id]) setTimeout(() => infoCard(BYID[id])); });
-      map.on("mouseenter", l, () => map.getCanvas().style.cursor = "pointer"); map.on("mouseleave", l, () => map.getCanvas().style.cursor = "");
-    } }
-};
-function infoCard(it) {
-  mapPins.forEach(m => m.getElement().firstChild?.classList.remove("on"));
-  const [st, sl] = statusTxt(it), c = it.changes?.[0];
-  mapCard.innerHTML = `<div class="mc-h"><span class="usign mc"><span class="ms">construction</span></span><div><b>${H(it.title)}</b><small>Utrudnienie w ruchu · ${H(it.place)}</small></div>
-    <button class="icon-btn sl" data-act="cardclose" aria-label="Zamknij"><span class="ms">close</span></button></div>
-    <div class="umc"><span class="ust"><i class="dot ${st}"></i>${sl}${isDate(it.to) ? `<span class="dd">do ${H(fd(it.to, true))}</span>` : ""}</span>
-    ${c ? `<p><b>${H(c.w)}</b> ${H(c.d)}</p>` : ""}${glyphs(it)}</div>
-    <a class="mc-vlink" href="/${urlOf(it)}" data-info="${H(it.id)}"><span class="ms">info</span>Szczegóły<span class="ms">arrow_forward</span></a>`;
-  mapCard.hidden = false; mapCard.scrollTop = 0;
-}
 
 // ---------- the detail ----------
 const CONE = (w = 64) => `<svg class="cone" width="${w}" viewBox="0 0 64 80" aria-hidden="true"><path d="M6 78h52l-7-9H13z" fill="#3b3f45"/>
@@ -278,7 +132,6 @@ W.termin = it => {
     <div class="wtx"><span class="plab">Termin</span><div class="wtime">${H(big)}</div><div class="wdate">${H(small)}</div></div>
     <span class="wrel st-${st}">${sl}</span></section>`;
 };
-W.mapa = it => bboxOf([it]) ? `<section class="wg wmap"><div class="umap big"><div class="mm" data-live></div>${legend(it)}</div></section>` : "";
 // Each change wears the Polish road sign it stands for: bans round with a red ring, orders and information blue squares,
 // warnings yellow triangles, temporary detours yellow boards.
 const RING = inner => `<circle cx="20" cy="20" r="16" fill="#fff" stroke="#d32f2f" stroke-width="5"/>${inner}`;
@@ -392,12 +245,6 @@ W.tablica = it => {
     <div class="tb-h">Tablica informacyjna</div><ol>${rows.map(([k, x]) => `<li><span>${H(k)}:</span><b>${H(x)}</b></li>`).join("")}</ol>
     <div class="tb-f">stan na ${fd(it.updated || todayKey(), true)}</div></div></section>`;
 };
-const ORDER = ["termin", "zmiany", "mapa", "os", "komunikacja", "kronika", "tablica"];
-// The popup is the page's own event sheet (#dlg/#sheet): the same close button, swipe down, Esc, backdrop click,
-// closing animation, address handling and action bar as every event; only the content between differs.
-const bodyHTML = it => `<div class="isheet">${posterHead(it)}<div class="ibody">${ORDER.map(k => W[k](it)).join("")}</div></div>
-  <div class="actions keys" style="${catVars("informacje")}"><button class="key" data-icopy="${H(urlOf(it))}"><span class="ms">link</span>Kopiuj link</button>${it.marker?.at ? `<button class="key" data-imap="${H(it.id)}"><span class="ms">map</span>Na mapie</button>` : ""}
-  ${it.official ? `<a class="key pri" href="${H(it.official.url)}" target="_blank" rel="noopener"><span class="ms">open_in_new</span>Komunikat ${H(it.official.name || "")}</a>` : ""}</div>`;
 // Kronika's nameplate: a textura font, only the letters of "Kronika" (a few KB), fetched the first time a detail opens.
 let fontAsked = false;
 function nameplateFont() {
@@ -405,28 +252,11 @@ function nameplateFont() {
   document.head.append(Object.assign(document.createElement("link"), {rel: "stylesheet",
     href: "https://fonts.googleapis.com/css2?family=Manufacturing+Consent&text=Kronika&display=swap"}));
 }
-function openInfo(id) {
-  const it = BYID[id]; if (!it) return;
-  nameplateFont();
-  lastFocus = document.activeElement;
-  sheet.innerHTML = `<div class="handle"></div><button class="closex sl" data-act="close" aria-label="Zamknij"><span class="ms">close</span></button>${isSyr(it) || isBud(it) ? cityBody(it) : bodyHTML(it)}`;
-  sheet.dataset.id = "";
-  dlg.classList.remove("closing");
-  sheet.style.transform = sheet.style.transition = "";
-  if (!dlg.open) dlg.showModal();
-  const live = sheet.querySelector("[data-live]"); if (live) liveMap(live, it);
-  sheet.scrollTop = 0; fitOs(sheet);
-  requestAnimationFrame(() => { sheet.scrollTop = 0; });  // the map and the fonts settle after the first frame
-  // As openEvent: the address bar shows the work's own page; closing puts the calendar's address back (writeHash).
-  if (location.protocol.startsWith("http")) history.replaceState(null, "", "/" + urlOf(it));
-}
-window.infoOpen = openInfo;
-
 // ---------- tooltips (one, fixed to the window: never clipped, never scrolls a card) ----------
 let tip = null;
 function tipShow(el) {
   tip ||= Object.assign(document.createElement("div"), {className: "utip", role: "tooltip"});
-  (el.closest("dialog") || document.body).append(tip);
+  document.body.append(tip);
   tip.textContent = el.dataset.tip; tip.hidden = false;
   const r = el.getBoundingClientRect(), w = Math.min(260, innerWidth - 16);
   tip.style.maxWidth = w + "px";
@@ -439,25 +269,9 @@ function tipHide() { if (tip) tip.hidden = true; }
 document.addEventListener("pointerover", e => { const g = e.target.closest?.("[data-tip]"); g ? tipShow(g) : tipHide(); });
 document.addEventListener("focusin", e => { const g = e.target.closest?.("[data-tip]"); g ? tipShow(g) : tipHide(); });
 addEventListener("scroll", tipHide, true);
-dlg.addEventListener("close", tipHide);
 
-// Another page may use the widgets alone (powstaje.js, /co-tu-powstaje/): nothing is fetched or listened to for it.
-window.InfoWidgets = {W, MS, H, D, fd, longDate, sec, fitOs, nameplateFont};
-if (INFO.lib) return;
-
-// ---------- events ----------
-document.addEventListener("click", e => {
-  const a = e.target.closest("[data-info]");
-  if (a && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button)) { e.preventDefault(); e.stopPropagation(); tipHide(); return openInfo(a.dataset.info); }
-  const cp = e.target.closest("[data-icopy]");
-  if (cp) return copyText(new URL("/" + cp.dataset.icopy, location.href).href, "Skopiowano link do informacji");
-  const im = e.target.closest("[data-imap]");
-  if (im) { closeDlg(); openMap().then(() => setTimeout(() => { const it = BYID[im.dataset.imap]; infoCard(it);
-    const box = bboxOf([it]); if (box) map.fitBounds(box, {padding: 80, maxZoom: 16}); }, 300)); }
-}, true);
-
-// ---------- siren tests and the citizens' budget (informacje/miasto.py): the same section, popup and widgets ----------
-// DATA.syreny: one page, always there. DATA.budzety: a record per edition (newest first), each at its own address.
+// ---------- siren tests and the citizens' budget (informacje/miasto.py): the same widgets ----------
+// DATA.syreny: one page, always there. DATA.budzety: a record per edition (newest first), each with a page of its own.
 Object.assign(MS, {zgl: {ic: "edit_note"}, lista: {ic: "list_alt"}, glos: {ic: "how_to_vote"}, wyniki: {ic: "emoji_events"}, start_r: {ic: "construction"}});
 const TYP = {syreny: {ic: "campaign", lab: "Syreny"}, budzet: {ic: "how_to_vote", lab: "Budżet obywatelski"}};
 const isSyr = it => it.id === "syreny", isBud = it => /^budzet-/.test(it.id), typ = it => isSyr(it) ? TYP.syreny : TYP.budzet;
@@ -473,47 +287,6 @@ const GDZIE = {tarnow: "Tarnów", powiat: "Powiat tarnowski", malopolska: "Mało
 // nothing shows before the day a test was announced (ogl); the nearest one first
 const testNow = () => (DATA.syreny?.tests || []).filter(t => t.ogl <= todayKey() && t.d >= todayKey()).sort((a, b) => a.d < b.d ? -1 : 1)[0];
 const godziny = t => t.from && t.to ? `od ${t.from} do ${t.to}` : t.from ? `od ${t.from}` : "godziny nie podano";
-// The sounds as drawn waves: what you hear is what you see.
-function wave(kind, w = 300, h = 44) {
-  let p = ""; const mid = h / 2, N = Math.round(w / 4);
-  for (let i = 0; i < N; i++) { const x = i / N;
-      const t = x * 180, puls = t % 70 < 40 ? Math.sin((t % 70) / 40 * Math.PI) : 0;  // the fire signal: 3 x 40 s with 30 s between
-    const a = kind === "mod" ? .28 + .72 * Math.abs(Math.sin(x * Math.PI * 6)) : kind === "ciag" ? .72
-      : kind === "cwicz" ? (t < 60 ? .72 : 0) : kind === "krotki" ? (t < 6 ? .72 : 0) : puls;
-    const y = Math.max(1.2, a * (mid - 2)); p += `<rect x="${i * 4}" y="${(mid - y).toFixed(1)}" width="2.4" height="${(2 * y).toFixed(1)}" rx="1.2"/>`; }
-  return `<svg class="fala" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${p}</svg>`;
-}
-W.odp = it => {
-  const t = testNow(), last = it.tests.find(x => x.d < todayKey());
-  if (t) return `<section class="wbox wterm" style="${catVars("informacje")}"><div class="wtiles">${tileOf(t.d)}</div>
-    <div class="wtx"><span class="plab">Zapowiedziany test</span><div class="wtime">${H(godziny(t))}</div><div class="wdate">${DOWN[D(t.d).getDay()]} · ${H(GDZIE[t.where] || "Tarnów")}</div></div><span class="wrel st-konczy">${za(t.d)}</span></section>
-    ${t.what ? `<p class="sopis">${H(t.what)}</p>` : ""}`;
-  return `<section class="wbx sbrak"><span class="ms">notifications_active</span><div><b>Nie znamy zapowiedzi testu na dziś</b><p>To nie znaczy, że nic się nie dzieje. Jeśli słyszysz syrenę, potraktuj ją poważnie i włącz lokalne radio lub telewizję.</p>
-    ${last ? `<small>Ostatni znany test: ${longDate(last.d)}</small>` : ""}</div></section>`;
-};
-// Every sound: how long, how it sounds, what it means, what to do. Lengths: Dz.U. 2025 poz. 645, annex; meaning and
-// advice: the fire service's guide for residents (17.09.2026); the short one: the city's notice of 25.11.2026.
-const DZW = [
-  {k: "mod", c: "al", n: "Alarm dla ludności", ile: "3 minuty", br: "Dźwięk cały czas faluje, raz wyższy, raz niższy. Nie ma przerw.",
-    zn: "Jest zagrożenie. Sama syrena nie mówi jakie, to podaje dopiero komunikat.", zr: "Sprawdź Alert RCB w telefonie, lokalne radio lub telewizję i zrób to, co zalecają."},
-  {k: "ciag", c: "odw", n: "Odwołanie alarmu", ile: "3 minuty", br: "Jeden równy ton, bez falowania i bez przerw.",
-    zn: "Alarm się skończył.", zr: "Dalej słuchaj poleceń służb. Sama cisza po alarmie to jeszcze nie odwołanie."},
-  {k: "osp", c: "", n: "Wezwanie straży pożarnej", ile: "3 minuty z przerwami", br: "Dźwięk narasta i opada trzy razy. Między nimi jest po 30 sekund ciszy.",
-    zn: "Strażacy są wzywani do akcji, na przykład do pożaru lub wypadku. To nie alarm dla mieszkańców.", zr: "Nic nie musisz robić. Ustąp drogi wozom strażackim."},
-  {k: "cwicz", c: "", n: "Alarm ćwiczebny", ile: "1 minuta", br: "Jeden równy ton, taki jak przy odwołaniu, ale trzy razy krótszy.",
-    zn: "Ćwiczenia lub trening służb.", zr: "Nic nie musisz robić."},
-  {k: "krotki", c: "", n: "Próba techniczna", ile: "kilka sekund", br: "Krótkie włączenie, które może się powtórzyć w ciągu dnia.",
-    zn: "Serwis syreny. Tak było w Tarnowie 25 listopada 2026, przy wymianie akumulatorów.", zr: "Nic nie musisz robić. Sprawdź u góry tej strony, czy test był zapowiedziany."},
-];
-W.dzwieki = () => `<section class="wg wbx">${sec("graphic_eq", "Jaki dźwięk słyszysz?")}
-  <ul class="dzq"><li><span>Faluje bez przerw</span><b>alarm</b></li><li><span>Faluje, ale z ciszą pomiędzy</span><b>straż pożarna</b></li><li><span>Równy ton, 3 minuty</span><b>odwołanie alarmu</b></li><li><span>Równy ton, 1 minuta</span><b>ćwiczenia</b></li></ul>
-  <div class="dz">${DZW.map(d => `<article class="dzr ${d.c}"><div class="dzh"><h3>${d.n}</h3><span class="dzt"><span class="ms">timer</span>${d.ile}</span></div>
-    <div class="dzw">${wave(d.k, 600, 44)}<div class="dzs" aria-hidden="true"><span>0</span><span>1 min</span><span>2 min</span><span>3 min</span></div></div>
-    <dl><dt>Brzmi</dt><dd>${d.br}</dd><dt>Znaczy</dt><dd>${d.zn}</dd><dt>Co zrobić</dt><dd>${d.zr}</dd></dl></article>`).join("")}</div>
-  <p class="dzp"><b>1 sierpnia o 17:00</b> syreny upamiętniają wybuch Powstania Warszawskiego.</p>
-  <p class="dzp">Ćwiczenia mogą też używać sygnału alarmu i odwołania, dlatego liczy się zapowiedź. Długości według <a href="https://api.sejm.gov.pl/eli/acts/DU/2025/645/text.pdf" target="_blank" rel="noopener">rozporządzenia MSWiA</a>.</p></section>`;
-W.corobic = () => `<section class="wg wbx">${sec("checklist", "Gdy nie wiesz, co się dzieje")}<ol class="crb"><li>Przeczytaj Alert RCB albo włącz lokalne radio lub telewizję.</li><li>Zrób to, o co proszą służby.</li><li>Daj znać domownikom, najlepiej SMS-em.</li><li>Nie dzwoń na 112, żeby zapytać o syrenę. Ten numer jest dla osób, które potrzebują pomocy.</li></ol></section>`;
-
 // --- citizens' budget: every edition by its own dates and results ---
 // The stage of an edition today (the same rules as phase() in miasto.py)
 const boPhase = (e, t = todayKey()) => e.projects?.length || e.results_date && t >= e.results_date ? "wyniki"
@@ -561,15 +334,15 @@ W.bowyniki = e => {
   const col = (h, l) => { const rows = l.map(li), top = l.filter(p => p.s).length;
     return `<div>${h ? `<h3>${h}</h3>` : ""}<ol>${rows.slice(0, top || 10).join("")}</ol>${rows.length > (top || 10) ? `<details><summary>Pozostałe projekty (${rows.length - (top || 10)})</summary><ol>${rows.slice(top || 10).join("")}</ol></details>` : ""}</div>`; };
   const g = k => e.projects.filter(p => p.g === k);
-  return `<section class="wg wbx">${sec("emoji_events", "Co wygrało")}<div class="bow">${g("duze").length || g("male").length ? col("Duże projekty", g("duze")) + col("Małe projekty", g("male")) : col("", e.projects)}</div></section>`;
+  return `<section class="wg wbx">${sec("emoji_events", "Co wygrało")}${g("duze").length && g("male").length ? `<div class="bo-t" role="group" aria-label="Które projekty"><button type="button" aria-pressed="true">Duże projekty</button><button type="button" aria-pressed="false">Małe projekty</button></div>` : ""}<div class="bow">${g("duze").length || g("male").length ? col("Duże projekty", g("duze")) + col("Małe projekty", g("male")) : col("", e.projects)}</div></section>`;
 };
 const boSteps = e => ({milestones: [[e.submit_from, "zgl", "start zgłoszeń"], [e.submit_to, "zgl", "koniec zgłaszania"], [e.list_date, "lista", "lista projektów"], [e.vote_from, "glos", "start głosowania"],
   [e.vote_to, "glos", "ostatni dzień głosowania"], [e.results_date, "wyniki", "wyniki"], [`${e.year}-01-01`, "start_r", "rok realizacji"]].filter(m => m[0]).map(([d, t, n]) => ({d, t, n}))});
 W.boinne = e => { const o = (DATA.budzety || []).filter(x => x.id !== e.id);
-  return o.length ? `<section class="wg wbx">${sec("history", "Inne edycje")}<div class="edl">${o.map(x => `<a href="/${urlOf(x)}" data-info="${H(x.id)}"><span><b>${x.year}</b><small>${boPhase(x) === "wyniki" ? "Wyniki i projekty" : "Terminy i zasady"}</small></span><span class="ms">arrow_forward</span></a>`).join("")}</div></section>` : ""; };
+  return o.length ? `<section class="wg wbx">${sec("history", "Inne edycje")}<div class="edl">${o.map(x => `<a href="/${urlOf(x)}"><span><b>${x.year}</b><small>${boPhase(x) === "wyniki" ? "Wyniki i projekty" : "Terminy i zasady"}</small></span><span class="ms">arrow_forward</span></a>`).join("")}</div></section>` : ""; };
 
-// --- the standing tiles: elections, what is being built, sirens, the budget. Always there, a picture each (web/kafle), the
-// state of the day under it. The first two are pages of their own, the others open here. ---
+// --- the tiles: road works, elections, what is being built, the council, sirens, the budget. A picture each (web/kafle), the
+// state of the day under it; each opens its own page. ---
 const budgets = () => { const all = DATA.budzety || [], on = all.filter(boLive); return on.length ? on : all.slice(0, 1); };
 // Elections: from three months before an announced one to its last round, hidden otherwise (owner, 26.12.2026). DATA.wybory: what the
 // official journal announced (wybory.py; the same rule as on() there), so the next election comes by itself.
@@ -583,7 +356,8 @@ function radaTile() {
 function tiles() {
   const t = testNow(), v = voteNow(), second = v && todayKey() > v.d, day = v && (second ? v.end : v.d), out = [
     v && {href: "wybory/", img: "wybory", ic: "how_to_vote", lab: "Wybory", dot: "trwa", st: second ? "Druga tura " + za(day) : za(day).replace(/^./, c => c.toUpperCase()), dd: fd(day), h: "Gdzie głosuję?", sub: v.n},
-    {href: "co-tu-powstaje/", img: "powstaje", ic: "apartment", lab: "Budowy", dot: "trwa", st: DATA.budowy ? odm(DATA.budowy, "miejsce", "miejsca", "miejsc") : "Na mapie", h: "Co tu powstaje?", sub: "Mapa nowych budów w Tarnowie"},
+    {href: "informacje/utrudnienia/", img: "utrudnienia", n: DATA.utrudnienia, ic: "construction", lab: "Drogi", dot: DATA.utrudnienia ? "trwa" : "quiet", st: DATA.utrudnienia ? "Teraz " + odm(DATA.utrudnienia, "miejsce", "miejsca", "miejsc") : "Dziś nic", h: "Utrudnienia w ruchu", sub: "Remonty, objazdy i zamknięte ulice"},
+    {href: "co-tu-powstaje/", img: "powstaje", n: DATA.budowy, ic: "apartment", lab: "Budowy", dot: "trwa", st: DATA.budowy ? odm(DATA.budowy, "miejsce", "miejsca", "miejsc") : "Na mapie", h: "Co tu powstaje?", sub: "Mapa nowych budów w Tarnowie"},
     radaTile()].filter(Boolean);
   if (DATA.syreny) out.push({it: DATA.syreny, img: "syreny", ...(t ? {dot: "konczy", st: t.d === todayKey() ? "Test dziś" : "Test " + za(t.d), dd: t.from && t.to ? `${t.from} do ${t.to}` : fd(t.d), sub: "Zapowiedziany test: " + (GDZIE[t.where] || "Tarnów")}
     : {dot: "quiet", st: "Alarm czy test?", sub: "Co oznacza każdy dźwięk"}), h: "Dlaczego wyją syreny?"});
@@ -593,32 +367,28 @@ function tiles() {
       : {dot: "quiet", st: "Wkrótce", dd: p === "przed" && e.submit_from ? "od " + fd(e.submit_from) : "", h: `Budżet obywatelski ${e.year}`, sub: "Terminy i zasady"})}); }
   return out;
 }
-const tile = x => `<a class="ucard utile" href="/${x.href || urlOf(x.it)}"${x.it ? ` data-info="${H(x.it.id)}"` : ""} style="${catVars("informacje")}"><div class="umap"><img src="/kafle/${x.img}${isDark() ? "-dark" : ""}.png" width="640" height="300" alt="" loading="lazy"></div>
+const tile = x => `<a class="ucard utile" href="/${x.href || urlOf(x.it)}" style="${catVars("informacje")}"><div class="umap"><img src="/kafle/${x.img}${isDark() ? "-dark" : ""}.png" width="640" height="300" alt="" loading="lazy"></div>
     <span class="lbl"><span class="ms f">${x.ic || typ(x.it).ic}</span><span class="t">${x.lab || typ(x.it).lab}</span></span>
     <span class="ubody"><span class="ust"><i class="dot ${x.dot}"></i>${H(x.st)}${x.dd ? `<span class="dd">${H(x.dd)}</span>` : ""}</span><span class="ut">${H(x.h)}</span><span class="up">${H(x.sub)}</span></span></a>`;
-function cityBody(it) {
-  const S = isSyr(it), title = S ? "Dlaczego wyją syreny?" : `Budżet Obywatelski Tarnowa ${it.year}`;
-  const body = S ? [W.odp(it), W.dzwieki(), W.corobic()] : [W.botermin(it), W.bozasady(it), W.bowyniki(it), W.os(boSteps(it)), W.boinne(it)];
-  const url = S ? "https://www.gov.pl/web/mswia/alarmowanie-i-ostrzeganie" : (it.timeline || []).find(t => t.ty === "oficjalne" && boPhase(it) === "wyniki")?.u || "https://bo.tarnow.pl/";
-  return `<div class="isheet"><header class="pst ha nh"><span class="nik"><span class="ms f">${typ(it).ic}</span></span><div class="ptx"><span class="pk">${S ? "Syreny alarmowe" : "Budżet obywatelski"}</span><h2>${H(title)}</h2><p class="pp">${S ? "Tarnów i okolice" : "Tarnów"}</p></div></header>
-    <div class="ibody">${body.join("")}${W.kronika({...it, town: "Tarnów", krl: S ? "Syreny alarmowe" : "Budżet obywatelski"})}</div></div>
-  <div class="actions keys" style="${catVars("informacje")}"><button class="key" data-icopy="${H(urlOf(it))}"><span class="ms">link</span>Kopiuj link</button>
-    <a class="key pri" target="_blank" rel="noopener" href="${H(url)}"><span class="ms">open_in_new</span>${S ? "Posłuchaj na gov.pl" : boPhase(it) === "glos" ? "Zagłosuj" : boPhase(it) === "wyniki" ? "Wyniki miasta" : "bo.tarnow.pl"}</a></div>`;
+// Their pages (informacja.js): the banner's words, the widgets of the wide column and of the narrow one, the main link.
+function cityPage(it) {
+  const S = isSyr(it), kr = W.kronika({...it, town: "Tarnów", krl: S ? "Syreny alarmowe" : "Budżet obywatelski"});
+  return S ? {img: "syreny", kick: "Tarnów i okolice", h: "Dlaczego \nwyją syreny?", sub: "Alarm, odwołanie czy test: co oznacza każdy dźwięk i co wtedy zrobić.",
+      main: "", side: kr, url: "https://www.gov.pl/web/mswia/alarmowanie-i-ostrzeganie", act: "Sygnały alarmowe na gov.pl"}
+    : {img: "budzet", kick: "Tarnów", h: `Budżet \nobywatelski ${it.year}`, sub: boPhase(it) === "wyniki" ? "Co wygrało w głosowaniu, ile kosztuje i kiedy powstanie." : "Terminy, zasady i głosowanie na pomysły mieszkańców.",
+      main: W.botermin(it) + W.bozasady(it) + W.bowyniki(it) + W.os(boSteps(it)) + W.boinne(it), side: kr, top: boPhase(it) === "glos",
+      url: (it.timeline || []).find(t => t.ty === "oficjalne" && boPhase(it) === "wyniki")?.u || "https://bo.tarnow.pl/", act: boPhase(it) === "glos" ? "Zagłosuj" : boPhase(it) === "wyniki" ? "Wyniki na stronie miasta" : "Zasady na bo.tarnow.pl"};
 }
 
 // ---------- start ----------
-function start(data) {
-  DATA = {items: data.items || [], done: data.done || [], syreny: data.syreny || null, budzety: data.budzety || [], budowy: data.budowy || 0, wybory: data.wybory || [], rada: data.rada || null, updated: data.updated || ""};
-  if (window.INFO_REC) DATA.extra = [window.INFO_REC];  // a page of a work no longer listed (archive)
-  BYID = Object.fromEntries([...DATA.items, ...DATA.done, ...(DATA.extra || []), DATA.syreny, ...DATA.budzety].filter(Boolean).map(i => [i.id, i]));
-  window.infoRefresh();
-  if (map && mapDlg.open) window.infoMapPins();
-  const open = window.INFO_OPEN;
-  if (open && BYID[open]) openInfo(open);
-  else if (window.INFO_LIST) {  // /informacje/: the section itself, under its own address
+const use = d => { DATA = {utrudnienia: d.utrudnienia || 0, syreny: d.syreny || null, budzety: d.budzety || [], budowy: d.budowy || 0, wybory: d.wybory || [], rada: d.rada || null}; return DATA; };
+window.InfoWidgets = {W, MS, LINE, KIND, SIGNS, H, D, fd, isDate, longDate, odm, sec, statusTxt, posterHead, bboxOf, addLines, fitOs, nameplateFont, cityPage, use, testNow, godziny, GDZIE, tileOf, za};
+if (INFO.lib) return;  // another page's widgets: nothing is fetched for it
+fetch(INFO.json || "informacje.json").then(r => r.ok ? r.json() : {}).catch(() => ({})).then(d => {
+  use(d); window.infoRefresh();
+  if (window.INFO_LIST) {  // /informacje/: the section itself, under its own address
     if (location.protocol.startsWith("http")) history.replaceState(null, "", "/informacje/");
     document.getElementById("utr")?.scrollIntoView();
   }
-}
-fetch(INFO.json || "informacje.json").then(r => r.ok ? r.json() : {}).catch(() => ({})).then(start);
+});
 })();

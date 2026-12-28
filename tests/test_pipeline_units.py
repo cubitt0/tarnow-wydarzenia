@@ -1488,16 +1488,19 @@ def test_gallery_merges_and_never_repeats_the_poster():
     assert bare.image == "https://c.pl/1.jpg" and bare.images == ["https://c.pl/2.jpg"]
 
 
-def test_event_page_poster_switches_between_pictures():
+def test_event_page_shows_every_picture_at_once():
     from tarnow_events.seo import _shared, event_page
     e = ev("Festiwal fantastyki", T, src="a")
     e.uid, e.image, e.images = "u", "https://a.pl/plakat.jpg", ["https://a.pl/program.jpg"]
     html = event_page("https://tarnow-wydarzenia.pl", e, "wydarzenie/x/", [])
     assert 'data-pics="[&quot;https://a.pl/plakat.jpg&quot;, &quot;https://a.pl/program.jpg&quot;]"' in html
-    assert '<span class="pv-dots" aria-hidden="true"><i class="on"></i><i></i></span>' in html  # two pictures, the first shown
+    assert 'class="poster cl n2"' in html and html.count('<div class="ph" data-zoom=') == 2 and 'class="more"' not in html  # both at once
     assert 'data-zoom="https://a.pl/plakat.jpg"' in html
-    assert "const PICS" in _shared("https://tarnow-wydarzenia.pl")["strona.js"] and "chevron_left" in html  # the switching script and its icon
+    assert "const PICS" in _shared("https://tarnow-wydarzenia.pl")["strona.js"]
     assert '"image":["https://a.pl/plakat.jpg","https://a.pl/program.jpg"]' in html
+    e.images = [f"https://a.pl/{i}.jpg" for i in range(4)]
+    five = event_page("https://tarnow-wydarzenia.pl", e, "wydarzenie/x/", [])
+    assert 'class="poster cl n3"' in five and five.count('<div class="ph" data-zoom=') == 3 and '<span class="more" aria-hidden="true">+2</span>' in five
     e.images = []
     assert 'data-pics="' not in event_page("https://tarnow-wydarzenia.pl", e, "wydarzenie/x/", [])
 
