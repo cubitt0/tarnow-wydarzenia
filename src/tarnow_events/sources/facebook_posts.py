@@ -193,6 +193,33 @@ def _whole_text(lines: list[str]) -> list[str]:
     return lines[:stop] if stop is not None else lines
 
 
+def _lines(node) -> list[str]:
+    lines = [l.strip() for l in node.text(separator="\n").split("\n")] if node else []
+    return [l for l in lines if len(l) > 1 and l != "Facebook"]
+
+
+def _card_text(card, body: list[str]) -> tuple[str, bool]:
+    """A card's text by the names Facebook gives its parts, and whether it is cut: story_message is the text as shown,
+    description (of the share box) the whole of it when shown cut; the share box's other words ("m.me", a first name),
+    the buttons and the counts are not the post's. body: what follows the date, for a card without those names."""
+    message = _lines(card.css_first('[data-ad-rendering-role="story_message"]'))
+    if not message:
+        if card.css_first("[data-ad-rendering-role]"):  # pictures without a text
+            return "", False
+        text = "\n".join(_whole_text(body))
+        return text, text.endswith("…")
+    shown = "\n".join(message)
+    text = SEE_MORE.sub("", shown).strip()
+    cut = text != shown.strip()
+    if cut:
+        whole = "\n".join(_lines(card.css_first('[data-ad-rendering-role="description"]')))
+        if len(_letters(whole)) > len(_letters(text)) and _letters(whole).startswith(_letters(text)):
+            text, cut = whole, False
+    named = {l for part in card.css("[data-ad-rendering-role]") for l in _lines(part)}
+    before = body[:next((i for i, l in enumerate(body) if l in named), 0)]  # a check-in's place, before every named part
+    return "\n".join([*before, text]), cut
+
+
 def html_cards(html: str) -> list[dict]:
     """The post cards of a rendered page (the proxy's morning round saves the page as it shows: the post search) in the
     form of a wall copy's "dom": {text, date, links, imgs, video, who}. A card scrolled past is empty: left out."""
@@ -200,8 +227,7 @@ def html_cards(html: str) -> list[dict]:
 
     out = []
     for card in LexborHTMLParser(html).css("[aria-posinset]"):
-        lines = [l.strip() for l in card.text(separator="\n").split("\n")]
-        lines = [l for l in lines if len(l) > 1 and l != "Facebook"]
+        lines = _lines(card)
         at = next((i for i, l in enumerate(lines) if _CARD_DATE.fullmatch(l)), None)
         if at is None:
             continue
@@ -211,7 +237,7 @@ def html_cards(html: str) -> list[dict]:
                 break
             if not _CARD_HEAD.match(l):
                 body.append(l)
-        body = _whole_text(body)
+        text, cut = _card_text(card, body)
         links = []
         for a in card.css("a[href]"):
             h = re.sub(r"[?&]__(cft|tn)__.*$", "", a.attributes.get("href") or "")
@@ -220,7 +246,7 @@ def html_cards(html: str) -> list[dict]:
                 links.append(h)
         imgs = [[im.attributes.get("src"), im.attributes.get("alt") or ""] for im in card.css("img")
                 if "/t39.30808-6/" in (im.attributes.get("src") or "")]  # the post's photos (not faces, not emoji)
-        out.append({"text": "\n".join(body), "date": lines[at], "links": links, "imgs": imgs, "video": False,
+        out.append({"text": text, "cut": cut, "date": lines[at], "links": links, "imgs": imgs, "video": False,
                     "who": re.sub(r"\s+jest w:.*$", "", lines[0]) if at else None})
     return out
 
@@ -233,11 +259,25 @@ def _first(node: dict, key: str, skip: tuple[str, ...] = ("attached_story",)):
     return None
 
 
+def _shared(node: dict) -> dict | None:
+    """The post this one shares. Its data has the original in several places: the outer `attached_story` often holds
+    only its parts' names, the text and the photos are in one deeper (28.12.2026: 15 of 17 shared posts had lost them).
+    The one that says most, with the photos of the one that has most."""
+    found = [n["attached_story"] for n in _walk(node) if isinstance(n.get("attached_story"), dict)]
+    if not found:
+        return None
+    best = max(found, key=lambda s: len(_message(s)))
+    pictures = max(found, key=lambda s: (len(_photos(s)), s is best))
+    return best if pictures is best else {**best, "attachments": pictures.get("attachments")}
+
+
 def _message(node: dict | None) -> str:
-    for n in _walk(node or {}, ("attached_story", "feedback", "comment_list_renderer")):
-        m = n.get("message")
-        if isinstance(m, dict) and m.get("text"):
-            return str(m["text"])
+    # The post's own text, else that of a reel it carries (a contest post had its reel's text for its own, 28.12.2026).
+    for more in (("attachments",), ()):
+        for n in _walk(node or {}, ("attached_story", "feedback", "comment_list_renderer", *more)):
+            m = n.get("message")
+            if isinstance(m, dict) and m.get("text"):
+                return str(m["text"])
     return ""
 
 
@@ -370,7 +410,7 @@ def parse_wall(text: str, anywhere: bool = False) -> list[dict]:
             pid = str(node["post_id"])
             t = node.get("creation_time") or _first(node, "creation_time")
             own = _message(node)
-            shared = node.get("attached_story") if isinstance(node.get("attached_story"), dict) else None
+            shared = _shared(node)
             text_parts = [own] + ([_message(shared)] if shared and _message(shared) != own else [])
             text_parts = [expand_links(t, _link_data(node)) for t in text_parts]
             photos = _photos(node) + (_photos(shared) if shared else [])

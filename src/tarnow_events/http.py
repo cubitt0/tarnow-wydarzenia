@@ -45,7 +45,7 @@ _client: httpx.Client | None = None
 #
 # - The proxy's copy (TE_PROXY_BUNDLE): each build publishes proxy-wanted.json, the proxy fetches
 #   those pages, plainly or rendered (`proxy: render`), and leaves them as one signed zip that the
-#   next build reads. A page fetched up to BUNDLE_MAX_AGE_DAYS ago is used; one not fetched yet is
+#   next build reads. A page fetched up to BUNDLE_MAX_AGE_DAYS ago is used (a picture: however old); one not fetched yet is
 #   put on the list. Event pages on those hosts that fail directly are put on the list too.
 # - A live proxy (TE_PROXY_URL/TE_PROXY_TOKEN, proxy/gcp/: one request per site host per day, a
 #   monthly cap), asked only for what the proxy's copy does not have.
@@ -195,6 +195,18 @@ def want(url: str, insecure: bool = False, resolve: bool = False) -> None:
 
 # A Facebook post's own page (its permalink, or its photo's page): opened when its wall showed the post cut short.
 FB_POST = re.compile(r"facebook\.com/(?:[^/?#]+/posts/|permalink\.php\?|story\.php\?|photo/?\?fbid=|photo\.php\?)")
+_FB_PAGE = re.compile(r"facebook\.com/(?:profile\.php\?id=\d+|[\w.-]+/?)$")  # a Page's own address
+_FB_NOTHING = re.compile(r"facebook\.com/(?:search|groups|events)/?$")  # asked for by mistake until 28.12.2026: no such pages
+
+
+def _asked_enough(w: dict) -> bool:
+    """A page an earlier build asked for that need not be fetched again: a picture that came; a post opened for its whole
+    text or a Page opened for its picture, read once (a wall, read every day, has the Page's address too)."""
+    url = w["url"]
+    if _FB_NOTHING.search(url):
+        return True
+    cached = _cached(url)
+    return _picture(cached) or (not w.get("wall") and bool(FB_POST.search(url) or _FB_PAGE.search(url)) and _usable(cached))
 
 
 def _sign(kind: str, payload: bytes) -> str:
@@ -328,7 +340,8 @@ def write_wanted(path: Path) -> int:
     load_bundle()  # what the proxy gave up
     if _gone & (_proxy_urls | set(_wanted)):
         log.info("proxy: %d pages no longer asked for (not found, time after time)", len(_gone & (_proxy_urls | set(_wanted))))
-    own, extra = own_pages(), [w for u, w in _wanted.items() if u not in _proxy_urls and u not in _gone]
+    # Builds before this one asked too (stages.py keeps their pages on the list): not for what came since and is read once.
+    own, extra = own_pages(), [w for u, w in _wanted.items() if u not in _proxy_urls and u not in _gone and not _asked_enough(w)]
     urls, left, facebook = [], [], 0
     for w in own + extra:
         fb = _host(w["url"]).endswith("facebook.com")
@@ -370,10 +383,19 @@ def decrypt_list(payload: str) -> str:
     return AESGCM(_list_key()).decrypt(box[:12], box[12:], b"list").decode()
 
 
+def _picture(cached: tuple[str, httpx.Response] | None) -> bool:
+    """A picture stays as it is or is deleted, it does not change: its copy is good however old, and is not asked for again."""
+    return bool(cached and cached[1].status_code == 200 and cached[1].headers.get("Content-Type", "").lower().startswith("image/"))
+
+
+def _usable(cached: tuple[str, httpx.Response] | None) -> bool:
+    return bool(cached and (_age_days(cached[0]) <= BUNDLE_MAX_AGE_DAYS or _picture(cached)))
+
+
 def _from_bundle(target: str) -> httpx.Response | None:
     load_bundle()
     cached = _cached(target)
-    if cached and _age_days(cached[0]) <= BUNDLE_MAX_AGE_DAYS:
+    if _usable(cached):
         log.info("proxy: %s from the copy of %s", target, cached[0])
         return cached[1]
     return None
@@ -384,8 +406,7 @@ def proxy_has(url: str) -> bool:
     if not _bundle_mode():
         return False
     load_bundle()
-    cached = _cached(url)
-    return bool(cached and _age_days(cached[0]) <= BUNDLE_MAX_AGE_DAYS)
+    return _usable(_cached(url))
 
 
 def from_proxy(url: str, render: bool = True, login: bool = False) -> httpx.Response | None:

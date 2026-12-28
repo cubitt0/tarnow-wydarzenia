@@ -1087,7 +1087,7 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # the Pages that are sources themselves too (zrodla.html shows them), with or without events now.
     from .sources.facebook import page_key  # the key the Page's events list offers its picture under
     own = {page_key(u) for c in configs if c.type in ("facebook_pages", "facebook_posts") and not c.options.get("hidden")
-           for u in [c.url, *(c.options.get("pages") or [])]} - {"", "p"}
+           for u in [c.url, *(c.options.get("pages") or [])]} - fbpages.NO_PAGES
     try:
         fbpages.resolve({r.page for e in events for r in e.all_sources() if r.page} | own, settings)
     except Exception:  # noqa: BLE001 - a missing picture must never break the build

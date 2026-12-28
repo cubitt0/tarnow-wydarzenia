@@ -345,6 +345,7 @@ class FacebookSource(Source):
 # one that says "Jutro"/"Dzisiaj" or no date (the copy may be days old) is read from the event's
 # own page instead, as the `facebook` source does.
 
+_NO_CODE = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>", re.S | re.I)
 EVENT_NODE_RE = re.compile(r'\{"__typename":"Event","id":"(\d{6,})"')
 MONTHS_PL = {"sty": 1, "lut": 2, "mar": 3, "kwi": 4, "maj": 5, "cze": 6, "lip": 7, "sie": 8, "wrz": 9,
              "paź": 10, "paz": 10, "lis": 11, "gru": 12}
@@ -353,8 +354,47 @@ SENTENCE_DATE_RE = re.compile(
     re.I)
 
 
+_LINK = re.compile(r'<a\b[^>]*href="(?:https://(?:www\.)?facebook\.com)?/events/(\d{6,})[^"]*"[^>]*>(.*?)</a>', re.S)
+_CARD_IMAGE = re.compile(r'<img\b[^>]*\bsrc="(https://[^"]*fbcdn\.net/[^"]+)"')
+
+
+def _text(markup: str) -> str:
+    return " ".join(htmllib.unescape(re.sub(r"<[^>]*>", " ", markup)).split())
+
+
+def _last_line(markup: str) -> str:
+    """The text just before a place in the page (markup cut anywhere)."""
+    lines = [" ".join(ln.split()) for ln in htmllib.unescape(re.sub(r"<[^>]*>", "\n", markup)).split("\n")]
+    return next((ln for ln in reversed(lines) if ln), "")
+
+
+def _shown_cards(html: str) -> list[dict]:
+    """The event cards as the page shows them: the page's data holds only the first eight (28.12.2026: a club with 40
+    events showed 8 of them here). A card is its picture, the date's sentence, the title linking to the event, the place
+    ("Wałowa 29, 33-100 Tarnów, Poland · Tarnów") and "Wydarzenie <the Page holding it>"."""
+    s = _NO_CODE.sub("", html)
+    links = [m for m in _LINK.finditer(s) if _text(m[2])]
+    out: dict[str, dict] = {}
+    for i, m in enumerate(links):
+        before = s[max(0, m.start() - 6000, links[i - 1].end() if i else 0):m.start()]
+        sentence = _last_line(before)
+        if m[1] in out or not (SENTENCE_DATE_RE.search(sentence) or RELATIVE_RE.match(sentence)) or len(sentence) > 80:
+            continue  # a link that is no card: the reading account's notices name events too
+        after = s[m.end():min(m.end() + 6000, links[i + 1].start() if i + 1 < len(links) else len(s))]
+        place, held, rest = after.partition("Wydarzenie <a")
+        host = _text(rest[rest.find(">") + 1:rest.find("</a>")]) if held else None
+        parts = [p.strip() for p in _text(place if held else "").split(" · ") if p.strip()]
+        images = _CARD_IMAGE.findall(before)
+        out[m[1]] = {
+            "id": m[1], "title": _text(m[2]), "sentence": sentence, "host": host or None, "cancelled": False,
+            "place": parts[0] if parts else None, "town": parts[-1] if len(parts) > 1 else None,
+            "image": htmllib.unescape(images[-1]) if images else None,
+        }
+    return list(out.values())
+
+
 def parse_page_listing(html: str) -> list[dict]:
-    """The event cards in a Page's events list, in page order, each once."""
+    """The event cards in a Page's events list, each once: those in the page's data, then those it only shows."""
     decoder = json.JSONDecoder()
     out: dict[str, dict] = {}
     for m in EVENT_NODE_RE.finditer(html):
@@ -381,6 +421,8 @@ def parse_page_listing(html: str) -> list[dict]:
             "place": (place.get("contextual_name") or place.get("name")) if isinstance(place, dict) else None,
             "town": city, "image": image,
         }
+    for card in _shown_cards(html):
+        out.setdefault(card["id"], card)
     return list(out.values())
 
 
@@ -678,7 +720,6 @@ class FacebookPagesSource(FacebookSource):
 # within the radius: the search also lists Kraków, Rzeszów, trips and online talks.
 
 SEARCH_CARD_RE = re.compile(r'role="article"')
-_NO_CODE = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>", re.S | re.I)
 
 
 def parse_search_cards(html: str) -> list[dict]:

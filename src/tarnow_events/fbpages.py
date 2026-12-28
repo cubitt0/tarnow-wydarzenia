@@ -104,6 +104,10 @@ def page_picture(html: str) -> tuple[str, int] | None:
     return None
 
 
+# Words that stand first in a Facebook address of no Page: "facebook.com/search/posts?q=…" is not the Page "search".
+NO_PAGES = {"", "p", "search", "groups", "events", "people", "watch", "profile.php"}
+
+
 def page_url(key: str) -> str:
     """The Page's own address: by its number (a Page with no address name) or its name."""
     return f"https://www.facebook.com/profile.php?id={key}" if key.isdigit() else f"https://www.facebook.com/{key}"
@@ -182,7 +186,7 @@ def resolve(keys: set[str], settings) -> set[str]:
         store = _restore(settings)
     now, asked, to_proxy, got = time.time(), 0, 0, {"page": 0, "graph": 0, "proxy": 0, "event": 0}
     for key in sorted(keys):
-        if not re.fullmatch(r"[\w.-]+", key):
+        if key in NO_PAGES or not re.fullmatch(r"[\w.-]+", key):
             continue
         rec, file = store.get(key) or {}, folder / f"{key}.jpg"
         rec["u"] = now  # used today: kept KEEP_DAYS from now
