@@ -6,7 +6,7 @@
 #         ├─ events: read sources ─ join events ─ AI texts ─┴─ publish: write site ─ check ─ deploy
 #         └─ city: Informacje, Co tu powstaje, Wybory ─────── publish-city: the same, once they are read
 #
-# When it has ended, clean-caches.yml deletes the saved data no run needs any more.
+# The deploy also deletes the saved data no run needs any more.
 name: build-feeds
 run-name: ${{ github.event_name == 'schedule' && 'The day''s build' || inputs.what || '' }}  # empty: the commit's message
 
@@ -141,7 +141,7 @@ jobs:
     concurrency: {group: publish, queue: max}
     permissions: &publishing
       contents: read
-      actions: read
+      actions: write  # its deploy deletes old caches
       pages: write
       id-token: write
     uses: ./.github/workflows/publish.yml

@@ -122,6 +122,7 @@ jobs:
     permissions:
       pages: write
       id-token: write
+      actions: write  # to delete old caches; this job runs no code of ours and reads nothing from the web
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -130,3 +131,17 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           artifact_name: ${{ inputs.artifact }}
+
+      # Each stage of a build saves its data in a cache of its own and the next run restores the newest: the older ones
+      # filled the repository's 10 GB (27.12.2026). A few of each stay. A run that publishes nothing leaves it to the next.
+      - name: Delete old caches
+        continue-on-error: true  # the site is out already
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for lane in events:6 pictures:3 informacje:3 powstaje:3 wybory:2 rada:3 cache:1; do
+            gh cache list --key "te-${lane%:*}-" --ref refs/heads/main --sort created_at --order desc -L 100 --json id --jq ".[${lane#*:}:][].id" | while read -r id; do
+              gh cache delete "$id" || echo "::warning::cache $id not deleted"
+            done
+          done
