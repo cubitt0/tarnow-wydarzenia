@@ -39,6 +39,7 @@ TITLE_THRESHOLD = 85
 TIME_TOLERANCE_MIN = 60
 SCREENING_TOLERANCE_MIN = 5
 PLACE_TOLERANCE_KM = 2.0
+VILLAGE_KM = 4.0  # two geocodes of one village's place: its houses are strewn along kilometres of road
 
 # Words that carry no identity: "Koncert: X" and "X" are the same event.
 NOISE = re.compile(
@@ -241,6 +242,10 @@ def same_place(a: Event, b: Event) -> bool:
                 return False
             if not (ta and tb):
                 return False
+            if ta not in KNOWN_TOWNS and haversine_km(a.lat, a.lon, b.lat, b.lon) <= VILLAGE_KM:
+                # The parish house in Gosprzydowa was pinned in two spots 2.4 km apart by two portals' wording, and its
+                # live nativity scene was in the calendar twice (28.12.2026).
+                return True
             if not _at_town_centre(a.lat, a.lon) and not _at_town_centre(b.lat, b.lon):
                 return False
     else:
@@ -284,7 +289,22 @@ def same_venue_text(a: Event, b: Event) -> bool:
     # (no address of its own, pinned to the town's centre) is GCK's "Gorlickie Centrum Kultury". A name of two words
     # or more: "Rynek, Tarnów" and "Rynek" say little (21.12.2026).
     na, nb = (_venue_key((e.location_name or "").split(",")[0]) for e in (a, b))
-    return bool(na and na == nb and len(na) >= 10 and " " in na and norm_town(na) not in KNOWN_TOWNS)
+    if na and na == nb and len(na) >= 10 and " " in na and norm_town(na) not in KNOWN_TOWNS:
+        return True
+    return bool(_venue_names(a) & _venue_names(b))
+
+
+def _venue_names(e: Event) -> set[frozenset[str]]:
+    """Each place the event's venue names ("Kościół św. Anny na Bocheńcu / Kościół parafialny w Jadownikach": the walk's
+    end and its start), as its words in any order, without the town: "Sanktuarium św. Jakuba Starszego Apostoła" is
+    "Sanktuarium św. Jakuba Apostoła Starszego w Brzesku" (28.12.2026). Three words or more that are no small ones:
+    "Dom Kultury" or "Kościół parafialny" is in every town."""
+    out = set()
+    for name in re.split(r"\s/\s", (e.location_name or "").split(",")[0]):
+        words = [w for w in _venue_key(name).split() if len(w) >= 3 and w != "tarnow" and not _town_stem(w[:6])]
+        if len(set(words)) >= 3:
+            out.add(frozenset(words))
+    return out
 
 
 def same_slot(a: Event, b: Event) -> bool:
@@ -406,6 +426,8 @@ def same_venue_day(a: Event, b: Event) -> bool:
     Without a time is also a bare midnight (_midnight): the portal's list gives 00:00 for the day it has no hour for
     (21.12.2026). One source on both sides keeps them apart (an exhibition all day and its opening at 17:00), but not
     for a midnight: wrotatarnowa wrote the concert up twice, once at 22:00 (merged into TCK's) and once at 00:00.
+    Or both name one venue in one town (_venue_names): RDN's "Uroczyste otwarcie Roku Jakubowego" (30.12, no hour) and a
+    portal's "Inauguracja Roku Jakubowego i otwarcie Drzwi Świętych" at 18:00, at one sanctuary (28.12.2026).
     The copy with no hour may also name no place (_placeless): wrotatarnowa's list gave the De Mono write-up neither,
     only its town, and it stood apart from the Rynek's concert again (23.12.2026). Then the other side is at a drawn
     venue in that town, and a town's name in both titles is no name in common."""
@@ -417,7 +439,11 @@ def same_venue_day(a: Event, b: Event) -> bool:
     copy = hourless[0]
     other = b if copy is a else a
     placeless = False
+    named = False
     if not (a.venue and a.venue == b.venue or same_street_number(a, b)):
+        named = not (a.venue and b.venue) and bool(_venue_names(a) & _venue_names(b)) \
+            and bool(norm_town(copy.town)) and norm_town(copy.town) == norm_town(other.town)
+    if not (named or a.venue and a.venue == b.venue or same_street_number(a, b)):
         town = norm_town(copy.town)
         if not (other.venue and _placeless(copy) and town and town == norm_town(other.town)):
             return False
@@ -427,6 +453,8 @@ def same_venue_day(a: Event, b: Event) -> bool:
     shared = (_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS - SLOT_GENERIC
     if placeless:
         shared = {w for w in shared if not _town_stem(w)}
+    if named:  # a church holds several services a day: a name in common beyond the church's own and its everyday words
+        return bool(_name_words(a.title) & _name_words(b.title) - _place_stems(a) - _place_stems(b))
     return bool(shared or _short_words(a.title) & _short_words(b.title) or _acronyms(a.title) & _acronyms(b.title))
 
 
