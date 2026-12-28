@@ -2,7 +2,7 @@
 
 **Wszystkie wydarzenia w Tarnowie i w promieniu 50 km w jednym kalendarzu**: koncerty, spektakle,
 kabarety i stand-upy, kino, wystawy, mecze, imprezy dla dzieci, festiwale, jarmarki, spotkania
-i warsztaty. Kalendarz zbiera wydarzenia z ponad 120 źródeł, usuwa duplikaty i aktualizuje się
+i warsztaty. Kalendarz zbiera wydarzenia z ponad 300 źródeł, usuwa duplikaty i aktualizuje się
 sam raz dziennie. Możesz go oglądać w przeglądarce albo zasubskrybować w Google Calendar,
 Apple Calendar lub Outlooku.
 
@@ -60,7 +60,7 @@ same: nie trzeba niczego pobierać ponownie.
 
 ## Skąd są wydarzenia
 
-Kalendarz łączy ponad 120 źródeł. Stan każdego z nich po ostatniej aktualizacji oraz źródła
+Kalendarz łączy ponad 300 źródeł. Stan każdego z nich po ostatniej aktualizacji oraz źródła
 sprawdzone, ale nieużywane (planowane i odrzucone, z powodem) są na stronie
 [źródła wydarzeń](https://tarnow-wydarzenia.pl/zrodla.html).
 
