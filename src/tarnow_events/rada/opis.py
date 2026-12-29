@@ -76,10 +76,19 @@ REJECTED = """
 
 Uwaga: poprzednią odpowiedź odrzuciliśmy, bo podała liczby, których nie ma w tekście: {bad}. Nie podawaj ich, niczego sam nie sumuj i nie zaokrąglaj. Liczb z tytułu nie powtarzaj, jeśli tekst ich nie ma."""
 
+FALLEN = """
+
+Najważniejsze: rada ODRZUCIŁA ten projekt. Nic z niego nie obowiązuje i nic się przez niego nie zmieniło. Pisz więc tylko, co by było, gdyby rada go przyjęła, zawsze w trybie przypuszczającym: „Miasto zbudowałoby…”, „Opłata wzrosłaby…”, „Rada sprzeciwiłaby się…”. Dotyczy to o_co_chodzi i każdego punktu w co_zmienia. Nie pisz „miasto buduje”, „zmieniają się zasady” ani „wchodzi w życie”. O tym, że projekt odrzucono, nie pisz: strona pokazuje to obok. Pola za, przeciw i pytanie napisz jak zwykle."""
+AS_IF = """
+
+Uwaga: poprzednią odpowiedź odrzuciliśmy, bo opisała odrzucony projekt tak, jakby obowiązywał. W o_co_chodzi i w każdym punkcie co_zmienia użyj trybu przypuszczającego („zbudowałoby”, „wzrosłaby”)."""
+PASSED = "as if passed"
+WOULD = re.compile(r"\w(?:łby|łaby|łoby|liby|łyby)\b|(?:no|to|żna|eba) by\b", re.I)
+
 # The quick model wrote "przejazды" (28.12.2026): a letter of another alphabet inside a Polish word
 CYRILLIC = {**dict(zip("абвгдеёзийклмнопрстуфыэі", "abwgdeozijklmnoprstufyei", strict=True)), "ж": "ż", "х": "ch", "ц": "c", "ч": "cz", "ш": "sz", "щ": "szcz", "ю": "ju", "я": "ja", "ь": "", "ъ": ""}
 CYRILLIC = str.maketrans({**CYRILLIC, **{k.upper(): x.capitalize() for k, x in CYRILLIC.items()}})
-MAY = re.compile(r"\bmo(?:że|gą|gł|żliw|żna)", re.I)  # an effect nobody has promised is only possible
+MAY = re.compile(r"\bm(?:o(?:że|gą|gł|żliw|żna)|ógł)", re.I)  # an effect nobody has promised is only possible
 TO_YOU = re.compile(r"\bpowin(?:ieneś|naś)|\b(?:chcesz|zgadzasz|popierasz|twoj\w*|ty|ciebie)\b", re.I)  # a question for everybody
 _NUM = r"\d{1,3}(?:[  .]\d{3})+(?:,\d+)?|\d+(?:,\d+)?"
 _SCALE = {"mld": 1e9, "mln": 1e6, "tys": 1e3}
@@ -123,8 +132,9 @@ def foreign(text: str) -> list[str]:
     return [w for w in text.split() if any(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in w)]
 
 
-def checked(ans: dict, text: str) -> tuple[dict | None, list[str]]:
-    """(the summary as the page shows it, what was left out). None: what it says it is about does not hold."""
+def checked(ans: dict, text: str, fallen: bool = False) -> tuple[dict | None, list[str]]:
+    """(the summary as the page shows it, what was left out). None: what it says it is about does not hold. Of a draft the
+    council rejected (fallen) only what would have been is kept, and the summary is marked ("nie")."""
     known, gone = numbers(text), []
     tidy = lambda s: latin(re.sub(r"\s+", " ", str(s or "")).strip())  # noqa: E731
 
@@ -132,11 +142,19 @@ def checked(ans: dict, text: str) -> tuple[dict | None, list[str]]:
         if bad := unknown(s, known) or foreign(s):
             gone.append(f"{', '.join(bad)}: {s[:90]}")
         return not bad
-    out = {"t": tidy(ans.get("tytul")).rstrip("."), "o": tidy(ans.get("o_co_chodzi")), "zm": [p for p in map(tidy, ans.get("co_zmienia") or []) if p and holds(p)][:6]}
+
+    def would(s: str) -> bool:
+        if fallen and not WOULD.search(s):
+            gone.append(f"{PASSED}: {s[:90]}")
+            return False
+        return True
+    out = {"t": tidy(ans.get("tytul")).rstrip("."), "o": tidy(ans.get("o_co_chodzi")), "zm": [p for p in map(tidy, ans.get("co_zmienia") or []) if p and holds(p) and would(p)][:6]}
     if not out["t"] or len(out["t"]) > 110 or not holds(out["t"]):
         out.pop("t")
-    if not out["o"] or not out["zm"] or not holds(out["o"]):
+    if not out["o"] or not out["zm"] or not holds(out["o"]) or not would(out["o"]):
         return None, gone
+    if fallen:
+        out["nie"] = 1
     za, pr = (tidy(ans.get(k)).rstrip(".") for k in ("za", "przeciw"))
     if za and pr and len(za) < 90 and len(pr) < 90 and holds(za) and holds(pr):
         out.update(za=za, pr=pr)
@@ -231,27 +249,27 @@ def quick(ai) -> bool:
     return bool(getattr(ai, "info_daily_limit", 0)) and ai._info_lite_left() and any(m not in ai._exhausted for m in ai.models)
 
 
-def write(ai, title: str, text: str) -> tuple[dict | None, list[str]] | None:
+def write(ai, title: str, text: str, fallen: bool = False) -> tuple[dict | None, list[str]] | None:
     """None: no answer came (asked again in a later build). The quick models first where the run has them, with whole documents:
-    the open one refuses a request that long, so it is not asked with it."""
+    the open one refuses a request that long, so it is not asked with it. fallen: the council rejected the draft."""
     if quick(ai):
         kept, ai.info_fallback = ai.info_fallback, []
         try:
-            got = _write(ai, title, text, LONG)
+            got = _write(ai, title, text, LONG, fallen)
         finally:
             ai.info_fallback = kept
         if got and got[0]:
             return got
-        return _write(ai, title, text, ROOM) or got  # no answer, or one rejected twice: the open model's
-    return _write(ai, title, text, ROOM)
+        return _write(ai, title, text, ROOM, fallen) or got  # no answer, or one rejected twice: the open model's
+    return _write(ai, title, text, ROOM, fallen)
 
 
-def _write(ai, title: str, text: str, room: int) -> tuple[dict | None, list[str]] | None:
+def _write(ai, title: str, text: str, room: int, fallen: bool) -> tuple[dict | None, list[str]] | None:
     money = bool(MONEY.search(title))
     text = fitted(text) if money else text
     known = numbers(text)  # a slip in the minutes' title ("na lata 2025-2037" of a paper for 2026-2037) is not to be copied
     title = re.sub(r"\d{4,}", lambda m: m[0] if float(m[0]) in known else "…", title)
-    ask = lambda t: PROMPT.format(title=title[:600], text=t, points=MONEY_POINTS if money else OTHER_POINTS, groups=MONEY_GROUPS if money else OTHER_GROUPS)  # noqa: E731
+    ask = lambda t: PROMPT.format(title=title[:600], text=t, points=MONEY_POINTS if money else OTHER_POINTS, groups=MONEY_GROUPS if money else OTHER_GROUPS) + (FALLEN if fallen else "")  # noqa: E731
     read = text
     if tokens(ask(read)) > room:
         read = once(read)
@@ -261,13 +279,14 @@ def _write(ai, title: str, text: str, room: int) -> tuple[dict | None, list[str]
         if (read := noted(ai, title, read, room)) is None:
             return None
     lost: list[str] = []
-    for _ in range(2):  # one rejected whole is asked for once more, told which numbers it made up
-        ans = ai.ask_info(ask(read) + (REJECTED.format(bad="; ".join(dict.fromkeys(g.split(":")[0] for g in lost))[:200]) if lost else ""), SCHEMA)
+    for _ in range(2):  # one rejected whole is asked for once more, told what was wrong with it
+        bad = [b for b in dict.fromkeys(g.split(":")[0] for g in lost) if b != PASSED]
+        ans = ai.ask_info(ask(read) + (REJECTED.format(bad="; ".join(bad)[:200]) if bad else "") + (AS_IF if any(g.startswith(PASSED) for g in lost) else ""), SCHEMA)
         if not ans:
             return None
         if not money:
             ans["grupy"] = []
-        out, gone = checked(ans, text)
+        out, gone = checked(ans, text, fallen)
         lost += gone
         if out or not gone:
             break

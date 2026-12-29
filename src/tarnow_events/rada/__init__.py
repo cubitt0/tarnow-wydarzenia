@@ -423,13 +423,19 @@ def scanned(store: Store, ai, v: dict) -> bool | None:
     return False
 
 
+def fallen(v: dict) -> bool:
+    """Did the council reject this draft? Its summary then says what it would have changed. A draft not yet voted on has no outcome."""
+    return bool(v.get("u")) and not v.get("ok", True) and not v.get("taj")
+
+
 def missing(store: Store, name: str, v: dict) -> tuple[str, str] | None:
-    """(its key, the papers it is of) of a summary still to be written."""
+    """(its key, the papers it is of) of a summary still to be written. One written as if the draft had passed, or before
+    the vote, is written anew when the council rejected it."""
     if not (v.get("ids") or v.get("prot")):
         return None
     k, src = f"{name} {key(v)}", ",".join(v["ids"].values()) or "protokół"
     was = store.d["opisy"].get(k)
-    if was and was["src"] in (src, PAGE) and was["v"] == opis.VERSION and (was["ai"] or was.get("n", 1) >= TRIES):
+    if was and was["src"] in (src, PAGE) and was["v"] == opis.VERSION and (bool(was["ai"].get("nie")) == fallen(v) if was["ai"] else was.get("n", 1) >= TRIES):
         return None
     return k, src
 
@@ -459,14 +465,14 @@ def summaries(store: Store, ai, names: list[str]) -> int:
                 left += 1
                 continue
             text = document(store, v)
-        got = opis.write(ai, v["full"], text) if len(text) > 200 else ({}, ["a scan without text"])
+        got = opis.write(ai, v["full"], text, fallen(v)) if len(text) > 200 else ({}, ["a scan without text"])
         if got is None:
             left += 1
             continue
         for g in got[1]:
             log.info("rada: %s: left out: %s", k, g)
         was = store.d["opisy"].get(k) or {}
-        n_ = was.get("n", 1) + 1 if was.get("src") == src and was.get("v") == opis.VERSION else 1
+        n_ = was.get("n", 1) + 1 if was.get("src") == src and was.get("v") == opis.VERSION and not was["ai"] else 1
         store.d["opisy"][k] = {"src": src, "v": opis.VERSION, "ai": got[0] or None, **({} if got[0] else {"n": n_})}
         left += not got[0] and n_ < TRIES  # rejected: another answer is asked for the next day
         made += 1

@@ -177,7 +177,7 @@ def test_summaries_go_from_the_newest_session_back(tmp_path, monkeypatch):
     t["V"] = [{**v, "ids": {"_u": "7"}} for v in sorted(t["V"], key=lambda v: v["nr"])]  # whatever order they are kept in
     store.d["opisy"] = {}
     monkeypatch.setattr(rada, "document", lambda store, v: asked.append(v["rom"]) or "x" * 300)
-    monkeypatch.setattr(opis, "write", lambda ai, title, text: ({"o": "Opis."}, []) if len(asked) < 30 else None)
+    monkeypatch.setattr(opis, "write", lambda ai, title, text, fallen: ({"o": "Opis."}, []) if len(asked) < 30 else None)
     assert rada.summaries(store, Model(ANSWER), ["2029-2034"]) == 19  # the rest wait for the next build
     assert list(dict.fromkeys(asked)) == ["2031-3", "2031-2", "2031-1", "2030-3", "2030-2", "2030-1"]
     assert len(json.loads((tmp_path / "stan.json").read_text())["opisy"]) == 29  # each kept at once: a job cut short loses none
@@ -230,7 +230,7 @@ def test_one_rejected_is_tried_again_in_later_builds_and_then_left(tmp_path, mon
     t["V"] = [{**t["V"][0], "ids": {"_u": "7"}}]
     store.d["opisy"] = {}
     monkeypatch.setattr(rada, "document", lambda store, v: "x" * 300)
-    monkeypatch.setattr(opis, "write", lambda ai, title, text: (None, ["3900: x"]))
+    monkeypatch.setattr(opis, "write", lambda ai, title, text, fallen: (None, ["3900: x"]))
     left = [rada.summaries(store, Model(ANSWER), ["2029-2034"]) for _ in range(4)]
     assert left == [1, 1, 0, 0] and list(store.d["opisy"].values())[0]["n"] == rada.TRIES
 
@@ -246,7 +246,7 @@ def test_a_scan_is_read_from_the_photographs_of_its_pages(tmp_path, monkeypatch)
     monkeypatch.setattr(uchwaly, "pages_of", lambda data: [b"1", b"2"])
     shown, read = [], []
     ai = SimpleNamespace(info_budget_left=lambda: True, ask_info=lambda prompt, schema, pictures: shown.append(pictures[0][1]) or {"tekst": f"Strona {len(shown)}. " + "Rada sprzeciwia się budowie. " * 10})
-    monkeypatch.setattr(opis, "write", lambda ai, title, text: read.append(text) or ({"o": "Opis."}, []))
+    monkeypatch.setattr(opis, "write", lambda ai, title, text, fallen: read.append(text) or ({"o": "Opis."}, []))
     assert rada.summaries(store, ai, ["2029-2034"]) == 0
     assert shown == [b"1", b"2"] and "Strona 1." in read[0] and "Strona 2." in read[0] and store.text("70", "pdf").startswith("Strona 1.")
 
@@ -269,3 +269,33 @@ def test_a_page_of_a_scan_that_is_always_refused_is_left_out_in_the_end(tmp_path
     v = {"ids": {"_p": "7"}}
     assert [rada.scanned(store, ai, v) for _ in range(3)] == [None, None, True]
     assert store.text("70", "pdf") == "Strona 1\n\nStrona 3" and asked.count(b"1") == 1 and asked.count(b"2") == 3
+
+
+def test_a_rejected_draft_is_described_as_what_would_have_been():
+    said = {"tytul": "Droga", "o_co_chodzi": "Miasto buduje drogę.", "co_zmienia": ["Powstaje droga."], "za": "budowa drogi", "przeciw": "brak drogi", "pytanie": "Czy budować drogę?", "plusy": ["Droga mogłaby skrócić dojazd."], "minusy": ["Miasto mógłby obciążyć koszt."], "grupy": []}
+    good = {**said, "o_co_chodzi": "Miasto zbudowałoby drogę.", "co_zmienia": ["Powstałaby droga.", "Zmieniają się zasady."]}
+    asked, answers = [], [said, good]
+    ai = SimpleNamespace(ask_info=lambda prompt, schema: asked.append(prompt) or answers[len(asked) - 1])
+    out, _ = opis.write(ai, "Budowa drogi", "Droga", True)
+    assert out["nie"] == 1 and out["zm"] == ["Powstałaby droga."] and out["plu"] and out["min"]
+    assert all(opis.FALLEN in a for a in asked) and opis.AS_IF not in asked[0] and opis.AS_IF in asked[1] and "podała liczby" not in asked[1]
+    ai = Model()
+    out, _ = opis.write(ai, "Budowa drogi", "Droga kosztuje 77 zł.")
+    assert "nie" not in out and opis.FALLEN not in ai.asked[0]
+
+
+def test_only_summaries_that_miss_the_rejection_are_written_anew(tmp_path, monkeypatch):
+    store = council(tmp_path)
+    t, n = store.d["terms"]["2029-2034"], "2029-2034"
+    a, b, c = ({**v, "ids": {"_u": "7"}} for v in t["V"][:3])
+    b["ok"], c["ok"], c["taj"] = False, False, True  # passed, rejected, nobody chosen in a secret ballot
+    a["ok"] = True
+    t["V"] = [a, b, c]
+    store.d["opisy"] = {f"{n} {rada.key(v)}": {"src": "7", "v": opis.VERSION, "ai": {"o": "Miasto buduje."}} for v in (a, b, c)}
+    assert [bool(rada.missing(store, n, v)) for v in (a, b, c)] == [False, True, False]
+    assert not rada.fallen({"t": "a draft before its session"})
+    told = []
+    monkeypatch.setattr(rada, "document", lambda store, v: "x" * 300)
+    monkeypatch.setattr(opis, "write", lambda ai, title, text, fallen: told.append(fallen) or ({"o": "Miasto budowałoby.", "nie": 1}, []))
+    assert [rada.summaries(store, Model(ANSWER), [n]) for _ in range(2)] == [0, 0] and told == [True]
+    assert rada.payload(store, [n])["terms"][0]["V"][1]["ai"]["nie"] == 1  # so a cache lost and taken back from the page keeps it
