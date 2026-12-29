@@ -4,7 +4,7 @@ news item that announced them."""
 
 from datetime import datetime, timedelta
 
-from tarnow_events.dedup import absorb_days, merge_spans
+from tarnow_events.dedup import absorb_days, merge, merge_spans, same_event
 from tarnow_events.models import TZ, Event, SourceRef
 
 MUSEUM = "Siedziba Muzeum Ziemi Tarnowskiej"
@@ -71,3 +71,23 @@ def test_days_of_one_fair_still_join_it():
                   town="Dębica", source=SourceRef("portal", "Portal", f"https://d24.example/{d}"))
             for d, n in (("sobota", 19), ("niedziela", 20))]
     assert len(absorb_days([fair, *days])) == 1
+
+
+def _stadium(source: str, title: str, place: str, lat: float, lon: float, town: str = "Tarnów") -> Event:
+    return Event(title=title, start=datetime(2027, 3, 29, tzinfo=TZ), all_day=True, location_name=place, town=town, lat=lat, lon=lon,
+                 source=SourceRef(source, source, f"https://{source}.example/{hash(title)}"))
+
+
+def test_one_tournament_told_by_two_papers_without_an_hour_is_one():
+    a = _stadium("a", "Turniej żużlowy z okazji stulecia Mościc i 70-lecia tarnowskiego żużla", "Stadion w Mościcach", 50.0087, 20.9247)
+    b = _stadium("b", "Międzynarodowy turniej indywidualny żużla", "Stadion Miejski w Tarnowie-Mościcach", 50.0121, 20.9858)
+    assert same_event(a, b) and same_event(b, a)
+    assert (merged := merge([b, a])).lat == 50.0087 and len(merged.all_sources()) == 2  # not on the Rynek
+
+
+def test_other_things_at_a_stadium_that_day_stay_apart():
+    a = _stadium("a", "Międzynarodowy turniej indywidualny żużla", "Stadion w Mościcach", 50.0087, 20.9247)
+    for title, place, town in (("Turniej piłkarski juniorów", "Stadion Miejski w Tarnowie-Mościcach", "Tarnów"),
+                               ("Żużlowe zawody par", "Stadion Miejski w Tarnowie-Mościcach", "Tarnów"),
+                               ("Turniej par żużla", "Stadion w Mościcach", "Rzeszów")):
+        assert not same_event(a, _stadium("b", title, place, 50.0121, 20.9858, town)), (title, place, town)

@@ -180,7 +180,7 @@ def same_event(a: Event, b: Event) -> bool:
     # two titles say ("Oczami i sercem - wernisaż…" / "Wernisaż: Oczami i sercem. Dwa spojrzenia…").
     if fb_events(a) & fb_events(b):
         return True
-    if same_slot(a, b) or same_venue_day(a, b) or same_fair(a, b) or same_town_party(a, b) or same_stream(a, b):
+    if same_slot(a, b) or same_venue_day(a, b) or same_fair(a, b) or same_town_party(a, b) or same_stream(a, b) or same_stadium_day(a, b):
         return True
     # One source lists an event twice only as copies (mok-brzesko's event page and its news post): the same
     # title at the same time. Otherwise two of its entries are two events: biblioteka's "Spotkanie Klubu"
@@ -416,6 +416,22 @@ def same_town_party(a: Event, b: Event) -> bool:
     holidays = [{w[:6] for w in norm_title(e.title).split()} & SEASONAL_STEMS for e in (a, b)]
     return bool(holidays[0] & holidays[1]) and any(
         _placeless(x) and _holiday_only(x.title) and _on_square(y) for x, y in ((a, b), (b, a)))
+
+
+def same_stadium_day(a: Event, b: Event) -> bool:
+    """A stadium's day told by two sources with no hour, months ahead: "Turniej żużlowy z okazji stulecia Mościc…" (Stadion w
+    Mościcach) and "Międzynarodowy turniej indywidualny żużla" (Stadion Miejski w Tarnowie-Mościcach), 29.12.2026. One
+    stadium by a second word of its name, and two words in common beyond it."""
+    if not (a.in_main and b.in_main) or not all(e.all_day or _midnight(e) for e in (a, b)):
+        return False
+    town = norm_town(a.town)
+    if not town or town != norm_town(b.town) or {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
+        return False
+    na, nb = _numbers(a.title), _numbers(b.title)
+    place = _place_stems(a) & _place_stems(b)
+    if na and nb and na != nb or "stadio" not in place or len(place) < 2:
+        return False
+    return len((_stems(a.title) & _stems(b.title)) - SEASONAL_STEMS - place) >= 2
 
 
 _ONLINE_PLACE = re.compile(r"\b(on ?line|facebook|youtube|internet\w*|zoom|teams|webinar\w*|livestream|transmisja)\b")
@@ -971,6 +987,9 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
                 continue
             if getattr(primary, f) in (None, "") and getattr(other, f) not in (None, ""):
                 setattr(primary, f, getattr(other, f))
+        if "stadio" in _place_stems(primary) and None not in (primary.lat, primary.lon, other.lat, other.lon) \
+                and _at_town_centre(primary.lat, primary.lon) and "stadio" in _place_stems(other):
+            primary.lat, primary.lon = other.lat, other.lon  # its name was not on the geocoder's map: no stadium is on the square
         if primary.all_day and not other.all_day:
             # Keep the primary's identity but adopt a real start time from a richer source. An all-day end is the last
             # day itself; timed, the event runs to the midnight after it (a fair of 18-20 December ended on the 20th

@@ -84,6 +84,7 @@ _asked_by: dict[str, set[str]] = {}  # page: the sources that missed it in this 
 _reading = threading.local()  # .source: the source this thread reads (pipeline.run_source)
 _bundle_lock = threading.Lock()
 _bundle_info: dict | None = None
+_later: dict[str, tuple[Path, dict]] = {}  # pages of the zip nobody had asked for when it was read: its path, their entry
 WARSAW = ZoneInfo("Europe/Warsaw")
 
 
@@ -222,8 +223,9 @@ def _read_capped(zf: zipfile.ZipFile, name: str, cap: int) -> bytes:
     return data
 
 
-def _bundle_entries(zf: zipfile.ZipFile) -> tuple[dict, list[tuple[dict, bytes]]]:
-    """The proxy's index and pages, only when its signature and every page's hash check out."""
+def _bundle_entries(zf: zipfile.ZipFile) -> tuple[dict, list[tuple[dict, bytes]], list[dict]]:
+    """The proxy's index and pages, only when its signature and every page's hash check out; then the entries of the pages
+    nobody has asked for yet."""
     raw = _read_capped(zf, "index.json", 2 * 1024 * 1024)
     sig = _read_capped(zf, "index.sig", 200).decode().strip()
     if not PROXY_KEY or not hmac.compare_digest(sig, _sign("bundle", raw)):
@@ -232,7 +234,7 @@ def _bundle_entries(zf: zipfile.ZipFile) -> tuple[dict, list[tuple[dict, bytes]]
     entries = index.get("entries", [])
     if not isinstance(entries, list) or len(entries) > BUNDLE_MAX_PAGES:
         raise ValueError(f"too many pages ({len(entries) if isinstance(entries, list) else '?'} > {BUNDLE_MAX_PAGES})")
-    out, total = [], 0
+    out, others, total = [], [], 0
     for e in entries:
         url = str(e["url"])
         host = (urlparse(url).hostname or "").lower().removeprefix("www.")
@@ -241,7 +243,8 @@ def _bundle_entries(zf: zipfile.ZipFile) -> tuple[dict, list[tuple[dict, bytes]]
         fb_page = host == "facebook.com" and (urlparse(url).path.startswith("/events/") or bool(FB_POST.search(url)))
         if not url.startswith(("https://", "http://")) or not (
                 url in _proxy_urls or host in _proxy_hosts or host in SHORTENERS or fb_page):
-            continue  # nothing this build routes to the proxy
+            others.append(e)  # nothing this build routes to the proxy, so far
+            continue
         body = _read_capped(zf, str(e["file"]), BUNDLE_MAX_PAGE)
         total += len(body)
         if total > BUNDLE_MAX_TOTAL:
@@ -249,29 +252,61 @@ def _bundle_entries(zf: zipfile.ZipFile) -> tuple[dict, list[tuple[dict, bytes]]
         if hashlib.sha256(body).hexdigest() != e.get("sha256"):
             raise ValueError(f"{url}: page does not match its hash")
         out.append((e, body))
-    return index, out
+    return index, out, others
 
 
-def _take(z: Path) -> dict:
-    """The pages of one zip put into cache/proxy/ (a newer copy already there stays); raises when it does not check out."""
-    today = f"{datetime.now(WARSAW):%Y-%m-%d}"
-    with zipfile.ZipFile(z) as zf:
-        index, entries = _bundle_entries(zf)
-    pages = fresh = trimmed = 0
-    urls = set()
-    _gone.update(u for u in index.get("gone") or [] if isinstance(u, str))
-    for e, body in entries:
-        day = str(e.get("fetched", ""))[:10]
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
-            continue
-        urls.add(e["url"])
-        old = _cached(e["url"])
-        if old and old[0] > day:
-            continue
+def _keep(e: dict, body: bytes) -> str:
+    """A page of the zip put into cache/proxy/, unless a newer copy is there; the day it was fetched, "" when it says none."""
+    day = str(e.get("fetched", ""))[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return ""
+    old = _cached(e["url"])
+    if not old or old[0] <= day:
         resp = httpx.Response(int(e.get("status", 200)), content=body,
                               headers={"Content-Type": e.get("content_type", "")},
                               request=httpx.Request("GET", e.get("final_url") or e["url"]))
         _store(e["url"], resp, day=day, via="proxy:" + str(e.get("via", "http")))
+        return day
+    return "older"
+
+
+def _copy(target: str) -> tuple[str, httpx.Response] | None:
+    """The proxy's copy at hand. A page asked for only now, after the zip was read (an article a search has just led to), is
+    taken from the zip: its entry was signed with the rest, its hash is checked here."""
+    load_bundle()
+    with _bundle_lock:
+        if late := _later.pop(target, None):
+            path, e = late
+            try:
+                with zipfile.ZipFile(path) as zf:
+                    body = _read_capped(zf, str(e["file"]), BUNDLE_MAX_PAGE)
+                if hashlib.sha256(body).hexdigest() != e.get("sha256"):
+                    raise ValueError("page does not match its hash")
+                _keep(e, body)
+            except _BAD_ZIP as ex:
+                log.warning("proxy: %s not taken from the proxy's zip: %s", target, ex)
+    return _cached(target)
+
+
+def _take(z: Path, stays: bool = True) -> dict:
+    """The pages of one zip put into cache/proxy/ (a newer copy already there stays); raises when it does not check out.
+    stays: the file is there for the whole build, so pages can be taken from it later."""
+    today = f"{datetime.now(WARSAW):%Y-%m-%d}"
+    with zipfile.ZipFile(z) as zf:
+        index, entries, others = _bundle_entries(zf)
+    for e, _ in entries:  # the zips come oldest first: an older one's copy is not wanted any more
+        _later.pop(e["url"], None)
+    if stays:
+        _later.update({str(e["url"]): (z, e) for e in others})
+    pages = fresh = trimmed = 0
+    urls = set()
+    _gone.update(u for u in index.get("gone") or [] if isinstance(u, str))
+    for e, body in entries:
+        if not (day := _keep(e, body)):
+            continue
+        urls.add(e["url"])
+        if day == "older":
+            continue
         pages += 1
         fresh += day == today
         trimmed += bool(e.get("trimmed"))  # sent without the parts no reader here uses (its scripts' code, styles)
@@ -286,7 +321,7 @@ def load_zip(path: Path) -> set[str]:
     load_bundle()  # first, so that this one is the newer
     with _bundle_lock:
         try:
-            return _take(path)["urls"]
+            return _take(path, stays=False)["urls"]
         except _BAD_ZIP as ex:
             log.warning("proxy: cannot read the proxy's answer: %s", ex)
             return set()
@@ -393,8 +428,7 @@ def _usable(cached: tuple[str, httpx.Response] | None) -> bool:
 
 
 def _from_bundle(target: str) -> httpx.Response | None:
-    load_bundle()
-    cached = _cached(target)
+    cached = _copy(target)
     if _usable(cached):
         log.info("proxy: %s from the copy of %s", target, cached[0])
         return cached[1]
@@ -405,8 +439,7 @@ def proxy_has(url: str) -> bool:
     """The proxy's recent copy of this page is at hand: reading it asks nothing of anyone."""
     if not _bundle_mode():
         return False
-    load_bundle()
-    return _usable(_cached(url))
+    return _usable(_copy(url))
 
 
 def from_proxy(url: str, render: bool = True, login: bool = False) -> httpx.Response | None:
@@ -438,8 +471,7 @@ def copied_host(url: str) -> bool:
 def proxy_copy(url: str, max_days: int) -> httpx.Response | None:
     """The proxy's copy of this address, up to max_days old; None: it is on the proxy's list from this build on, among the
     first (the list is cut at WANTED_MAX, and what is only wished for stands at its end)."""
-    load_bundle()
-    cached = _cached(url)
+    cached = _copy(url)
     if cached and _age_days(cached[0]) <= max_days:
         return cached[1]
     want(url)  # saved with the build's snapshot: a build of only the road works or the site writes the list again without asking

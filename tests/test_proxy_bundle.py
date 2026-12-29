@@ -65,7 +65,7 @@ def bundled(monkeypatch, tmp_path):
     monkeypatch.setattr(http, "PROXY_KEY", KEY)
     for name, val in (("_proxy_hosts", set()), ("_proxy_urls", set()), ("_render_urls", set()),
                       ("_insecure_urls", set()), ("_login_urls", set()), ("_wanted", {}), ("_wall_urls", {}),
-                      ("_bundle_info", None), ("_gone", set()), ("_hours_urls", {}), ("_follow_urls", {})):
+                      ("_bundle_info", None), ("_later", {}), ("_gone", set()), ("_hours_urls", {}), ("_follow_urls", {})):
         monkeypatch.setattr(http, name, val)
     monkeypatch.setattr(http, "_client", httpx.Client(transport=httpx.MockTransport(handler)))
     monkeypatch.setattr(http.time, "sleep", lambda s: None)
@@ -297,3 +297,32 @@ def test_a_search_without_a_copy_keeps_its_articles_on_the_list(bundled):
     stages.Stage(settings, "site").save()
     saved = snapshot.load_wanted(settings.cache_dir)
     assert saved[search] == {"url": search, "render": True, "hours": 60, "follow": "/ar/", "max": 10}
+
+
+def test_a_page_the_build_learns_of_later_is_taken_from_the_zip(bundled):
+    """A search leads to its articles only once it is read, after the zip: they are in it all the same."""
+    tmp, seen = bundled
+    search, article, other = (f"https://news.example/{p}" for p in ("szukaj/?q=remont", "remont/ar/1", "inny/ar/2"))
+    bundle(tmp / "bundle" / "bundle-1.zip", [(SOURCE, "<p>lista</p>", day(1)), (search, "wyniki", day(1)), (article, "stary", day(2)), (other, "x", day(1))])
+    bundle(tmp / "bundle" / "bundle-2.zip", [(article, "tekst", day(1))])
+    assert http.get(SOURCE).text == "<p>lista</p>"  # the zip is read here
+    assert not http._cached(search) and not http._cached(article)
+    for url, text in ((search, "wyniki"), (article, "tekst")):
+        http.route_via_proxy(url, render=True, host=False, copy_only=True)
+        assert http.get(url, retries=0).text == text and url not in http._wanted
+    assert not http._cached(other) and not seen  # nobody asked for it
+
+
+def test_a_later_page_that_does_not_match_its_hash_is_not_taken(bundled):
+    tmp, _ = bundled
+    z = tmp / "bundle" / "bundle-1.zip"
+    bundle(z, [(SOURCE, "lista", day(1)), (EVENT.replace("kultura", "news"), "prawdziwy", day(1))])
+    http.get(SOURCE)
+    with zipfile.ZipFile(z) as old:
+        files = {n: old.read(n) for n in old.namelist()}
+    with zipfile.ZipFile(z, "w") as new:
+        for n, raw in files.items():
+            new.writestr(n, b"podmieniony" if n == "1.bin" else raw)
+    http.route_via_proxy(url := EVENT.replace("kultura", "news"), host=False, copy_only=True)
+    with pytest.raises(http.ProxyLimitReached):
+        http.get(url, retries=0)

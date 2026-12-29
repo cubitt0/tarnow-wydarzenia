@@ -405,6 +405,16 @@ def test_the_state_is_on_the_timeline_and_the_source_at_the_bottom():
     assert page.index("${W.os(rec)}") < page.index("${tender(") < page.index("${W.kronika(rec)}") < page.index("${sources(it)}")
 
 
+def test_slips_of_the_register(world):
+    rows = [{"ulica": "7"}, {"numer_gunb": "B/2", "numer_decyzji_urzedu": "2/2026", "numer_dzialki": "50", "kubatura": "204361", "nazwa_zam_budowlanego": "BUDOWA BUDYNKU USŁUGOWEGO"},
+            {"numer_gunb": "B/3", "numer_decyzji_urzedu": "3/2026", "numer_dzialki": "60", "kubatura": "197573", "nazwa_zam_budowlanego": "Budowa zespołu pięciu budynków handlowych"}]
+    got = P.read_register(register(*rows))
+    assert {p["id"]: p["ul"] for p in got}["A/1"] == ""  # a number alone is no street
+    assert sorted(i["m3"] for i in world(rows, "2026-06-01")[0]["items"])[::2] == [0, 197573]
+    assert P.street("7") == P.street("") == "" and P.street("Romanowicza 7") == "Romanowicza 7"
+    assert P.NO_STREET.search("Przychodnia zdrowia przy ulicy 7") and not P.NO_STREET.search("Blok, ul. 3 Maja") and not P.NO_STREET.search("Pawilon, ul. Mroźna 7")
+
+
 def test_finished_places_wait_behind_a_button_and_a_search_finds_them():
     js = (P.WEB / "powstaje.js").read_text(encoding="utf-8")
     assert 'done = false;' in js and '(done || q.length > 0 || i.st !== "gotowe")' in js  # one rule for the list, the counts and the map

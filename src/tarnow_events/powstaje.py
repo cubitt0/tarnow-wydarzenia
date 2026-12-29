@@ -42,7 +42,7 @@ ULDK = "https://uldk.gugik.gov.pl/"
 TERYT = "1263"  # the city
 SINCE = "2024-01-01"
 KRONIKA_DAYS = 3
-KRONIKA_VERSION = 2  # bump when KRONIKA or its check changes: the texts already kept are read once more
+KRONIKA_VERSION = 3  # bump when KRONIKA or its check changes: the texts already kept are read once more
 SITE_DAYS, SITE_RETRY, SITE_SECONDS = 60, 4, 200  # the investor's address on the web: looked for again after so many days, found or not; seconds: for the addresses, never the AI's reading
 SITE_VERSION = 1
 FACTS_DAYS = 14
@@ -58,6 +58,7 @@ PLOTS_PER_SITE = 60
 PLOT_RETRY_DAYS = 14  # a plot not found (divided since, the service down): asked again this much later
 READ_SECONDS = 240  # a build waits no longer than this for the register, and for the plots
 MIN_M3 = 1500
+ONE_MAX_M3 = 100_000  # a single building's volume beyond it is a slip in the register (204 361 m3 of a "budynek usługowy"): not shown. A hall (XVIII) may have it
 # houses (category I) are news as an estate: so many in one permit by a company, more by a private person or when the register
 # names nobody (owner, 28.12.2026). Their volume says nothing: it is one house's, or made up.
 HOUSES, HOUSES_PRIVATE = 4, 6
@@ -75,6 +76,7 @@ HAS = {"winda": "winda", "garaz": "garaż podziemny", "plac": "plac zabaw", "kom
        "rowery": "miejsce na rowery", "monitoring": "monitoring", "balkony": "balkony lub tarasy", "ogrodki": "ogródki", "restauracja": "restauracja", "konferencje": "sale konferencyjne", "silownia": "siłownia", "spa": "spa", "basen": "basen",
        "sklepy": "sklepy", "biura": "biura", "magazyn": "magazyn", "ladowanie": "ładowanie aut elektrycznych"}
 SILENT_DAYS = 3 * 365  # an extension or a new use shows in no register: this long after its permit, unless the articles say more
+NO_STREET = re.compile(r"(?i)\bul(?:\.|icy) \d+$")  # "Przychodnia przy ulicy 7": the register had a number for the street, asked again without it
 VERSION = 1  # bump when NAMES changes: every place is asked again
 TYPES = {"m": "Mieszkania", "u": "Sklepy i usługi", "p": "Publiczne", "f": "Firmy i hale"}
 # The register's categories worth a look: flats, shops, industry, offices, public buildings, health, hotels, sport.
@@ -105,14 +107,16 @@ slowa: najwyżej dwie frazy, po których znajdzie się w gazecie artykuły wła�
 KRONIKA_SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
     "nr": {"type": "integer"}, "o_tym": {"type": "boolean"}, "rodzaj": {"type": "string", "enum": ["ogolne", "zapowiedz", "postep", "opoznienie", "zmiana"]},
     "stan": {"type": "string", "enum": ["przed", "budowa", "gotowe", "brak"]}, "plan": {"type": "string"}, "cytat": {"type": "string"},
-    "nazwy": {"type": "array", "items": {"type": "string"}}},
-    "required": ["nr", "o_tym", "rodzaj", "stan"]}}}, "required": ["items"]}
+    "budowy": {"type": "array", "items": {"type": "object", "properties": {"ulica": {"type": "string"}, "miejscowosc": {"type": "string"}, "zdan": {"type": "integer"}}, "required": ["ulica", "miejscowosc", "zdan"]}}, "nazwy": {"type": "array", "items": {"type": "string"}}},
+    "required": ["nr", "budowy", "o_tym", "rodzaj", "stan"]}}}, "required": ["items"]}
 KRONIKA = """Które z tych artykułów są o tej jednej budowie w Tarnowie?
 
 Budowa: {name} ({place}). Inwestor: {investor}. Nazwa urzędowa: {official}
 {known}
+budowy: najpierw wypisz każdą budowę (istniejącą lub planowaną), o której pisze artykuł, także te w innych miejscach: jej ulica (bez „ul.”) i miejscowosc
+  dokładnie z artykułu, puste, gdy ich nie podaje; dzielnica Tarnowa to miejscowosc Tarnów; zdan: ile zdań artykułu jest o niej.
 o_tym: true tylko, gdy ta budowa (jej plany, przebieg, otwarcie, spór o nią) jest głównym tematem artykułu albo jego dużą częścią. Wzmianka, inna
-budowa, wydarzenie w gotowym już budynku albo coś z innego miasta to false.
+budowa (także podobna, przy innej ulicy albo w innej miejscowości, choćby artykuł przypominał też tę), wydarzenie w gotowym już budynku albo coś z innego miasta to false.
 rodzaj: zapowiedz (plany, przed budową), postep (prace trwają), opoznienie, zmiana (zmiana planów, rezygnacja), ogolne (reszta).
 stan: co artykuł mówi o tej budowie w dniu publikacji. gotowe = tekst wprost pisze, że całość już otwarto, oddano do użytku albo że budynek działa („otwarto”, „od dziś
   czynny”, „pierwsi lokatorzy odebrali klucze”). Zapowiedź otwarcia, „prawie gotowy”, koniec jednego etapu, sam budynek bez wyposażenia to jeszcze budowa.
@@ -139,6 +143,11 @@ def slugify(text: str) -> str:
 def _day(s: str) -> str:
     s = (s or "")[:10]
     return s if re.fullmatch(r"\d{4}-\d\d-\d\d", s) else ""
+
+
+def street(s: str) -> str:
+    """"7" alone is no street, only a number typed in its place."""
+    return s.strip() if re.search(r"[^\W\d_]{2}", s) else ""
 
 
 # ── the register ─────────────────────────────────────────────────────────────────────────────────
@@ -173,7 +182,7 @@ def _permit(found: dict, r: dict) -> None:
     p = found.setdefault((text("nazwa_organu"), text("numer_decyzji_urzedu"), _day(r["data_wydania_decyzji"])), {
         "id": text("numer_gunb"), "d": _day(r["data_wydania_decyzji"]), "w": _day(r["data_wplywu_wniosku"]), "nr": text("numer_decyzji_urzedu"),
         "org": text("nazwa_organu"), "inw": text("nazwa_inwestor"), "kat": text("kategoria"), "rob": text("nazwa_zamierzenia_bud"),
-        "of": text("nazwa_zam_budowlanego"), "ul": f"{text('ulica')} {text('nr_domu')}".strip(), "m3": 0.0, "dz": []})
+        "of": text("nazwa_zam_budowlanego"), "ul": street(f"{text('ulica')} {text('nr_domu')}"), "m3": 0.0, "dz": []})
     p["m3"] = max(p["m3"], m3)
     # the unit's number is mistyped now and then (123601_1): the permit is the city's all the same
     unit = text("jednosta_numer_ew") if text("jednosta_numer_ew").startswith(TERYT) else "126301_1"
@@ -368,6 +377,8 @@ class Powstaje:
         for key in ("permits", "plots", "names", "slugs", "places", "kronika"):
             self.state.setdefault(key, seed.get(key, [] if key == "permits" else {}))
         self.state.setdefault("read", seed["read"])
+        for p in self.state["permits"]:  # read before the rule: the register's file is read again only when it is a new one
+            p["ul"] = street(p["ul"])
         for key in ("plots", "names", "kronika"):  # checked by hand after the state was made: wins
             self.state[key] = {**self.state[key], **{k: v for k, v in seed[key].items() if k not in self.state[key] or key == "names" and v.get("own")}}
         self.state.setdefault("buildings", {})
@@ -640,6 +651,8 @@ class Powstaje:
 
     def name_places(self, groups: list[list[dict]]) -> None:
         tried: set[str] = set()
+        for i in [i for i, n in self.state["names"].items() if not n.get("own") and NO_STREET.search(n["n"])]:
+            del self.state["names"][i]
         for p in (p for g in groups for p in g if p["kat"] == "I" and not self.state["names"].get(p["id"], {}).get("own")):
             self.state["names"][p["id"]] = {"n": houses_name(p), "t": "m", "pokaz": True, "v": VERSION, "slowa": []}
         while todo := [p for g in groups if (p := self.shown(g)[0])["id"] not in tried and self.state["names"].get(p["id"], {}).get("v") != VERSION and not self.state["names"].get(p["id"], {}).get("own")]:
@@ -736,7 +749,7 @@ class Powstaje:
         if offer.get("u"):
             extra["offer"] = {**offer, **({"pt": plan_text(offer["plan"])} if offer.get("plan") else {})}
         return {"id": slug, "title": title, "t": name["t"] if name else KINDS[p["kat"]], "at": at, "g": rings if whole else [], "d": p["d"], "first": first["d"],
-                "ul": p["ul"], "inw": investor(p["inw"]), "of": p["of"], "m3": round(p["m3"]) if p["m3"] < 1e6 and not inside and p["kat"] != "I" else 0, "nr": p["nr"], "org": p["org"],
+                "ul": p["ul"], "inw": investor(p["inw"]), "of": p["of"], "m3": round(p["m3"]) if p["m3"] < (1e6 if p["kat"] == "XVIII" or re.search(r"(?i)budynków|zespo[łl]", p["of"]) else ONE_MAX_M3) and not inside and p["kat"] != "I" else 0, "nr": p["nr"], "org": p["org"],
                 "dz": p["dz"], "milestones": steps, **{k: v for k, v in extra.items() if v},
                 "timeline": sorted(({"d": t["d"], "s": t["s"], "title": t["title"], "u": u, "ty": t.get("ty", "ogolne")} for u, t in texts.items() if t.get("o")),
                                    key=lambda t: t["d"], reverse=True)}
