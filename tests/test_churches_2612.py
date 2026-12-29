@@ -142,3 +142,24 @@ def test_a_church_is_never_a_drawn_venue_by_its_address():
     e = event("school", town="Tarnów", location_name="Kościół Świętej Anny", address="ul. Traugutta 1")
     hall = event("school", town="Tarnów", location_name="Sala widowiskowa", address="ul. Traugutta 1")
     assert match_venue(e) is None and match_venue(hall).key == "csm"
+
+
+def test_a_finished_event_moves_to_its_church_or_stays_when_it_cannot_be_found():
+    church = "Kościół Najświętszej Maryi Panny Królowej Polski"
+    configs = [SourceConfig("parafia-moscice", "p", "rss", "https://x.example", town="Tarnów",
+                            location={"name": church, "address": "ul. Zbylitowska 5"}),
+               SourceConfig("school", "s", "rss", "https://x.example", town="Tarnów")]
+
+    def moved(found):
+        e = event("school", town="Tarnów", location_name=church, address="ul. Traugutta 1", lat=50.00941, lon=20.92585)
+        e.venue = "csm"
+
+        def locate(ev):
+            ev.venue = None
+            if found:
+                ev.lat, ev.lon = 50.0095, 20.9196
+                return 4.0
+        return churches.move_to_own_address([e], configs, locate), e.address, e.lat, e.venue
+
+    assert moved(True) == (1, "ul. Zbylitowska 5", 50.0095, None)
+    assert moved(False) == (0, "ul. Traugutta 1", 50.00941, "csm")

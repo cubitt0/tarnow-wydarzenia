@@ -842,6 +842,7 @@ def _site(settings: Settings, last: dict, configs: list[SourceConfig], stage) ->
         return dist
 
     # Before the owner's corrections, which have the last word.
+    log.info("churches: %d finished events moved to their church's own address", churches.move_to_own_address(merged, configs, relocate))
     log.info("churches: %d events placed at the other church they name", churches.place_at_named(merged, configs, relocate))
     try:  # promotions must never break the build
         arch_now = archive.load(out / archive.FILE, settings.cache_dir / archive.FILE)

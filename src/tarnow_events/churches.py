@@ -120,6 +120,21 @@ def own_address(events: list[Event], configs) -> int:
     return fixed
 
 
+def move_to_own_address(events: list[Event], configs, locate) -> int:
+    """own_address() for finished events, when the site is written from what is saved: each one moved is put on the map
+    again (locate(e): the distance, None when not found: then it stays as it was)."""
+    moved = 0
+    for e in events:
+        before = e.address, e.lat, e.lon, e.town, e.venue
+        if not own_address([e], configs):
+            continue
+        if locate(e) is None:
+            e.address, e.lat, e.lon, e.town, e.venue = before
+            continue
+        moved += 1
+    return moved
+
+
 def names(configs) -> dict[str, tuple[str | None, str | None]]:
     """source id -> (its town, its church's name), of the parishes."""
     return {c.id: (c.town, (c.location or {}).get("name")) for c in configs if c.id in credits()}
