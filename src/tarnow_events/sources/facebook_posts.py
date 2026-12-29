@@ -1097,6 +1097,10 @@ def _no_text_on(caption: str | None) -> bool:
     return c.startswith("może być") and "tekst" not in c
 
 
+# A post's own words that its photos show what already was, for photos with no description (an older post's, from the store).
+_WAS = re.compile(r"\btak by[łl]o\b|fotorelacj|wi[ęe]cej zdj[ęe][ćc]", re.I)
+
+
 def for_its_events(post: dict, items: list[dict]) -> dict:
     """The post with the pictures its events may take. One telling of events at several places, under photos of what
     already was, lends them none: carol singers' walk of the day before stood at Golec uOrkiestra's concert (29.12.2026).
@@ -1107,7 +1111,9 @@ def for_its_events(post: dict, items: list[dict]) -> dict:
 
     if len({place(i) for i in items} - {""}) < 2 or not post.get("photos"):
         return post
-    plain = {u.split("?")[0] for u, caption in post["photos"] if _no_text_on(caption)}
+    was = bool(_WAS.search(post.get("text") or ""))
+    plain = {u.split("?")[0] for u, caption in post["photos"]
+             if _no_text_on(caption) or was and (not caption or "Brak dostępnego opisu" in caption)}
     sent = [u if u.split("?")[0] not in plain or len({place(i) for i in items if i.get("picture") == n}) == 1 else None
             for n, u in enumerate(post.get("sent") or [], 1)]
     return {**post, "sent": sent, "photos": [ph for ph in post["photos"] if ph[0].split("?")[0] not in plain]}

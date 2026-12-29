@@ -142,3 +142,32 @@ def test_photos_of_yesterday_are_no_picture_of_other_places_events():
     assert [fp._picture(fp.for_its_events(post, both), i) for i in both] == [None, None]
     assert photos([away[0], home[0]], photo) == [photo]  # an unnamed place is the Page's own
     assert photos(away, ("https://x/e.jpg", "May be an image of text")) == [("https://x/e.jpg", "May be an image of text")]
+    # from the store, no description: the post's own words tell
+    was = {"photos": [("https://x/c.jpg", "")], "text": "🌟 Tak było wczoraj. Jutro zaśpiewa GOLEC UORKIESTRA. Więcej zdjęć ⤵"}
+    assert fp.for_its_events(was, away)["photos"] == [] and fp.for_its_events(was, home)["photos"] == was["photos"]
+    week = {**was, "text": "Ten tydzień w Tarnowie: 6 pomysłów na wyjście"}
+    assert fp.for_its_events(week, away)["photos"] == was["photos"]
+
+
+def test_the_proxys_copy_is_read_as_soon_as_it_comes(tmp_path, monkeypatch):
+    """The site gave the build an empty page before the copy came: "no text" stood for 20 hours."""
+    import httpx
+    page = "<html><head><title>Konkurs fotograficzny: Migawki Starówki</title></head><body><main><article><h1>Konkurs fotograficzny: Migawki Starówki" \
+           "</h1><p>" + "Konkurs ma charakter otwarty i skierowany jest do wszystkich sympatyków Osiedla. " * 5 + "</p><p>Prace należy nadsyłać " \
+           "w terminie do 30 listopada 2026 r.</p></article></main></body></html>"
+    asked, here = [], []
+    monkeypatch.setattr(images.http, "_on_proxied_host", lambda url: "tck.pl" in url)
+    monkeypatch.setattr(images.http, "proxy_has", lambda url: bool(here))
+    monkeypatch.setattr(images.http, "get", lambda url, **kw: asked.append(url) or httpx.Response(200, text=page if here else "<html></html>", request=httpx.Request("GET", url)))
+
+    def build():
+        e = made("Ruszyła piąta edycja konkursu.")
+        contest.assume_end(e)
+        images.enrich_images([e], tmp_path, set())
+        return e
+    assert contest.open_ended(build())
+    here.append(1)
+    assert contest.deadline(build()) == date(2026, 11, 30)
+    n = len(asked)
+    build()
+    assert len(asked) == n  # once

@@ -1040,7 +1040,11 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 # A contest open to entries with no last day: its page says when it is over ("BILETY ROZDANE"), looked at daily
                 open_contest = entry is not None and is_contest(ev) and contest.open_ended(ev) and now - entry["t"] > NO_TEXT_EVERY \
                     and (not http._on_proxied_host(page) or http.proxy_has(page))
-                if (entry is None or now - entry["t"] > TTL or "d" not in entry or older or empty or undocumented or open_contest) \
+                # Asked of the site itself while the proxy's copy was on its way, which gave an empty page: the copy now at
+                # hand is read at once. A contest's last day was on it, eight seconds too late (29.12.2026).
+                came = entry is not None and "d" in entry and not entry["d"] and not entry.get("pc") \
+                    and http._on_proxied_host(page) and http.proxy_has(page)
+                if (entry is None or now - entry["t"] > TTL or "d" not in entry or older or empty or undocumented or open_contest or came) \
                         and page not in todo and texts_read < MAX_TEXT_FETCHES:
                     todo.append(page)
                     texts_read += 1
@@ -1074,6 +1078,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
     todo += [page for page in upgrade if page not in todo][:max(0, max_fetches - len(todo))]
 
     def read(page: str) -> tuple[str, dict]:
+        copy = {"pc": 1} if http._on_proxied_host(page) and http.proxy_has(page) else {}  # read from the proxy's copy
         try:
             resp = http.get(page, retries=0)
             if documents.kind(page, resp):
@@ -1086,7 +1091,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
             desc = {"d": full_text_of(html, desc_spec[page], page), "dv": TEXT_VERSION} if page in desc_spec else {}
             entry = {"i": main, **({"i2": own} if own else {}), "x": article_pictures(html, page), "t": now,
                      "k": page_ticket_candidates(html, page), "kv": SHOPS_VERSION,
-                     "pv": PAGE_VERSION, "pl": PLACE_VERSION, **page_hints(html), **desc, **({"c": several} if len(several) > 1 else {})}
+                     "pv": PAGE_VERSION, "pl": PLACE_VERSION, **page_hints(html), **desc, **copy, **({"c": several} if len(several) > 1 else {})}
             return page, _kept_from(cache.get(page) or {}, entry, page)
         except Exception as e:
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (404, 410) \
