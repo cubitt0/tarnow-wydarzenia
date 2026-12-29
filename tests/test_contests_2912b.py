@@ -105,3 +105,40 @@ def test_an_article_block_without_share_buttons_is_no_share_box():
     body = "<p>Zgłoszenia są przyjmowane do poniedziałku 11 stycznia, a festiwal odbędzie się w piątek 15 stycznia od godz. 17.00.</p>" * 2
     assert "11 stycznia" in (images.full_text(f'<body><div class="entry-content no-share"><div class="content-inner">{body}</div></div></body>', "auto") or "")
     assert not images.full_text(f'<body><div class="jeg_share_button"><div>{body}</div></div></body>', "auto")
+
+
+def test_a_contest_its_article_says_is_over():
+    e = made("Zgarnij bilety do kina!")
+    contest.assume_end(e)
+    contest.end_from_page(e, "AKTUALIZACJA | BILETY ROZDANE\n\nWystarczy zadzwonić pod numer [ROZDANIE ZAKOŃCZONE].")
+    assert contest.not_to_enter(e) == "contest_over"
+    assert not contest.over("Kto pierwszy, ten lepszy! Bilety trafią do osób, które jako pierwsze się dodzwonią")
+
+
+def test_an_article_read_again_in_another_batch_is_still_the_events_link():
+    from types import SimpleNamespace
+    from tarnow_events.sources.rss import RssSource
+    title, own = "Quinta Essentia pod choinkę? Kto pierwszy ten lepszy!", "https://debica24.pl/artykul/quinta-n2613363"
+    others = [("Szukają inspektora", "https://debica24.pl/artykul/a", "", 1.0), ("Toyotą wjechał w ogrodzenie", "https://debica24.pl/artykul/b", "", 1.0)]
+    src = SimpleNamespace(cfg=SimpleNamespace(id="d", url="https://debica24.pl/rss"), _told=set())
+    item = {"title": title, "url": "https://debica24.pl/", "start": "2026-12-22", "_links": {o[1] for o in others}}
+    assert RssSource._article_url(src, item, [*others, (title, own, "", 2.0)]) == own
+    assert RssSource._article_url(src, item, others) == "https://debica24.pl/"
+
+
+def test_photos_of_yesterday_are_no_picture_of_other_places_events():
+    photo, poster = ("https://x/a.jpg", "Może być zdjęciem przedstawiającym 10 osób i ulica"), ("https://x/b.jpg", "Może być grafiką przedstawiającą tekst „TEN TYDZIEŃ”")
+    away = [{"title": "Golec", "location_name": "Arena Jaskółka"}, {"title": "Kolędowanie", "location_name": "Katedra"}]
+    home = [{"title": "Ninja Mini", "location_name": None}, {"title": "Ninja Kids", "location_name": None}]
+    photos = lambda items, *ph: fp.for_its_events({"photos": list(ph)}, items)["photos"]  # noqa: E731
+    assert photos(away, photo, poster) == [poster] and photos(away, photo) == []
+    assert photos(home, photo) == [photo] and photos(away[:1], photo) == [photo]
+    assert photos(away, ("https://x/c.jpg", "")) == [("https://x/c.jpg", "")]  # not known: kept
+    # one the AI named: stays with the one place it shows, not with several
+    post = {"photos": [photo, ("https://x/d.jpg?oh=2", photo[1])], "sent": [photo[0], "https://x/d.jpg?oh=1"]}
+    each = [{**away[0], "picture": 1}, {**away[1], "picture": 2}]
+    assert [fp._picture(fp.for_its_events(post, each), i) for i in each] == post["sent"]
+    both = [{**i, "picture": 1} for i in away]
+    assert [fp._picture(fp.for_its_events(post, both), i) for i in both] == [None, None]
+    assert photos([away[0], home[0]], photo) == [photo]  # an unnamed place is the Page's own
+    assert photos(away, ("https://x/e.jpg", "May be an image of text")) == [("https://x/e.jpg", "May be an image of text")]

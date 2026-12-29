@@ -147,7 +147,12 @@ _SCHOOL = re.compile(r"\bszkoln(?:y|ym|ego|emu)\s+(?:\w+\s+){0,2}?konkurs|\bkonk
 _OPEN = re.compile(r"miedzyszkoln|mieszkanc|innych szkol|spoza szkol|osmoklas|szkol podstawowych|charakter otwart|otwart\w+ dla")
 # "Akcja została zakończona, wszystkie bilety zostały już rozdane"; not "konkurs zostanie rozstrzygnięty 5 stycznia"
 _OVER = re.compile(r"\b(?:akcja|konkurs|zabawa|rozdanie)\s+(?:(?!zostan|bedzie|beda)\w+\s+){0,2}(?:zakonczon|rozstrzygniet)(?:y|a|e)\b(?!\s+(?:zostan|bedzie))"
-                   r"|\bwszystkie\s+(?:\w+\s+){0,2}(?:zostaly\s+)?(?:juz\s+)?rozdane\b")
+                   r"|\bwszystkie\s+(?:\w+\s+){0,2}(?:zostaly\s+)?(?:juz\s+)?rozdane\b|\bbilety\s+(?:zostaly\s+)?(?:juz\s+)?rozdane\b")
+
+
+def over(text: str | None) -> bool:
+    """A contest's text says it has ended: "[ROZDANIE ZAKOŃCZONE]", "BILETY ROZDANE"."""
+    return bool(_OVER.search(" ".join(unidecode(text or "").lower().split())))
 
 
 def not_to_enter(e: Event) -> str | None:
@@ -156,7 +161,7 @@ def not_to_enter(e: Event) -> str | None:
     t = " ".join(unidecode("\n".join([e.title, e.description or "", *(x[2] for x in e.source_texts)])).lower().split())
     if _SCHOOL.search(t) and not _OPEN.search(t):
         return "contest_school"
-    return "contest_over" if _OVER.search(t) else None
+    return "contest_over" if (e.contest or {}).get("over") or over(t) else None
 
 
 def open_ended(e: Event) -> bool:
@@ -179,7 +184,11 @@ def _ends(e: Event, last: date) -> None:
 def end_from_page(e: Event, text: str | None) -> bool:
     """A contest with a guessed end gets the last day its own page gives. A school's news named no day and linked TCK's
     page, "do 30 listopada 2026 r.": a contest closed for a month was shown as just announced (29.12.2026)."""
-    if not (is_contest(e) and open_ended(e)) or not (last := said_end(text, e.start.astimezone(TZ).date())):
+    if not (is_contest(e) and open_ended(e)):
+        return False
+    if over(text):  # the portal wrote it into the article days later
+        e.contest = {**e.contest, "over": 1}  # left out by the pipeline (not_to_enter)
+    if not (last := said_end(text, e.start.astimezone(TZ).date())):
         return False
     e.contest = {k: v for k, v in e.contest.items() if k != "nd"} or None
     _ends(e, last)

@@ -532,6 +532,7 @@ class RssSource(Source):
             # the site's front page from the AI, its article's agenda never read; a diocese's second event of a
             # workshop page pointed at the listing, 21.12.2026).
             return next(u for u in item["_links"] if u)
+        every = articles
         articles = [a for a in articles if norm_url(a[1]) in batch] or articles
         want = norm_title(item.get("title") or "")
         if not want or not articles:
@@ -539,6 +540,11 @@ class RssSource(Source):
         scored = sorted(((fuzz.token_set_ratio(want, norm_title(t)), link) for t, link, _, _ in articles), reverse=True)
         if scored[0][0] >= 70 and not (len(scored) > 1 and scored[1][0] == scored[0][0] and scored[1][1] != scored[0][1]):
             return scored[0][1]
+        # Its article was read again in another batch, the answer kept is the earlier one's: the article whose headline is
+        # the event's title, among all of them. Six events of one portal linked its front page (29.12.2026).
+        same = {link for t, link, _, _ in every if len(want) >= 12 and fuzz.ratio(want, norm_title(t)) >= 90}
+        if len(same) == 1:
+            return same.pop()
         if len(want) >= 6:
             mentions = [(seen, link) for _, link, text, seen in articles if want in text]
             if not mentions and len(want) >= 12:

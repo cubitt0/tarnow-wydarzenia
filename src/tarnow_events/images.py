@@ -1037,7 +1037,10 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                     and ev.over_at.timestamp() > now and (not http._on_proxied_host(page) or http.proxy_has(page))
                 # A PDF or a form read before documents were (documents.py): its text was none, or Google's footer.
                 undocumented = entry is not None and documents.is_document(page) and entry.get("doc", 0) < documents.VERSION
-                if (entry is None or now - entry["t"] > TTL or "d" not in entry or older or empty or undocumented) \
+                # A contest open to entries with no last day: its page says when it is over ("BILETY ROZDANE"), looked at daily
+                open_contest = entry is not None and is_contest(ev) and contest.open_ended(ev) and now - entry["t"] > NO_TEXT_EVERY \
+                    and (not http._on_proxied_host(page) or http.proxy_has(page))
+                if (entry is None or now - entry["t"] > TTL or "d" not in entry or older or empty or undocumented or open_contest) \
                         and page not in todo and texts_read < MAX_TEXT_FETCHES:
                     todo.append(page)
                     texts_read += 1

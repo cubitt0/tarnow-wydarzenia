@@ -833,7 +833,8 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
 
     def remember(p: dict, h: str, ev: list, why: str, **more) -> None:
         # the post's link and picture too: its events stay listed after the post leaves the days read (below)
-        link = {"url": p["url"], "img": _picture(p), "link": p.get("link"), "text": p["text"][:MAX_TEXT]} if ev else {}
+        plain = {"photo": 1} if p["photos"] and _no_text_on(p["photos"][0][1]) else {}
+        link = {**plain, "url": p["url"], "img": _picture(p), "link": p.get("link"), "text": p["text"][:MAX_TEXT]} if ev else {}
         # a cut post's whole text, read from its own page: not asked of the proxy again
         whole = {"whole": p["text"][:MAX_TEXT]} if p.get("opened") else {}
         art = {"art": 1} if articles.get(_article_link(p)) else {}
@@ -889,6 +890,8 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                             "fallback": rec["ev"]})
                 counts["known"] += 1
                 continue
+            if p["photos"] and _no_text_on(p["photos"][0][1]):
+                rec["photo"] = 1  # for when the post leaves the days read (for_its_events)
             answered.append((p, rec["ev"]))
             counts["known"] += 1
             continue
@@ -998,7 +1001,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             answered.append(({"id": pid, "t": rec.get("t"), "url": rec.get("url"),
                               "text": whole.get("text") or rec.get("text") or "",
                               "link": _whole(rec.get("link")) or whole.get("link"), "sent": rec.get("sent"),
-                              "photos": [(img, "")] if img else []}, rec["ev"]))
+                              "photos": [(img, PLAIN_PHOTO if rec.get("photo") else "")] if img else []}, rec["ev"]))
 
     found = 0
     taken: dict[str, Any] = {}  # start -> its event (None: not made)
@@ -1006,6 +1009,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
     # once, as its latest post tells it. Two events of one Page at the same minute are one event.
     answered.sort(key=lambda pi: -(pi[0]["t"] or 0))
     for p, items in answered:
+        p = for_its_events(p, items)
         for item in items:
             if only and item.get("category") not in only:
                 continue
@@ -1079,9 +1083,34 @@ def _picture(post: dict, item: dict | None = None) -> str | None:
     picture. All of a timetable's events got its cover, or another week's page (17.12.2026)."""
     sent = post.get("sent") or []
     n = (item or {}).get("picture")
-    if isinstance(n, int) and 1 <= n <= len(sent):
+    if isinstance(n, int) and 1 <= n <= len(sent) and sent[n - 1]:
         return sent[n - 1]
     return post["photos"][0][0] if post.get("photos") else post.get("link_img")
+
+
+PLAIN_PHOTO = "Może być zdjęciem"  # how Facebook's own description of a picture begins
+
+
+def _no_text_on(caption: str | None) -> bool:
+    """Facebook describes the picture and names no text on it: a photo, not a poster or a programme. False when unknown."""
+    c = (caption or "").lower()
+    return c.startswith("może być") and "tekst" not in c
+
+
+def for_its_events(post: dict, items: list[dict]) -> dict:
+    """The post with the pictures its events may take. One telling of events at several places, under photos of what
+    already was, lends them none: carol singers' walk of the day before stood at Golec uOrkiestra's concert (29.12.2026).
+    A picture with text on it (a poster, the week's programme) stays, as does one the AI named for one place's events
+    alone, and all of a place's own post about its own events."""
+    def place(item: dict) -> str:
+        return (item.get("location_name") or "").strip().lower()
+
+    if len({place(i) for i in items} - {""}) < 2 or not post.get("photos"):
+        return post
+    plain = {u.split("?")[0] for u, caption in post["photos"] if _no_text_on(caption)}
+    sent = [u if u.split("?")[0] not in plain or len({place(i) for i in items if i.get("picture") == n}) == 1 else None
+            for n, u in enumerate(post.get("sent") or [], 1)]
+    return {**post, "sent": sent, "photos": [ph for ph in post["photos"] if ph[0].split("?")[0] not in plain]}
 
 
 def _more_photos(post: dict, items: list, main: str | None) -> list[str]:
