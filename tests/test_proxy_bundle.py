@@ -280,3 +280,20 @@ def test_a_search_brings_its_articles_in_the_same_round(bundled):
     got = {w["url"]: w for w in wanted(tmp)}
     assert (s := got["https://news.example/szukaj/?q=Dino"])["follow"] == "/ar/" and s["max"] == 10
     assert "follow" not in got["https://news.example/x/ar/1"]
+
+
+def test_a_search_without_a_copy_keeps_its_articles_on_the_list(bundled):
+    """The list a part of the build saves for the site's: what the page's own entry says stays, though the page is also among the missed."""
+    from types import SimpleNamespace
+
+    from tarnow_events import snapshot, stages
+    tmp, _ = bundled
+    search = "https://news.example/szukaj/?q=remont"
+    http.route_via_proxy(search, render=True, host=False, copy_only=True, hours=60, follow=("/ar/", 10))
+    with pytest.raises(http.ProxyLimitReached):
+        http.get(search, retries=0)
+    assert search in http._wanted
+    settings = SimpleNamespace(cache_dir=tmp / "cache")
+    stages.Stage(settings, "site").save()
+    saved = snapshot.load_wanted(settings.cache_dir)
+    assert saved[search] == {"url": search, "render": True, "hours": 60, "follow": "/ar/", "max": 10}

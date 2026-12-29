@@ -116,7 +116,10 @@ class Stage:
         folder = cache / snapshot.DIR
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"report-{self.name}.json").write_text(json.dumps(self.report(), ensure_ascii=False))
-        asked = {**{w["url"]: w for w in http.own_pages()}, **http._wanted}
+        # A page of the sources' own that was missed is in both: its own entry says more (the articles a search brings along).
+        asked = dict(http._wanted)
+        for w in http.own_pages():
+            asked[w["url"]] = {**asked.get(w["url"], {}), **w}
         snapshot.save_wanted(cache, {**snapshot.load_wanted(cache, self.lane), **asked} if keep_wanted else asked, self.lane, http._gone)
 
 
