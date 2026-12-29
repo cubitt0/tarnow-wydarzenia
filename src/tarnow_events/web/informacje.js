@@ -183,34 +183,50 @@ W.komunikacja = it => { const b = it.bus; if (!b?.lines?.length) return "";
       ${(b.rows || []).map(r => row(r.l?.length ? lines(r.l) : `<span class="sipx">➜</span>`, r.s, r.st)).join("")}
       ${b.info ? `<div class="sipi"><span class="sipii">i</span><span class="led" style="--c:#f2f2f2">${H(b.info)}</span></div>` : ""}</div></div></section>`; };
 // ---------- Oś czasu: the stages as stops on a striped route, "dziś" a red tick, the planned end a finish flag ----------
+// A stage's date may be a day, a month ("2025-01") or a year; `by` is the day of the first text that tells of it, `was`
+// says it is behind us. osKey: where it stands on the line; a planned end is at the end of its month or year.
+const osKey = m => isDate(m.d) ? m.d : /^\d{4}(-\d\d)?$/.test(m.d || "") ? (m.t === "koniec_plan" || m.t === "koniec" && m.d.length === 4 ? (m.d + "-12").slice(0, 7) + "-31" : m.d) : m.by || "";
+const osLab = m => m.by && !m.d ? "przed " + fd(m.by, true) : /^\d{4}-\d\d$/.test(m.d || "") ? `${MON[+m.d.slice(5) - 1]} ${m.d.slice(0, 4)}` : m.d ? fd(m.d, true) : "?";
 function osStops(it) {
-  const ms = it.milestones || [], known = ms.filter(m => isDate(m.d)).sort((a, b) => a.d < b.d ? -1 : 1), open = ms.filter(m => !isDate(m.d) && !m.was), was = ms.filter(m => !isDate(m.d) && m.was);
-  const tk = todayKey(), stops = [];
-  for (const m of known) { if (!stops.some(s => s.now) && m.d > tk) stops.push({now: true, d: tk}); stops.push({...m, past: m.d <= tk}); }
+  const tk = todayKey(), stops = [], known = [], open = [], was = [];
+  for (const m of it.milestones || []) { const k = osKey(m), year = /^\d{4}$/.test(m.d || "");
+    (k && (!year || k <= tk) ? known : m.was ? was : open).push({...m, k}); }
+  known.sort((a, b) => a.k < b.k ? -1 : a.k > b.k ? 1 : 0);
+  for (const m of known) { if (!stops.some(s => s.now) && m.k > tk) stops.push({now: true, d: tk}); stops.push({...m, past: m.k <= tk}); }
   if (!stops.some(s => s.now)) stops.push({now: true, d: tk});
-  // it is behind us, nobody knows since when: "?" right before today
-  stops.splice(stops.findIndex(s => s.now), 0, ...was.map(m => ({...m, past: true, was: true})));
+  // it is behind us, nobody knows since when: "?" before the next stage told after it, else right before today
+  const all = it.milestones || [], end = m => /^koniec/.test(m.t), at = m => all.findIndex(x => x.t === m.t && x.n === m.n);
+  for (const m of was) { const nx = end(m) ? -1 : stops.findIndex(s => s.now || s.k && !end(s) && at(s) > at(m));
+    stops.splice(nx < 0 ? stops.findIndex(s => s.now) : nx, 0, {...m, past: true}); }
   for (const m of open) stops.push({...m, unknown: true});
   return stops;
+}
+// the time between two stops, none where one of them has no day of its own
+function osGap(a, b) {
+  if (isDate(a.d) && isDate(b.d)) return gapTxt(a.d, b.d);
+  const ym = s => /^\d{4}-\d\d/.test(s.d || "") ? +s.d.slice(0, 4) * 12 + +s.d.slice(5, 7) : NaN, n = ym(b) - ym(a);
+  return n > 0 ? monthsTxt(n) : "";
+}
+function monthsTxt(m) {
+  if (m < 12) return m + " mies.";
+  const y = Math.floor(m / 12), r = m % 12;
+  return (y === 1 ? "1 rok" : y + (y < 5 ? " lata" : " lat")) + (r ? " " + r + " mies." : "");
 }
 function gapTxt(a, b) {
   const d = Math.round((D(b) - D(a)) / 864e5);
   if (d < 14) return d + (d === 1 ? " dzień" : " dni");
   if (d < 60) return Math.round(d / 7) + " tyg.";
-  const m = Math.round(d / 30.44);
-  if (m < 12) return m + " mies.";
-  const y = Math.floor(m / 12), r = m % 12;
-  return (y === 1 ? "1 rok" : y + (y < 5 ? " lata" : " lat")) + (r ? " " + r + " mies." : "");
+  return monthsTxt(Math.round(d / 30.44));
 }
 W.os = it => {
   if (!(it.milestones || []).length) return "";
   const st = osStops(it);
   const body = `<ol class="ln" style="--n:${st.length}">${st.map((s, i) => { const nx = st[i + 1];
-    const seg = nx ? `<i class="lseg ${nx.unknown ? "unk" : (s.past || s.now) && (nx.past || nx.now) ? "done" : ""}${it.run && nx.now ? " run" : ""}"><em>${it.run && nx.now ? "trwa" : isDate(nx.d) && isDate(s.d) ? gapTxt(s.d, nx.d) : nx.was || s.was ? "" : "?"}</em></i>` : "";
+    const seg = nx ? `<i class="lseg ${nx.unknown ? "unk" : (s.past || s.now) && (nx.past || nx.now) ? "done" : ""}${it.run && nx.now ? " run" : ""}"><em>${it.run && nx.now ? "trwa" : nx.unknown ? "?" : osGap(s, nx)}</em></i>` : "";
     const fin = /koniec/.test(s.t || "");
     const dot = s.now ? `<span class="lnow"></span>`
       : `<span class="lst ${s.past ? "p" : s.unknown ? "q" : "f"}${fin ? " fin" : ""}"><span class="ms">${fin ? "sports_score" : MS[s.t]?.ic || "fork_right"}</span></span>`;
-    const lab = s.now ? `<b>${fd(s.d, true)}</b>dziś` : `<b>${s.d ? fd(s.d, true) : "?"}</b>${H(s.n)}`;
+    const lab = s.now ? `<b>${fd(s.d, true)}</b>dziś` : `<b>${osLab(s)}</b>${H(s.n)}`;
     return `<li class="${s.now ? "now" : ""}"${s.now ? " data-now" : ""}>${seg}${dot}<span class="lt">${lab}</span></li>`; }).join("")}</ol>`;
   return `<section class="wg wbx wos">${sec("timeline", "Oś czasu")}<div class="osx">${body}</div></section>`;
 };

@@ -29,6 +29,7 @@ from pathlib import Path
 import yaml
 from unidecode import unidecode
 
+from ..models import with_weekday
 from . import fetch, miasto, prompts
 from .streets import Resolver, Streets, is_junction_word, ref_of
 
@@ -78,14 +79,63 @@ _MONTHS = {"stycz": 1, "luty": 2, "lute": 2, "lut ": 2, "marz": 3, "marc": 3, "k
            "sierp": 8, "wrze": 9, "pazdz": 10, "listop": 11, "grud": 12}
 
 
+def _month_end(d: str) -> str:
+    """"2026-02" → "2026-02-28"."""
+    year, month = int(d[:4]), int(d[5:7])
+    return (date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)).isoformat()
+
+
+_ROUGH = re.compile(r"\d{4}(-(0[1-9]|1[0-2])(-\d\d)?)?")  # a day, a month or a year
+
+
+def _milestones(rec: dict, dated: dict[str, str]) -> list[dict]:
+    """The stages as "Oś czasu" draws them. A day, a month or a year stays as given. One with no date: the work's own
+    start or planned end when it is that; else, once the work runs, it is behind us ("was"), known by the day of the
+    first text that tells of it ("by": "przed 9 sty") if any does. A planned end that passed with no date tells nothing: left out."""
+    status, out = rec.get("status"), []
+    day = lambda x: bool(re.fullmatch(r"\d{4}-\d\d-\d\d", str(x or "")))  # noqa: E731
+    stages = [dict(m) for m in rec.get("milestones") or []]
+    planned = any(m.get("t") == "koniec_plan" and _ROUGH.fullmatch(str(m.get("d") or "")) for m in stages)
+    for m in stages:
+        t = m.get("t")
+        if _ROUGH.fullmatch(str(m.get("d") or "")):
+            out.append(m)
+            continue
+        m.pop("d", None)
+        if t == "start" and day(rec.get("from")) and not (rec.get("from_text") and rec["from"].endswith("-01")):
+            m["d"] = rec["from"]
+        elif t == "koniec_plan":
+            if status == "zakonczone" or planned or re.match(r"(?i)pierwotn|poprzedni", m.get("n") or ""):
+                continue
+            if day(rec.get("to")):
+                m["d"] = rec["to"]
+        elif status != "planowane" and (t != "koniec" or status == "zakonczone"):
+            m["was"] = 1
+            by = min((dated[u] for u in m.get("src") or [] if u in dated), default=None)
+            # an end told of before the start is the notice of the work, not news of its end
+            if by and not (t == "koniec" and by <= max(str(rec.get("from") or ""), str(rec.get("to") or ""))):
+                m["by"] = by
+        out.append(m)
+    # the stages come in their order: one is no later than those after it (a delay found in January: the start was before)
+    known = None
+    for m in reversed(out):
+        if m.get("t") in ("koniec_plan", "koniec"):
+            continue
+        if m.get("by"):
+            m["by"] = known = min(m["by"], known or m["by"])
+        elif day(m.get("d")):
+            known = min(m["d"], known or m["d"])
+    return out
+
+
 def _planned_end(rec: dict) -> str | None:
     """When the work is to end, as far as anything says: its "to", its latest planned-end milestone, else the end of the
     month or year its words name ("listopad 2026" → 2026-11-30, "2027" → 2027-12-31)."""
     iso = re.compile(r"\d{4}-\d\d-\d\d")
     if iso.fullmatch(str(rec.get("to") or "")):
         return rec["to"]
-    plan = max((m["d"] for m in rec.get("milestones") or [] if m.get("t") == "koniec_plan" and iso.fullmatch(str(m.get("d") or ""))),
-               default=None)
+    plan = max((d if iso.fullmatch(d) else _month_end(d) for m in rec.get("milestones") or [] if m.get("t") == "koniec_plan"
+                and len(d := str(m.get("d") or "")) >= 7 and _ROUGH.fullmatch(d)), default=None)
     if plan:
         return plan
     words = unidecode(str(rec.get("to_text") or "")).lower()
@@ -96,8 +146,7 @@ def _planned_end(rec: dict) -> str | None:
     month = max((n for stem, n in _MONTHS.items() if stem in words + " "), default=None) if len(set(years)) == 1 else None
     if not month:
         return f"{year}-12-31"
-    nxt = date(year + (month == 12), month % 12 + 1, 1)
-    return (nxt - timedelta(days=1)).isoformat()
+    return _month_end(f"{year}-{month:02d}")
 
 
 def _quiet(rec: dict, today: date) -> str | None:
@@ -741,10 +790,10 @@ class Informacje:
                     body = body[:600]
                 total += len(body)
                 who = "komunikat zarządcy dróg" if t["kind"] == "board" else "artykuł"
-                parts.append(f"[T{n}] {t['date']} · {t['name']} ({who}): {t['title']}\n{body}")
+                parts.append(f"[T{n}] {with_weekday(t['date'])} · {t['name']} ({who}): {t['title']}\n{body}")
             prev = w.get("fill") if w.get("fill_v") == prompts.FILL_VERSION and not self._drifted(w) else None  # a new prompt starts afresh
             prev_json = json.dumps({k: v for k, v in prev.items() if k not in ("diff", "kinds")}, ensure_ascii=False) if prev else "null"
-            ans = self.ai.ask_info(prompts.FILL_PROMPT.format(today=self.today.isoformat(), previous=prev_json,
+            ans = self.ai.ask_info(prompts.FILL_PROMPT.format(today=with_weekday(self.today.isoformat()), previous=prev_json,
                                                               texts="\n\n".join(parts)), prompts.FILL_SCHEMA)
             if ans is None:
                 self.stats["ai_waiting"] += 1
@@ -941,6 +990,7 @@ class Informacje:
             days = (date.fromisoformat(rec["to"]) - self.today).days if re.fullmatch(r"\d{4}-\d\d-\d\d", rec["to"]) else 99
             if days <= 30 and rec.get("status") == "trwa":
                 rec["status"] = "konczy"
+        rec["milestones"] = _milestones(rec, dated)
         return rec
 
     def report(self) -> list[dict]:

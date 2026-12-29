@@ -5,6 +5,16 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Warsaw")
+WEEKDAYS = ("poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela")
+
+
+def with_weekday(day: str) -> str:
+    """"2026-12-24" → "2026-12-24 (czwartek)", as the AI is told a day: it cannot count weekdays, and "do końca
+    tygodnia" or "w piątek" is counted from one (29.12.2026). Anything that is no day stays as it is."""
+    try:
+        return f"{day} ({WEEKDAYS[date.fromisoformat(day).weekday()]})"
+    except ValueError:
+        return day
 
 # How a source text that is the reading AI's summary of one event of a Facebook post is named (after the source's
 # own name: "Facebook - konkursy, o tym wydarzeniu"); the post itself is the text named without it. The description

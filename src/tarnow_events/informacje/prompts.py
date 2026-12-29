@@ -319,7 +319,9 @@ Pola:
 - access: dojazd do ważnego miejsca (szpital, szkoła, kościół, kładka): title („Dojazd do szpitala św. Łukasza”), to:
   krótka nazwa celu na drogowskaz („Szpital św. Łukasza”), t: jak dojechać.
 - next: następny zapowiedziany etap (t: co się zmieni; d: data RRRR-MM-DD, gdy znana).
-- milestones: d (RRRR-MM-DD lub null), t: plan, umowa, start, zmiana, opoznienie, koniec_plan, koniec; n: krótko.
+- milestones: w kolejności zdarzeń. d: RRRR-MM-DD; gdy znany tylko miesiąc: RRRR-MM, tylko rok: RRRR; „dziś”, „wczoraj”,
+  „w poniedziałek” licz od daty tekstu; null, gdy żaden tekst nie mówi kiedy. t: plan, umowa, start, zmiana, opoznienie
+  (gdy o nim ogłoszono), koniec_plan, koniec; n: krótko; src: zawsze, z jakich tekstów.
 - invest: pola tablicy budowy, gdy teksty je podają (Zakres, Inwestor, Wykonawca, Finansowanie, Wartość, Opóźnienie).
 - kinds: dla każdego tekstu jego rodzaj w kronice: oficjalne (komunikat zarządcy), zmiana, opoznienie, zapowiedz,
   komunikacja, postep, ogolne.

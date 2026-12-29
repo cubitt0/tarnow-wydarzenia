@@ -679,6 +679,7 @@ def test_a_change_says_when_it_came(run):
 @pytest.mark.parametrize("rec, end", [
     ({"to": "2027-08-31"}, "2027-08-31"),
     ({"milestones": [{"t": "koniec_plan", "d": "2027-06-04"}], "to_text": "czerwiec 2027"}, "2027-06-04"),
+    ({"milestones": [{"t": "koniec_plan", "d": "2027-06"}]}, "2027-06-30"),
     ({"to_text": "listopad 2026"}, "2026-11-30"),
     ({"to_text": "do końca lutego 2027 r."}, "2027-02-28"),
     ({"to_text": "grudzień 2026"}, "2026-12-31"),
@@ -689,6 +690,49 @@ def test_a_change_says_when_it_came(run):
 ])
 def test_planned_end(rec, end):
     assert informacje._planned_end(rec) == end
+
+
+def test_stages_behind_us_are_not_drawn_after_the_end():
+    """Lwowska's viaduct, 29.12.2026: a contract of "2025-01" and undated stages of running works stood past the finish flag."""
+    dated = {"a": "2026-01-20", "b": "2026-04-29", "c": "2026-08-05"}
+    st = lambda rec: [(m["t"], m.get("d"), m.get("by"), m.get("was")) for m in informacje._milestones(rec, dated)]  # noqa: E731
+    # a month stays a month
+    assert st({"status": "konczy", "milestones": [{"t": "umowa", "d": "2025-01"}, {"t": "koniec_plan", "d": "2026-12-31"}]}) == [
+        ("umowa", "2025-01", None, None), ("koniec_plan", "2026-12-31", None, None)]
+    # no date: known by the first text, no later than the stage after it; a passed plan without a date says nothing
+    assert st({"status": "zakonczone", "milestones": [
+        {"t": "umowa", "src": []}, {"t": "start", "d": None, "src": ["b"]}, {"t": "opoznienie", "src": ["b", "a"]},
+        {"t": "koniec_plan", "n": "Pierwotny termin", "src": ["b"]}, {"t": "koniec", "src": ["c"]}]}) == [
+        ("umowa", None, None, 1), ("start", None, "2026-01-20", 1), ("opoznienie", None, "2026-01-20", 1), ("koniec", None, "2026-08-05", 1)]
+    # the work's own start; an end known only from the notice before the works has no day
+    assert st({"status": "zakonczone", "from": "2026-08-11", "to": "2026-11-20", "milestones": [
+        {"t": "start", "src": ["c"]}, {"t": "koniec", "src": ["c"]}]}) == [("start", "2026-08-11", None, None), ("koniec", None, None, 1)]
+    # not begun: still ahead; an undated end of a running work too
+    assert st({"status": "planowane", "milestones": [{"t": "start", "src": ["a"]}]}) == [("start", None, None, None)]
+    assert st({"status": "trwa", "milestones": [{"t": "koniec_plan", "n": "Planowany termin"}]}) == [("koniec_plan", None, None, None)]
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="no node")
+@pytest.mark.parametrize("stages, line", [
+    ([{"t": "umowa", "d": "2025-01"}, {"t": "start", "d": "2025-01"}, {"t": "koniec_plan", "d": "2026-01"}, {"t": "koniec_plan", "d": "2026-12-31"}],
+     "umowa sty 2025|start sty 2025|koniec_plan sty 2026|dziś|koniec_plan 31 gru 2026"),
+    ([{"t": "umowa", "was": 1}, {"t": "start", "by": "2026-01-20", "was": 1}, {"t": "koniec_plan"}], "umowa ?|start przed 20 sty 2026|dziś|koniec_plan ?"),
+    ([{"t": "umowa", "d": "2026-09-04"}, {"t": "zmiana", "d": "2027-03"}, {"t": "koniec_plan", "d": "2027-06-04"}],
+     "umowa 4 wrz 2026|dziś|zmiana mar 2027|koniec_plan 4 cze 2027"),
+    # Co tu powstaje: finished nobody knows when; an opening planned for a year
+    ([{"t": "pozwolenie", "d": "2024-05-06"}, {"t": "koniec", "d": "", "was": 1}], "pozwolenie 6 maj 2024|koniec ?|dziś"),
+    ([{"t": "pozwolenie", "d": "2024-05-06"}, {"t": "koniec", "d": "2027"}], "pozwolenie 6 maj 2024|dziś|koniec 2027"),
+])
+def test_the_time_line_in_order(stages, line):
+    import json
+    import subprocess
+    from pathlib import Path
+    js = (Path(informacje.__file__).parent.parent / "web/informacje.js").read_text(encoding="utf-8")
+    consts = [ln for ln in js.splitlines() if ln.startswith(("const MON =", "const D =", "const isDate =", "const fd ="))]
+    code = "\n".join(["const TODAY = new Date('2026-12-29T12:00:00'), todayKey = () => '2026-12-29';", *consts,
+                      js[js.index("const osKey"):js.index("W.os = ")],
+                      f"console.log(osStops({{milestones: {json.dumps(stages)}}}).map(s => s.now ? 'dziś' : s.t + ' ' + osLab(s)).join('|'))"])
+    assert subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout.strip() == line
 
 
 @pytest.mark.parametrize("rec, quiet", [

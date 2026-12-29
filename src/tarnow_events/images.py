@@ -29,8 +29,8 @@ from unidecode import unidecode
 
 import httpx
 
-from . import documents, http
-from .categorize import TRIPS
+from . import contest, documents, http
+from .categorize import TRIPS, is_contest
 from .dedup import link_key
 from .mdtext import CONTACT
 from .geo import FAR_CITIES, canonical_town, known_place, norm_town, place_named, town_in_text, town_named
@@ -581,9 +581,10 @@ _AUTO_DROP = "script, style, noscript, svg, iframe, form, nav, header, footer, a
 # "headerOne__text" was dropped as the page's header (17.12.2026).
 # Not Elementor's wrappers of every block ("elementor-widget-container") nor a page without a sidebar
 # ("sidebar-none sidebar-divider-off"): a mall's whole article went with them (18.12.2026).
+# Nor the JNews theme's "entry-content no-share": the text of every article of RDN's (29.12.2026).
 # Nor the Kallyas theme's content column "right_sidebar col-sm-8" (the layout: a sidebar to its right): the culture
 # centre of Żegocina's articles had no text (20.12.2026).
-_AUTO_NOISE = re.compile(r"cookie|consent|gdpr|\brodo|newsletter|share|social|comment|(?<!right_)(?<!left_)sidebar(?!-none|-divider)|breadcrumb|menu"
+_AUTO_NOISE = re.compile(r"cookie|consent|gdpr|\brodo|newsletter|(?<!no-)share|social|comment|(?<!right_)(?<!left_)sidebar(?!-none|-divider)|breadcrumb|menu"
                          r"|(?<!elementor-)widget|related"
                          r"|(?:^|(?<=[\s_-]))(?:footer|header)(?=$|[\s_-])|\bnav|banner|popup|modal|advert|reklam|polecan|zobacz-tez"
                          r"|(?:^|\s)tags?(?:$|\s)|login|stopka"
@@ -745,7 +746,7 @@ ARTICLE = ", cały artykuł"  # a source text's name suffix: the article an even
 
 def wants_full_text(ev: Event) -> bool:
     d = (ev.description or "").strip()
-    return not ev.cancelled and (len(d) < FULL_TEXT_WANTED or bool(_CUT_MARK.search(d)))
+    return not ev.cancelled and (len(d) < FULL_TEXT_WANTED or bool(_CUT_MARK.search(d)) or is_contest(ev) and contest.open_ended(ev))
 
 
 def _stems(title: str) -> set[str]:
@@ -1011,12 +1012,14 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
         for ref in ev.all_sources():
             page = ref.url or ""
             host = urlparse(page).hostname or ""
-            only = full_text[ref.source_id].get("only") if isinstance(full_text.get(ref.source_id), dict) else None
-            if ref.source_id in full_text and page.startswith("http") and host not in SKIP_HOSTS \
+            # A contest whose text names no last day: its own page may, whatever the source's settings (contest.end_from_page)
+            wanted = full_text.get(ref.source_id) or ("auto" if is_contest(ev) and contest.open_ended(ev) else None)
+            only = wanted.get("only") if isinstance(wanted, dict) else None
+            if wanted and page.startswith("http") and host not in SKIP_HOSTS \
                     and page not in listing_urls and not is_machine_url(page) \
                     and not (only and not re.search(only, page)) \
                     and not http.is_short_link(page):  # a play's page serves every show
-                desc_spec[page] = full_text[ref.source_id]
+                desc_spec[page] = wanted
                 home = (urlparse((homes or {}).get(ref.source_id) or "").hostname or "").removeprefix("www.")
                 if isinstance(desc_spec[page], str) and home and host.removeprefix("www.") != home:
                     # Another site's page the source links ("Strona wydarzenia (…)"): the source's own selector is
@@ -1246,6 +1249,8 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                 text = None
             if text:
                 text = with_documents(ref.url, text)[:FULL_TEXT_MAX + documents.MAX_CHARS]
+                if about(ev, entry.get("n") or ev.title):
+                    contest.end_from_page(ev, text)
             # A page found by "auto" that events of other names link to is a list or a programme, not this event's
             # text (one series' days, "Brzask" on the 16th and the 17th, share their page).
             # Not a page the source named as the event's own on another site: a fair's two runs under two names link

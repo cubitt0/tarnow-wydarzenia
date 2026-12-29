@@ -15,6 +15,8 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from urllib.parse import urljoin
 
+from unidecode import unidecode
+
 from .categorize import CONTESTS, is_contest
 from .models import TZ, Event
 
@@ -89,6 +91,74 @@ def _sort_key(d: str) -> str:
     return d if len(d) > 7 else d + "-32"  # a month ("2027-01") after its days
 
 
+# "do końca tego tygodnia", "do niedzieli", "do jutra": a last day told from the day the text came out.
+_WEEK = ("poniedzialku", "wtorku", "srody", "czwartku", "piatku", "soboty", "niedzieli")
+_MONTHS = ("stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "wrzesnia", "pazdziernika", "listopada", "grudnia")
+_REL = re.compile(rf"\bdo\s+(?:konca\s+(?P<which>\w+ego\s+)?(?P<span>tygodnia|weekendu|miesiaca|roku|{'|'.join(_MONTHS)})"
+                  rf"|(?:(?:najblizsz|t)\w+\s+)?(?P<day>{'|'.join(_WEEK)})|(?P<near>jutra|dzis|dzisiaj))\b")
+# "do 30 listopada 2026 r.", "do dnia 30.11.2026", "do piątku, 8 stycznia"
+_ABS = re.compile(rf"\bdo\s+(?:(?:{'|'.join(_WEEK)})\W{{1,3}})?(?:dnia\s+)?(?P<d>\d{{1,2}})(?:\.\s?(?P<m>0?[1-9]|1[0-2])(?!\d)"
+                  rf"|\.?\s*(?P<name>{'|'.join(_MONTHS)}))(?:\.?\s?(?P<y>20\d\d))?")
+_ENTRY = re.compile(r"odpowied|zglos|zglasz|czeka|koment|konkurs|zabaw|udzial|glos|czas|trwa|prac[ey]|nadsyl|wysyl|przysyl|typ(?:y|ow|uj)|termin|losow|losuj|wynik|graj")
+_NOT_ENTRY = re.compile(r"realiz|wykorzyst|wazn|odbior|odebr|odbier|promocj|rabat|otwart|czynn|wystaw|zamow|menu|dostaw|dowoz")
+MAX_AHEAD = 92  # a last day told like this is near; further it is something else's
+
+
+def said_end(text: str | None, day: date) -> date | None:
+    """The last day of entries a contest's text of `day` gives, as a date or by words alone. "Czekamy do końca tego tygodnia" of
+    Thursday 24.12 is Sunday 27.12; the AI left it out and the contest was shown for two weeks (29.12.2026). Only from
+    a sentence about entering: a voucher "do wykorzystania do końca roku" and "od poniedziałku do piątku" say no deadline."""
+    for s in re.split(r"(?<=[.!?])\s+|\n+", unidecode(text or "").lower()):
+        if _NOT_ENTRY.search(s) or not _ENTRY.search(s) and len(s) > 40:
+            continue
+        for m in _ABS.finditer(s):
+            month = int(m["m"]) if m["m"] else _MONTHS.index(m["name"]) + 1
+            for year in [int(m["y"])] if m["y"] else [day.year, day.year + 1]:
+                try:
+                    last = date(year, month, int(m["d"]))
+                except ValueError:
+                    continue
+                if m["y"] or 0 <= (last - day).days <= MAX_AHEAD:  # with its year it may be over: closed
+                    return last
+        for m in _REL.finditer(s):
+            if re.search(r"\bod\s+\w+\s+$", s[:m.start()]):
+                continue
+            later = bool(re.match(r"przyszl|nastepn|kolejn", m["which"] or ""))
+            if m["near"]:
+                last = day + timedelta(days=m["near"] == "jutra")
+            elif m["day"]:
+                last = day + timedelta(days=(_WEEK.index(m["day"]) - day.weekday()) % 7 or 7)
+            elif m["span"] in ("tygodnia", "weekendu"):
+                last = day + timedelta(days=6 - day.weekday() + 7 * later)
+            elif m["span"] == "roku":
+                last = date(day.year + later, 12, 31)
+            else:
+                month = _MONTHS.index(m["span"]) + 1 if m["span"] != "miesiaca" else (day.month + later - 1) % 12 + 1
+                year = day.year + (month < day.month)
+                last = date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
+            if 0 <= (last - day).days <= MAX_AHEAD:
+                return last
+    return None
+
+
+# "Szkolny konkurs na…", "konkurs szkolny": one school's own, its pupils only (the AI is told to leave them out, and
+# let ZSEO's "Najlepszy Polonista" through, 29.12.2026). Not "międzyszkolny", nor one open to others too.
+_SCHOOL = re.compile(r"\bszkoln(?:y|ym|ego|emu)\s+(?:\w+\s+){0,2}?konkurs|\bkonkurs(?:u|ie|em|owi)?\s+szkoln(?:y|ym|ego|emu)\b")
+_OPEN = re.compile(r"miedzyszkoln|mieszkanc|innych szkol|spoza szkol|osmoklas|szkol podstawowych|charakter otwart|otwart\w+ dla")
+# "Akcja została zakończona, wszystkie bilety zostały już rozdane"; not "konkurs zostanie rozstrzygnięty 5 stycznia"
+_OVER = re.compile(r"\b(?:akcja|konkurs|zabawa|rozdanie)\s+(?:(?!zostan|bedzie|beda)\w+\s+){0,2}(?:zakonczon|rozstrzygniet)(?:y|a|e)\b(?!\s+(?:zostan|bedzie))"
+                   r"|\bwszystkie\s+(?:\w+\s+){0,2}(?:zostaly\s+)?(?:juz\s+)?rozdane\b")
+
+
+def not_to_enter(e: Event) -> str | None:
+    """Why nobody reading can enter this contest, by its own texts: "contest_school" (one school's pupils only) or
+    "contest_over" (its text says it has ended); None for a contest open to enter."""
+    t = " ".join(unidecode("\n".join([e.title, e.description or "", *(x[2] for x in e.source_texts)])).lower().split())
+    if _SCHOOL.search(t) and not _OPEN.search(t):
+        return "contest_school"
+    return "contest_over" if _OVER.search(t) else None
+
+
 def open_ended(e: Event) -> bool:
     """Its text names no last day of entries: e.end is our guess (assume_end), never told as a deadline."""
     return bool((e.contest or {}).get("nd"))
@@ -100,6 +170,22 @@ def close(e: Event, last: date) -> None:
     e.contest = {**(e.contest or {}), "nd": 1}
 
 
+def _ends(e: Event, last: date) -> None:
+    e.end = datetime.combine(last, time() if e.all_day else time(23, 59), TZ)
+    if e.start > e.end:  # closed before the day we read of it
+        e.start = datetime.combine(last, time(), TZ)
+
+
+def end_from_page(e: Event, text: str | None) -> bool:
+    """A contest with a guessed end gets the last day its own page gives. A school's news named no day and linked TCK's
+    page, "do 30 listopada 2026 r.": a contest closed for a month was shown as just announced (29.12.2026)."""
+    if not (is_contest(e) and open_ended(e)) or not (last := said_end(text, e.start.astimezone(TZ).date())):
+        return False
+    e.contest = {k: v for k, v in e.contest.items() if k != "nd"} or None
+    _ends(e, last)
+    return True
+
+
 def assume_end(e: Event) -> None:
     """A contest with no last day of entries was over the day after it was posted, its page saying entries closed on the
     day it was announced (29.12.2026). Shown for OPEN_DAYS, "termin niepodany" in place of a deadline."""
@@ -107,10 +193,14 @@ def assume_end(e: Event) -> None:
         return
     # The AI may name the day among the contest's dates and leave `end` out.
     days = [d[:10] for d, what, *_ in (e.contest or {}).get("tl") or [] if len(d) >= 10 and _LAST_DAY.search(what)]
-    if days and (last := date.fromisoformat(min(days))) >= e.start.astimezone(TZ).date():
-        e.end = datetime.combine(last, time() if e.all_day else time(23, 59), TZ)
+    first = e.start.astimezone(TZ).date()
+    last = date.fromisoformat(min(days)) if days else None
+    if last is None or last < first:
+        last = said_end(e.description, first)
+    if last:
+        _ends(e, last)
     else:
-        close(e, e.start.astimezone(TZ).date() + timedelta(days=OPEN_DAYS))
+        close(e, first + timedelta(days=OPEN_DAYS))
 
 
 def deadline(e: Event) -> date:
@@ -161,7 +251,7 @@ def finish(events: list[Event]) -> None:
         out = []
         for d, what in sorted(points, key=lambda p: _sort_key(p[0]))[:MAX_DATES]:
             uid = None
-            if len(d) >= 10 and d != last:  # the last day of entries is no event of its own
+            if len(d) >= 10 and d != last and what != "ogłoszenie":  # neither the last day of entries nor its announcement is an event
                 day = date.fromisoformat(d[:10])
                 hits = [o for o in by_day.get(day, []) if mine & {r.source_id for r in o.all_sources()} and o.uid]
                 uid = hits[0].uid if len(hits) == 1 else None

@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from .. import contest, http
 from ..categorize import is_contest
 from ..models import POST_SUMMARY, SourceRef
+from .articles import read_articles
 from .base import CONTEST_HINT, to_datetime
 from .facebook import FacebookPagesSource, fb_label, page_key
 
@@ -771,6 +772,24 @@ class WallReader:
     image_calls = 0
 
 
+ARTICLE_CHARS = 3500  # of the page a post links, read with the post
+
+
+def _article_link(p: dict) -> str | None:
+    """The page a post links, when it is one to read: not Facebook's or a video's, not a shortened address."""
+    link = p.get("link") or ""
+    host = (urlsplit(link).hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    if not link.startswith("http") or http.is_short_link(link) or re.search(
+            r"(^|\.)(facebook\.com|fb\.com|fb\.me|messenger\.com|instagram\.com|tiktok\.com|youtube\.com|youtu\.be|spotify\.com|wa\.me|t\.me)$", host):
+        return None
+    return link
+
+
+def _undated_contest(rec: dict | None) -> bool:
+    """Answered with a contest that has no last day, the page its post links not read with it (before 29.12.2026)."""
+    return bool(rec) and not rec.get("art") and any(e.get("category") == contest.CONTESTS and not e.get("end") for e in rec.get("ev") or [])
+
+
 def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
     """The events announced in the posts of the Page at `url` (the proxy's copy of its wall), then the
     Facebook Events its posts carry that `seen_events` does not hold yet."""
@@ -817,11 +836,17 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
         link = {"url": p["url"], "img": _picture(p), "link": p.get("link"), "text": p["text"][:MAX_TEXT]} if ev else {}
         # a cut post's whole text, read from its own page: not asked of the proxy again
         whole = {"whole": p["text"][:MAX_TEXT]} if p.get("opened") else {}
-        store.put(p["id"], t=p["t"] or int(time.time()), h=h, ev=ev, why=why, page=key, k1=1, **link, **whole,
+        art = {"art": 1} if articles.get(_article_link(p)) else {}
+        store.put(p["id"], t=p["t"] or int(time.time()), h=h, ev=ev, why=why, page=key, k1=1, **link, **whole, **art,
                   **more)
 
     # A post read off the screen without its date written out: shown among this week's posts, so it is recent.
     recent = [p for p in posts if (p["t"] and _day(p["t"]) >= cutoff) or (not p["t"] and p.get("screen"))]
+    # The page a post links is read with it, not the post alone: RDN's post said a festival takes entries, its article
+    # until when, and where and when the festival is (29.12.2026).
+    links = [link for p in recent if (link := _article_link(p)) and not skipped(p["text"], skip, keep)
+             and ((rec := store.get(p["id"])) is None or rec.get("ev") is None or _undated_contest(rec))]
+    articles = read_articles(src.cfg.id, {}, links, src.settings.cache_dir) if links else {}
     ask: list[dict] = []
     answered: list[tuple[dict, list[dict]]] = []
     attached: list[str] = []
@@ -848,6 +873,9 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
         again = again or bool(rec) and rec.get("why") == "video"
         # Left out by its words alone, and no longer: a word was added since (contests that never say "konkurs").
         again = again or bool(rec) and rec.get("why") == "skip" and len(p["text"]) >= 15 and not skipped(p["text"], skip, keep)
+        again = again or _undated_contest(rec) and bool(articles.get(_article_link(p)))
+        if article := articles.get(_article_link(p)):
+            text += f"\n\n[Strona, do której post odsyła: {p['link']}]\n{article[:ARTICLE_CHARS]}"
         if rec and rec.get("h") in (h, h_before) and rec.get("ev") is not None and not rec.get("more") and not again:
             if rec.get("sent"):
                 p["sent"] = rec["sent"]
@@ -983,6 +1011,9 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                 continue
             when = str(item.get("start") or "")[:16]
             if item.get("category") == contest.CONTESTS:
+                # "do końca tego tygodnia": from the day of this very post, also when the AI's answer left it out
+                if not item.get("end") and p.get("t") and (last := contest.said_end(p.get("text"), _day(p["t"]))):
+                    item = {**item, "end": last.isoformat()}
                 # Its start is the day of its post: two contests posted on one day are two, a reminder a day later is none.
                 if known := next((e for e in taken.values() if e and is_contest(e) and same_contest(e, item)), None):
                     fill_from_older(known, item, p, src.cfg.id, fb_label(page), same=True)

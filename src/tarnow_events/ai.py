@@ -17,6 +17,7 @@ from datetime import date
 import httpx
 
 from .config import Settings
+from .models import with_weekday
 
 log = logging.getLogger(__name__)
 
@@ -244,7 +245,9 @@ POSTS_SCHEMA = {
 
 POSTS_RULES = """To są posty ze ściany strony "{source}" na Facebooku (miejsce lub organizator; domyślne miejsce
 wydarzeń, jeśli post nie podaje innego: {default_location}). Dzisiaj jest {today}. Przy każdym poście jest dzień
-jego publikacji: daty względne ("w ten piątek", "jutro", "w sobotę") licz od dnia publikacji, nie od dzisiaj.
+jego publikacji: daty względne ("w ten piątek", "jutro", "w sobotę") licz od dnia publikacji, nie od dzisiaj. "Do końca tygodnia" i "do końca
+weekendu" to niedziela tygodnia, w którym post opublikowano (post z czwartku 2026-12-24: 2026-12-27), "do końca
+miesiąca" to jego ostatni dzień, "do piątku" to najbliższy piątek po publikacji.
 
 Wypisz wydarzenia, na które mieszkaniec może PRZYJŚĆ, zapowiedziane w poście: koncerty, występy, imprezy,
 karaoke, quizy, turnieje, warsztaty, spotkania, wystawy, pokazy, seanse, zabawy, potańcówki, festyny, jarmarki,
@@ -264,7 +267,7 @@ walentynkowa bez innej daty = 14 lutego. price: cena od osoby. Menu wpisz do des
 
 Konkurs ogłoszony w poście ("wygraj", "do wygrania", "rozdajemy bilety", konkurs w komentarzach, fotograficzny,
 plastyczny) to wydarzenie z category "konkursy": start = dzień publikacji posta, end = ostatni dzień zgłoszeń, gdy
-post go podaje (inaczej null); gdy podaje tylko dzień losowania albo ogłoszenia wyników, end = ten dzień. Konkurs bez
+post go podaje, także słowami ("czekamy do końca tygodnia", "do niedzieli"; inaczej null); gdy podaje tylko dzień losowania albo ogłoszenia wyników, end = ten dzień. Konkurs bez
 żadnego terminu wypisz tak samo, z end = null: data wydarzenia nie musi wtedy wynikać z posta. Nie pomijaj
 konkursu, bo nagrodą jest jedzenie albo voucher (pizza, kolacja, deser), bo organizuje go restauracja albo sklep, ani
 dlatego, że post nie używa słowa konkurs: liczy się to, że coś można wygrać albo dostać za darmo za komentarz,
@@ -273,6 +276,11 @@ kupującego to promocja, nie konkurs. title: "Konkurs: " i nagroda albo nazwa ko
 spektakl „Terapia dla par”"). description: nagroda, jak wziąć udział, do kiedy. Pomiń konkurs ogólnopolski albo
 ogłoszony przez firmę spoza okolicy, i ten, którego termin już minął. Wypełnij pole konkurs (nagroda, daty, jak się
 zgłosić): tylko to, co post mówi wprost. Przy innych wydarzeniach konkurs = null.
+Przegląd, festiwal, finał albo gala konkursu w podanym dniu, na które można przyjść, to osobne wydarzenie: wypisz je
+też, z jego datą, godziną, miejscem i kategorią (np. koncerty), obok konkursu z terminem zgłoszeń.
+
+Pod postem może być treść strony, do której post odsyła: czytaj ją jak dalszy ciąg posta (terminy, godziny, miejsce,
+zasady). Miejsce wydarzenia podane w poście albo na tej stronie ma pierwszeństwo przed domyślnym.
 
 Zasady:
 - Data wydarzenia musi wynikać z posta. Dzień publikacji NIE jest datą wydarzenia, chyba że post mówi "dziś".
@@ -724,7 +732,7 @@ class Gemini:
         self, *, text: str, source: str, url: str, default_location: str, key: str | None = None
     ) -> list[dict]:
         prompt = PROMPT.format(
-            today=date.today().isoformat(), source=source, url=url,
+            today=with_weekday(date.today().isoformat()), source=source, url=url,
             default_location=default_location or "brak", text=text,
         )
         # The cache key leaves out today's date so an unchanged page is not re-sent daily;
@@ -796,7 +804,7 @@ class Gemini:
             return cached
         if not self.budget_left():
             return stale or []
-        prompt = PROMPT.format(today=date.today().isoformat(), source=source, url=url,
+        prompt = PROMPT.format(today=with_weekday(date.today().isoformat()), source=source, url=url,
                                default_location=default_location or "brak",
                                text=(f"Uwaga do tego źródła: {note}\n\n" if note else "") + "(treść w załączonym pliku PDF)")
         import base64
@@ -813,10 +821,10 @@ class Gemini:
         """posts: {id, day (publication, YYYY-MM-DD), text}. images: (mime type, bytes) of the one post's pictures,
         when it is asked again with them. Returns post id -> {needs_image, events} (only public events), or None
         when no answer came (no key, budget used up, an error): the posts are asked again at a later build."""
-        blocks = "\n\n".join(f"### id: {p['id']}\nOpublikowano: {p['day']}\n{p['text']}" for p in posts)
+        blocks = "\n\n".join(f"### id: {p['id']}\nOpublikowano: {with_weekday(p['day'])}\n{p['text']}" for p in posts)
         template = POST_IMAGE_PROMPT if images else POSTS_PROMPT
         prompt = template.format(source=source, default_location=default_location or "brak",
-                                 today=date.today().isoformat(), posts=blocks)
+                                 today=with_weekday(date.today().isoformat()), posts=blocks)
         import base64
         parts = [{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}
                  for mime, data in images or []]

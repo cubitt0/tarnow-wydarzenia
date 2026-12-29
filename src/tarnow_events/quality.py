@@ -612,6 +612,8 @@ DROP_REASONS = {
     "too_far": ("🗺️", "Too far"),
     "elsewhere": ("🌐", "Online or in a far city"),
     "contest_area": ("🏆", "Contest outside the area"),
+    "contest_school": ("🏫", "Contest for one school's pupils"),
+    "contest_over": ("🏁", "Contest already over, by its own text"),
     "no_hours": ("⏰", "Masses with no known hours"),
     "month_only": ("🗓️", "Only a month, no day"),
     "junk": ("🚮", "Junk title"),
