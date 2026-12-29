@@ -206,6 +206,34 @@ def normalize(item: dict) -> dict:
     return out
 
 
+# Not a group: whoever reads it, or whoever comes. A sauna's "JESTEŚ TUTAJ DLA SIEBIE" stood as the group its New
+# Year's Eve is for, a parish ball "również dla Ciebie" as one for adults, a play as for "publiczność teatralna" (29.12.2026).
+_ANYONE = {"widzowie", "widz", "publicznosc", "zainteresowani", "chetni", "wszyscy", "kazdy", "goscie", "uczestnicy",
+           "milosnicy", "fani", "pasjonaci"}
+_READER = re.compile(r"\b(?:siebie|ciebie|was|wasz\w*|tobie|ty)\b")
+_READER_ONLY = re.compile(r"(?:.*\bdla\s+)?(?:siebie|ciebie|was|kazdego|kazdy|wszystkich|wszyscy)(?:\s+(?:chetnych|chetni|zainteresowanych|zainteresowani|gosci))?")
+
+
+def _is_group(key: str, label: str) -> bool:
+    said = " ".join(re.findall(r"\w+", unidecode(label).lower()))
+    if _READER_ONLY.fullmatch(said):
+        return False
+    return key in GROUPS or not (key in _ANYONE or _READER.search(said))
+
+
+def named_groups(aud: dict | None) -> dict | None:
+    """The answer with its real groups only; None when none is left: the text names no group. Answers kept from
+    earlier builds pass through it too."""
+    if not aud or not aud.get("g"):
+        return aud or None
+    groups = [g for g in aud["g"] if _is_group(*g)]
+    if groups == aud["g"]:
+        return aud
+    if not groups:
+        return None
+    return {k: v for k, v in aud.items() if k != "dla" or groups[0] == aud["g"][0]} | {"g": groups}
+
+
 def _cache_path(ai: Gemini):
     return ai.cache_dir / "audience.json"
 
@@ -227,10 +255,10 @@ def tag_audiences(events: list[Event], ai: Gemini, now: datetime | None = None) 
             continue
         k = _key(e)
         if k in cache:
-            e.audience = cache[k] or None
+            e.audience = named_groups(cache[k])
         else:
             # Read before a long text's end was sent too (TAIL_CHARS): that answer stands in until this one comes.
-            e.audience = cache.get(_key_head_only(e)) or None
+            e.audience = named_groups(cache.get(_key_head_only(e)))
             if e.over_at >= now:
                 todo.append((k, e))
     asked = 0
@@ -258,7 +286,7 @@ def tag_audiences(events: list[Event], ai: Gemini, now: datetime | None = None) 
                 continue  # left out of the answer: asked again next time
             cache[k] = normalize(r)
             for e in by_key[k]:
-                e.audience = cache[k] or None
+                e.audience = named_groups(cache[k])
             asked += 1
     if asked:
         path.write_text(json.dumps(cache, ensure_ascii=False))

@@ -142,6 +142,24 @@ def infer_time(ev: Event, text: str | None = None, bare: bool = True) -> bool:
     return len(found) == 1 and apply_time(ev, found[0])
 
 
+# What a poster was read to say (pictures_read.py): "Godzina rozpoczęcia: 20:00", "Start: 20:00".
+_BEGINS = re.compile(rf"\b(?:{GODZ}\s+)?(?:rozpocz[eę]ci\w*|pocz[aą]tek|start)\s*(?:imprezy|wydarzenia|koncertu|zabawy)?"
+                     rf"\s*[:–-]?\s*(?:o\s+)?(?:{GODZ}\s*)?{H}[:.]{M}\b{NOT_DATE}", re.I)
+_ALONE = re.compile(rf"[-–•*\s]*(?:{GODZ}\s*:?\s*)?{H}[:.]{M}\s*\.?\s*", re.I)  # a line of its own: "Godzina: 20:00"
+
+
+def time_from_poster(ev: Event, info: str) -> bool:
+    """The hour printed on an all-day event's poster. It waited for the description to be written again, which is
+    rationed, and for the AI to think of it: a New Year's Eve party stood as all day, its poster saying 20:00
+    (29.12.2026). Only an hour named as the start, or alone in its line, and only one: any other hour there was more often
+    another day's, another showing's or the doors' (11 of 19 posters whose event's hour was known)."""
+    if not eligible(ev) or TRIPS in ev.categories or is_trip_title(ev.title) or "konkursy" in ev.categories:
+        return False
+    found = {_hm(h, m) for line in info.splitlines() for h, m in _BEGINS.findall(line)} \
+        or {_hm(*m.groups()) for line in info.splitlines() if (m := _ALONE.fullmatch(line))}
+    return len(found) == 1 and apply_time(ev, found.pop())
+
+
 def apply_time(ev: Event, value: str) -> bool:
     start, _, end = value.partition("-")
     h, m = map(int, start.split(":"))

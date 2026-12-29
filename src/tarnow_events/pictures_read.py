@@ -12,7 +12,8 @@ PER_RUN events a build, soonest first; the rest wait for the next builds. The an
 event (cache/ai/pictures.json), so a set of pictures is read once.
 
 What they add becomes one more source text, "<source>, z plakatu" (describe.py writes the description from all the
-texts, and fills an all-day event's hour from them); nothing of it is shown before the rewrite.
+texts, and fills an all-day event's hour from them); nothing of it is shown before the rewrite, but the hour an all-day
+event starts at (timeinfer.time_from_poster).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from . import seo
 from .ai import PICTURES_VERSION, Gemini
 from .mirror import FOLDER, _fetch, encode, file_name
 from .models import Event
+from .timeinfer import time_from_poster
 
 log = logging.getLogger(__name__)
 
@@ -88,7 +90,7 @@ def read_pictures(events: list[Event], ai: Gemini, cache_dir: Path, now: datetim
         cache = {}
     store = cache_dir / FOLDER
     stamp = time.time()
-    asked = added = waiting = posters = 0
+    asked = added = waiting = posters = hours = 0
     for e in sorted(events, key=lambda e: e.start):
         if not wants(e, now):
             continue
@@ -122,8 +124,11 @@ def read_pictures(events: list[Event], ai: Gemini, cache_dir: Path, now: datetim
             # An id of its own: describe.py puts the page's text in place of every text of the main source's id.
             e.source_texts = [*e.source_texts, (main.source_id + "/plakat", main.source_name + FROM_PICTURES, entry["i"])]
             added += 1
+            hours += time_from_poster(e, entry["i"])
     cache = {k: v for k, v in cache.items() if stamp - v["t"] < KEEP_DAYS * 86400}
     path.write_text(json.dumps(cache, ensure_ascii=False))
     if waiting:
         log.info("pictures read: %d events wait for a later build", waiting)
+    if hours:
+        log.info("pictures read: %d all-day events got the hour on their poster", hours)
     return {"pictures_read": asked, "pictures_texts": added, "pictures_waiting": waiting, "pictures_read_thin": posters}
