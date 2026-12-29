@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from tarnow_events import informacje
@@ -306,6 +307,95 @@ def test_search_page_through_proxy_copies(monkeypatch):
     del pages["https://news.example/rondo-korki/ar/c1-1"]
     texts, complete = fetch.news_search(src, ["rondo Główna"], datetime(2026, 1, 1))
     assert texts == [] and not complete  # the article waits for the proxy: the search is asked again next time
+
+
+PORTAL = {"id": "portal", "name": "Portal", "type": "archive", "url": "https://news.example/", "list": ["https://news.example/lista"],
+          "history": ["https://news.example/lista/{n}"], "history_pages": [2, 3], "article": r"/news/(\d+),([\w-]+)\.html",
+          "body": ".tekst", "title": "h2", "date": ".dzien", "discover_days": 90}
+
+
+@pytest.fixture
+def portal(tmp_path, monkeypatch):
+    """A site with nothing but its list of articles: page 1 the newest, 2 and 3 the past (3 does not answer at first)."""
+    from tarnow_events import http
+    link = lambda n, words: f'<h3><a href="/news/{n},{words}.html">x</a></h3>'  # noqa: E731
+    article = lambda title, day, text: f'<h2>{title}</h2><div class="tekst"><p>{text}</p></div><div class="dzien">dodano {day}</div><p>Inny artykuł o ulicy Długiej.</p>'  # noqa: E731
+    pages = {"/lista": link(12, "remont-ulicy-glownej") + link(11, "koncert-w-parku"), "/lista/2": link(5, "stary-mlyn-wraca-do-zycia") + link(4, "budowa-mostu"),
+             "/news/12,remont-ulicy-glownej.html": article("Remont ulicy Głównej", "02.10.2026", "Na Głównej w Tarnowie ruszył remont."),
+             "/news/11,koncert-w-parku.html": article("Koncert w parku", "2026-10-01 10:00:00", "Zagra zespół Rondo z ulicy Głównej."),
+             "/news/5,stary-mlyn-wraca-do-zycia.html": article("Stary młyn wraca do życia", "05.05.2026", "Młyn Nowaka przy Głównej będzie hotelem."),
+             "/news/4,budowa-mostu.html": article("Budowa mostu", "04.04.2024", "Most.")}
+    asked = []
+
+    def get(url, **kw):
+        asked.append(path := url.removeprefix("https://news.example"))
+        if path not in pages:
+            raise httpx.ConnectError("no answer")
+        return SimpleNamespace(text=pages[path])
+    monkeypatch.setattr(http, "get", get)
+    monkeypatch.setattr(fetch, "GAP_SECONDS", 0)
+    monkeypatch.setattr(fetch, "since_days", lambda days, now=None: datetime(2026, 12, 29) - timedelta(days=days))
+    monkeypatch.setattr(fetch.Archive, "_open", {})
+
+    def search(words, since=datetime(2026, 1, 1)):
+        fetch.Archive._open.clear()  # a run of its own
+        asked.clear()
+        return [t.title for t in fetch.news_search({**PORTAL, "dir": str(tmp_path)}, words, since)[0]], list(asked)
+    return search, pages, article
+
+
+def test_a_sites_list_is_read_and_searched_here(portal, tmp_path):
+    search, pages, article = portal
+    found, asked = search(["Główna"])
+    assert found == ["Remont ulicy Głównej", "Stary młyn wraca do życia"]  # "Koncert" is not about roads or building: never opened
+    assert "/news/11,koncert-w-parku.html" not in asked and "/lista/3" in asked
+    text = next(t for t in fetch.Archive.of({**PORTAL, "dir": str(tmp_path)}).search(["remont Główna"], datetime(2026, 1, 1)))
+    assert (text.date, text.url, text.name, text.kind) == ("2026-10-02", "https://news.example/news/12,remont-ulicy-glownej.html", "Portal", "news")
+    assert text.body == "Na Głównej w Tarnowie ruszył remont."  # neither the date nor the other articles' leads
+    pages["/lista/3"] = '<a href="/news/2,przebudowa-placu.html">x</a>'
+    pages["/lista"] = '<a href="/news/13,hala-przy-dlugiej.html">x</a>' + pages["/lista"]
+    pages["/news/13,hala-przy-dlugiej.html"] = article("Hala przy Długiej", "20.12.2026", "Hala Budexu przy ulicy Długiej.")
+    pages["/news/2,przebudowa-placu.html"] = article("Przebudowa placu", "", "Plac.")  # no date: no article, given up after three tries
+    assert search(["Budex Długa"])[0] == ["Hala przy Długiej"]
+    assert search(["Długa"], datetime(2026, 12, 25))[0] == []
+    for _ in range(3):
+        found, asked = search(["Główna"])
+    assert asked == ["/lista"]  # the past is read once, each article once
+    assert len(found) == 2
+
+
+def test_an_article_named_after_the_place_is_opened_when_asked_for(portal):
+    search, _, _ = portal
+    assert search(["Długa"])[0] == []
+    found, asked = search(["koncert w parku"])
+    assert found == ["Koncert w parku"] and asked[-1] == "/news/11,koncert-w-parku.html"
+
+
+def test_a_site_whose_titles_say_little_is_read_whole(portal, monkeypatch):
+    search, _, _ = portal
+    assert search(["zespół Rondo"])[0] == []  # said in the text only, under a title that is not about roads
+    monkeypatch.setitem(PORTAL, "open_all", True)
+    assert search(["zespół Rondo"])[0] == ["Koncert w parku"]
+
+
+def test_a_site_that_asks_to_slow_down_goes_on_in_the_next_run(portal, monkeypatch):
+    from tarnow_events import http
+    search, _, _ = portal
+    good, req = http.get, httpx.Request("GET", "https://news.example/")
+
+    def slow(url, **kw):
+        raise httpx.HTTPStatusError("429", request=req, response=httpx.Response(429, request=req))
+    monkeypatch.setattr(http, "get", slow)
+    assert search(["Główna"])[0] == []
+    monkeypatch.setattr(http, "get", good)
+    assert len(search(["Główna"])[0]) == 2
+
+
+def test_a_run_reads_only_so_many_articles(portal, monkeypatch):
+    search, _, _ = portal
+    monkeypatch.setattr(fetch, "ARCHIVE_READS", 1)
+    assert search(["Główna"])[0] == ["Remont ulicy Głównej"]  # the newest first
+    assert search(["Główna"])[0] == ["Remont ulicy Głównej", "Stary młyn wraca do życia"]
 
 
 def test_numbered_road_between_villages():

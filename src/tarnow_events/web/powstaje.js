@@ -38,15 +38,17 @@ addEventListener("DOMContentLoaded", async () => {
   // the search: every word typed, anywhere in what the place is known by, with or without Polish letters
   const bare = s => s.toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const TXT = new Map(SHOWN.map(i => [i, bare([i.title, i.ul && "ul. " + i.ul, i.inw, i.of, i.nr, TY[i.t], i.offer?.n, ...(i.names || []), i.bzp?.b?.who, i.bzp?.p?.who, i.st === "gotowe" ? "gotowe" : ST[i.st]?.[0]].filter(Boolean).join(" "))]));
-  let q = []; const hit = i => q.every(w => TXT.get(i).includes(w));
+  // the finished ones are out of the list and the map until asked for, or looked for by a word (owner, 29.12.2026)
+  let q = [], done = false; const found = i => q.every(w => TXT.get(i).includes(w)), hit = i => found(i) && (done || q.length > 0 || i.st !== "gotowe");
   // on the map: the chosen kinds without the long finished ones, and the open place whatever it is
   const sift = () => { if (map?.getLayer("cp-p")) for (const l of ["cp-a", "cp-l", "cp-p", "cp-n"]) map.setFilter(l, ["any", ["==", ["get", "id"], sel], ["all", ["!", ["get", "h"]], ["in", ["get", "id"], ["literal", SHOWN.filter(hit).map(i => i.id)]], ["in", ["get", "t"], ["literal", [...on]]]]]); };
   const again = () => { draw(); if (phone() && main.classList.contains("li")) { left = 0; if (scrollY > listTop()) scrollTo(0, listTop()); } };  // other places: from the list's first one
   function draw() {
     $(".cp-fil").innerHTML = Object.entries(TY).map(([k, v]) => `<button class="t-${k}" data-f="${k}" aria-pressed="${on.has(k)}"><i></i><span class="ms">${TIC[k].ic}</span><span class="l">${v.replace(" i ", " i\u00a0")}</span> <b>${SHOWN.filter(i => i.t === k && hit(i)).length}</b></button>`).join("");
     const years = {}; for (const i of SHOWN) if (on.has(i.t) && hit(i)) (years[i.st === "gotowe" ? "Gotowe" : i.d.slice(0, 4)] ||= []).push(i);
-    $(".cp-list").innerHTML = Object.keys(years).sort((a, b) => (a === "Gotowe") - (b === "Gotowe") || b.localeCompare(a)).map(y => `<h3 class="cp-y">${y}</h3>${years[y].map(row).join("")}`).join("")
-      + (Object.keys(years).length ? "" : `<p class="cp-none" role="status">${on.size ? `Nic nie znaleziono.${on.size < 4 ? " Szukasz tylko w wybranych rodzajach." : ""}` : "Wszystkie rodzaje są wyłączone. Włącz któryś powyżej."}</p>`)
+    const ready = q.length ? 0 : SHOWN.filter(i => i.st === "gotowe" && on.has(i.t)).length, button = `<h3 class="cp-y"><button type="button" data-done aria-expanded="${done}">Gotowe (${ready})<span class="ms">expand_more</span></button></h3>`;
+    $(".cp-list").innerHTML = Object.keys(years).sort((a, b) => (a === "Gotowe") - (b === "Gotowe") || b.localeCompare(a)).map(y => (y === "Gotowe" && ready ? button : `<h3 class="cp-y">${y}</h3>`) + years[y].map(row).join("")).join("") + (ready && !done ? button : "")
+      + (Object.keys(years).length || ready ? "" : `<p class="cp-none" role="status">${on.size ? `Nic nie znaleziono.${on.size < 4 ? " Szukasz tylko w wybranych rodzajach." : ""}` : "Wszystkie rodzaje są wyłączone. Włącz któryś powyżej."}</p>`)
       + `<p class="cp-src">Źródło: <a href="https://wyszukiwarka.gunb.gov.pl/" target="_blank" rel="noopener">rejestr pozwoleń GUNB</a>, stan na ${longDate(data.read)}. Obrysy działek: GUGiK. Bez pojedynczych domów, sieci i drobnych robót.</p>`;
     sift();
   }
@@ -137,6 +139,7 @@ addEventListener("DOMContentLoaded", async () => {
   // a phone: a tap on the dimmed page closes the place, and does nothing else; the map above it still works
   document.addEventListener("click", e => { if (sel && phone() && !dlg.contains(e.target) && !$("#cpMap").contains(e.target)) { e.preventDefault(); e.stopPropagation(); hide(); } }, true);
   document.addEventListener("click", e => {
+    if (e.target.closest("[data-done]")) { done = !done; draw(); $("[data-done]").focus({preventScroll: true}); return; }
     const f = e.target.closest("[data-f]"), r = e.target.closest(".cp-row");
     if (f) { const k = f.dataset.f; on.has(k) ? on.delete(k) : on.add(k); again(); }
     else if (r && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button)) { e.preventDefault(); show(r.dataset.id); }

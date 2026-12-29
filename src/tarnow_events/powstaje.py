@@ -183,13 +183,14 @@ def _permit(found: dict, r: dict) -> None:
 
 
 def _worth(p: dict) -> bool:
-    """Big enough and new: no single houses, pipes, inside jobs, and nothing without an investor named (private people), but for estates of houses."""
+    """Big enough and new: no single houses, pipes, inside jobs. The register may name no investor (a private person): the
+    building is shown all the same (owner, 29.12.2026)."""
     if p["kat"] == "I":
         n, firm = inwestor.houses(p["of"]), investor(p["inw"]) not in (PRIVATE, UNNAMED)
         # a company's "kompleks budynków" without a number is an estate too
         return p["rob"].startswith("budowa now") and (n >= (HOUSES if firm else HOUSES_PRIVATE) or not n and firm and bool(re.search(r"(?i)kompleks|osiedl", p["of"])))
     grown = p["rob"].startswith(("budowa now", "rozbudowa")) or re.search(r"(?i)zmian\w+ sposobu", p["of"])
-    return bool(p["kat"] in KINDS and p["inw"] and p["m3"] >= MIN_M3 and grown and not SMALL.search(ALONG.split(p["of"])[0]))
+    return bool(p["kat"] in KINDS and p["m3"] >= MIN_M3 and grown and not SMALL.search(ALONG.split(p["of"])[0]))
 
 
 def houses_name(p: dict) -> str:
@@ -353,7 +354,8 @@ def sites(permits: list[dict]) -> list[list[dict]]:
 class Powstaje:
     def __init__(self, cache_dir: Path, ai, geo, now: datetime, news: list[dict], directory: str = ""):
         self.directory = directory  # the settings' page with the estates and their points (projekty.py)
-        self.dir, self.ai, self.geo, self.news, self.now = cache_dir / "powstaje", ai, geo, news, now
+        self.dir, self.ai, self.geo, self.now = cache_dir / "powstaje", ai, geo, now
+        self.news = fetch.kept_in(news, self.dir)
         self.unchanged = 0  # investors' sites that say what they said at the last reading: the AI was not asked
         self.today = now.date()
         self.left = 0  # what this run could not get to: the next day's goes on with it (stages.save_turn)
@@ -755,9 +757,11 @@ class Powstaje:
         names = {r["id"]: [n for n in r.get("names", []) if not any(przetargi.stems(w) <= przetargi.stems(n) for w in words[r["id"]])] for r in recs}
         own, words = words, {i: [*w, *names[i]] for i, w in words.items()}
         self._slow_news(recs, words)
+        fetch.update_archives(self.news)
+        quick_sites = {s["id"] for s in self.news if s.get("type", "wordpress") == "wordpress" or fetch.local(s)}
         slow = lambda k: k.get("slow", {}).get("w")  # noqa: E731
         old = lambda t: t.get("o") and t.get("v") != KRONIKA_VERSION  # noqa: E731
-        turn = sorted((r for r in recs if words[r["id"]] and not r.get("hide") and ((k := self.state["kronika"].get(r["id"], {})).get("at", "") <= due or k.get("q") != words[r["id"]] or slow(k) or any(map(old, k["texts"].values())))),
+        turn = sorted((r for r in recs if words[r["id"]] and not r.get("hide") and ((k := self.state["kronika"].get(r["id"], {})).get("at", "") <= due or k.get("q") != words[r["id"]] or not quick_sites <= set(k.get("sites", [])) or slow(k) or any(map(old, k["texts"].values())))),
                       key=lambda r: self.state["kronika"].get(r["id"], {}).get("at", ""))
         waiting = [r for r in recs if words[r["id"]] and slow(self.state["kronika"].get(r["id"], {}))]
         for site in self.news:  # asked for now: a place past this build's share, or past the AI's allowance, waited for days
@@ -775,28 +779,29 @@ class Powstaje:
             unread = {u for u, t in mine["texts"].items() if old(t)}
             about = przetargi.stems(f"{r['title']} {r['ul']} {' '.join(words[r['id']])}") - przetargi.GENERIC
             again = mine.get("at") and not unread and mine.get("q") == words[r["id"]]
-            quick = not again or mine["at"] <= due  # else only the slow newspaper's turn
-            start = _day(mine.get("at", "")) if again else groups[r["id"]][-1]["w"] or r["first"]
-            back = 5 if again else 200
-            since = datetime.combine(date.fromisoformat(start) - timedelta(days=back), datetime.min.time())
+            quick = not again or mine["at"] <= due or not quick_sites <= set(mine.get("sites", []))  # else only the slow newspaper's turn
+            whole_past = datetime.combine(date.fromisoformat(groups[r["id"]][-1]["w"] or r["first"]) - timedelta(days=200), datetime.min.time())
+            lately = datetime.combine(date.fromisoformat(_day(mine["at"])) - timedelta(days=5), datetime.min.time()) if again else whole_past
             new, whole = {}, True
             for site in self.news:
                 kind = site.get("type", "wordpress")
                 if kind == "search_page" and slow(mine):
-                    texts, done = fetch.news_search({**site, "max_articles": SLOW_ARTICLES}, words[r["id"]], datetime.combine(date.fromisoformat(groups[r["id"]][-1]["w"] or r["first"]) - timedelta(days=200), datetime.min.time()))
-                    if done or mine["slow"]["w"] <= (self.today - timedelta(days=SLOW_PATIENCE)).isoformat():
+                    texts, found = fetch.news_search({**site, "max_articles": SLOW_ARTICLES}, words[r["id"]], whole_past)
+                    if found or mine["slow"]["w"] <= (self.today - timedelta(days=SLOW_PATIENCE)).isoformat():
                         mine["slow"] = {"at": self.today.isoformat()}
                     new.update({t.url: t for t in texts if t.url not in mine["texts"] or t.url in unread})
                     continue
-                if kind != "wordpress" or not quick:
+                if site["id"] not in quick_sites or not quick:
                     continue
+                # a site the place was never searched in (added later) is asked for its whole past, and one searched here always
+                since = lately if site["id"] in mine.get("sites", []) and not fetch.local(site) else whole_past
                 try:
-                    texts, done = fetch.news_search(site, [*map(any_ending, own[r["id"]]), *map(phrase, names[r["id"]])], since)
+                    texts, found = fetch.news_search(site, [*map(any_ending, own[r["id"]]), *map(phrase, names[r["id"]])], since)
                 except Exception as e:  # noqa: BLE001
                     log.debug("co tu powstaje: %s: %s", site.get("id"), str(e)[:120])
                     whole = False
                     continue
-                whole = whole and done
+                whole = whole and found
                 new.update({t.url: t for t in texts if t.url in unread or anew(t) or t.url not in mine["texts"] and (any(speaks_of(w, f"{t.title} {t.body}") for w in own[r["id"]]) or any(called(n, f"{t.title} {t.body}") for n in names[r["id"]]))})
             todo = sorted(new.values(), key=lambda t: t.date, reverse=True)[:30]
             for i in range(0, len(todo), 5):
@@ -824,7 +829,7 @@ class Powstaje:
                     if old(mine["texts"][u]):
                         mine["texts"][u] = {"st": "", **mine["texts"][u], "v": KRONIKA_VERSION}
                 if quick:
-                    mine["at"], mine["q"] = self.today.isoformat(), words[r["id"]]
+                    mine["at"], mine["q"], mine["sites"] = self.today.isoformat(), words[r["id"]], sorted(quick_sites)
                 done += not slow(mine)
             self.save()
         self.left += len(turn) - done

@@ -195,6 +195,7 @@ class Informacje:
     def __init__(self, settings, ai, geo, now: datetime, cfg: dict | None = None):
         self.settings, self.ai, self.geo, self.now = settings, ai, geo, now
         self.cfg = cfg if cfg is not None else load_config(settings.sources_file)
+        self.cfg = {**self.cfg, "news": fetch.kept_in(self.cfg.get("news", []), settings.cache_dir / "informacje")}
         self.today = now.date()
         self.since = fetch.since_days(int(self.cfg.get("history_days", HISTORY_DAYS)), now)
         self.state = State(settings.cache_dir / "informacje" / "state.json")
@@ -308,12 +309,14 @@ class Informacje:
         phrases = self.cfg.get("discover", {}).get("phrases") or DISCOVER_PHRASES
         found: list[dict] = []
         for site in self.cfg.get("news", []):
-            if site.get("type", "wordpress") != "wordpress" or site["id"] in self.busy:
+            if site.get("type", "wordpress") != "wordpress" and not fetch.local(site) or site["id"] in self.busy:
                 continue  # sites through the proxy are searched per work only (their pages cost a round each)
             last = self.state.disc_checked.get(site["id"])
             if last and last >= self.today.isoformat():
                 continue
-            since = self.since if not last else max(self.since, datetime.fromisoformat(last) - timedelta(days=NEWS_OVERLAP_DAYS))
+            since = self.since if not last or fetch.local(site) else max(self.since, datetime.fromisoformat(last) - timedelta(days=NEWS_OVERLAP_DAYS))
+            if days := site.get("discover_days"):  # a site added later: the works of a year ago are known or long over
+                since = max(since, fetch.since_days(int(days), self.now))
             try:
                 texts, _ = fetch.news_search(site, phrases, since)
             except fetch.Busy:
@@ -579,7 +582,7 @@ class Informacje:
                 last = w["news_checked"].get(site["id"])
                 if last and last >= (self.today - timedelta(days=NEWS_EVERY_DAYS - 1)).isoformat():
                     continue
-                since = self.since if not last else max(
+                since = self.since if not last or fetch.local(site) else max(
                     self.since, datetime.fromisoformat(last) - timedelta(days=NEWS_OVERLAP_DAYS))
                 every = int(site.get("every_days", NEWS_EVERY_DAYS))
                 if last and every > NEWS_EVERY_DAYS and last >= (self.today - timedelta(days=every - 1)).isoformat():
@@ -992,6 +995,7 @@ class Informacje:
 
     # ── all of it ────────────────────────────────────────────────────────────────────────────
     def run(self) -> dict:
+        fetch.update_archives(self.cfg.get("news", []))
         self.read_boards()
         self.link_posts()
         if self.cfg.get("discover", {}).get("enabled", True):

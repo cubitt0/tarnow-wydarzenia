@@ -38,7 +38,8 @@ def test_register_keeps_the_big_and_the_public():
         {"numer_gunb": "A/6", "numer_decyzji_urzedu": "6/2026", "nazwa_zam_budowlanego": "MONTAŻ WINDY W BUDYNKU"},
         {"numer_gunb": "A/7", "numer_decyzji_urzedu": "7/2023", "data_wydania_decyzji": "2023-12-30 00:00:00"},
         {"numer_gunb": "A/8", "numer_decyzji_urzedu": "8/2026", "nazwa_inwestor": "FHU JANEX JAN KOWALSKI", "numer_dzialki": "99"}))
-    assert [p["id"] for p in got] == ["A/8", "A/1"]
+    assert [p["id"] for p in got] == ["A/8", "A/4", "A/1"]
+    assert got.pop(1)["inw"] == "nie podano w rejestrze"
     assert got[1]["dz"] == ["126301_1.0007.12/3", "126301_1.0007.12/4"] and got[1]["of"] == "BUDOWA BUDYNKU; WIELORODZINNEGO" and got[1]["m3"] == 9000.5
     assert got[0]["inw"] == "firma prywatna" and got[1]["inw"] == "BUDEX SP. Z O.O."
 
@@ -351,6 +352,29 @@ def test_the_newspaper_read_by_the_proxy_comes_later_and_holds_nobody_up(world, 
     assert len(asked) == 3
 
 
+def test_a_newspaper_added_later_is_searched_for_the_whole_past_once(world, monkeypatch):
+    world([{}], "2026-06-01")
+    monkeypatch.setitem(globals(), "NEWS", [*NEWS, {"id": "new", "name": "Kurier", "type": "wordpress", "url": "https://k.pl"}])
+    _, ai, asked = world([{}], "2026-06-02")  # not the place's turn yet: the new newspaper makes it one
+    assert [since for _, since in asked[-2:]] == ["2026-05-27", asked[0][1]] and asked[0][1] < "2026-01-01" and ai.kronika == 0
+    world([{}], "2026-06-03")
+    assert len(asked) == 3
+    world([{}], "2026-06-05")
+    assert [since for _, since in asked[3:]] == ["2026-05-28", "2026-05-28"]
+
+
+def test_a_newspaper_searched_here_always_gives_the_whole_past(world, monkeypatch):
+    monkeypatch.setitem(globals(), "NEWS", [{"id": "own", "name": "Portal", "type": "archive"}])
+    monkeypatch.setattr(fetch, "update_archives", lambda sites: None)
+    world([{}], "2026-06-01")
+    _, _, asked = world([{}], "2026-06-04")
+    assert len(asked) == 2 and asked[0][1] == asked[1][1] < "2026-01-01"
+
+
+def test_what_is_left_counts_the_places_not_read(world):
+    assert world([{}], "2026-06-01")[0]["left"] == 0
+
+
 def test_the_page_has_a_text_search(tmp_path):
     P.write_pages(tmp_path, "https://x.pl", P.load(tmp_path / "cache", datetime(2026, 12, 26, tzinfo=TZ)))
     page = (tmp_path / "co-tu-powstaje/index.html").read_text()
@@ -379,6 +403,12 @@ def test_the_state_is_on_the_timeline_and_the_source_at_the_bottom():
     page = js[js.index("function detail("):js.index("const mark =")]
     assert "milestones: stages(it)" in page and "Budowa trwa" not in js
     assert page.index("${W.os(rec)}") < page.index("${tender(") < page.index("${W.kronika(rec)}") < page.index("${sources(it)}")
+
+
+def test_finished_places_wait_behind_a_button_and_a_search_finds_them():
+    js = (P.WEB / "powstaje.js").read_text(encoding="utf-8")
+    assert 'done = false;' in js and '(done || q.length > 0 || i.st !== "gotowe")' in js  # one rule for the list, the counts and the map
+    assert js.count("filter(hit)") == 1 and js.count("hit(i)") == 2 and "data-done aria-expanded" in js
 
 
 def test_every_waiting_search_is_asked_for_whatever_else_the_build_gets_to(world, monkeypatch):
