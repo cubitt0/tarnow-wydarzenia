@@ -479,7 +479,8 @@ def _screen_posts(shown: list, feed: list[dict]) -> list[dict]:
             cut.add(id(d))
     whole = [_letters(d["text"]) for d in shown]
     shown = [d for i, d in enumerate(shown)
-             if not any(j != i and len(w) > len(whole[i]) and w.startswith(whole[i]) for j, w in enumerate(whole))]
+             # not a post of pictures alone: its empty text is the start of any other (El Paso's posters, 29.12.2026)
+             if not whole[i] or not any(j != i and len(w) > len(whole[i]) and w.startswith(whole[i]) for j, w in enumerate(whole))]
     for d in shown:
         text = d["text"]
         links = [str(u) for u in d.get("links") or []]
@@ -802,7 +803,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             break
         for a in batch:
             r = got.get(a["id"]) or {"needs_image": False, "events": []}
-            more = (r["needs_image"] or (not r["events"] and posters(a["post"]))
+            more = (r["needs_image"] or (not r["events"] and (posters(a["post"]) or not _letters(a["post"]["text"])))
                     or hour_on_picture(r["events"], a["post"])) and bool(a["post"]["photos"])
             remember(a["post"], a["h"], r["events"], "ai", more=more)
             a["more"] = more
