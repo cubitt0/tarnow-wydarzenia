@@ -21,7 +21,7 @@ addEventListener("DOMContentLoaded", async () => {
   const ALL = old && !SHOWN.some(i => i.id === old.id) ? [...SHOWN, old] : SHOWN, BY = Object.fromEntries(ALL.map(i => [i.id, i]));
   // the worst of what changed says what kind it is
   const has = (it, ...l) => (it.changes || []).find(c => l.includes(KIND[c.k]?.line)), kind = it => it.status === "zakonczone" ? "k" : has(it, "closed") ? "z" : has(it, "restr", "detour") ? "u" : "i";
-  const on = new Set(Object.keys(TY));  // the kinds shown: a click switches its own one, nothing else (owner, 29.12.2026)
+  const on = new Set(["z", "u", "i"]);  // the kinds shown: a click switches its own one, nothing else; the finished ones wait switched off (owner, 29.12.2026)
   let map = null, sel = "", from = null;
   const phone = () => innerWidth <= 800, still = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -49,7 +49,7 @@ addEventListener("DOMContentLoaded", async () => {
     for (const i of listed()) G[i.status === "zakonczone" ? "Zakończone" : i.status === "planowane" ? "Wkrótce" : (i.town || "Tarnów") === "Tarnów" ? "Tarnów" : "Okolice"].push(i);
     const some = Object.entries(G).filter(([, l]) => l.length);
     $(".cp-list").innerHTML = some.map(([n, l]) => `<h3 class="cp-y">${n}</h3>${l.map(row).join("")}`).join("")
-      + (some.length ? "" : `<p class="cp-none" role="status">${!SHOWN.length ? "Teraz nie znamy żadnych utrudnień." : on.size ? `Nic nie znaleziono.${on.size < 4 ? " Szukasz tylko w wybranych rodzajach." : ""}` : "Wszystkie rodzaje są wyłączone. Włącz któryś powyżej."}</p>`)
+      + (some.length ? "" : `<p class="cp-none" role="status">${!SHOWN.length || !q.length && on.size === 3 && !on.has("k") ? "Teraz nie znamy żadnych utrudnień." : on.size ? `Nic nie znaleziono.${on.size < 4 ? " Szukasz tylko w wybranych rodzajach." : ""}` : "Wszystkie rodzaje są wyłączone. Włącz któryś powyżej."}</p>`)
       + `<p class="cp-src">Według komunikatów zarządców dróg i lokalnych mediów, stan na ${longDate(data.updated.slice(0, 10))}. Źródła są przy każdym utrudnieniu.</p>`;
     sift();
   }
