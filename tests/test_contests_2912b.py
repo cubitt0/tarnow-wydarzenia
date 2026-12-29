@@ -171,3 +171,22 @@ def test_the_proxys_copy_is_read_as_soon_as_it_comes(tmp_path, monkeypatch):
     n = len(asked)
     build()
     assert len(asked) == n  # once
+
+
+@pytest.mark.parametrize("text, days", [
+    ("Kto pierwszy ten lepszy!", 2), ("Kto pierwszy, ten lepszy", 2),
+    ("Osoba, która jako pierwsza skomentuje post na profilu, otrzyma płytę", 2),
+    ("Bilety trafią do osób, które jako pierwsze się dodzwonią", 2), ("Pierwsze 5 osób, które napiszą do nas, dostanie bilet", 2),
+    ("Pierwsza nagroda: 500 zł", 14), ("Pierwszych 50 osób otrzyma koszulkę", 14), ("O przyjęciu decyduje kolejność zgłoszeń", 14),
+    ("Wyniki jako pierwsi zobaczycie na naszym profilu", 14),
+])
+def test_a_giveaway_to_whoever_is_first_goes_after_two_days(text, days):
+    e = made(text, title="Zgarnij bilety")
+    contest.assume_end(e)
+    assert contest.open_ended(e) and contest.deadline(e) == date(2026, 12, 27) + timedelta(days=days)
+
+
+def test_a_first_come_giveaway_with_a_last_day_keeps_it():
+    e = made("Kto pierwszy, ten lepszy! Zgłoszenia do 30.12.2026", title="Zgarnij bilety")
+    contest.assume_end(e)
+    assert contest.deadline(e) == date(2026, 12, 30) and not contest.open_ended(e)

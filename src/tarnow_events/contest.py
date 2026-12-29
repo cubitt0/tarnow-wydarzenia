@@ -33,6 +33,7 @@ _DAY = re.compile(r"^\d{4}-\d{2}(?:-\d{2}(?:T\d{2}:\d{2})?)?$")
 MAX_DATES, MAX_HOW, MAX_PLACES = 6, 4, 6
 _LAST_DAY = re.compile(r"(?i)koniec|zgłosze|termin|losowani|wynik")
 OPEN_DAYS = 14  # how long a contest that names no last day of entries is shown, from the day it was posted
+FIRST_COME_DAYS = 2  # one whose prize goes to whoever is first: gone within hours, as a rule (owner, 29.12.2026)
 
 
 def _s(value, n: int) -> str | None:
@@ -195,9 +196,20 @@ def end_from_page(e: Event, text: str | None) -> bool:
     return True
 
 
+_DOES = r"(?:\w+\s+){0,3}?(?:s?komentuj|napisz|zadzwoni|dodzwoni|odpowie|odpisz|zglosz?|wysl|przysl|przyjd|pojawi|odgadn|poda)"
+_FIRST_COME = re.compile(rf"\bkto pierwszy\W+ten lepszy|\bjako pierws\w+\s+{_DOES}"
+                         rf"|\bpierwsz\w+\s+(?:\w+\s+){{0,2}}osob\w*\W+ktor\w+\s+{_DOES}")
+
+
+def first_come(e: Event) -> bool:
+    """The prize goes to whoever is first: "Kto pierwszy, ten lepszy!", "osoba, która jako pierwsza skomentuje post"."""
+    words = [e.title, e.description or "", str((e.contest or {}).get("task") or ""), *(x[2] or "" for x in e.source_texts)]
+    return bool(_FIRST_COME.search(" ".join(unidecode("\n".join(words)).lower().split())))
+
+
 def assume_end(e: Event) -> None:
     """A contest with no last day of entries was over the day after it was posted, its page saying entries closed on the
-    day it was announced (29.12.2026). Shown for OPEN_DAYS, "termin niepodany" in place of a deadline."""
+    day it was announced (29.12.2026). Shown for OPEN_DAYS (FIRST_COME_DAYS when the first to enter wins), "termin niepodany" in place of a deadline."""
     if not is_contest(e) or e.end is not None:
         return
     # The AI may name the day among the contest's dates and leave `end` out.
@@ -209,7 +221,7 @@ def assume_end(e: Event) -> None:
     if last:
         _ends(e, last)
     else:
-        close(e, first + timedelta(days=OPEN_DAYS))
+        close(e, first + timedelta(days=FIRST_COME_DAYS if first_come(e) else OPEN_DAYS))
 
 
 def deadline(e: Event) -> date:
