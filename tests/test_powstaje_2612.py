@@ -122,6 +122,15 @@ def test_kronika_every_three_days_and_each_text_once(world):
     assert len(asked) == 2 and asked[1][1] == "2026-05-27" and ai.kronika == 0 and len(c["items"][0]["timeline"]) == 1
 
 
+def test_articles_judged_by_an_older_question_are_read_before_new_places(world, monkeypatch, tmp_path):
+    world([{}], "2026-06-01")
+    monkeypatch.setattr(P, "KRONIKA_VERSION", P.KRONIKA_VERSION + 1)
+    monkeypatch.setattr(P, "KRONIKA_PER_BUILD", 1)
+    world([{}, {"numer_gunb": "B/1", "numer_decyzji_urzedu": "9/2026", "numer_dzialki": "77"}], "2026-06-02")
+    kept = json.loads((tmp_path / "powstaje" / "state.json").read_text())["kronika"]
+    assert [t["v"] for t in kept["blok-przy-mroznej"]["texts"].values() if t["o"]] == [P.KRONIKA_VERSION] and not kept.get("blok-przy-mroznej-2", {}).get("texts")
+
+
 def test_without_the_ai_nothing_gets_an_address(world):
     data, _, _ = world([{}], "2026-06-01", AI(left=0))
     assert data["items"] == []

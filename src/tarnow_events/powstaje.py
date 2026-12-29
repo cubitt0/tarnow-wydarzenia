@@ -775,7 +775,8 @@ class Powstaje:
         slow = lambda k: k.get("slow", {}).get("w")  # noqa: E731
         old = lambda t: t.get("o") and t.get("v") != KRONIKA_VERSION  # noqa: E731
         turn = sorted((r for r in recs if words[r["id"]] and not r.get("hide") and ((k := self.state["kronika"].get(r["id"], {})).get("at", "") <= due or k.get("q") != words[r["id"]] or not quick_sites <= set(k.get("sites", [])) or slow(k) or any(map(old, k["texts"].values())))),
-                      key=lambda r: self.state["kronika"].get(r["id"], {}).get("at", ""))
+                      # first the places whose articles were judged by an older question: a wrong one is on their page
+                      key=lambda r: ((k := self.state["kronika"].get(r["id"], {})) == {} or not any(map(old, k["texts"].values())), k.get("at", "")))
         waiting = [r for r in recs if words[r["id"]] and slow(self.state["kronika"].get(r["id"], {}))]
         for site in self.news:  # asked for now: a place past this build's share, or past the AI's allowance, waited for days
             if site.get("type") == "search_page":
