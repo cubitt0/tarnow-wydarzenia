@@ -22,7 +22,7 @@ from urllib.parse import quote, urlsplit
 
 from .addcal import google_url, outlook_url
 from .categorize import is_contest
-from .contest import deadline as contest_deadline
+from .contest import deadline as contest_deadline, open_ended
 from .audience import ICONS as AUD_ICONS, display as audience_display
 from .howto import app_icon
 from .ical_out import event_ics
@@ -561,7 +561,7 @@ document.querySelectorAll(".wbox[data-s]").forEach(b => {{
 // "Terminy" of a contest: how long entries stay open, the bars and the days gone, at the visitor's time.
 document.querySelectorAll(".tbox[data-ek]").forEach(b => {{
   const today = new Intl.DateTimeFormat("sv-SE", {{timeZone: "Europe/Warsaw"}}).format(new Date());
-  const [t, c] = contestLabel({{sk: b.dataset.sk, ek: b.dataset.ek, today}});
+  const [t, c] = contestLabel({{sk: b.dataset.sk, ek: b.dataset.ek, nd: "nd" in b.dataset, today}});
   const r = b.querySelector(".wrel");
   if (r) {{ r.textContent = t; r.className = "wrel " + c; r.hidden = false; }}
   b.querySelectorAll("li[data-k]").forEach(li => {{
@@ -817,7 +817,9 @@ def timeline_box(e: Event, links: dict[str, str] | None = None, today: date | No
     last = contest_deadline(e)
     first = e.start.astimezone(TZ).date()
     days: list[dict] = []
-    for d, what, uid, dl in (e.contest or {}).get("tl") or [[last.isoformat(), "koniec zgłoszeń", None, 1]]:
+    nd = open_ended(e)  # no last day of entries named: none is shown
+    for d, what, uid, dl in (e.contest or {}).get("tl") or [[first.isoformat(), "ogłoszenie", None, 0] if nd
+                                                            else [last.isoformat(), "koniec zgłoszeń", None, 1]]:
         month = len(d) == 7
         k = d + "-28" if month else d[:10]
         item = {"what": what, "uid": uid, "dl": bool(dl), "hm": d[11:16] if len(d) > 10 else ""}
@@ -857,7 +859,7 @@ def timeline_box(e: Event, links: dict[str, str] | None = None, today: date | No
         lis.append(f'<li class="{"dl" if x["dl"] else ""}{" past" if past else ""}"{"" if x["month"] else f' data-k="{x["k"]}"'} '
                    f'style="--c:{c};--tc:{tc};--r:{2 * i + 1}">{tile(x)}'
                    f'<div class="tws">{"".join(line(i) for i in sorted(x["items"], key=lambda i: i["hm"]))}</div>{seg}</li>')
-    return (f'<section class="tbox" style="{cat_vars("konkursy")}" data-sk="{first.isoformat()}" data-ek="{last.isoformat()}">'
+    return (f'<section class="tbox" style="{cat_vars("konkursy")}" data-sk="{first.isoformat()}" data-ek="{last.isoformat()}"{" data-nd" if nd else ""}>'
             '<div class="thead"><span class="plab">Terminy</span><span class="wrel" hidden></span></div>'
             f'<ol class="tline{" vert" if n >= 4 else ""}" style="--cols:{tl_grid(n, 0)[0]}">{"".join(lis)}</ol></section>')
 
@@ -1126,8 +1128,8 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
         zoom = f' data-zoom="{escape(e.image)}" data-alt="{escape(e.title)}" role="button" tabindex="0" aria-label="Powiększ zdjęcie"'
     poster = (f'<div class="poster{" noimg" if not e.image else f" cl n{min(3, len(pics))}" if many else ""}" style="{cat_vars(main_cat)}"{zoom}>{img}'
               f'<span class="ms glyph" aria-hidden="true">{ICONS.get(main_cat, "event")}</span>'
-              + (f'<div class="pdate"><span>zgłoszenia do</span><b>{dl.day}</b><span>{MONTHS[dl.month - 1]} {dl.year}</span></div></div>'
-                 if (dl := contest_deadline(e) if is_contest(e) else None)  # its first day is when it was announced
+              + (f'<div class="pdate"><span>{"ogłoszony" if open_ended(e) else "zgłoszenia do"}</span><b>{dl.day}</b><span>{MONTHS[dl.month - 1]} {dl.year}</span></div></div>'
+                 if (dl := (s.date() if open_ended(e) else contest_deadline(e)) if is_contest(e) else None)  # its first day is when it was announced
                  else f'<div class="pdate"><span>{DAYS[s.weekday()]}</span><b>{s.day}</b><span>{MONTHS[s.month - 1]} {s.year}</span></div></div>'))
 
     # The date opens that day in the calendar; a long exhibition is on today's page anyway, and an

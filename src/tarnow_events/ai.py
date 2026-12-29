@@ -264,7 +264,12 @@ walentynkowa bez innej daty = 14 lutego. price: cena od osoby. Menu wpisz do des
 
 Konkurs ogłoszony w poście ("wygraj", "do wygrania", "rozdajemy bilety", konkurs w komentarzach, fotograficzny,
 plastyczny) to wydarzenie z category "konkursy": start = dzień publikacji posta, end = ostatni dzień zgłoszeń, gdy
-post go podaje (inaczej null). title: "Konkurs: " i nagroda albo nazwa konkursu ("Konkurs: podwójne zaproszenie na
+post go podaje (inaczej null); gdy podaje tylko dzień losowania albo ogłoszenia wyników, end = ten dzień. Konkurs bez
+żadnego terminu wypisz tak samo, z end = null: data wydarzenia nie musi wtedy wynikać z posta. Nie pomijaj
+konkursu, bo nagrodą jest jedzenie albo voucher (pizza, kolacja, deser), bo organizuje go restauracja albo sklep, ani
+dlatego, że post nie używa słowa konkurs: liczy się to, że coś można wygrać albo dostać za darmo za komentarz,
+polubienie, udostępnienie, oznaczenie znajomego lub zadanie. Rabat, "druga pizza gratis" i darmowy dowóz dla każdego
+kupującego to promocja, nie konkurs. title: "Konkurs: " i nagroda albo nazwa konkursu ("Konkurs: podwójne zaproszenie na
 spektakl „Terapia dla par”"). description: nagroda, jak wziąć udział, do kiedy. Pomiń konkurs ogólnopolski albo
 ogłoszony przez firmę spoza okolicy, i ten, którego termin już minął. Wypełnij pole konkurs (nagroda, daty, jak się
 zgłosić): tylko to, co post mówi wprost. Przy innych wydarzeniach konkurs = null.

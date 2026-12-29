@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from urllib.parse import urljoin
 
-from .categorize import is_contest
+from .categorize import CONTESTS, is_contest
 from .models import TZ, Event
 
 # How one enters → its tile's icon (Material Symbols; also in the pages' icon font, kalendarz.html and seo.py).
@@ -29,6 +29,8 @@ _SOCIAL = {"chat": _FB, "thumb_up": _FB, "photo_camera": _IG}
 _POST = re.compile(r"/posts/|/permalink|story_fbid|/videos?/|/photos?/|/reel/|/p/")
 _DAY = re.compile(r"^\d{4}-\d{2}(?:-\d{2}(?:T\d{2}:\d{2})?)?$")
 MAX_DATES, MAX_HOW, MAX_PLACES = 6, 4, 6
+_LAST_DAY = re.compile(r"(?i)koniec|zgłosze|termin|losowani|wynik")
+OPEN_DAYS = 14  # how long a contest that names no last day of entries is shown, from the day it was posted
 
 
 def _s(value, n: int) -> str | None:
@@ -87,6 +89,30 @@ def _sort_key(d: str) -> str:
     return d if len(d) > 7 else d + "-32"  # a month ("2027-01") after its days
 
 
+def open_ended(e: Event) -> bool:
+    """Its text names no last day of entries: e.end is our guess (assume_end), never told as a deadline."""
+    return bool((e.contest or {}).get("nd"))
+
+
+def close(e: Event, last: date) -> None:
+    """A contest that names no last day of entries, shown to `last`."""
+    e.end = datetime.combine(last, time() if e.all_day else time(23, 59), TZ)
+    e.contest = {**(e.contest or {}), "nd": 1}
+
+
+def assume_end(e: Event) -> None:
+    """A contest with no last day of entries was over the day after it was posted, its page saying entries closed on the
+    day it was announced (29.12.2026). Shown for OPEN_DAYS, "termin niepodany" in place of a deadline."""
+    if not is_contest(e) or e.end is not None:
+        return
+    # The AI may name the day among the contest's dates and leave `end` out.
+    days = [d[:10] for d, what, *_ in (e.contest or {}).get("tl") or [] if len(d) >= 10 and _LAST_DAY.search(what)]
+    if days and (last := date.fromisoformat(min(days))) >= e.start.astimezone(TZ).date():
+        e.end = datetime.combine(last, time() if e.all_day else time(23, 59), TZ)
+    else:
+        close(e, e.start.astimezone(TZ).date() + timedelta(days=OPEN_DAYS))
+
+
 def deadline(e: Event) -> date:
     """A contest's last day of entries: its end (an all-day end is the last day itself), else its only day."""
     return (e.end or e.start).astimezone(TZ).date()
@@ -122,14 +148,14 @@ def finish(events: list[Event]) -> None:
         if not is_contest(e):
             continue
         c = dict(e.contest or {})
-        last = deadline(e).isoformat()
+        last = None if open_ended(e) else deadline(e).isoformat()
         points = [list(p[:2]) for p in c.get("tl") or []]
-        if not any(d == last for d, _ in points):  # a final at 16:00 that day is no deadline
+        if last and not any(d == last for d, _ in points):  # a final at 16:00 that day is no deadline
             points.append([last, "koniec zgłoszeń"])
         # No date before the deadline in the text: the day it was announced (its start, a post's publication day) opens
         # the timeline (user, 21.12.2026: the city's town-hall contest showed its deadline alone).
         first = e.start.astimezone(TZ).date().isoformat()
-        if first < last and not any(d[:10] < last for d, _ in points):
+        if first < last and not any(d[:10] < last for d, _ in points) if last else not any(d[:10] <= first for d, _ in points):
             points.append([first, "ogłoszenie"])
         mine = {r.source_id for r in e.all_sources()}
         out = []

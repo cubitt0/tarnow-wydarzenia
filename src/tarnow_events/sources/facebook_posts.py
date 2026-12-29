@@ -32,6 +32,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from .. import contest, http
+from ..categorize import is_contest
 from ..models import POST_SUMMARY, SourceRef
 from .base import CONTEST_HINT, to_datetime
 from .facebook import FacebookPagesSource, fb_label, page_key
@@ -60,8 +61,14 @@ EVENT_WORDS = re.compile(
     r"festyn\w*|jarmark\w*|kiermasz\w*|mecz\w*|transmisj\w*|bilet\w*|wstęp\w*|zapis\w*|wydarzeni\w*|impreza\b|"
     r"imprez[aęy] (?:taneczn|klubow|sylwestr|andrzejk|halloween)\w*|wieczór\w*|wieczor\w*|jam session|stand-?up|"
     r"kabaret\w*|degustacj\w*|premier\w*|godz\.|\d{1,2}[.:]\d{2}\b|\d{1,2}\.\d{1,2}\b|"
-    # A contest is asked about too, its prize a voucher or a pizza (categorize.CONTESTS, 21.12.2026).
-    r"konkurs\w*|wygraj\w*|wygrać|do wygrania|rozdajemy|rozdanie|giveaway|losowani\w*)")
+    # A contest is asked about too, its prize a voucher or a pizza (categorize.CONTESTS, 21.12.2026), also one that
+    # never says "konkurs": "Za darmo – w Bujani Pizza…" (29.12.2026).
+    r"konkurs\w*|wygraj\w*|wygrać|wygrywa\w*|do wygrania|rozdaj\w*|rozdanie|giveaway|losowani\w*|losuj\w*|wylosuj\w*|"
+    r"zgarnij\w*|zgarnąć|nagrod\w*|za darmo|oznacz(?:cie|yć)?\b|udostępnij\w*|w komentarz\w*)")
+# A contest's results: whoever posts them has closed it (contest_closed).
+RESULTS = re.compile(r"(?i)\b(wyniki? (?:nasz\w+ )?(?:konkurs|losowani|rozdani)\w*|konkurs\w* wygra(?:ł|li|ła|ły|wa|ywa\w*)\b|"
+                     r"zwyci[eę](?:zc|żc|żyni)\w*|(?:konkurs|zabaw)\w* (?:został\w* )?(?:zakończon|rozstrzygnię)\w*|"
+                     r"nagrod\w* (?:trafia|wędruje|otrzymuj|wygrywa)\w*|rozstrzygnięci\w* konkurs\w*)")
 
 
 def wall_kind(url: str) -> str:
@@ -655,13 +662,19 @@ def posters(post: dict) -> bool:
     return sum("tekst" in (c or "").lower() for _, c in post["photos"]) >= POSTERS_MIN
 
 
-def fill_from_older(ev, item: dict, post: dict, sid: str, label: str) -> None:
+def fill_from_older(ev, item: dict, post: dict, sid: str, label: str, same: bool = False) -> None:
     """What an older post of the Page says of the same event and the newest does not: its price, its end, its text and
     poster. El Paso's holiday hours named its New Year's Eve dinner; the price and the menu were on the poster of
-    two weeks before (29.12.2026). Only an event of the same name: two at one hour can be two events."""
-    if ev is None or _letters(ev.title) != _letters(item.get("title")):
+    two weeks before (29.12.2026). Only an event of the same name: two at one hour can be two events. same: a contest
+    known to be the same one (same_contest): on from the older post, to the day either names."""
+    if ev is None or not same and _letters(ev.title) != _letters(item.get("title")):
         return
     ev.price = ev.price or item.get("price") or None
+    if same:
+        start, _ = to_datetime(item["start"])
+        end, _ = to_datetime(item.get("end"))
+        ev.start, ev.end = min(ev.start, start), ev.end or end
+        ev.contest = ev.contest or contest.read(item.get("konkurs"), post.get("link"))
     if not ev.end and item.get("end"):
         end, day = to_datetime(item["end"])
         ev.end = end if end and not day and end > ev.start else None
@@ -673,6 +686,54 @@ def fill_from_older(ev, item: dict, post: dict, sid: str, label: str) -> None:
         ev.description = item["description"]
     if (pic := _picture(post, item)) and pic != ev.image and pic not in ev.images:
         ev.images = [*ev.images, pic]
+
+
+# A post that asks people to do something for a chance of a prize. Each alone is not enough ("dostawa za darmo").
+_PRIZE = re.compile(r"(?i)\b(konkurs\w*|wygra(?:j|jcie|ć|nia|cie|sz)\b|do wygrania|zgarnij\w*|zgarnąć|rozdaj\w*|rozdanie|giveaway|"
+                    r"(?:wy)?losuj\w*|losowani\w*|nagrod[aęyą]\b|nagród\b|za darmo)")
+_ENTER = re.compile(r"(?i)\b(komentarz\w*|skomentuj\w*|polub\w*|udostępni\w*|oznacz(?:cie|yć)?\b|zgłoś\w*|zgłosze\w*|weź\w* udział|"
+                    r"wzięcia udziału|wziąć udział|odpowiedz\w*|napisz\w*|prześlij\w*|wyślij\w*|regulamin\w*)")
+CONTEST_NOTE = ("[Uwaga: ten post może być konkursem albo rozdaniem (nagroda za komentarz, polubienie, udostępnienie, oznaczenie "
+                "albo zgłoszenie). Jeśli tak jest i termin nie minął, wypisz go z category \"konkursy\", także bez terminu.]\n")
+
+
+def looks_like_contest(text: str) -> bool:
+    return bool(_PRIZE.search(text) and _ENTER.search(text)) and not (RESULTS.search(text) and not RESULTS_LATER.search(text))
+
+
+def _contest_words(title: str | None) -> set[str]:
+    """What a contest's title says of it, by the words' stems: "Konkurs: pizza 42 cm" → {"pizza", "42"}."""
+    return {w[:5] for w in re.findall(r"\w+", (title or "").lower())
+            if (len(w) > 3 or w.isdigit()) and not w.startswith("konkurs")}
+
+
+def same_contest(ev, item: dict) -> bool:
+    """An older post (item) of the wall about the contest `ev`: a reminder of it, not another contest. Its start is the
+    day of the post, so the days cannot tell; the prize's name does, unless the older one had closed by then."""
+    start, _ = to_datetime(item.get("start"))
+    end, _ = to_datetime(item.get("end"))
+    if start is None or item.get("category") != contest.CONTESTS or not 0 <= (ev.start - start).days < contest.OPEN_DAYS:
+        return False
+    if end is not None and (end.date() < ev.start.date() or ev.end is not None and end.date() != ev.end.date()):
+        return False
+    if end is None and (ev.start - start).days >= 7:  # a weekly giveaway of the same voucher
+        return False
+    a, b = _contest_words(ev.title), _contest_words(item.get("title"))
+    return bool(a and b) and len(a & b) >= 0.6 * min(len(a), len(b))
+
+
+# …and not a promise of them: "wyniki konkursu ogłosimy w piątek", "zwycięzcę wylosujemy".
+RESULTS_LATER = re.compile(r"(?i)\b(wygraj|ogłosimy|podamy|poznamy|poznacie|wylosujemy|wybierzemy|nagrodzimy|wyłonimy|ogłoszenie wyników|"
+                           r"(?:zostan|będ)[ąie]\w* (?:ogłoszon|wylosowan|wyłonion|wybran)\w*)")
+
+
+def contest_closed(ev, posts: list[dict]) -> date | None:
+    """The day a contest with no closing day was over: the first later post of the wall that gives a contest's results.
+    Trzy Oliwki: the contest on 3.12, "Konkurs wygrał Piotr…" on 8.12."""
+    first = _day(int(ev.start.timestamp()))
+    days = [d for p in posts if p.get("t") and (d := _day(p["t"])) > first
+            and RESULTS.search(text := p.get("text") or "") and not RESULTS_LATER.search(text)]
+    return min(days, default=None)
 
 
 def hour_on_picture(events: list[dict], post: dict) -> bool:
@@ -702,8 +763,10 @@ def post_hash(post: dict, legacy: bool = False) -> str:
 class WallReader:
     """One build's AI requests for posts, across every Page (a cap of their own, inside the AI's daily one)."""
 
-    CALLS_PER_BUILD = 15
-    IMAGE_CALLS_PER_BUILD = 6
+    # Only against a loop: every wall with a new post takes a request, and there are over fifty walls (29.12.2026: at 15
+    # the last walls' posts waited for the next day). The AI's daily allowance is ai.budget_left().
+    CALLS_PER_BUILD = 90
+    IMAGE_CALLS_PER_BUILD = 30
     calls = 0
     image_calls = 0
 
@@ -783,6 +846,8 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
         again = bool(rec) and rec.get("ev") == [] and not rec.get("k1") and bool(CONTEST_HINT.search(p["text"]))
         # Videos were not read before 29.12.2026: 26 of 159 posts, contests and a concert among them.
         again = again or bool(rec) and rec.get("why") == "video"
+        # Left out by its words alone, and no longer: a word was added since (contests that never say "konkurs").
+        again = again or bool(rec) and rec.get("why") == "skip" and len(p["text"]) >= 15 and not skipped(p["text"], skip, keep)
         if rec and rec.get("h") in (h, h_before) and rec.get("ev") is not None and not rec.get("more") and not again:
             if rec.get("sent"):
                 p["sent"] = rec["sent"]
@@ -834,6 +899,14 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
         got = ai.read_posts(batch, source=page, default_location=where)
         if got is None:
             break
+        # The AI passes over some contests now and then (a giveaway with no date, one time in two, 29.12.2026): a post
+        # that reads like one and was answered with nothing is asked about once more, the contest pointed out.
+        missed = [{**a, "text": CONTEST_NOTE + a["text"]} for a in batch if looks_like_contest(a["post"]["text"])
+                  and not (got.get(a["id"]) or {}).get("events")]
+        if missed and ai.budget_left():
+            WallReader.calls += 1
+            got = {**got, **{k: r for k, r in (ai.read_posts(missed, source=page, default_location=where) or {}).items()
+                             if r.get("events")}}
         for a in batch:
             r = got.get(a["id"]) or {"needs_image": False, "events": []}
             more = (r["needs_image"] or (not r["events"] and (posters(a["post"]) or not _letters(a["post"]["text"])))
@@ -909,6 +982,12 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             if only and item.get("category") not in only:
                 continue
             when = str(item.get("start") or "")[:16]
+            if item.get("category") == contest.CONTESTS:
+                # Its start is the day of its post: two contests posted on one day are two, a reminder a day later is none.
+                if known := next((e for e in taken.values() if e and is_contest(e) and same_contest(e, item)), None):
+                    fill_from_older(known, item, p, src.cfg.id, fb_label(page), same=True)
+                    continue
+                when = f"{when} {contest.CONTESTS} {p['id']} {item.get('title')}"
             if when in taken:
                 fill_from_older(taken[when], item, p, src.cfg.id, fb_label(page))
                 continue
@@ -933,6 +1012,10 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                     src._page_of[ev.source.url] = key
                 found += 1
                 taken[when] = ev
+    for ev in taken.values():
+        if ev and is_contest(ev) and not ev.end and (over := contest_closed(ev, [
+                p for p in posts if not any(i.get("category") == contest.CONTESTS for i in (store.get(p["id"]) or {}).get("ev") or [])])):
+            contest.close(ev, over)
     yield from (ev for ev in taken.values() if ev)
     log.info("%s: wall %s: %d posts in %d days (%d known, %d asked, %d of the new ones videos, %d skipped, %d cut short and waiting "
              "for their whole text), %d events", src.cfg.id, url, len(recent), days, counts["known"], len(ask),

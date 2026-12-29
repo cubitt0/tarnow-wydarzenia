@@ -1685,6 +1685,7 @@ function contestsFor(a, b) {
 function deadlineText(e, a) {
   const left = diffDays(a, e.ek);
   if (e.sk > a) return `zgłoszenia od ${shortDate(e.sk)}`;
+  if (e.kn && e.kn.nd) return "termin niepodany";
   if (left <= 0) return "ostatni dzień zgłoszeń";
   if (left === 1) return "zgłoszenia do jutra";
   if (left <= 7) return `zgłoszenia: jeszcze ${left} dni`;
@@ -1695,7 +1696,7 @@ function prizeChip(e) {
   return pr ? `<div class="kprow"><span class="kprize" title="Nagroda: ${esc(pr)}"><span class="ms f">featured_seasonal_and_gifts</span>${esc(pr)}</span></div>` : "";
 }
 function contestCard(e, a, i) {
-  const soon = diffDays(a, e.ek) <= 3, fresh = e.sk > addDays(todayKey(), -4) && e.sk <= a, poster = !!e.img;
+  const soon = diffDays(a, e.ek) <= 3 && !(e.kn && e.kn.nd), fresh = e.sk > addDays(todayKey(), -4) && e.sk <= a, poster = !!e.img;
   const lbl = fresh ? `<span class="lbl new"><span class="ms f">new_releases</span><span class="t">Nowy</span></span>`
     : `<span class="lbl"><span class="ms f">${ICONS.konkursy}</span><span class="t">Konkurs</span></span>`;
   return `<button class="card lcard sl stag ${poster ? "poster" : "txt"}${soon ? " soon" : ""}${e.x ? " x" : ""}" data-id="${esc(e.id)}" style="${catVars("konkursy")};--i:${Math.min(i, 14)}">
@@ -1723,7 +1724,7 @@ function contestBox(a, b) {
 const MON_NOM = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
 function timelineHTML(e) {
   const T = todayKey(), days = [];
-  for (const [d, what, uid, dl] of (e.kn && e.kn.tl) || [[e.ek, "koniec zgłoszeń", null, 1]]) {
+  for (const [d, what, uid, dl] of (e.kn && e.kn.tl) || [e.kn && e.kn.nd ? [e.sk, "ogłoszenie", null, 0] : [e.ek, "koniec zgłoszeń", null, 1]]) {
     const month = d.length === 7, k = month ? d + "-28" : d.slice(0, 10), p = {what, uid, dl: !!dl, hm: d.length > 10 ? d.slice(11, 16) : ""};
     const same = days.find(x => x.k === k && x.month === month);
     if (same) { same.items.push(p); same.dl = same.dl || p.dl; } else days.push({k, month, dl: p.dl, items: [p]});
@@ -1733,7 +1734,7 @@ function timelineHTML(e) {
     : `<div class="ttile${d.k === T ? " now" : ""}"><span>${DOW[dow(d.k)]}</span><b>${dayNum(d.k)}</b><span>${MON_SHORT[mon(d.k)]}</span></div>`;
   const line = p => `<span class="tw${p.dl ? " dlw" : ""}">${p.hm ? `<small>${p.hm}</small>` : ""}${p.uid && BY_ID.has(p.uid)
     ? `<a href="#e=${encodeURIComponent(p.uid)}" data-open="${esc(p.uid)}">${esc(p.what)}<span class="ms">arrow_forward</span></a>` : esc(p.what)}</span>`;
-  const [rel, cls] = contestLabel({sk: e.sk, ek: e.ek, today: T});
+  const [rel, cls] = contestLabel({sk: e.sk, ek: e.ek, nd: !!(e.kn && e.kn.nd), today: T});
   const lis = days.map((d, i) => {
     const [, c, tc, sc] = tlGrid(N, i);
     let seg = "";
@@ -2380,11 +2381,13 @@ function holidayNote(sk, ek, today) {
   const text = runs.map(([a, b]) => a === b ? dm(a) : a.slice(5, 7) === b.slice(5, 7) ? `${+a.slice(8, 10)}–${dm(b)}` : `${dm(a)} – ${dm(b)}`);
   return `${icon}<span><b>${text.join(", ")}</b>: w ${days.length > 1 ? "święta" : "święto"} obiekt może być nieczynny.${check}</span>`;
 }
-// A contest's "Terminy" label (contest.py): how long entries stay open. o: sk/ek first and last day of entries, today.
+// A contest's "Terminy" label (contest.py): how long entries stay open. o: sk/ek first and last day of entries, today;
+// nd: the contest names no last day (ek is then only how long we show it).
 function contestLabel(o) {
   const day = k => Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) / 864e5;
   const left = day(o.ek) - day(o.today);
   if (left < 0) return ["zakończony", ""];
+  if (o.nd) return ["termin zgłoszeń niepodany", ""];
   if (left === 0) return ["ostatni dzień zgłoszeń", "soon"];
   if (left === 1) return ["zgłoszenia do jutra", "soon"];
   return [`jeszcze ${left} dni na zgłoszenie`, left <= 7 ? "soon" : ""];

@@ -135,7 +135,7 @@ def ident_day(e: Event):
     """The day an event is known by: its first, but a contest's last day of entries. A contest's first day is the
     day it was announced, or the day a page about it was read when the text does not say (ai.PROMPT): it moves, its
     deadline does not, and the event's UID and page must not move with it (21.12.2026)."""
-    if is_contest(e) and e.end:
+    if is_contest(e) and e.end and not (e.contest or {}).get("nd"):  # nd: no deadline named, the end is a guess
         return e.end.astimezone(TZ).date()
     return e.day
 
@@ -977,6 +977,10 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
             if text.strip() and all(text != t for _, _, t in texts):
                 texts.append((sid, name, text))
     primary.source_texts = texts
+    # A contest's last day of entries, when one source names it: before another's guess (contest.assume_end).
+    if (primary.contest or {}).get("nd") and (told := [e for e in cluster if is_contest(e) and e.end and not (e.contest or {}).get("nd")]):
+        primary.end = told[0].end
+        primary.contest = told[0].contest or {k: v for k, v in primary.contest.items() if k != "nd"} or None
     for other in cluster[1:]:
         # A secondhand source's text is never shown as it is: the AI writes from it (describe.py).
         retold = other.source.source_id in secondhand and primary.source.source_id not in secondhand

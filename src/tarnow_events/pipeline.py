@@ -603,6 +603,7 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
         infer_free(ev)
         if not own:  # "aż do 2 lutego": the end its text gives, when the source gave none
             apply_stated_end(ev, f"{ev.title}\n{ev.description or ''}")
+        contest.assume_end(ev)  # a contest that names no last day of entries
         if (ev.end or ev.start) < lo or ev.start > hi:
             dropped["window"] += 1
             continue
@@ -639,6 +640,7 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
         if is_contest(ev) and contest_out_of_area(ev.title):  # for all of Poland or the voivodeship
             drop(ev, "contest_area")
             continue
+        contest.assume_end(ev)  # known for a contest only by its title
         kept.append(ev)
     # Drawn venues (venues.py): one pin per building before dedup, so its reports by several sources merge.
     assign_venues(kept)
