@@ -6,9 +6,10 @@ opens the Page's wall, scrolls back POSTS_DAYS days and saves what Facebook sent
 This module reads the posts from it and asks the AI which of them announce events.
 
 Every post is asked about once: its id and a hash of its text are kept (cache/facebook_posts.json) with the
-answer, so a wall read again tomorrow costs only its new posts. Never asked: video posts and reels, posts older
+answer, so a wall read again tomorrow costs only its new posts. Never asked: posts older
 than POSTS_DAYS, and posts with a skip word (menus, food, promotions, job offers…) and no event word. A post whose
-text points to its poster ("szczegóły na plakacie") is asked again with its pictures.
+text points to its poster ("szczegóły na plakacie") is asked again with its pictures. A video is read as any post,
+its cover its picture.
 
 Only for Pages that do not use Facebook Events (those are read from their events list, `facebook_pages`): a
 `facebook_posts` source whose url is the Page itself. Options:
@@ -300,6 +301,17 @@ def _photos(node: dict) -> list[tuple[str, str]]:
     return list(out.values())
 
 
+def _video_cover(node: dict | None) -> list[tuple[str, str]]:
+    """The still a video is shown with, in a photo's form: often the poster, or a frame with the day and the hour."""
+    for n in _walk((node or {}).get("attachments") or []):
+        for k in ("preferred_thumbnail", "thumbnailImage"):
+            v = n.get(k)
+            uri = (v.get("image") or v).get("uri") if isinstance(v, dict) and isinstance(v.get("image") or v, dict) else None
+            if uri:
+                return [(str(uri), "")]
+    return []
+
+
 def _web_link(node: dict | None) -> str | None:
     """The page a post shares (its link preview's address), not a Facebook one."""
     for n in _walk((node or {}).get("attachments") or []):
@@ -416,13 +428,15 @@ def parse_wall(text: str, anywhere: bool = False) -> list[dict]:
             text_parts = [own] + ([_message(shared)] if shared and _message(shared) != own else [])
             text_parts = [expand_links(t, _link_data(node)) for t in text_parts]
             photos = _photos(node) + (_photos(shared) if shared else [])
+            cover = [] if photos else _video_cover(node) or _video_cover(shared)
             attachments = json.dumps(node.get("attachments") or [], ensure_ascii=False)
             post = {
                 "id": pid,
                 "t": int(t) if isinstance(t, (int, float, str)) and str(t).isdigit() else None,
                 "url": node.get("permalink_url") or _first(node, "wwwURL") or _first(node, "url"),
                 "text": "\n\n".join(p for p in text_parts if p).strip(),
-                "photos": photos,
+                "photos": photos or cover,
+                "cover": bool(cover),
                 "video": bool(VIDEO_RE.search(attachments) or VIDEO_RE.search(str(node.get("permalink_url") or ""))
                               or (shared and VIDEO_RE.search(json.dumps(shared.get("attachments") or [])))),
                 "events": sorted({str(n["id"]) for n in _walk(node.get("attachments") or [])
@@ -594,7 +608,7 @@ class PostStore:
     def same_text(self, page: str, h: str) -> dict | None:
         """An answer for the same text on the same Page (a post published again under a new id)."""
         return next((r for r in self.data.values() if r.get("page") == page and r.get("h") == h
-                     and r.get("ev") is not None and not r.get("more")), None)
+                     and r.get("ev") is not None and not r.get("more") and r.get("why") != "video"), None)
 
     def save(self) -> None:
         try:
@@ -665,9 +679,9 @@ def hour_on_picture(events: list[dict], post: dict) -> bool:
     """An event the text gives no hour for, from a post with a picture with text on it: the poster may say it.
     Szczęście's "widzimy się już 26 grudnia… koncertem Wojciecha Jackowca" came out all day; its holiday poster says
     "Koncert Wojciech Jackowiec 18:30", and the AI, though asked to, did not ask for the picture (23.12.2026). A
-    contest has no hour (its days are when to enter)."""
+    contest has no hour (its days are when to enter). A video's cover has no description to say it holds text."""
     return any(len(str(e.get("start") or "")) <= 10 and e.get("category") != "konkursy" for e in events) \
-        and any("tekst" in (c or "").lower() for _, c in post["photos"])
+        and (bool(post.get("cover")) or any("tekst" in (c or "").lower() for _, c in post["photos"]))
 
 
 def post_hash(post: dict, legacy: bool = False) -> str:
@@ -767,6 +781,8 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
         rec = store.get(p["id"])
         # Answered "no event" before contests were read, the post naming one: asked once more (base.CONTEST_HINT).
         again = bool(rec) and rec.get("ev") == [] and not rec.get("k1") and bool(CONTEST_HINT.search(p["text"]))
+        # Videos were not read before 29.12.2026: 26 of 159 posts, contests and a concert among them.
+        again = again or bool(rec) and rec.get("why") == "video"
         if rec and rec.get("h") in (h, h_before) and rec.get("ev") is not None and not rec.get("more") and not again:
             if rec.get("sent"):
                 p["sent"] = rec["sent"]
@@ -788,10 +804,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
             answered.append((p, twin["ev"]))
             counts["known"] += 1
             continue
-        if p["video"]:
-            remember(p, h, [], "video")
-            counts["video"] += 1
-            continue
+        counts["video"] += bool(p["video"])
         if p["events"] and len(p["text"]) < 40:  # "X created an event": the event itself is read below
             remember(p, h, [], "event")
             continue
@@ -834,7 +847,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                 answered.append((a["post"], r["events"]))
 
     # Posts whose poster says what the text does not: once more, with their pictures
-    for a in ask:
+    for a in sorted(ask, key=lambda a: bool(a["post"].get("cover"))):  # the few picture requests: posters before videos' covers
         if not a["more"]:
             continue
         if WallReader.image_calls >= WallReader.IMAGE_CALLS_PER_BUILD or not ai.budget_left():
@@ -921,7 +934,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                 found += 1
                 taken[when] = ev
     yield from (ev for ev in taken.values() if ev)
-    log.info("%s: wall %s: %d posts in %d days (%d known, %d asked, %d videos, %d skipped, %d cut short and waiting "
+    log.info("%s: wall %s: %d posts in %d days (%d known, %d asked, %d of the new ones videos, %d skipped, %d cut short and waiting "
              "for their whole text), %d events", src.cfg.id, url, len(recent), days, counts["known"], len(ask),
              counts["video"], counts["skip"], counts["cut"], found)
 

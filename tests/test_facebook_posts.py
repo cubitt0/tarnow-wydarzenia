@@ -108,7 +108,7 @@ def source(tmp_path, monkeypatch):
     return FacebookPostsSource(cfg, SimpleNamespace(cache_dir=tmp_path, radius_km=50.0))
 
 
-def test_each_post_asked_once_videos_and_lunch_never(source, monkeypatch):
+def test_each_post_asked_once_and_lunch_never(source, monkeypatch):
     text = wall(
         story("1", "KARAOKE w ten piątek od 20:00, wstęp wolny", NOW - DAY, photos=["https://scontent/a.jpg"]),
         story("2", "Zobaczcie nasz nowy klip z koncertu!", NOW - DAY, video=True),
@@ -123,7 +123,7 @@ def test_each_post_asked_once_videos_and_lunch_never(source, monkeypatch):
          "price": "Wstęp wolny"}] if p["id"] in ("1", "5") else []})
     monkeypatch.setattr("tarnow_events.ai.gemini", lambda settings: ai)
     events = list(source.fetch())
-    assert ai.asked == [(["1"], False)]  # one request; the same text again (5) reuses its answer
+    assert ai.asked == [(["1", "2"], False)]  # one request, a video in it; the same text again (5) reuses its answer
     # the same night in two posts: once, from the newer post
     assert [(e.title, e.source.source_name, e.image) for e in events] == [
         ("Karaoke", "Facebook - Pub Pod Gwiazdami", "https://scontent/a.jpg")]
