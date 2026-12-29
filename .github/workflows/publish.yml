@@ -41,6 +41,7 @@ jobs:
           config_version: ${{ inputs.config }}
           lanes: ${{ !inputs.earlier && 'events pictures informacje powstaje wybory rada' || '' }}
           site: ${{ inputs.site }}
+          state_optional: ${{ inputs.earlier }}  # the way out when the live site has lost its state
 
       - name: Write the site
         if: ${{ !inputs.earlier }}

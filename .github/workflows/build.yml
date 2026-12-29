@@ -3,6 +3,7 @@
 # a full build reads every source and spends the day's AI allowance.
 #
 #   plan ─┬─ test ────────────────────────────────────────┐
+#         ├─ live site's state: can it be read?           │
 #         ├─ events: read sources ─ join events ─ AI texts ─┴─ publish: write site ─ check ─ deploy
 #         └─ city: Informacje, Co tu powstaje, Wybory ─────── publish-city: the same, once they are read
 #
@@ -98,6 +99,21 @@ jobs:
       - name: Names that do not exist
         run: ruff check --select E9,F821,F823 src scripts tests
       - run: pytest -q
+
+  # On every push and every day too: can a build still read what it takes over from the live site (its state, the page archive)?
+  # The jobs that need it stop without it by themselves; this one says so even when nothing is built. Not when an earlier
+  # run's site is published: that is how a site that lost it is put right.
+  live-state:
+    name: live site's state
+    needs: plan
+    if: needs.plan.outputs.deploy != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          SITE: ${{ needs.plan.outputs.url }}
+        run: python3 scripts/ci/live_state.py live/public
 
   # One run at a time in each lane, a running one never cancelled, every waiting one in its turn (queue: max): what a
   # waiting run was asked for is not lost to a newer one.
