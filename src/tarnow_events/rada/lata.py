@@ -149,10 +149,10 @@ def checked(ans: dict, listed: list[dict], me: int, first: bool, given: str) -> 
     """(the summary, what was left out). What a member supports must be borne out by votes for it, what they reject by votes
     against or withheld; every number must be in what the model was given."""
     known, gone = opis.numbers(given), []
-    tidy = lambda s: re.sub(r"\s*\(?#\d+(?:, ?#?\d+)*\)?", "", re.sub(r"\s+", " ", str(s or ""))).strip()  # noqa: E731
+    tidy = lambda s: re.sub(r"\s*\(?#\d+(?:, ?#?\d+)*\)?", "", re.sub(r"\s+", " ", opis.latin(str(s or "")))).strip()  # noqa: E731
 
     def says(text: str) -> bool:
-        if bad := (NOT_SAID.search(text) and "a verdict or a motive") or (COUNTED.search(text) and "counted, not written") or opis.unknown(text, known):
+        if bad := (NOT_SAID.search(text) and "a verdict or a motive") or (COUNTED.search(text) and "counted, not written") or opis.unknown(text, known) or opis.foreign(text):
             gone.append(f"{bad}: {text[:90]}")
         return not bad
 

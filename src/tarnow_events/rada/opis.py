@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +70,15 @@ Tylko to, co jest w tekście. Jeśli część nic nie wnosi (podpisy, puste tabe
 {text}"""
 NOTES_SCHEMA = {"type": "OBJECT", "properties": {"fakty": {"type": "ARRAY", "items": {"type": "STRING"}}, "kwoty": SCHEMA["properties"]["grupy"]["items"]["properties"]["pozycje"]}, "required": ["fakty", "kwoty"]}
 
+SCAN = """To zdjęcie strony {n} z {all} dokumentu Rady Miejskiej w Tarnowie. Przepisz cały tekst z tej strony, słowo w słowo, po polsku, razem z liczbami i datami. Nic nie dodawaj i nie skracaj. Mapę, rysunek, pieczęć i podpis pomiń. Gdy na stronie nie ma tekstu, zostaw pusty tekst."""
+SCAN_SCHEMA = {"type": "OBJECT", "properties": {"tekst": {"type": "STRING"}}, "required": ["tekst"]}
+REJECTED = """
+
+Uwaga: poprzednią odpowiedź odrzuciliśmy, bo podała liczby, których nie ma w tekście: {bad}. Nie podawaj ich, niczego sam nie sumuj i nie zaokrąglaj. Liczb z tytułu nie powtarzaj, jeśli tekst ich nie ma."""
+
+# The quick model wrote "przejazды" (28.12.2026): a letter of another alphabet inside a Polish word
+CYRILLIC = {**dict(zip("абвгдеёзийклмнопрстуфыэі", "abwgdeozijklmnoprstufyei", strict=True)), "ж": "ż", "х": "ch", "ц": "c", "ч": "cz", "ш": "sz", "щ": "szcz", "ю": "ju", "я": "ja", "ь": "", "ъ": ""}
+CYRILLIC = str.maketrans({**CYRILLIC, **{k.upper(): x.capitalize() for k, x in CYRILLIC.items()}})
 MAY = re.compile(r"\bmo(?:że|gą|gł|żliw|żna)", re.I)  # an effect nobody has promised is only possible
 TO_YOU = re.compile(r"\bpowin(?:ieneś|naś)|\b(?:chcesz|zgadzasz|popierasz|twoj\w*|ty|ciebie)\b", re.I)  # a question for everybody
 _NUM = r"\d{1,3}(?:[  .]\d{3})+(?:,\d+)?|\d+(?:,\d+)?"
@@ -101,13 +111,25 @@ def unknown(said: str, known: set[float]) -> list[str]:
     return out
 
 
+def latin(x):
+    """A text, or everything in a summary, with Cyrillic letters put into Polish ones."""
+    if isinstance(x, dict):
+        return {k: latin(y) for k, y in x.items()}
+    return [latin(y) for y in x] if isinstance(x, list) else x.translate(CYRILLIC) if isinstance(x, str) else x
+
+
+def foreign(text: str) -> list[str]:
+    """Words with letters of still another alphabet: nobody can read them."""
+    return [w for w in text.split() if any(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in w)]
+
+
 def checked(ans: dict, text: str) -> tuple[dict | None, list[str]]:
     """(the summary as the page shows it, what was left out). None: what it says it is about does not hold."""
     known, gone = numbers(text), []
-    tidy = lambda s: re.sub(r"\s+", " ", str(s or "")).strip()  # noqa: E731
+    tidy = lambda s: latin(re.sub(r"\s+", " ", str(s or "")).strip())  # noqa: E731
 
     def holds(s: str) -> bool:
-        if bad := unknown(s, known):
+        if bad := unknown(s, known) or foreign(s):
             gone.append(f"{', '.join(bad)}: {s[:90]}")
         return not bad
     out = {"t": tidy(ans.get("tytul")).rstrip("."), "o": tidy(ans.get("o_co_chodzi")), "zm": [p for p in map(tidy, ans.get("co_zmienia") or []) if p and holds(p)][:6]}
@@ -218,14 +240,17 @@ def write(ai, title: str, text: str) -> tuple[dict | None, list[str]] | None:
             got = _write(ai, title, text, LONG)
         finally:
             ai.info_fallback = kept
-        if got is not None:
+        if got and got[0]:
             return got
+        return _write(ai, title, text, ROOM) or got  # no answer, or one rejected twice: the open model's
     return _write(ai, title, text, ROOM)
 
 
 def _write(ai, title: str, text: str, room: int) -> tuple[dict | None, list[str]] | None:
     money = bool(MONEY.search(title))
     text = fitted(text) if money else text
+    known = numbers(text)  # a slip in the minutes' title ("na lata 2025-2037" of a paper for 2026-2037) is not to be copied
+    title = re.sub(r"\d{4,}", lambda m: m[0] if float(m[0]) in known else "…", title)
     ask = lambda t: PROMPT.format(title=title[:600], text=t, points=MONEY_POINTS if money else OTHER_POINTS, groups=MONEY_GROUPS if money else OTHER_GROUPS)  # noqa: E731
     read = text
     if tokens(ask(read)) > room:
@@ -235,9 +260,15 @@ def _write(ai, title: str, text: str, room: int) -> tuple[dict | None, list[str]
             break
         if (read := noted(ai, title, read, room)) is None:
             return None
-    ans = ai.ask_info(ask(read), SCHEMA)
-    if not ans:
-        return None
-    if not money:
-        ans["grupy"] = []
-    return checked(ans, text)
+    lost: list[str] = []
+    for _ in range(2):  # one rejected whole is asked for once more, told which numbers it made up
+        ans = ai.ask_info(ask(read) + (REJECTED.format(bad="; ".join(dict.fromkeys(g.split(":")[0] for g in lost))[:200]) if lost else ""), SCHEMA)
+        if not ans:
+            return None
+        if not money:
+            ans["grupy"] = []
+        out, gone = checked(ans, text)
+        lost += gone
+        if out or not gone:
+            break
+    return out, lost

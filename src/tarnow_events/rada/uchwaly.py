@@ -182,6 +182,29 @@ def words_of(data: bytes, ext: str) -> str:
     return re.sub(r"[ \t]{2,}", "  ", re.sub(r"\n{3,}", "\n\n", "\n".join(pages))).strip()
 
 
+def pages_of(data: bytes) -> list[bytes]:
+    """The photograph of each page of a scan, as JPEG."""
+    import io
+
+    from pypdf import PdfReader
+    out = []
+    try:
+        pages = list(PdfReader(io.BytesIO(data)).pages)[:40]
+        photos = [[i.image for i in p.images if i.image is not None and min(i.image.size) > 500] for p in pages]
+    except Exception as e:  # noqa: BLE001 - damaged
+        log.info("rada: a scan not opened: %s", type(e).__name__)
+        return []
+    for shots in photos:
+        if not shots:
+            continue
+        shot = max(shots, key=lambda i: i.size[0] * i.size[1]).convert("RGB")
+        shot.thumbnail((1700, 2400))
+        f = io.BytesIO()
+        shot.save(f, "JPEG", quality=85)
+        out.append(f.getvalue())
+    return out
+
+
 # ── the next session ─────────────────────────────────────────────────────────────────────────────
 DAY = re.compile(r"\b(\d{1,2})\s+(" + "|".join(MONTH) + r")\s+(20\d\d)", re.I)
 FORMAL = re.compile(r"^(?:Otwarcie|Zamknięcie|Rozpatrzenie wniosków w sprawie zmiany porządku|Przyjęcie protoko|Zapytania|Wnioski i oświadczenia|Wolne wnioski|Interpelacje|Sprawozdanie z działalności Prezydenta w okresie|Informacj\w+ (?:Prezydenta|Przewodnicz))", re.I)

@@ -674,9 +674,12 @@ class Gemini:
         """One audience request (audience.py), on the sources' models within the audiences' allowance."""
         return self._generate(prompt, schema=schema, kind="aud")
 
-    def ask_info(self, prompt: str, schema: dict) -> dict | None:
-        """One Informacje request (informacje/), on the sources' models within its own allowance."""
-        return self._generate(prompt, schema=schema, kind="info")
+    def ask_info(self, prompt: str, schema: dict, pictures: list[tuple[str, bytes]] | None = None) -> dict | None:
+        """One Informacje request (informacje/), on the sources' models within its own allowance, with pictures (mime type,
+        bytes) if there are any."""
+        import base64
+        parts = [{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}} for mime, data in pictures or []]
+        return self._generate(prompt, parts or None, schema=schema, kind="info")
 
     def _count_call(self, kind: str = "calls", n: int = 1) -> None:
         u = self._usage()

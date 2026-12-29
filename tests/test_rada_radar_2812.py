@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -205,3 +206,66 @@ def test_quick_models_write_only_in_a_run_that_gives_them_an_allowance(monkeypat
     ai = Quick()
     ai.info_daily_limit, ai.dead = 0, False  # every other run
     assert opis.write(ai, "Budowa drogi", text) and not hasattr(ai, "whole")
+
+
+def test_a_summary_with_a_made_up_number_is_asked_for_again_and_told_so():
+    good = {"tytul": "Sprzedaż działek", "o_co_chodzi": "Miasto sprzeda trzy działki.", "co_zmienia": ["Działki trafią na przetarg."], "za": "a", "przeciw": "b", "pytanie": "Czy sprzedać?", "grupy": []}
+    asked, answers = [], [{**good, "o_co_chodzi": "Miasto sprzeda 3900 metrów."}, good]
+    ai = SimpleNamespace(ask_info=lambda prompt, schema: asked.append(prompt) or answers[len(asked) - 1])
+    out, gone = opis.write(ai, "Zbycie nieruchomości", "Działki 1021 m2, 1422 m2 i 1444 m2 przy ul. Strusińskiej.")
+    assert out["o"] == "Miasto sprzeda trzy działki." and len(asked) == 2 and "3900" in asked[1] and gone
+
+
+def test_letters_of_another_alphabet_do_not_reach_the_page():
+    assert opis.latin({"t": "Darmowe przejaz\u0434\u044b nową linią", "zm": ["Плац", 5]}) == {"t": "Darmowe przejazdy nową linią", "zm": ["Plac", 5]}
+    assert opis.foreign("Skwer Petöfiego i Łokietka – 3 zł") == [] and opis.foreign("nowa 路 w mieście") == ["路"]
+    ans = {"tytul": "Droga", "o_co_chodzi": "Nowa dro\u0433a.", "co_zmienia": ["Powstanie 路.", "Powstanie droga."]}
+    out, _ = opis.checked(ans, "Droga")
+    assert out["o"] == "Nowa droga." and out["zm"] == ["Powstanie droga."]
+
+
+def test_one_rejected_is_tried_again_in_later_builds_and_then_left(tmp_path, monkeypatch):
+    store = council(tmp_path)
+    t = store.d["terms"]["2029-2034"]
+    t["V"] = [{**t["V"][0], "ids": {"_u": "7"}}]
+    store.d["opisy"] = {}
+    monkeypatch.setattr(rada, "document", lambda store, v: "x" * 300)
+    monkeypatch.setattr(opis, "write", lambda ai, title, text: (None, ["3900: x"]))
+    left = [rada.summaries(store, Model(ANSWER), ["2029-2034"]) for _ in range(4)]
+    assert left == [1, 1, 0, 0] and list(store.d["opisy"].values())[0]["n"] == rada.TRIES
+
+
+def test_a_scan_is_read_from_the_photographs_of_its_pages(tmp_path, monkeypatch):
+    store = council(tmp_path)
+    t = store.d["terms"]["2029-2034"]
+    t["V"] = [{**t["V"][0], "ids": {"_p": "7"}}]
+    store.d["opisy"], store.d["articles"]["7"] = {}, {"files": [["70", "x", "pdf"]]}
+    (tmp_path / "protokoly").mkdir(exist_ok=True)
+    (tmp_path / "protokoly" / "70.txt").write_text("")
+    monkeypatch.setattr(rada.bip, "download", lambda n: b"scan")
+    monkeypatch.setattr(uchwaly, "pages_of", lambda data: [b"1", b"2"])
+    shown, read = [], []
+    ai = SimpleNamespace(info_budget_left=lambda: True, ask_info=lambda prompt, schema, pictures: shown.append(pictures[0][1]) or {"tekst": f"Strona {len(shown)}. " + "Rada sprzeciwia się budowie. " * 10})
+    monkeypatch.setattr(opis, "write", lambda ai, title, text: read.append(text) or ({"o": "Opis."}, []))
+    assert rada.summaries(store, ai, ["2029-2034"]) == 0
+    assert shown == [b"1", b"2"] and "Strona 1." in read[0] and "Strona 2." in read[0] and store.text("70", "pdf").startswith("Strona 1.")
+
+
+def test_a_year_only_the_title_has_is_not_given_to_the_model():
+    ai = Model()
+    opis.write(ai, "Prognoza finansowa na lata 2025-2037", "Prognoza na lata 2026-2037. Droga kosztuje 77 zł.")
+    assert "na lata …-2037" in ai.asked[0] and "2025" not in ai.asked[0].split("Prognoza finansowa")[1]
+
+
+def test_a_page_of_a_scan_that_is_always_refused_is_left_out_in_the_end(tmp_path, monkeypatch):
+    store = rada.Store(tmp_path)
+    store.d["articles"]["7"] = {"files": [["70", "x", "pdf"]]}
+    (tmp_path / "protokoly").mkdir()
+    (tmp_path / "protokoly" / "70.txt").write_text("")
+    monkeypatch.setattr(rada.bip, "download", lambda n: b"scan")
+    monkeypatch.setattr(uchwaly, "pages_of", lambda data: [b"1", b"2", b"3"])
+    asked = []
+    ai = SimpleNamespace(ask_info=lambda prompt, schema, pictures: asked.append(pictures[0][1]) or (None if pictures[0][1] == b"2" else {"tekst": "Strona " + pictures[0][1].decode()}))
+    v = {"ids": {"_p": "7"}}
+    assert [rada.scanned(store, ai, v) for _ in range(3)] == [None, None, True]
+    assert store.text("70", "pdf") == "Strona 1\n\nStrona 3" and asked.count(b"1") == 1 and asked.count(b"2") == 3

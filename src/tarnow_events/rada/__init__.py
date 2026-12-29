@@ -39,7 +39,7 @@ SECOND = ["gemma-4-26b-a4b-it"]  # asked when the larger open model stays overlo
 READER = 2  # of the files (uchwaly.words_of): 2 leaves out a page it cannot read, not the whole file
 AGAIN = 6  # the newest sessions whose pages are read again each time: files and decisions are added later
 SAY_EVERY = 10  # summaries, in the log
-TRIES = 3  # of a year's summary that does not pass the checks
+TRIES = 3  # of a summary that does not pass the checks
 CITY_ICON = "tarnow-pl.png"  # in foto/
 PAGE = "strona"  # a summary taken back from the live page (recover())
 TOGETHER = 4  # pages of the bulletin asked for at once
@@ -399,13 +399,39 @@ def document(store: Store, v: dict) -> str:
     return "\n\n".join(parts)
 
 
+def scanned(store: Store, ai, v: dict) -> bool | None:
+    """Papers that are only photographs of pages, read by the open model a page at a time and kept as their text. None: no
+    answer came; False: there is nothing to read."""
+    for k in ("_u", "_p"):
+        f = bip.text_file(store.d["articles"][v["ids"][k]]["files"]) if k in v["ids"] else None
+        if not f or f[2] != "pdf" or store.text(f[0], f[2]).strip():
+            continue
+        pages = uchwaly.pages_of(bip.download(f[0]))
+        was = store.d.setdefault("scans", {}).setdefault(str(f[0]), {"n": 0, "p": {}})  # the pages read so far
+        for n, shot in enumerate(pages, 1):
+            if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(pages)), opis.SCAN_SCHEMA, [("image/jpeg", shot)])):
+                was["p"][str(n)] = str(ans.get("tekst") or "")
+        if len(was["p"]) < len(pages):
+            was["n"] += 1
+            if was["n"] < TRIES:
+                return None  # a page with no answer is asked for again the next day; one always refused is left out
+        if t := "\n".join(was["p"].get(str(n), "") for n in range(1, len(pages) + 1)).strip():
+            (store.dir / "protokoly" / f"{f[0]}.txt").write_text(t)
+            log.info("rada: a scan read: %d pages of %d, %d letters", len(was["p"]), len(pages), len(t))
+            del store.d["scans"][str(f[0])]
+            return True
+    return False
+
+
 def missing(store: Store, name: str, v: dict) -> tuple[str, str] | None:
     """(its key, the papers it is of) of a summary still to be written."""
     if not (v.get("ids") or v.get("prot")):
         return None
     k, src = f"{name} {key(v)}", ",".join(v["ids"].values()) or "protokół"
     was = store.d["opisy"].get(k)
-    return None if was and was["src"] in (src, PAGE) and was["v"] == opis.VERSION else (k, src)
+    if was and was["src"] in (src, PAGE) and was["v"] == opis.VERSION and (was["ai"] or was.get("n", 1) >= TRIES):
+        return None
+    return k, src
 
 
 def summaries(store: Store, ai, names: list[str]) -> int:
@@ -427,13 +453,22 @@ def summaries(store: Store, ai, names: list[str]) -> int:
         if text is None:
             left += 1
             continue
+        if len(text) <= 200:
+            seen = store.attempt(f"scan of {k}", lambda v=v: scanned(store, ai, v))
+            if seen is None:
+                left += 1
+                continue
+            text = document(store, v)
         got = opis.write(ai, v["full"], text) if len(text) > 200 else ({}, ["a scan without text"])
         if got is None:
             left += 1
             continue
         for g in got[1]:
             log.info("rada: %s: left out: %s", k, g)
-        store.d["opisy"][k] = {"src": src, "v": opis.VERSION, "ai": got[0] or None}
+        was = store.d["opisy"].get(k) or {}
+        n_ = was.get("n", 1) + 1 if was.get("src") == src and was.get("v") == opis.VERSION else 1
+        store.d["opisy"][k] = {"src": src, "v": opis.VERSION, "ai": got[0] or None, **({} if got[0] else {"n": n_})}
+        left += not got[0] and n_ < TRIES  # rejected: another answer is asked for the next day
         made += 1
         store.save()  # each: a job cut short loses only the one being written
         if made % SAY_EVERY == 0:
@@ -523,7 +558,7 @@ def payload(store: Store, names: list[str]) -> dict:
         index = {s["rom"]: k for k, s in enumerate(t["S"])}
         used, votes = set(), []
         for v in t["V"]:
-            ai = (store.d["opisy"].get(f"{name} {key(v)}") or {}).get("ai") if v["u"] else None
+            ai = opis.latin((store.d["opisy"].get(f"{name} {key(v)}") or {}).get("ai")) if v["u"] else None
             title = (ai or {}).get("t") or protokol.plain(v["t"])
             base = address(v["t"])  # never from the model's title: an address stays
             a = next(x for x in (base, *(f"{base}-{k}" for k in range(2, 99))) if (v["rom"], x) not in used)
@@ -538,7 +573,7 @@ def payload(store: Store, names: list[str]) -> dict:
         lag = [(date.fromisoformat(s["pub"]) - date.fromisoformat(s["d"])).days for s in t["S"] if s.get("pub")] or [0]
         place = {key({**v, "rom": t["S"][v["s"]]["rom"]}): k for k, v in enumerate(votes)}
         for r in people_:
-            if said := [{"y": q.split(" ")[2], **_votes(x["ai"], place.get)} for q, x in sorted(store.d["lata"].items()) if x["ai"] and q.startswith(f"{name} {r['s']} ")]:
+            if said := [{"y": q.split(" ")[2], **_votes(opis.latin(x["ai"]), place.get)} for q, x in sorted(store.d["lata"].items()) if x["ai"] and q.startswith(f"{name} {r['s']} ")]:
                 r["lata"] = said
         authors = initiators(store, t, votes, people_, clubs)
         for v in votes:
@@ -610,7 +645,7 @@ def coming(store: Store, name: str, n: dict, recs: list) -> dict:
     """An announced session with its resolutions, in plain words where the drafts were read."""
     points = []
     for p in n["p"]:
-        ai = (store.d["opisy"].get(f"{name} {key({**p, 'rom': n['rom'], 'nr': None})}") or {}).get("ai") or {}
+        ai = opis.latin((store.d["opisy"].get(f"{name} {key({**p, 'rom': n['rom'], 'nr': None})}") or {}).get("ai")) or {}
         if p["u"]:
             points.append({"t": ai.get("t") or protokol.plain(p["t"]), **({"o": ai["o"]} if ai.get("o") else {}), **({"dok": p["dok"]} if p.get("dok") else {})})
     return {k: n[k] for k in ("rom", "typ", "d", "bip", "godz", "gdzie")} | {"nr": roman(n["rom"]), "nag": recs, "p": points}
