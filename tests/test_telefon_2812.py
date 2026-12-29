@@ -47,3 +47,9 @@ def test_every_icon_of_the_filters_is_in_the_font():
 def test_phones_cards_do_not_say_how_long_or_the_prize():
     assert "@media (max-width:860px){.lcard .until,.lcard .kprow{display:none}}" in PAGE
     assert PAGE.index(".lcard .until,.lcard .kprow{display:none}") > PAGE.index(".lcard .until{position:absolute")
+
+
+def test_a_kind_on_the_maps_is_a_plain_switch():
+    """Owner, 29.12.2026: a click turns its own kind on or off; it never leaves only that kind, nor turns the rest back on."""
+    for f in ("utrudnienia.js", "powstaje.js"):
+        assert "on.has(k) ? on.delete(k) : on.add(k); again();" in (WEB / f).read_text(), f

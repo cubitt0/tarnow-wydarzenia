@@ -520,6 +520,15 @@ body>.wrap>.foot-page{margin-top:56px}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .vhero,:root:not([data-theme="light"]) .otile .art{background:linear-gradient(180deg,#1d2733 0%,#2b2825 100%)}}
 @media (max-width:760px){.vhero{grid-template-columns:1fr;padding:20px 18px 0}.vhero>img{width:200px;height:200px;margin:0 auto -6px;order:2}
   .vlist{padding:8px 16px 16px}.vli{grid-template-columns:64px 1fr auto}.vli .th{display:none}}
+/* a source's events by day (source_page): the venue's rows in a box a day */
+.zhead{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:0 0 8px}.zhead>div{flex:1 1 200px;min-width:0}
+.zhead h1{margin:0;font:850 clamp(26px,4vw,38px)/1.05 var(--font);font-stretch:80%;overflow-wrap:anywhere}.zhead p{margin:4px 0 0;color:var(--on-surface-var)}
+.zhead .fi{width:56px;height:56px;border-radius:16px;background:var(--surface-c-lowest);box-shadow:inset 0 0 0 1px var(--outline-var);display:grid;place-items:center;flex:none}
+.zhead .fi:has(>.pg){background:none;box-shadow:none}.zhead .fav{width:34px;height:34px}.zhead .fav.pg{width:56px;height:56px}
+.zday .sec{margin:26px 0 10px}.zday .vlist{border-radius:20px;padding:4px 20px}
+.zday .d{font-size:22px}.zday .d.al{font-size:15px;line-height:1.1}.zday .d small{margin-top:3px;text-transform:none}
+.zday .vli{grid-template-columns:84px 1fr auto}.zday .h{display:block}.zday .h .ms{margin-right:4px;vertical-align:-2px}
+@media (max-width:760px){.zday .vlist{padding:2px 14px}.zday .vli{grid-template-columns:64px 1fr auto}.zhead .btn{width:100%}}
 """
 
 # The visitor's theme choice on the calendar (twc:theme), before anything is drawn.
@@ -1184,6 +1193,39 @@ Ikona OpenStreetMap: Ken Vermette, CC BY-SA 3.0.</p>"""
           "geo": {"@type": "GeoCoordinates", "latitude": v.lat, "longitude": v.lon}}
     desc = f"{v.name}, {v.address}: " + (f"{n} {_plural(n)} w kalendarzu" if n else "wydarzenia w Tarnowie") + "."
     return _page(base, path, f"{v.name} – wydarzenia | {SITE}", desc, body, image=f"{base}/miejsca/{v.key}.svg", ld=[ld])
+
+
+def source_page(base: str, path: str, name: str, url: str, events: list[Event], paths: dict[str, str], pic: str | None = None) -> str:
+    """/zrodlo/<id>/: what one source gave, by day, opened by its counter on zrodla.html (site.source_pages). The rows are the
+    venue page's, with the hour where that has the day. paths: uid -> its page here; an event without one opens its source.
+    pic: a Facebook Page's key, for its picture (fbpages.py)."""
+    n = len(events)
+
+    def li(e: Event) -> str:
+        t, last, c = e.start.astimezone(TZ), e.last_day, (e.categories[0] if e.categories else "inne")
+        until = f"<small>do {last.day}.{last:%m}{f'.{last.year}' if last.year != t.year else ''}</small>" if last > e.day else ""
+        own = e.uid in paths
+        link = f'href="/{paths[e.uid]}"' if own else f'href="{escape(e.all_sources()[0].url)}" target="_blank" rel="noopener nofollow"'
+        place = e.location_name or e.town or ""
+        if e.town and e.town.lower() not in place.lower():
+            place += f", {e.town}"
+        return (f'<a class="vli" {link} style="{cat_vars(c)}"><span class="d{" al" if e.all_day else ""}">'
+                f'{"cały dzień" if e.all_day else f"{t:%H:%M}"}{until}</span>'
+                f'<span><b>{"[ODWOŁANE] " if e.cancelled else ""}{escape(e.title)}</b><span class="h"><span class="ms f">{ICONS.get(c, "event")}</span>'
+                f'{escape(SHORT.get(c, "Inne"))}{" · " + escape(place) if place else ""}</span></span>'
+                f'<span class="ms">{"chevron_right" if own else "open_in_new"}</span></a>')
+
+    days: dict[date, list[Event]] = {}
+    for e in sorted(events, key=lambda e: (e.day, not e.all_day, e.start, e.title)):
+        days.setdefault(e.day, []).append(e)
+    lists = "".join(f'<section class="zday"><h2 class="sec">{long_date(d)}<span class="line"></span></h2>'
+                    f'<div class="vlist">{"".join(map(li, l))}</div></section>' for d, l in days.items())
+    tile = f'<span class="fi" data-site="{escape(url)}" data-name="{escape(name)}"' + (f' data-pic="{escape(pic)}"' if pic else "") + "></span>"
+    body = f"""<nav class="crumbs" aria-label="Okruszki"><a href="/">Kalendarz</a><span class="ms" aria-hidden="true">chevron_right</span><a href="/zrodla.html">Źródła</a></nav>
+<div class="zhead">{tile}<div><h1>{escape(name)}</h1><p>{n} {_plural(n)}</p></div>
+<a class="btn tonal" href="{escape(url)}" target="_blank" rel="noopener"><span class="ms">open_in_new</span>Strona źródła</a></div>
+{lists}"""
+    return _page(base, path, f"{name} – wydarzenia ze źródła | {SITE}", f"{name}: {n} {_plural(n)} w kalendarzu.", body, noindex=True)
 
 
 def collage(pics: list[str], title: str) -> str:

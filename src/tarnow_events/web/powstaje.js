@@ -19,7 +19,8 @@ addEventListener("DOMContentLoaded", async () => {
   document.fonts?.load('20px "Material Symbols Rounded"').finally(() => document.documentElement.classList.add("icons"));
   let data; try { data = await (await fetch(body.dataset.json)).json(); } catch { return; }  // the text list stays
   const ALL = data.items, BY = Object.fromEntries(ALL.map(i => [i.id, i]));
-  let on = new Set(Object.keys(TY)), map = null, sel = "", from = null;
+  const on = new Set(Object.keys(TY));  // the kinds shown: a click switches its own one, nothing else (owner, 29.12.2026)
+  let map = null, sel = "", from = null;
   const SHOWN = ALL.filter(i => !i.hide), planTxt = s => s.length === 10 ? longDate(s) : s.length === 7 ? new Date(s + "-15").toLocaleDateString("pl", {month: "long", year: "numeric"}) : s;
   const road = it => it.ul ? "ul. " + it.ul : "Tarnów", place = it => road(it) + (it.offer?.n ? " · " + it.offer.n : ""), phone = () => innerWidth <= 800;
 
@@ -45,7 +46,7 @@ addEventListener("DOMContentLoaded", async () => {
     $(".cp-fil").innerHTML = Object.entries(TY).map(([k, v]) => `<button class="t-${k}" data-f="${k}" aria-pressed="${on.has(k)}"><i></i><span class="ms">${TIC[k].ic}</span><span class="l">${v.replace(" i ", " i\u00a0")}</span> <b>${SHOWN.filter(i => i.t === k && hit(i)).length}</b></button>`).join("");
     const years = {}; for (const i of SHOWN) if (on.has(i.t) && hit(i)) (years[i.st === "gotowe" ? "Gotowe" : i.d.slice(0, 4)] ||= []).push(i);
     $(".cp-list").innerHTML = Object.keys(years).sort((a, b) => (a === "Gotowe") - (b === "Gotowe") || b.localeCompare(a)).map(y => `<h3 class="cp-y">${y}</h3>${years[y].map(row).join("")}`).join("")
-      + (Object.keys(years).length ? "" : `<p class="cp-none" role="status">Nic nie znaleziono.${on.size < 4 ? " Szukasz tylko w wybranych rodzajach." : ""}</p>`)
+      + (Object.keys(years).length ? "" : `<p class="cp-none" role="status">${on.size ? `Nic nie znaleziono.${on.size < 4 ? " Szukasz tylko w wybranych rodzajach." : ""}` : "Wszystkie rodzaje są wyłączone. Włącz któryś powyżej."}</p>`)
       + `<p class="cp-src">Źródło: <a href="https://wyszukiwarka.gunb.gov.pl/" target="_blank" rel="noopener">rejestr pozwoleń GUNB</a>, stan na ${longDate(data.read)}. Obrysy działek: GUGiK. Bez pojedynczych domów, sieci i drobnych robót.</p>`;
     sift();
   }
@@ -137,7 +138,7 @@ addEventListener("DOMContentLoaded", async () => {
   document.addEventListener("click", e => { if (sel && phone() && !dlg.contains(e.target) && !$("#cpMap").contains(e.target)) { e.preventDefault(); e.stopPropagation(); hide(); } }, true);
   document.addEventListener("click", e => {
     const f = e.target.closest("[data-f]"), r = e.target.closest(".cp-row");
-    if (f) { const k = f.dataset.f; on = on.size === 4 ? new Set([k]) : on.has(k) ? new Set([...on].filter(x => x !== k)) : new Set([...on, k]); if (!on.size) on = new Set(Object.keys(TY)); again(); }
+    if (f) { const k = f.dataset.f; on.has(k) ? on.delete(k) : on.add(k); again(); }
     else if (r && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button)) { e.preventDefault(); show(r.dataset.id); }
     else if (e.target.closest("[data-close]")) hide();
     else if (e.target.closest("[data-copy]")) navigator.clipboard?.writeText(new URL(HOME + sel + "/", location.href).href).then(() => { const t = $("#toast"); t.textContent = "Skopiowano link"; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2200); });

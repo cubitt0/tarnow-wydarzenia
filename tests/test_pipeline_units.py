@@ -1018,6 +1018,10 @@ def test_feeds_per_region_and_kind_for_the_subscribe_wizard(tmp_path):
     assert "Google Calendar" in cal["howto"]
     page = (out / "zrodla.html").read_text()
     assert "Gminy i miasta w okolicy" in page and "favHTML" in page and "z błędem" in page and ".ics" not in page
+    # The counter opens the source's own events, each with its page on our site.
+    assert 'href="https://x.pl/zrodlo/a/"' in page and "zrodlo/c/" not in page and not (out / "zrodlo/c").exists()
+    of_a = (out / "zrodlo/a/index.html").read_text()
+    assert "Koncert na wsi" not in of_a and 'content="noindex"' in of_a and "<b>Koncert w mieście</b>" in of_a
     assert "Strona nie działa." in page and "Site down." not in page and "Tylko Facebook lub Instagram" in page
     assert "English note" not in page and "Gmina Z" in page and "Aktywne W" not in page
     assert [a["name"] for a in cal["apps"]][:2] == ["Google Calendar", "Apple Calendar"]
@@ -1809,7 +1813,7 @@ def test_hidden_sources_are_not_listed_on_the_sources_page(tmp_path):
                             options={"hidden": True}),
                SourceConfig("it-tarnow", "Tarnowskie Centrum Informacji", "tribe", "https://www.it.tarnow.pl",
                             group="miasto")]
-    html = render_index(settings, [], [], configs, {})
+    html = render_index(settings, [], configs, {})
     assert "Tarnowskie Centrum Informacji" in html
     assert "redakcja" not in html and "1 źródeł" in html  # counted and listed without the hidden one
 
@@ -1826,7 +1830,7 @@ def test_sources_page_shows_kept_facebook_page_pictures(tmp_path, monkeypatch):
                             group="kultura"),
                SourceConfig("fb-b", "Klub Dwa", "facebook_posts", "https://www.facebook.com/klubdwa", group="kultura")]
     catalogue = [{"n": "Trzeci", "s": "tylko FB/IG", "g": "kultura", "fb": "https://www.facebook.com/profile.php?id=61500000000001"}]
-    html = render_index(settings, [], [], configs, {}, catalogue=catalogue)
+    html = render_index(settings, [], configs, {}, catalogue=catalogue)
     assert 'data-name="Klub Jeden" data-page="klubjeden"' in html
     assert 'data-name="Trzeci" data-page="61500000000001"' in html
     assert 'data-name="Klub Dwa">' in html  # no picture kept: the Facebook logo
@@ -1835,7 +1839,7 @@ def test_sources_page_shows_kept_facebook_page_pictures(tmp_path, monkeypatch):
 
 def test_a_facebook_pages_events_and_wall_are_one_row(tmp_path):
     from tarnow_events.config import Settings, SourceConfig
-    from tarnow_events.site import render_index
+    from tarnow_events.site import render_index, source_pages
     settings = Settings(root=tmp_path, out_dir=tmp_path / "out", cache_dir=tmp_path / "cache",
                         sources_file=tmp_path / "s.yaml", gemini_api_key=None, gemini_models=[], ai_max_calls=0,
                         ai_daily_limit=0, radius_km=50, days_back=7, days_ahead=365, public_base_url=OWN_BASE)
@@ -1853,10 +1857,16 @@ def test_a_facebook_pages_events_and_wall_are_one_row(tmp_path):
 
     events = [event("Turniej", "fb-kosc-posty"), event("Pokaz", "fb-kosc", "fb-kosc-posty"), event("Gra", "fb-kosc")]
     stats = {"fb-kosc": {"ok": True}, "fb-kosc-posty": {"ok": False, "error": "proxy: no copy"}, "fb-inny": {"ok": True}}
-    html = render_index(settings, [], events, configs, stats)
+    html = render_index(settings, events, configs, stats)
     assert html.count("Facebook - Klub gier") == 2  # the row: its tile and its link, once
     assert "(posty)" not in html
-    assert '<span class="n">3<small>wydarzenia</small>' in html  # "Pokaz" from both, counted once
+    assert f'<a class="n" href="{OWN_BASE}/zrodlo/fb-kosc/">3<small>wydarzenia</small></a>' in html  # "Pokaz" from both, counted once
+    assert '<span class="n">0<small>wydarzeń</small></span>' in html  # nothing to open
+    events[0].uid = "u1"
+    pages = source_pages(settings, events, configs, stats, {"u1": "wydarzenie/turniej/"})
+    assert 'href="/wydarzenie/turniej/"' in pages["fb-kosc"]
+    assert 'href="https://x.pl/fb-kosc/Gra" target="_blank"' in pages["fb-kosc"]  # no page of its own: its source
+    assert list(pages) == ["fb-kosc"] and pages["fb-kosc"].count('class="vli"') == 3  # as many as the counter says
     assert 'href="https://www.facebook.com/PilowanaKosc" target="_blank"' in html
     assert "proxy: no copy" in html  # one of the two failed: the row says so
     assert 'Używane <span class="h2n">2</span>' in html

@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import re
+import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
@@ -39,7 +40,7 @@ from .size import assign_sizes
 from .tickets import drop_promo_price, free_ticket, infer_free
 from .seo import USUAL, home_list, write_seo
 from .ads import apply_ads
-from .site import render_index
+from .site import render_index, source_pages
 from .timeinfer import apply_time, departure_time, eligible, infer_time, midnight_mass, new_years_midnight, this_years_start, session_hours, weekday_time
 from .offlist import keep_announced, settings_key
 from .places import base_form, holiday_note, place
@@ -1180,9 +1181,16 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # form_button: false hides the button (and the list of pages it accepts) while the sheet is still read.
     fb_form = next((c.options.get("form_url") for c in configs if c.type == "facebook" and c.options.get("form_url")
                     and c.options.get("form_button", True)), None)
-    (out / "zrodla.html").write_text(render_index(settings, feeds, events, configs, stats, SOURCE_GROUPS, totals=totals,
+    (out / "zrodla.html").write_text(render_index(settings, events, configs, stats, SOURCE_GROUPS, totals=totals,
                                                   catalogue=catalogue, fb_form=fb_form), encoding="utf-8")
     (out / "katalog-zrodel.html").unlink(missing_ok=True)  # merged into zrodla.html
+    # Each source's events on a plain page, opened by its counter there. An event that is over has its archived page.
+    for old in (out / "zrodlo").glob("*/"):
+        shutil.rmtree(old)
+    event_paths = {e.uid: arch[e.uid]["path"] for e in events if e.uid in arch} | pages
+    for sid, html in source_pages(settings, events, configs, stats, event_paths).items():
+        (out / "zrodlo" / sid).mkdir()
+        (out / "zrodlo" / sid / "index.html").write_text(html, encoding="utf-8")
     web = Path(__file__).parent / "web"
     # Site icon (ticket with Leliwa, same as the logo; design/logo/make.py); PNG/ICO are pre-rendered from the SVG.
     # herb-1330.svg: the footer crest („13 Leliwa 30 / TARNÓW”), shown as a CSS mask in the text colour.
@@ -1191,7 +1199,6 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     copy_source_icons(web / "ikony", out / "ikony", configs, events)
     fbpages.publish(settings, out)
     # Drawings of the venues (venues.py, design/ikony-miejsc) and the map apps' icons on the event pages.
-    import shutil
     # The share images and the tiles of Informacje's standing pages (design/og-informacje, style B).
     for name in ("miejsca", "mapy", churches.FOLDER, "udostepnij", "kafle"):
         shutil.rmtree(out / name, ignore_errors=True)
@@ -1279,7 +1286,6 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
 def copy_source_icons(src: Path, dst: Path, configs, events) -> None:
     """The sources' icons (kept in the repo by scripts/fetch_icons.sh) next to the pages. A host shown on the
     site with no icon yet gets Google's in the browser; it is logged so the script can be run for it."""
-    import shutil
     from urllib.parse import urlsplit
 
     shutil.rmtree(dst, ignore_errors=True)

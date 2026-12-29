@@ -21,7 +21,8 @@ addEventListener("DOMContentLoaded", async () => {
   const ALL = old && !SHOWN.some(i => i.id === old.id) ? [...SHOWN, old] : SHOWN, BY = Object.fromEntries(ALL.map(i => [i.id, i]));
   // the worst of what changed says what kind it is
   const has = (it, ...l) => (it.changes || []).find(c => l.includes(KIND[c.k]?.line)), kind = it => it.status === "zakonczone" ? "k" : has(it, "closed") ? "z" : has(it, "restr", "detour") ? "u" : "i";
-  let on = new Set(Object.keys(TY)), map = null, sel = "", from = null;
+  const on = new Set(Object.keys(TY));  // the kinds shown: a click switches its own one, nothing else (owner, 29.12.2026)
+  let map = null, sel = "", from = null;
   const phone = () => innerWidth <= 800, still = matchMedia("(prefers-reduced-motion: reduce)");
 
   const CONE = `<svg class="cone" viewBox="0 0 64 80" aria-hidden="true"><path d="M6 78h52l-7-9H13z" fill="#3b3f45"/><path d="M15 69 28 6h8l13 63z" fill="#f36f21"/><path d="M20 46h24l-2.4-11H22.4zM24.6 24h14.8l-1.7-8H26.3z" fill="#fff"/></svg>`;
@@ -48,7 +49,7 @@ addEventListener("DOMContentLoaded", async () => {
     for (const i of listed()) G[i.status === "zakonczone" ? "Zakończone" : i.status === "planowane" ? "Wkrótce" : (i.town || "Tarnów") === "Tarnów" ? "Tarnów" : "Okolice"].push(i);
     const some = Object.entries(G).filter(([, l]) => l.length);
     $(".cp-list").innerHTML = some.map(([n, l]) => `<h3 class="cp-y">${n}</h3>${l.map(row).join("")}`).join("")
-      + (some.length ? "" : `<p class="cp-none" role="status">${SHOWN.length ? `Nic nie znaleziono.${on.size < 4 ? " Szukasz tylko w wybranych rodzajach." : ""}` : "Teraz nie znamy żadnych utrudnień."}</p>`)
+      + (some.length ? "" : `<p class="cp-none" role="status">${!SHOWN.length ? "Teraz nie znamy żadnych utrudnień." : on.size ? `Nic nie znaleziono.${on.size < 4 ? " Szukasz tylko w wybranych rodzajach." : ""}` : "Wszystkie rodzaje są wyłączone. Włącz któryś powyżej."}</p>`)
       + `<p class="cp-src">Według komunikatów zarządców dróg i lokalnych mediów, stan na ${longDate(data.updated.slice(0, 10))}. Źródła są przy każdym utrudnieniu.</p>`;
     sift();
   }
@@ -83,7 +84,7 @@ addEventListener("DOMContentLoaded", async () => {
   document.addEventListener("click", e => { if (sel && phone() && !dlg.contains(e.target) && !$("#cpMap").contains(e.target)) { e.preventDefault(); e.stopPropagation(); hide(); } }, true);
   document.addEventListener("click", e => {
     const f = e.target.closest("[data-f]"), r = e.target.closest(".cp-row");
-    if (f) { const k = f.dataset.f; on = on.size === 4 ? new Set([k]) : on.has(k) ? new Set([...on].filter(x => x !== k)) : new Set([...on, k]); if (!on.size) on = new Set(Object.keys(TY)); again(); }
+    if (f) { const k = f.dataset.f; on.has(k) ? on.delete(k) : on.add(k); again(); }
     else if (r && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button)) { e.preventDefault(); show(r.dataset.id); }
     else if (e.target.closest("[data-close]")) hide();
     else if (e.target.closest("[data-copy]")) navigator.clipboard?.writeText(new URL(ROOT + BY[sel].slug + "/", location.href).href).then(() => { const t = $("#toast"); t.textContent = "Skopiowano link"; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2200); });

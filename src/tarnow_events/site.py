@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
 from html import escape
@@ -67,17 +67,26 @@ class _Row:
     name: str
     url: str
     group: str
-    n: int
     ok: bool
     error: str | None  # None: no failure (or not fetched)
+    id: str  # its first source's: the address of its page of events (source_pages)
+    events: list = field(default_factory=list)
+
+    @property
+    def n(self) -> int:
+        return len(self.events)
 
 
 FB_PAGE_TYPES = ("facebook_pages", "facebook_posts")
 
 
-def _rows(configs, stats: dict, per_source: dict[str, int], events) -> list[_Row]:
+def _rows(configs, stats: dict, events) -> list[_Row]:
     """A Facebook Page's events list and its wall are one source to the reader: one row, its events counted once."""
     from .sources.facebook import page_key  # here: the sources import the pipeline's modules
+    by_source: dict[str, list] = {}
+    for e in events:
+        for sid in {r.source_id for r in e.all_sources()}:
+            by_source.setdefault(sid, []).append(e)
     by_page: dict[str, list] = {}
     rows: list[_Row] = []
     for c in configs:
@@ -86,26 +95,39 @@ def _rows(configs, stats: dict, per_source: dict[str, int], events) -> list[_Row
             by_page.setdefault(key, []).append(c)
             continue
         s = stats.get(c.id)
-        rows.append(_Row(c.name, c.url, c.group, per_source.get(c.id, 0), bool(s and s.get("ok")),
-                         None if not s or s.get("ok") else s.get("error", "")))
+        rows.append(_Row(c.name, c.url, c.group, bool(s and s.get("ok")),
+                         None if not s or s.get("ok") else s.get("error", ""), c.id, by_source.get(c.id, [])))
     for cs in by_page.values():
         if len(cs) == 1:
             c, s = cs[0], stats.get(cs[0].id)
-            rows.append(_Row(c.name, c.url, c.group, per_source.get(c.id, 0), bool(s and s.get("ok")),
-                             None if not s or s.get("ok") else s.get("error", "")))
+            rows.append(_Row(c.name, c.url, c.group, bool(s and s.get("ok")),
+                             None if not s or s.get("ok") else s.get("error", ""), c.id, by_source.get(c.id, [])))
             continue
         ids = {c.id for c in cs}
         main = next((c for c in cs if c.type == "facebook_pages"), cs[0])
         posts = next((c for c in cs if c.type == "facebook_posts"), cs[0])
         st = [stats[c.id] for c in cs if c.id in stats]
         errors = [s.get("error", "") for s in st if not s.get("ok")]
-        n = sum(1 for e in events if ids & {r.source_id for r in e.all_sources()})
-        rows.append(_Row(main.name.removesuffix(" (posty)"), posts.url, main.group, n, bool(st) and not errors,
-                         errors[0] if errors else None))
+        evs = [e for e in events if ids & {r.source_id for r in e.all_sources()}]
+        rows.append(_Row(main.name.removesuffix(" (posty)"), posts.url, main.group, bool(st) and not errors,
+                         errors[0] if errors else None, main.id, evs))
     return rows
 
 
-def render_index(settings, feeds, events, configs, stats, groups: dict[str, str] | None = None,
+def source_pages(settings, events, configs, stats, paths: dict[str, str]) -> dict[str, str]:
+    """A page per row of zrodla.html that has events, opened by its counter (owner, 29.12.2026): the events its
+    number counts, by day. Row id -> html, served at /zrodlo/<id>/. paths: uid -> the event's page on our site; one
+    without a page (a film showing that is over) links to its source. For looking things up, not for search engines."""
+    from .seo import source_page
+    out = {}
+    for r in _rows([c for c in configs if not c.options.get("hidden")], stats, events):
+        if r.events:
+            pic = next((k for k in sorted(page_keys(r.url)) if fbpages.has(k)), None)
+            out[r.id] = source_page(settings.public_base_url, f"zrodlo/{r.id}/", r.name, r.url, r.events, paths, pic)
+    return out
+
+
+def render_index(settings, events, configs, stats, groups: dict[str, str] | None = None,
                  totals: dict[str, int] | None = None, catalogue: list[dict] | None = None,
                  fb_form: str | None = None) -> str:
     """totals: event counts for the numbers section (all, tarnow, okolice, kino).
@@ -119,12 +141,11 @@ def render_index(settings, feeds, events, configs, stats, groups: dict[str, str]
     now = datetime.now(TZ)
     groups = groups or {}
     totals = totals or {"all": len(events)}
-    per_source = {f["src"]: f["count"] for f in feeds if f["group"] == "source"}
 
     def host(u: str) -> str:
         return (urlsplit(u).hostname or "").removeprefix("www.")
 
-    rows = _rows(configs, stats, per_source, events)
+    rows = _rows(configs, stats, events)
     order = list(groups) + sorted({r.group for r in rows} - set(groups))
     src_html = ""
     for g in order:
@@ -137,10 +158,13 @@ def render_index(settings, feeds, events, configs, stats, groups: dict[str, str]
             state = ('<span class="st ok" title="Działa"></span>' if r.ok else
                      f'<span class="st err" title="{escape(r.error)}"></span>' if r.error is not None else
                      '<span class="st off" title="Wyłączone"></span>')
+            count = f"{r.n}<small>{_plural(r.n)}</small>"
+            count = (f'<a class="n" href="{escape(base)}/zrodlo/{escape(r.id)}/">{count}</a>' if r.n else
+                     f'<span class="n">{count}</span>')
             err = f' · <span class="errt">{escape(r.error[:120])}</span>' if r.error is not None else ""
             items += (f'<li><span class="fi" data-site="{escape(r.url)}" data-name="{escape(r.name)}"{_page(r.url)}>{state}</span>'
                       f'<div><a href="{escape(r.url)}" target="_blank" rel="noopener">{escape(r.name)}</a>'
-                      f'<small>{escape(host(r.url))}{err}</small></div><span class="n">{r.n}<small>{_plural(r.n)}</small></span></li>')
+                      f'<small>{escape(host(r.url))}{err}</small></div>{count}</li>')
         badge = f'<span class="bad">{bad} z błędem</span>' if bad else ""
         src_html += (f'<details{" open" if g in ("miasto", "kultura") else ""}><summary><b>{escape(groups.get(g, g))}</b>'
                      f'<span class="cnt">{len(members)}</span>{badge}<span class="chev">⌄</span></summary>'
@@ -238,6 +262,7 @@ details[open] .chev{{transform:rotate(180deg)}}
 .srcs li a{{font-weight:650;text-decoration:none}}.srcs li a:hover{{text-decoration:underline}}
 .srcs li div small{{display:block;color:var(--mut);font-size:12.5px;overflow-wrap:anywhere}}
 .srcs .n{{text-align:right;font-weight:750;font-size:16px;line-height:1.1;flex:none;min-width:64px}}
+.srcs a.n small{{text-decoration:underline;text-underline-offset:2px}}.srcs li a.n{{font-weight:750}}
 .srcs .n small{{display:block;color:var(--mut);font-weight:500;font-size:11.5px}}
 .errt{{color:var(--err)}}
 .fi{{position:relative;width:36px;height:36px;border-radius:10px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center;flex:none}}
