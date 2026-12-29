@@ -53,6 +53,7 @@ NAMES_MAX = 4  # names of one place its articles are searched by, besides the in
 KRONIKA_PER_BUILD = 20
 # a newspaper read by the proxy, page by page: each place less often, only so many places waiting for its copies at a time
 SLOW_DAYS, SLOW_WAITING, SLOW_PATIENCE, SLOW_ARTICLES = 14, 12, 10, 6
+SLOW_VERSION = 1  # bump to have every place searched for there again
 NAMES_PER_ASK = 12
 PLOTS_PER_SITE = 60
 PLOT_RETRY_DAYS = 14  # a plot not found (divided since, the service down): asked again this much later
@@ -796,13 +797,13 @@ class Powstaje:
             quick = not again or mine["at"] <= due or not quick_sites <= set(mine.get("sites", []))  # else only the slow newspaper's turn
             whole_past = datetime.combine(date.fromisoformat(groups[r["id"]][-1]["w"] or r["first"]) - timedelta(days=200), datetime.min.time())
             lately = datetime.combine(date.fromisoformat(_day(mine["at"])) - timedelta(days=5), datetime.min.time()) if again else whole_past
-            new, whole = {}, True
+            new, whole, searched = {}, True, False
             for site in self.news:
                 kind = site.get("type", "wordpress")
                 if kind == "search_page" and slow(mine):
                     texts, found = fetch.news_search({**site, "max_articles": SLOW_ARTICLES}, words[r["id"]], whole_past)
                     if found or mine["slow"]["w"] <= (self.today - timedelta(days=SLOW_PATIENCE)).isoformat():
-                        mine["slow"] = {"at": self.today.isoformat()}
+                        searched = True
                     new.update({t.url: t for t in texts if t.url not in mine["texts"] or t.url in unread})
                     continue
                 if site["id"] not in quick_sites or not quick:
@@ -824,7 +825,7 @@ class Powstaje:
                     known=f"Bywa nazywana: {', '.join(r['names'])}\n" if r.get("names") else "", texts="\n\n".join(
                     f"### nr {n} · {t.date}\n{t.title}\n{t.body[:7000]}" for n, t in enumerate(part))), KRONIKA_SCHEMA)
                 if not ans:
-                    whole = False
+                    whole = searched = False  # the articles not judged yet are kept nowhere: the slow newspaper is read once more too
                     break
                 said = {x.get("nr"): x for x in ans.get("items", [])}
                 for n, t in enumerate(part):
@@ -838,6 +839,8 @@ class Powstaje:
                                                 "st": st, **({"plan": plan} if re.fullmatch(r"20\d\d(-\d\d){0,2}", plan) else {})}
                     else:
                         whole = False
+            if searched:
+                mine["slow"] = {"at": self.today.isoformat(), "v": SLOW_VERSION}
             if whole:
                 for u in unread:  # out of the search's reach: nothing more to learn from it
                     if old(mine["texts"][u]):
@@ -856,7 +859,8 @@ class Powstaje:
         shown = [r for r in recs if words[r["id"]] and not r.get("hide")]
         room = SLOW_WAITING - sum(bool(state(r).get("w")) for r in shown)
         old = (self.today - timedelta(days=SLOW_DAYS)).isoformat()
-        for r in sorted((r for r in shown if not state(r).get("w") and state(r).get("at", "") <= old), key=lambda r: state(r).get("at", ""))[:max(0, room)]:
+        last = lambda r: state(r).get("at", "") if state(r).get("v") == SLOW_VERSION else ""  # noqa: E731
+        for r in sorted((r for r in shown if not state(r).get("w") and last(r) <= old), key=last)[:max(0, room)]:
             state(r)["w"] = self.today.isoformat()
 
     def records(self, groups: list[list[dict]]) -> tuple[list[dict], dict]:

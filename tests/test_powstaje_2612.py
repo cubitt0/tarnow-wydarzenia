@@ -361,6 +361,20 @@ def test_the_newspaper_read_by_the_proxy_comes_later_and_holds_nobody_up(world, 
     assert len(asked) == 3
 
 
+def test_a_slow_newspapers_articles_wait_for_an_ai_that_gave_no_answer(world, monkeypatch):
+    slow = {"id": "nm", "name": "Nasze Miasto", "type": "search_page", "url": "https://nm.pl/", "search": "https://nm.pl/szukaj/?q={q}"}
+    monkeypatch.setitem(globals(), "NEWS", [slow])
+    found = [fetch.Text(f"https://nm.pl/ar/{n}", f"2026-05-{n:02}", "Budex powstaje", "Budex Mroźna.", "nm", "Nasze Miasto", "news") for n in range(10, 17)]
+    monkeypatch.setattr(fetch, "news_search", lambda *a: (found, True))
+
+    class Busy(AI):
+        def ask_info(self, prompt, schema):
+            return None if schema is P.KRONIKA_SCHEMA and self.kronika else super().ask_info(prompt, schema)
+    assert len(world([{}], "2026-06-01", Busy())[0]["items"][0]["timeline"]) == 5  # the second five got no answer
+    data, ai, _ = world([{}], "2026-06-02")
+    assert len(data["items"][0]["timeline"]) == 7 and ai.kronika == 1
+
+
 def test_a_newspaper_added_later_is_searched_for_the_whole_past_once(world, monkeypatch):
     world([{}], "2026-06-01")
     monkeypatch.setitem(globals(), "NEWS", [*NEWS, {"id": "new", "name": "Kurier", "type": "wordpress", "url": "https://k.pl"}])
