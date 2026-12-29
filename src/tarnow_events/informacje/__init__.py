@@ -90,7 +90,7 @@ _ROUGH = re.compile(r"\d{4}(-(0[1-9]|1[0-2])(-\d\d)?)?")  # a day, a month or a 
 
 def _milestones(rec: dict, dated: dict[str, str]) -> list[dict]:
     """The stages as "Oś czasu" draws them. A day, a month or a year stays as given. One with no date: the work's own
-    start or planned end when it is that; else, once the work runs, it is behind us ("was"), known by the day of the
+    start or planned end when it is that (a planned end nobody dates is left out); else, once the work runs, it is behind us ("was"), known by the day of the
     first text that tells of it ("by": "przed 9 sty") if any does. A planned end that passed with no date tells nothing: left out."""
     status, out = rec.get("status"), []
     day = lambda x: bool(re.fullmatch(r"\d{4}-\d\d-\d\d", str(x or "")))  # noqa: E731
@@ -107,8 +107,9 @@ def _milestones(rec: dict, dated: dict[str, str]) -> list[dict]:
         elif t == "koniec_plan":
             if status == "zakonczone" or planned or re.match(r"(?i)pierwotn|poprzedni", m.get("n") or ""):
                 continue
-            if day(rec.get("to")):
-                m["d"] = rec["to"]
+            if not (end := rec["to"] if day(rec.get("to")) else _rough_end(rec.get("to_text"))):
+                continue  # "planned end: ?" says nothing
+            m["d"] = end
         elif status != "planowane" and (t != "koniec" or status == "zakonczone"):
             m["was"] = 1
             by = min((dated[u] for u in m.get("src") or [] if u in dated), default=None)
@@ -125,7 +126,19 @@ def _milestones(rec: dict, dated: dict[str, str]) -> list[dict]:
             m["by"] = known = min(m["by"], known or m["by"])
         elif day(m.get("d")):
             known = min(m["d"], known or m["d"])
+        elif m.get("was") and known and known <= max(dated.values(), default=""):
+            m["by"] = known  # no text named for it, but it stands before a stage whose day is known
     return out
+
+
+def _rough_end(words: str | None) -> str | None:
+    """"wiosna 2027" → "2027", "listopad 2026" → "2026-11"; None when it names no one year."""
+    words = unidecode(str(words or "")).lower()
+    years = set(re.findall(r"\b(20\d\d)\b", words))
+    if len(years) != 1:
+        return None
+    months = {n for stem, n in _MONTHS.items() if stem in words + " "}
+    return years.pop() + (f"-{months.pop():02d}" if len(months) == 1 else "")
 
 
 def _planned_end(rec: dict) -> str | None:
@@ -792,7 +805,9 @@ class Informacje:
                 who = "komunikat zarządcy dróg" if t["kind"] == "board" else "artykuł"
                 parts.append(f"[T{n}] {with_weekday(t['date'])} · {t['name']} ({who}): {t['title']}\n{body}")
             prev = w.get("fill") if w.get("fill_v") == prompts.FILL_VERSION and not self._drifted(w) else None  # a new prompt starts afresh
-            prev_json = json.dumps({k: v for k, v in prev.items() if k not in ("diff", "kinds")}, ensure_ascii=False) if prev else "null"
+            back = {url: i for i, url in ids.items()}
+            prev_json = json.dumps(self._short_refs({k: v for k, v in prev.items() if k not in ("diff", "kinds")}, back), ensure_ascii=False) \
+                if prev else "null"
             ans = self.ai.ask_info(prompts.FILL_PROMPT.format(today=with_weekday(self.today.isoformat()), previous=prev_json,
                                                               texts="\n\n".join(parts)), prompts.FILL_SCHEMA)
             if ans is None:
@@ -809,12 +824,15 @@ class Informacje:
 
     @staticmethod
     def _resolve_refs(obj, ids: dict):
-        """The AI's text ids (T3) as the texts' addresses; ids it made up are dropped."""
+        """The AI's text ids (T3, "[T3]") as the texts' addresses; ids it made up are dropped. An address of one of the texts
+        is one too: the previous answer sent along had them, and copied back they were all dropped (29.12.2026)."""
+        urls = set(ids.values())
         if isinstance(obj, dict):
             out = {}
             for k, v in obj.items():
                 if k in ("src", "id") and k == "src" and isinstance(v, list):
-                    out[k] = [ids[x] for x in v if x in ids]
+                    refs = (y for x in v for y in ([x] if x in urls else [ids.get(t) for t in re.findall(r"T\d+", str(x))] if "://" not in str(x) else []))
+                    out[k] = list(dict.fromkeys(r for r in refs if r))
                 elif k == "id" and isinstance(v, str) and v in ids:
                     out[k] = ids[v]
                 else:
@@ -823,6 +841,14 @@ class Informacje:
         if isinstance(obj, list):
             return [Informacje._resolve_refs(x, ids) for x in obj]
         return obj
+
+    @staticmethod
+    def _short_refs(obj, back: dict):
+        """The other way: the previous answer's addresses as this request's ids; a text no longer there is left out."""
+        if isinstance(obj, dict):
+            return {k: [back[x] for x in v if x in back] if k == "src" and isinstance(v, list) else Informacje._short_refs(v, back)
+                    for k, v in obj.items()}
+        return [Informacje._short_refs(x, back) for x in obj] if isinstance(obj, list) else obj
 
     # ── 5. the map ───────────────────────────────────────────────────────────────────────────
     def geometry(self, w: dict) -> tuple[list[dict], dict | None, list[str]]:

@@ -23,7 +23,7 @@ DISCOVER_KEPT = {2}  # a known work's article is judged by that work anyway, and
 RELEVANT_VERSION = 5
 RELEVANT_NO_KEPT = {4}  # its "not about this work" stands: comparing the stretch only takes articles away
 STRETCH_VERSION = 1
-FILL_VERSION = 3
+FILL_VERSION = 4  # 4: a stage's date from the day of the text that tells of it (29.12.2026)
 
 _S = {"type": "string"}
 _SN = {"type": "string", "nullable": True}

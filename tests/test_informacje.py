@@ -703,13 +703,30 @@ def test_stages_behind_us_are_not_drawn_after_the_end():
     assert st({"status": "zakonczone", "milestones": [
         {"t": "umowa", "src": []}, {"t": "start", "d": None, "src": ["b"]}, {"t": "opoznienie", "src": ["b", "a"]},
         {"t": "koniec_plan", "n": "Pierwotny termin", "src": ["b"]}, {"t": "koniec", "src": ["c"]}]}) == [
-        ("umowa", None, None, 1), ("start", None, "2026-01-20", 1), ("opoznienie", None, "2026-01-20", 1), ("koniec", None, "2026-08-05", 1)]
+        ("umowa", None, "2026-01-20", 1), ("start", None, "2026-01-20", 1), ("opoznienie", None, "2026-01-20", 1), ("koniec", None, "2026-08-05", 1)]
     # the work's own start; an end known only from the notice before the works has no day
     assert st({"status": "zakonczone", "from": "2026-08-11", "to": "2026-11-20", "milestones": [
         {"t": "start", "src": ["c"]}, {"t": "koniec", "src": ["c"]}]}) == [("start", "2026-08-11", None, None), ("koniec", None, None, 1)]
-    # not begun: still ahead; an undated end of a running work too
+    # Plac Drzewny: stages no text is named for, before one whose day is known; not from a day still ahead
+    assert st({"status": "trwa", "milestones": [{"t": "umowa", "src": []}, {"t": "start", "src": []}, {"t": "zmiana", "d": "2026-07-21"}]}) == [
+        ("umowa", None, "2026-07-21", 1), ("start", None, "2026-07-21", 1), ("zmiana", "2026-07-21", None, None)]
+    assert st({"status": "trwa", "milestones": [{"t": "start", "src": []}, {"t": "zmiana", "d": "2027-03-01"}]})[0] == ("start", None, None, 1)
+    # not begun: still ahead; a planned end as the work's words give it, none when nobody does
     assert st({"status": "planowane", "milestones": [{"t": "start", "src": ["a"]}]}) == [("start", None, None, None)]
-    assert st({"status": "trwa", "milestones": [{"t": "koniec_plan", "n": "Planowany termin"}]}) == [("koniec_plan", None, None, None)]
+    assert st({"status": "trwa", "milestones": [{"t": "koniec_plan", "n": "Planowany termin"}]}) == []
+    assert st({"status": "trwa", "to_text": "2027", "milestones": [{"t": "koniec_plan"}]}) == [("koniec_plan", "2027", None, None)]
+    assert st({"status": "trwa", "to_text": "listopad 2027", "milestones": [{"t": "koniec_plan"}]}) == [("koniec_plan", "2027-11", None, None)]
+
+
+def test_a_text_named_by_its_address_is_kept():
+    """The previous answer sent along names its texts by address; the AI copied them and every reference was dropped."""
+    ids = {"T1": "https://a.pl/1", "T2": "https://b.pl/T7-most"}
+    full = {"milestones": [{"t": "start", "src": ["https://a.pl/1", "[T2]", "T1", "T9", "https://c.pl/T1"]}], "bus": {"src": ["T1, T2"]}}
+    got = informacje.Informacje._resolve_refs(full, ids)
+    assert got == {"milestones": [{"t": "start", "src": ["https://a.pl/1", "https://b.pl/T7-most"]}], "bus": {"src": ["https://a.pl/1", "https://b.pl/T7-most"]}}
+    back = {u: i for i, u in ids.items()}
+    assert informacje.Informacje._short_refs({**got, "title": "x", "gone": {"src": ["https://z.pl"]}}, back) == {
+        "milestones": [{"t": "start", "src": ["T1", "T2"]}], "bus": {"src": ["T1", "T2"]}, "title": "x", "gone": {"src": []}}
 
 
 @pytest.mark.skipif(not __import__("shutil").which("node"), reason="no node")
