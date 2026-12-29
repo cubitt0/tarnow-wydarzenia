@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from .. import contest, http
 from ..models import POST_SUMMARY, SourceRef
-from .base import CONTEST_HINT
+from .base import CONTEST_HINT, to_datetime
 from .facebook import FacebookPagesSource, fb_label, page_key
 
 log = logging.getLogger(__name__)
@@ -641,6 +641,26 @@ def posters(post: dict) -> bool:
     return sum("tekst" in (c or "").lower() for _, c in post["photos"]) >= POSTERS_MIN
 
 
+def fill_from_older(ev, item: dict, post: dict, sid: str, label: str) -> None:
+    """What an older post of the Page says of the same event and the newest does not: its price, its end, its text and
+    poster. El Paso's holiday hours named its New Year's Eve dinner; the price and the menu were on the poster of
+    two weeks before (29.12.2026). Only an event of the same name: two at one hour can be two events."""
+    if ev is None or _letters(ev.title) != _letters(item.get("title")):
+        return
+    ev.price = ev.price or item.get("price") or None
+    if not ev.end and item.get("end"):
+        end, day = to_datetime(item["end"])
+        ev.end = end if end and not day and end > ev.start else None
+    if ev.source_texts:  # else its description is its text, taken below when the older one says more
+        known, said = {t for _, _, t in ev.source_texts}, (item.get("description") or "").strip()
+        more = post_texts(post["text"], said, sid, label) or ([(sid, f"{label}{POST_SUMMARY}", said)] if said else [])
+        ev.source_texts = [*ev.source_texts, *(t for t in more if t[2] not in known)]
+    if len(item.get("description") or "") > len(ev.description or ""):
+        ev.description = item["description"]
+    if (pic := _picture(post, item)) and pic != ev.image and pic not in ev.images:
+        ev.images = [*ev.images, pic]
+
+
 def hour_on_picture(events: list[dict], post: dict) -> bool:
     """An event the text gives no hour for, from a post with a picture with text on it: the poster may say it.
     Szczęście's "widzimy się już 26 grudnia… koncertem Wojciecha Jackowca" came out all day; its holiday poster says
@@ -867,7 +887,7 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                               "photos": [(img, "")] if img else []}, rec["ev"]))
 
     found = 0
-    taken: set[str] = set()
+    taken: dict[str, Any] = {}  # start -> its event (None: not made)
     # Newest post first: a Page that posts its programme again (each post naming the same nights) gives each night
     # once, as its latest post tells it. Two events of one Page at the same minute are one event.
     answered.sort(key=lambda pi: -(pi[0]["t"] or 0))
@@ -877,8 +897,9 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                 continue
             when = str(item.get("start") or "")[:16]
             if when in taken:
+                fill_from_older(taken[when], item, p, src.cfg.id, fb_label(page))
                 continue
-            taken.add(when)
+            taken[when] = None
             pic = _picture(p, item)
             ev = src.make_event(
                 title=item.get("title"), start=item.get("start"), end=item.get("end"),
@@ -898,7 +919,8 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
                 if isinstance(getattr(src, "_page_of", None), dict) and kind == "page":  # the venue's kind (venue_kind)
                     src._page_of[ev.source.url] = key
                 found += 1
-                yield ev
+                taken[when] = ev
+    yield from (ev for ev in taken.values() if ev)
     log.info("%s: wall %s: %d posts in %d days (%d known, %d asked, %d videos, %d skipped, %d cut short and waiting "
              "for their whole text), %d events", src.cfg.id, url, len(recent), days, counts["known"], len(ask),
              counts["video"], counts["skip"], counts["cut"], found)
