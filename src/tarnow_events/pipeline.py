@@ -540,7 +540,8 @@ def merge(settings: Settings, got: dict | None = None) -> dict:
 
 def _merge(settings: Settings, got: dict, stage) -> dict:
     steps, records, target = stage.steps, got["records"], got["target"]
-    configs = [c for c in load_sources(settings.sources_file) if c.enabled and (not got["only"] or c.id in got["only"])]
+    every = load_sources(settings.sources_file)
+    configs = [c for c in every if c.enabled and (not got["only"] or c.id in got["only"])]
     cfg_by_id = {c.id: c for c in configs}
     now = datetime.now(TZ)
     lo, hi = now - timedelta(days=settings.days_back), now + timedelta(days=settings.days_ahead)
@@ -558,6 +559,7 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
             dropped_items.append(quality.dropped_item(ev, reason, dist))
 
     borrow_home_halls(events)
+    log.info("churches: %d events got their church's own address", churches.own_address(events, every))
     for ev in events:
         cfg = cfg_by_id[ev.source.source_id]
         # The owner's own events (sources/private_sheet.py) are taken as written: no junk filter, no time or price

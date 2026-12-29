@@ -253,9 +253,14 @@ mecze, zajęcia otwarte z konkretnym terminem.
 Post NIE zapowiada wydarzenia (events = []), gdy jest:
 - menu, danie dnia, lunch, promocja, rabat, zamówienia, dowóz, nowa karta, godziny otwarcia, zamknięcie lokalu,
 - oferta stała bez konkretnego terminu (wynajem sali, organizacja przyjęć, urodziny na zamówienie, vouchery),
+- jedzenie na wynos albo półmiski do zamówienia, także na święta i sylwestra,
 - ogłoszenie o pracy, życzenia świąteczne, podziękowania, wyniki konkursu,
 - relacja albo zdjęcia z wydarzenia, które już się odbyło (przed dniem publikacji albo przed {today}),
 - stałe zajęcia ("w każdy wtorek") bez daty konkretnego spotkania.
+
+Kolacja, degustacja, bal albo brunch na jeden konkretny dzień (sylwestrowa, walentynkowa, degustacja win) to
+wydarzenie, także gdy post albo plakat podaje jej menu. Dzień może wynikać z nazwy: sylwestrowa = 31 grudnia,
+walentynkowa bez innej daty = 14 lutego. price: cena od osoby. Menu wpisz do description.
 
 Konkurs ogłoszony w poście ("wygraj", "do wygrania", "rozdajemy bilety", konkurs w komentarzach, fotograficzny,
 plastyczny) to wydarzenie z category "konkursy": start = dzień publikacji posta, end = ostatni dzień zgłoszeń, gdy

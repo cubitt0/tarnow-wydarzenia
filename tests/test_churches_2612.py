@@ -7,6 +7,7 @@ from PIL import Image
 from tarnow_events import churches, compare, mirror, quality
 from tarnow_events.config import SourceConfig
 from tarnow_events.models import TZ, Event, SourceRef
+from tarnow_events.venues import match_venue
 
 BASE = "https://example.org"
 WEB = Path(churches.__file__).parent / "web" / churches.FOLDER
@@ -112,3 +113,32 @@ def test_an_event_at_another_church_gets_its_address_and_pin():
     assert at("Parafia XX Misjonarzy", found=False) == (None, 50.0121)
     assert at("Parafia XX Misjonarzy", address="ul. Inna 1") == ("ul. Inna 1", 50.0121)
     assert at("Kościół Parafialny") == at("Szkoła") == (None, 50.0121)
+
+
+def test_a_known_church_has_its_own_address_whatever_the_ai_gave():
+    def source(sid, type_="rss", name=None, address=None, town="Tarnów"):
+        return SourceConfig(sid, sid, type_, "https://x.example", town=town, location={"name": name, "address": address})
+
+    configs = [source("parafia-moscice", name="Kościół Najświętszej Maryi Panny Królowej Polski", address="ul. Zbylitowska 5"),
+               source("parafia-slotowa", name="Kościół Najświętszej Maryi Panny Królowej Polski", address="Słotowa 176", town="Słotowa"),
+               source("school"), source("wall", "facebook_posts"), source("calendar", "tribe")]
+
+    def at(place, sid="school", address="ul. Traugutta 1", town="Tarnów"):
+        e = event(sid, town=town, location_name=place, address=address, lat=50.00941, lon=20.92585)
+        churches.own_address([e], configs)
+        return e.address, e.lat
+
+    church = "Kościół Najświętszej Maryi Panny Królowej Polski"
+    assert at(church) == at(church, "wall") == at("Kościół NMP w Tarnowie-Mościcach") == ("ul. Zbylitowska 5", None)
+    assert at(church, address=None) == ("ul. Zbylitowska 5", None)
+    assert at(church, town="Słotowa") == ("Słotowa 176", None)
+    # a field of the source, a church we do not know, a hall beside the church, no church: as they were
+    for other in (at(church, "calendar"), at(church, town="Dębica"), at("Kościół Świętego Krzyża"),
+                  at(f"Sala przy parafii {church}"), at("Centrum Sztuki Mościce")):
+        assert other == ("ul. Traugutta 1", 50.00941)
+
+
+def test_a_church_is_never_a_drawn_venue_by_its_address():
+    e = event("school", town="Tarnów", location_name="Kościół Świętej Anny", address="ul. Traugutta 1")
+    hall = event("school", town="Tarnów", location_name="Sala widowiskowa", address="ul. Traugutta 1")
+    assert match_venue(e) is None and match_venue(hall).key == "csm"

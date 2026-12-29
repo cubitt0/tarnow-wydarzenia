@@ -18,6 +18,7 @@ from unidecode import unidecode
 
 from .geo import norm_town
 from .models import Event
+from .sources.base import AI_READ
 
 FOLDER = "koscioly"
 _ADDRESS = re.compile(rf"/{FOLDER}/(parafia-[a-z0-9-]+)\.webp$")
@@ -90,6 +91,33 @@ def place_at_named(events: list[Event], configs, locate) -> int:
             continue
         placed += 1
     return placed
+
+
+# A room or a building beside the church has an address of its own ("Sala widowiskowa przy parafii pw. …").
+_BESIDE = re.compile(r"\b(sal[aei]|aul[aei]|dom(u|em)?|budyn\w*|oratori\w*|szkol\w*|swietlic\w*|plac\w*|muzeum|klub\w*|akademi\w*)\b")
+
+
+def own_address(events: list[Event], configs) -> int:
+    """An event the AI read, at a church of a parish we know: that church's address, whatever the answer gave.
+
+    Asked for the address of "Kościół Najświętszej Maryi Panny Królowej Polski", which the articles did not print, it
+    wrote "ul. Traugutta 1" for two of them (Centrum Sztuki Mościce, where the event was then shown) and "ul.
+    Kwiatkowskiego 99" for a third (29.12.2026). Addresses copied from a source's own field are left alone. Before
+    the events are put on the map. configs: every source, also in a build of a few."""
+    by_id = {c.id: c for c in configs}
+    parishes = names(configs)
+    fixed = 0
+    for e in events:
+        cfg = by_id.get(e.source.source_id)
+        place = unidecode(e.location_name or "").lower()
+        if not cfg or cfg.type not in AI_READ or not e.town or not _CHURCH.search(place) or _BESIDE.search(place):
+            continue
+        at = [sid for sid, (town, name) in parishes.items() if norm_town(town) == norm_town(e.town) and _named(place, sid, name)]
+        address = (by_id[at[0]].location or {}).get("address") if len(at) == 1 else None
+        if address and address != e.address:
+            e.address, e.lat, e.lon = address, None, None
+            fixed += 1
+    return fixed
 
 
 def names(configs) -> dict[str, tuple[str | None, str | None]]:

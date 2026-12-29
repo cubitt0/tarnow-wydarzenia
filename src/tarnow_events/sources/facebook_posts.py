@@ -14,6 +14,8 @@ Only for Pages that do not use Facebook Events (those are read from their events
 `facebook_posts` source whose url is the Page itself. Options:
   posts_skip: a regular expression: this Page's posts that match it are never asked about (whatever they say).
   posts_keep: a regular expression added to the event words for this Page's posts.
+  posts_days: how many days back its posts are read (POSTS_DAYS): a restaurant puts up its New Year's Eve dinner
+    three weeks ahead.
 """
 
 from __future__ import annotations

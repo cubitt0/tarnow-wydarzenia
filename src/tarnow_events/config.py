@@ -139,8 +139,9 @@ def load_sources(path: Path) -> list[SourceConfig]:
             if wall_kind(cfg.url) == "search":  # the post search: one page in the morning round, scrolled a little
                 http.route_via_proxy(wall_url(cfg.url), render=True, host=False, login=True,
                                      scroll=int(cfg.options.get("proxy_scroll") or 4))
-            else:
-                http.route_via_proxy(wall_url(cfg.url), render=True, host=False, login=True, wall=POSTS_DAYS)
+            else:  # a Page that announces weeks ahead is scrolled back its own posts_days; a group stays at a week
+                days = int(cfg.options.get("posts_days") or POSTS_DAYS) if wall_kind(cfg.url) == "page" else POSTS_DAYS
+                http.route_via_proxy(wall_url(cfg.url), render=True, host=False, login=True, wall=days)
         out.append(cfg)
     for u in (raw.get("informacje") or {}).get("proxy_hosts", []):  # services that are no source, read from the proxy's copy
         http.route_host(u)

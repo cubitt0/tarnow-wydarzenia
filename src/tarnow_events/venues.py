@@ -210,11 +210,17 @@ def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return math.hypot(dx, dy)
 
 
+# A church is never one of the drawn buildings: with a drawn one's address, the address is wrong ("Kościół … Królowej
+# Polski, ul. Traugutta 1" was shown as CSM, 29.12.2026).
+_CHURCH = re.compile(r"^(kosciol|bazylika|katedra|sanktuarium|parafia|kaplica)\b")
+
+
 def match_venue(ev: Event) -> Venue | None:
     text = _place_text(ev)
     if not _in_tarnow(ev, text):
         return None
     found = addresses(text)
+    church = bool(_CHURCH.search(norm(ev.location_name)))
     for v in VENUES:
         if v.not_names and re.search(v.not_names, text):
             continue
@@ -223,7 +229,7 @@ def match_venue(ev: Event) -> Venue | None:
             same_street = {a for a in found if any(a[0] == s for s, _ in v.streets)}
             if not same_street or same_street & set(v.streets):
                 return v
-        if set(v.streets) & found:
+        if set(v.streets) & found and not church:
             return v
     # Coordinates alone: only when the location names no street at all ("Tarnów, ul. Wałowa" geocoded to the
     # station is the street, not the station).
