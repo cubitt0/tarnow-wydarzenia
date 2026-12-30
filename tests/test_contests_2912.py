@@ -116,3 +116,42 @@ def test_a_post_left_out_by_its_words_is_read_when_a_word_is_added(source, monke
     store.save()
     ai = FakeAi(lambda p, img: {"needs_image": False, "events": [{"title": "Konkurs: pizza", "start": date.today().isoformat(), "category": "konkursy"}]})
     assert [e.title for e in wall_of(source, monkeypatch, ai, s)] == ["Konkurs: pizza"]
+
+
+def test_a_contest_for_tickets_stays_beside_the_play_it_gives_them_to():
+    evening = datetime(2026, 12, 30, 18, tzinfo=TZ)
+    play = Event(title="Prawda", start=evening, end=None, all_day=False, categories=["teatr"], town="Tarnów",
+                 location_name="Teatr im. Ludwika Solskiego", source=SourceRef("teatr", "Teatr", "https://teatr.pl/prawda"))
+    prize = made("Konkurs: podwójne zaproszenie na spektakl „Prawda”", start=evening.replace(hour=0) - timedelta(days=1),
+                 end=evening.replace(hour=0), c={"pr": "Podwójne zaproszenie"})
+    prize.town, prize.location_name = "Tarnów", "Teatr im. Ludwika Solskiego"
+    got = dedup.deduplicate([play, prize], {})
+    assert sorted(e.title for e in got) == sorted([play.title, prize.title]) and len({e.uid for e in got}) == 2
+    # the same contest, filed by another source under another kind, is one
+    other = Event(title="V Gminny Przegląd Kolęd", start=evening, end=None, all_day=False, categories=["koncerty"], town="Tarnów",
+                  source=SourceRef("gmina", "Gmina", "https://gmina.pl/1"))
+    assert not dedup.prize_and_show(made("Konkurs: V Gminny Przegląd Kolęd"), other)
+
+
+def test_a_local_groups_contest_for_a_concert_far_away_is_placed_at_home():
+    from types import SimpleNamespace as NS
+
+    from tarnow_events import pipeline
+
+    class Geo:
+        def town(self, t):
+            return {"Kraków": (50.06, 19.94), "Tarnów": (50.0121, 20.9858)}.get(t)
+
+        def query(self, q):
+            return (50.06, 19.94) if "Kraków" in q else None
+
+    cfg = NS(type="facebook_posts", town="Tarnów", location=None, options={}, id="fb-grupa")
+    e = made("Konkurs: podwójna wejściówka na koncert Małe TGD")
+    e.town, e.location_name = "Kraków", "Kino Kijów"
+    assert pipeline.locate(e, cfg, Geo(), 50) > 50
+    assert pipeline.prize_elsewhere(e, cfg) and pipeline.locate(e, cfg, Geo(), 50) < 5
+    assert e.town == "Tarnów" and e.location_name is None
+    far = made("Koncert Małe TGD")
+    far.categories = ["koncerty"]
+    assert not pipeline.prize_elsewhere(far, cfg)                                   # the concert itself is far away
+    assert not pipeline.prize_elsewhere(e, NS(type="facebook_posts", town=None))    # the search: all of Poland

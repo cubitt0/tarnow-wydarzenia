@@ -255,6 +255,7 @@ mecze, zajęcia otwarte z konkretnym terminem.
 
 Post NIE zapowiada wydarzenia (events = []), gdy jest:
 - menu, danie dnia, lunch, promocja, rabat, zamówienia, dowóz, nowa karta, godziny otwarcia, zamknięcie lokalu,
+  także godziny otwarcia podane jako zaproszenie ("w święta zapraszamy na wspólne spotkania: 25.12 od 16:00"),
 - oferta stała bez konkretnego terminu (wynajem sali, organizacja przyjęć, urodziny na zamówienie, vouchery),
 - jedzenie na wynos albo półmiski do zamówienia, także na święta i sylwestra,
 - ogłoszenie o pracy, życzenia świąteczne, podziękowania, wyniki konkursu,

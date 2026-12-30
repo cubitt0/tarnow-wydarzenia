@@ -140,6 +140,18 @@ def ident_day(e: Event):
     return e.day
 
 
+_CONTEST_WORD = re.compile(r"konkurs|przeglad|wygraj|do wygrania|rozda|giveaway|turniej|olimpiad")
+
+
+def prize_and_show(a: Event, b: Event) -> bool:
+    """A contest and the event it gives tickets to: two entries, however alike. "Konkurs: podwójne zaproszenie na spektakl
+    „Prawda”" (its last day 30.12) went into the theatre's "Prawda" of that evening and was on the site no more
+    (30.12.2026). A contest another source filed under another kind names itself in its title, and still merges."""
+    if is_contest(a) == is_contest(b):
+        return False
+    return not _CONTEST_WORD.search(unidecode((b if is_contest(a) else a).title).lower())
+
+
 def same_article_twice(a: Event, b: Event) -> bool:
     """One source's article read twice into two entries: the same article (not a site's front page), the same venue,
     the same day and time, and a word of the title in common. A mall's article on the charity's final gave "35. Finał
@@ -169,7 +181,7 @@ def same_article_twice(a: Event, b: Event) -> bool:
 
 
 def same_event(a: Event, b: Event) -> bool:
-    if ident_day(a) != ident_day(b):
+    if ident_day(a) != ident_day(b) or prize_and_show(a, b):
         return False
     # Two library branches are two places: the knitting club at Filia nr 12 (15:00) is not the literary club's
     # Hillar evening at Filia nr 13 (16:00), whatever the loose titles ("Spotkanie Klubu") say. 10.12.2026.
@@ -472,6 +484,8 @@ def same_venue_day(a: Event, b: Event) -> bool:
     The copy with no hour may also name no place (_placeless): wrotatarnowa's list gave the De Mono write-up neither,
     only its town, and it stood apart from the Rynek's concert again (23.12.2026). Then the other side is at a drawn
     venue in that town, and a town's name in both titles is no name in common."""
+    if prize_and_show(a, b):
+        return False
     if not (a.in_main and b.in_main):
         return False
     hourless = [e for e in (a, b) if e.all_day or _midnight(e)]
@@ -674,6 +688,8 @@ def is_span(e: Event) -> bool:
 
 
 def same_span(a: Event, b: Event) -> bool:
+    if prize_and_show(a, b):
+        return False
     (af, al), (bf, bl) = _first_last(a), _first_last(b)
     if fb_events(a) & fb_events(b) and not (af > bl or bf > al):
         return True
@@ -791,7 +807,7 @@ def _day_within(e: Event, s: Event) -> bool:
     nothing the longer one does not, but for the day ("sobota", "dzień 2", a date) or a part's number."""
     first, last = _first_last(e)
     sf, sl = _first_last(s)
-    return first == last and sl > sf and len(words := _title_words(e.title)) >= 2 \
+    return first == last and sl > sf and not prize_and_show(e, s) and len(words := _title_words(e.title)) >= 2 \
         and sf <= first <= sl and _near(e, s) and words <= _title_words(s.title)
 
 
@@ -1125,7 +1141,7 @@ def merge_same_page(events: list[Event], secondhand: Set[str] = frozenset(),
             continue
         group.sort(key=lambda e: _rank(e, secondhand), reverse=True)
         head = group[0]
-        members = [head] + [e for e in group[1:] if titles_match(head.title, e.title)
+        members = [head] + [e for e in group[1:] if titles_match(head.title, e.title) and not prize_and_show(head, e)
                             and abs((e.start - head.start).days) <= SAME_PAGE_DAYS]
         if len(members) < 2:
             continue

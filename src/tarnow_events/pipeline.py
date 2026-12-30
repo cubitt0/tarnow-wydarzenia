@@ -303,6 +303,16 @@ def skipped_title(title: str, cfg: SourceConfig) -> bool:
     return bool(rx and re.search(rx, unidecode(title).lower()))
 
 
+def prize_elsewhere(ev: Event, cfg: SourceConfig) -> bool:
+    """A contest on a wall or in a group of ours whose prize is far away: it is run here, so it is placed at home (as
+    ai.PROMPT asks of a site's contests: the organiser's town). A Tarnów group's "podwójna wejściówka na koncert Małe TGD",
+    in Kraków, was left out as too far (30.12.2026). Not the post search's, whose posts come from all of Poland (no town)."""
+    if not is_contest(ev) or cfg.type != "facebook_posts" or not cfg.town:
+        return False
+    ev.town, ev.location_name, ev.address, ev.lat, ev.lon = cfg.town, None, None, None, None
+    return True
+
+
 def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> float | None:
     """Fill lat/lon and return distance from Tarnów, or None when the place is unknowable."""
     if ev.lat is not None and ev.lon is not None and not in_poland(ev.lat, ev.lon):
@@ -620,6 +630,8 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
         name_address(ev)
         dist = locate(ev, cfg, geo, settings.radius_km)
         if dist is None and not own and posters.place(ev):
+            dist = locate(ev, cfg, geo, settings.radius_km)
+        if dist is not None and dist > settings.radius_km and prize_elsewhere(ev, cfg):
             dist = locate(ev, cfg, geo, settings.radius_km)
         if own and (dist is None or dist > settings.radius_km):
             log.warning("%s: „%s” (%s) – %s", cfg.id, ev.title, ev.start.date(),
