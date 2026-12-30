@@ -278,7 +278,7 @@ def test_the_photographed_pages_of_a_typed_letter_are_read_too(tmp_path, monkeyp
     got = []
     monkeypatch.setattr(rada.bip, "download", lambda n: got.append(n) or b"letter")
     monkeypatch.setattr(uchwaly, "pages_of", lambda data: [("W załączeniu przekazuję odpowiedź.", None), ("", b"1"), ("Z poważaniem", None)])
-    ai = SimpleNamespace(ask_info=lambda prompt, schema, pictures, unless: None if unless({"odreczne": True}) and not got[1:] else {"tekst": "Remont zacznie się w maju."})
+    ai = SimpleNamespace(ask_info=lambda prompt, schema, pictures, unless: None if unless({"akapity": "reka"}) and not got[1:] else {"tekst": "Remont zacznie się w maju."})
     f = ["70", "x", "pdf"]
     assert rada.scan(store, ai, f) is False and not got  # a resolution's maps and plans are not read
     assert rada.scan(store, ai, f, mixed=True) is None and rada.scan(store, ai, f, mixed=True) is True

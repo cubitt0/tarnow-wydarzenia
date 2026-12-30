@@ -70,8 +70,8 @@ Tylko to, co jest w tekście. Jeśli część nic nie wnosi (podpisy, puste tabe
 {text}"""
 NOTES_SCHEMA = {"type": "OBJECT", "properties": {"fakty": {"type": "ARRAY", "items": {"type": "STRING"}}, "kwoty": SCHEMA["properties"]["grupy"]["items"]["properties"]["pozycje"]}, "required": ["fakty", "kwoty"]}
 
-SCAN = """To zdjęcie strony {n} z {all} dokumentu Rady Miejskiej w Tarnowie. Przepisz cały tekst z tej strony, słowo w słowo, po polsku, razem z liczbami i datami. Nic nie dodawaj i nie skracaj. Mapę, rysunek, pieczęć i podpis pomiń. Gdy na stronie nie ma tekstu, zostaw pusty tekst. W polu odreczne: true, gdy treść (nie tylko podpis, data czy dopisek) jest napisana ręką, a nie drukiem."""
-SCAN_SCHEMA = {"type": "OBJECT", "properties": {"tekst": {"type": "STRING"}, "odreczne": {"type": "BOOLEAN"}}, "required": ["tekst", "odreczne"]}
+SCAN = """To zdjęcie strony {n} z {all} dokumentu Rady Miejskiej w Tarnowie. Przepisz cały tekst z tej strony, słowo w słowo, po polsku, razem z liczbami i datami. Nic nie dodawaj i nie skracaj. Mapę, rysunek, pieczęć i podpis pomiń. Gdy na stronie nie ma tekstu, zostaw pusty tekst. W polu akapity napisz, czym są napisane akapity głównej treści: „druk” albo „reka”. Podpisy, pieczątki, daty, numery i dopiski ręką na wydrukowanym piśmie nie liczą się: to nadal „druk”."""
+SCAN_SCHEMA = {"type": "OBJECT", "properties": {"tekst": {"type": "STRING"}, "akapity": {"type": "STRING", "enum": ["druk", "reka"]}}, "required": ["tekst", "akapity"]}
 REJECTED = """
 
 Uwaga: poprzednią odpowiedź odrzuciliśmy, bo podała liczby, których nie ma w tekście: {bad}. Nie podawaj ich, niczego sam nie sumuj i nie zaokrąglaj. Liczb z tytułu nie powtarzaj, jeśli tekst ich nie ma."""

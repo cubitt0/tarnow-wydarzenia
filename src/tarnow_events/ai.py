@@ -709,6 +709,11 @@ class Gemini:
             return got
         return self._generate(prompt, parts or None, schema=schema, kind="info")
 
+    @property
+    def at_once(self) -> int:
+        """How many of the city's questions are worth asking side by side: Google's models take one at a time."""
+        return own.AT_ONCE if self.own.on else 1
+
     def _ask_own(self, prompt: str, parts: list[dict], schema: dict) -> dict | None:
         if not self.own.on or not self.info_budget_left():
             return None
@@ -717,7 +722,8 @@ class Gemini:
             count = self.by_model.setdefault(model, {"asked": 0, "answered": 0})
             count["asked"] += 1
         self._add("info_own", 1)
-        brief = {"thinkingConfig": {"thinkingBudget": own.BRIEF[self.section]}} if self.section in own.BRIEF else {}
+        think = own.PAGE if parts else own.BRIEF.get(self.section)
+        brief = {"thinkingConfig": {"thinkingBudget": think}} if think else {}
         resp = self.own.ask(model, {"contents": [{"parts": [{"text": prompt}, *parts]}],
                                     "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": schema, **brief}})
         got = self._parse(model, resp) if resp is not None else None

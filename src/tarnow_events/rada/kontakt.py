@@ -13,6 +13,7 @@ import httpx
 
 from .. import http
 from ..geo import Geocoder
+from ..own import side_by_side
 from . import bip, mowy, okregi, pytania
 from .protokol import slug
 
@@ -21,6 +22,7 @@ log = logging.getLogger(__name__)
 PAGE = pytania.PAGE
 TRIES = 3
 SAY_EVERY = 10
+WAVE = 15  # letters and points of sessions done together, then saved
 
 
 def read(store, names: list[str], today: str) -> None:
@@ -55,24 +57,26 @@ def letter_due(store, k: str, q: dict) -> str | None:
     return src
 
 
-def letter(store, ai, geo, scan, k: str, q: dict, src: str) -> bool:
-    """Writes the summary of one letter. False: it still waits."""
-    x = store.d["articles"][q["a"]]
-    sent, got = pytania.papers(x["files"])
+def written(store, x: dict, read: dict) -> str | None:
+    """The letter's papers and those of its answer, as one text. read: what became of its scans (scan's answer for each file);
+    None: a page of one still waits."""
     parts = []
-    for head, files in (("PISMO DO MIASTA", sent), ("ODPOWIEDŹ MIASTA", got)):
+    for head, files in zip(("PISMO DO MIASTA", "ODPOWIEDŹ MIASTA"), pytania.papers(x["files"]), strict=True):
         for n, f in enumerate(files, 1):
             if f[2] not in bip.TEXTS:
                 continue
-            if scan(store, ai, f, mixed=True) is None:
-                return False
+            if read.get(f[0]) is None:
+                return None
             if t := store.text(f[0], f[2]).strip():
                 parts.append(f"=== {head}{f' {n}' if len(files) > 1 else ''}: {f[1]} ===\n{t}")
-    text = "\n\n".join(parts)
-    n, title = pytania.number(x["t"])
-    out = pytania.write(ai, title, text, bool(got)) if len(text) > 200 else (None, ["a letter without text"])
+    return "\n\n".join(parts)
+
+
+def keep_letter(store, geo, k: str, q: dict, src: str, out: tuple | None) -> bool:
+    """Keeps the summary of one letter. False: it still waits."""
     if out is None:
         return False
+    n, _ = pytania.number(store.d["articles"][q["a"]]["t"])
     for g in out[1]:
         log.info("rada: question %s: %s", n, g)
     was = store.d["pisma"].get(k) or {}
@@ -95,10 +99,8 @@ def silent(store, k: str, p: dict) -> list[tuple[str, list[str]]]:
     return out
 
 
-def point(store, ai, k: str, p: dict) -> bool:
-    """The sentences of one point of a session. False: some still wait."""
-    todo = silent(store, k, p)
-    got = mowy.write(ai, p["t"], todo)
+def keep_point(store, k: str, todo: list, got: tuple | None) -> bool:
+    """Keeps the sentences of one point of a session. False: some still wait."""
     if got is None:
         return False
     for g in got[1]:
@@ -125,17 +127,34 @@ def summaries(store, ai, names: list[str], scan) -> int:
         for s in speeches(store, name):
             todo += [(s["d"], 0, f"{name} {s['rom']} {p['ad']}", p) for p in s["p"] if silent(store, f"{name} {s['rom']} {p['ad']}", p)]
     todo.sort(key=lambda x: x[:3], reverse=True)
-    geo, left, made = Geocoder(store.dir), 0, 0
-    for _, is_letter, k, x in todo:
+    geo, left, made, n = Geocoder(store.dir), 0, 0, getattr(ai, "at_once", 1)
+
+    def write(job):
+        k, is_letter, x = job
+        if not is_letter:
+            return store.attempt(f"summary of {k}", lambda: mowy.write(ai, x["t"], silent(store, k, x)))
+        art = store.d["articles"][x[0]["a"]]
+        text = store.attempt(f"papers of {k}", lambda: written(store, art, read))
+        if text is None:
+            return None
+        title = pytania.number(art["t"])[1]
+        return store.attempt(f"summary of {k}", lambda: pytania.write(ai, title, text, bool(pytania.papers(art["files"])[1]))) if len(text) > 200 else (None, ["a letter without text"])
+    # The scans of the next letters are read first, together: one model reads pages, another writes, and changing them takes time
+    for i in range(0, len(todo), WAVE):
+        wave = [(k, is_letter, x) for _, is_letter, k, x in todo[i:i + WAVE]]
         if not ai.info_budget_left():
-            left += 1
+            left += len(wave)
             continue
-        done = store.attempt(f"summary of {k}", (lambda k=k, x=x: letter(store, ai, geo, scan, k, *x)) if is_letter else (lambda k=k, x=x: point(store, ai, k, x)), False)
-        left += not done
-        made += bool(done)
+        files = {f[0]: f for _, is_letter, x in wave if is_letter for f in store.d["articles"][x[0]["a"]]["files"] if f[2] in bip.TEXTS}
+        read = {f[0]: got for f, got in side_by_side(n, files.values(), lambda f: store.attempt(f"scan {f[0]}", lambda: scan(store, ai, f, mixed=True)))}
+        asked = ((k, is_letter, x) for k, is_letter, x in wave)
+        for (k, is_letter, x), got in side_by_side(n, asked, write):
+            done = keep_letter(store, geo, k, *x, got) if is_letter else keep_point(store, k, silent(store, k, x), got)
+            left += not done
+            made += bool(done)
+            if done and made % SAY_EVERY == 0:
+                log.info("rada: %d letters and points of sessions summed up", made)
         store.save()
-        if made and made % SAY_EVERY == 0:
-            log.info("rada: %d letters and points of sessions summed up", made)
     return left
 
 

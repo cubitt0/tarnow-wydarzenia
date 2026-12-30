@@ -120,7 +120,9 @@ def data():
     return {"terms": [{"n": "2024-2029", "R": [{"n": n, "s": rada.slug(n), "k": 0, "foto": ""} for n in NAMES], "K": [{"n": "Zielona Lista"}], "V": [{"nr": "II/5/2024"}]}]}
 
 
-def test_letters_and_speeches_from_the_bulletin_to_the_page(store):
+@pytest.mark.parametrize("at_once", [1, 3])
+def test_letters_and_speeches_from_the_bulletin_to_the_page(store, monkeypatch, at_once):
+    monkeypatch.setattr(Ai, "at_once", at_once, raising=False)
     kontakt.read(store, ["2024-2029"], "2024-07-12")
     assert not store.failed and {k: q["kto"] for k, q in store.d["pytania"]["2024-2029"].items()} == {"7 interpelacja-ws-ogrodzenia": ["Anna Nowak", "Jan Kowal"], "8 wniosek-o-lawki": ["Anna Nowak"]}
     ai = Ai(store.world)
@@ -136,6 +138,12 @@ def test_letters_and_speeches_from_the_bulletin_to_the_page(store):
     assert json.loads((store.dir / "mowy/2-5-czerwca-2024.json").read_text())["jan-kowal"]["7"][0].startswith("Panie Prezydencie")
     text = site.beside(store.dir.parent, d)("anna-nowak")
     assert "Okręg wyborczy nr 4" in text and "Kiedy zostanie naprawione ogrodzenie?" in text
+
+
+def test_a_letter_whose_page_was_not_read_waits(store):
+    kontakt.read(store, ["2024-2029"], "2024-07-12")
+    ai = Ai(store.world)
+    assert kontakt.summaries(store, ai, ["2024-2029"], lambda store, ai, f, mixed: None) == 2 and not store.d["pisma"] and len(store.world.asked) == 1
 
 
 def test_an_answer_that_comes_later_is_read(store):

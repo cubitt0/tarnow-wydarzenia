@@ -94,3 +94,28 @@ def test_the_time_of_a_part_ends_for_it_too(world):
     ai = world["ai"]
     ai._info_until = 999
     assert ai.ask_info("p", SCHEMA) is None and not world["asked"] and json.dumps(ai.waiting) == "{}"
+
+
+def test_side_by_side_keeps_the_order_and_takes_jobs_as_there_is_room():
+    import threading
+    import time
+    now, most, taken, lock = [0], [0], [], threading.Lock()
+
+    def jobs():
+        for i in range(12):
+            taken.append(i)
+            yield i
+
+    def call(i):
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+        time.sleep(.02 if i % 3 else .05)
+        with lock:
+            now[0] -= 1
+        return i * i
+    got = own.side_by_side(3, jobs(), call)
+    assert next(got) == (0, 0) and len(taken) <= 6
+    assert list(got) == [(i, i * i) for i in range(1, 12)] and most[0] == 3
+    most[0] = 0
+    assert list(own.side_by_side(1, range(3), call)) == [(0, 0), (1, 1), (2, 4)] and most[0] == 1

@@ -27,6 +27,7 @@ from pathlib import Path
 import httpx
 
 from .. import http, strony
+from ..own import side_by_side
 from . import bip, lata, opis, protokol, radar, sklad, tematy, uchwaly
 from . import kontakt  # noqa: I001 - a line of its own
 from .protokol import MONTH, MONTHS, roman, slug
@@ -418,7 +419,7 @@ def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
     photographed pages of a file whose others have a text. None: no answer came; False: there is nothing to read."""
     if not f or f[2] != "pdf":
         return False
-    whole = store.d.setdefault("whole", [])  # the files with a text that have no such page left
+    whole = store.d.setdefault("seen_whole", [])  # the files with a text that have no such page left
     if store.text(f[0], f[2]).strip() and (not mixed or str(f[0]) in whole):
         return False
     leaves = uchwaly.pages_of(bip.download(f[0]))
@@ -426,9 +427,9 @@ def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
     if not shots:
         whole.append(str(f[0]))
         return False
-    was = store.d.setdefault("scans", {}).setdefault(str(f[0]), {"n": 0, "p": {}})  # the pages read so far
+    was = store.d.setdefault("pages", {}).setdefault(str(f[0]), {"n": 0, "p": {}})  # the pages read so far
     for n, shot in enumerate(shots, 1):
-        if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(shots)), opis.SCAN_SCHEMA, [("image/jpeg", shot)], lambda a: a.get("odreczne"))):
+        if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(shots)), opis.SCAN_SCHEMA, [("image/jpeg", shot)], lambda a: a.get("akapity") == "reka")):
             was["p"][str(n)] = str(ans.get("tekst") or "")
     if len(was["p"]) < len(shots):
         was["n"] += 1
@@ -439,7 +440,7 @@ def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
         (store.dir / "protokoly" / f"{f[0]}.txt").write_text(t)
         whole.append(str(f[0]))
         log.info("rada: a scan read: %d pages of %d, %d letters", len(was["p"]), len(shots), len(t))
-        del store.d["scans"][str(f[0])]
+        del store.d["pages"][str(f[0])]
         return True
     return False
 
@@ -469,24 +470,30 @@ def summaries(store: Store, ai, names: list[str]) -> int:
         day = {s["rom"]: s["d"] for s in store.d["terms"][n]["S"]}
         todo += [(n, v) for v in sorted((v for v in store.d["terms"][n]["V"] if v["u"]), key=lambda v, day=day: day[v["rom"]], reverse=True)]
     left = made = 0
-    for n, v in todo:
-        if not (new := missing(store, n, v)):
-            continue
-        k, src = new
-        if not ai.info_budget_left():
-            left += 1
-            continue
-        text = store.attempt(f"papers of {k}", lambda v=v: document(store, v))
-        if text is None:
-            left += 1
-            continue
-        if len(text) <= 200:
-            seen = store.attempt(f"scan of {k}", lambda v=v: scanned(store, ai, v))
-            if seen is None:
+
+    def ready():
+        """Those to write, with the papers each is of."""
+        nonlocal left
+        for n, v in todo:
+            if not (new := missing(store, n, v)):
+                continue
+            k, src = new
+            if not ai.info_budget_left():
                 left += 1
                 continue
-            text = document(store, v)
-        got = opis.write(ai, v["full"], text, fallen(v)) if len(text) > 200 else ({}, ["a scan without text"])
+            text = store.attempt(f"papers of {k}", lambda v=v: document(store, v))
+            if text is not None and len(text) <= 200:
+                seen = store.attempt(f"scan of {k}", lambda v=v: scanned(store, ai, v))
+                text = None if seen is None else document(store, v)
+            if text is None:
+                left += 1
+                continue
+            yield k, src, v, text
+
+    def write(job):
+        k, _, v, text = job
+        return store.attempt(f"summary of {k}", lambda: opis.write(ai, v["full"], text, fallen(v))) if len(text) > 200 else ({}, ["a scan without text"])
+    for (k, src, _, _), got in side_by_side(1 if opis.quick(ai) else getattr(ai, "at_once", 1), ready(), write):
         if got is None:
             left += 1
             continue
