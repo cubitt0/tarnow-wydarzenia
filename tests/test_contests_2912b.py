@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from tarnow_events import contest, images
+from tarnow_events import contest, dedup, images
 from tarnow_events.models import TZ, Event, SourceRef, with_weekday
 from tarnow_events.sources import facebook_posts as fp
 from test_contests_2912 import wall_of
@@ -82,6 +82,21 @@ def test_a_handle_opens_its_instagram_profile():
     e = made(url="https://www.facebook.com/salon/posts/1")
     assert contest.social(e, "photo_camera", "@glamour_beauty_tarnow") == ["@glamour_beauty_tarnow", "https://www.instagram.com/glamour_beauty_tarnow/", "Na Instagramie"]
     assert contest.social(e, "photo_camera", "zaobserwuj profil") == ["zaobserwuj profil"]
+
+
+@pytest.mark.parametrize("one, other, text, same", [
+    ("Konkurs: podwójne zaproszenie na spektakl „Prawda”", "Konkurs: podwójna wejściówka na koncert Małe TGD", "koncert „Prawdziwe Święta”", False),
+    ("Konkurs: podwójne zaproszenie na spektakl „Prawda”", "Konkurs: podwójne zaproszenie na spektakl „Mayday”", "", False),
+    ("Konkurs: podwójne zaproszenie na spektakl „Prawda”", "Wygraj podwójne zaproszenie na spektakl „Prawda”", "", True),
+    ("Konkurs: podwójne zaproszenie na spektakl „Prawda”", "Konkurs: podwójne zaproszenie", "Do wygrania wejście na spektakl Prawda", True),
+    ("Konkurs: podwójne zaproszenie na spektakl „Prawda”", "Konkurs: podwójne zaproszenie", "Do wygrania wejście na koncert", False),
+])
+def test_two_giveaways_are_one_only_for_the_same_show(one, other, text, same):
+    a, b = made("Teatr zaprasza.", title=one), made(text, title=other, url="https://b.pl/1")
+    b.source = SourceRef("b", "B", "https://b.pl/1")
+    for e, day in ((a, 8), (b, 10)):
+        e.start, e.end, e.town, e.lat, e.lon = datetime(2026, 12, 25, tzinfo=TZ), datetime(2027, 1, day, tzinfo=TZ), "Tarnów", 50.0121, 20.9858
+    assert len(dedup.deduplicate([a, b], {})) == (1 if same else 2)
 
 
 def test_entries_end_with_the_results():

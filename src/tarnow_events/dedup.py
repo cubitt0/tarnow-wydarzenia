@@ -148,8 +148,25 @@ def prize_and_show(a: Event, b: Event) -> bool:
     „Prawda”" (its last day 30.12) went into the theatre's "Prawda" of that evening and was on the site no more
     (30.12.2026). A contest another source filed under another kind names itself in its title, and still merges."""
     if is_contest(a) == is_contest(b):
-        return False
+        return is_contest(a) and two_contests(a, b)
     return not _CONTEST_WORD.search(unidecode((b if is_contest(a) else a).title).lower())
+
+
+# What a giveaway's title says of any prize: tickets to two shows are two contests
+_PRIZE_WORDS = ("konkur", "podwoj", "pojedy", "wejsci", "zapros", "bilet", "karnet", "vouche", "nagrod", "wygra", "darmow", "rozda", "rozdaj")
+
+
+def two_contests(a: Event, b: Event) -> bool:
+    """Two contests with nothing but the kind of the prize in common. "Konkurs: podwójne zaproszenie na spektakl „Prawda”" took in
+    "Konkurs: podwójna wejściówka na koncert Małe TGD", its deadline too (30.12.2026). A title that names no show is
+    held against the other's name by its text."""
+    na, nb = ({s for s in _stems(e.title) if not s.startswith(_PRIZE_WORDS) and not _town_stem(s)} for e in (a, b))
+    if na and nb:
+        return not na & nb and not _short_words(a.title) & _short_words(b.title)
+    if not na and not nb:
+        return False
+    text = unidecode((b if na else a).description or "").lower()
+    return not any(s in text for s in na or nb)
 
 
 def same_article_twice(a: Event, b: Event) -> bool:
