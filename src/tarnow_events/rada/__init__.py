@@ -52,6 +52,7 @@ class Store:
 
     def __init__(self, folder: Path):
         self.dir, self.failed = folder, []
+        self.hold, self.late = False, set()  # hold: a handwritten page is put off, its file noted in late (kontakt.summaries)
         try:
             self.d = json.loads((folder / "stan.json").read_text())
         except (OSError, ValueError):
@@ -414,6 +415,10 @@ def scanned(store: Store, ai, v: dict) -> bool | None:
     return False
 
 
+class Later(Exception):
+    """A page our own model finds written by hand, while others still wait for it (Store.hold)."""
+
+
 def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
     """A file that is only photographs of pages, read by the open model a page at a time and kept as its text; mixed: also the
     photographed pages of a file whose others have a text. None: no answer came; False: there is nothing to read."""
@@ -428,9 +433,19 @@ def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
         whole.append(str(f[0]))
         return False
     was = store.d.setdefault("pages", {}).setdefault(str(f[0]), {"n": 0, "p": {}})  # the pages read so far
+
+    def by_hand(a: dict) -> bool:
+        if a.get("akapity") == "reka" and store.hold:
+            raise Later
+        return a.get("akapity") == "reka"
     for n, shot in enumerate(shots, 1):
-        if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(shots)), opis.SCAN_SCHEMA, [("image/jpeg", shot)], lambda a: a.get("akapity") == "reka")):
-            was["p"][str(n)] = str(ans.get("tekst") or "")
+        try:
+            if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(shots)), opis.SCAN_SCHEMA, [("image/jpeg", shot)], by_hand)):
+                was["p"][str(n)] = str(ans.get("tekst") or "")
+        except Later:
+            store.late.add(f[0])
+    if store.hold and f[0] in store.late:
+        return None
     if len(was["p"]) < len(shots):
         was["n"] += 1
         if was["n"] < TRIES:

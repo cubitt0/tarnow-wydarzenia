@@ -146,6 +146,28 @@ def test_a_letter_whose_page_was_not_read_waits(store):
     assert kontakt.summaries(store, ai, ["2024-2029"], lambda store, ai, f, mixed: None) == 2 and not store.d["pisma"] and len(store.world.asked) == 1
 
 
+def test_a_handwritten_letter_is_read_last(store, monkeypatch):
+    """A page our own model cannot read goes to a bigger one, which may take an hour: the other letters do not wait for it."""
+    kontakt.read(store, ["2024-2029"], "2024-07-12")
+    ai, order = Ai(store.world), []
+    monkeypatch.setattr(kontakt, "WAVE", 1)
+    monkeypatch.setattr(rada.bip, "download", lambda n: n)
+    monkeypatch.setattr(rada.uchwaly, "pages_of", lambda n: [("", b"1")] if n == 81 else [("Pismo", None)])
+
+    def ask(prompt, schema, pictures=None, unless=None):
+        if pictures:
+            order.append("own model")
+            if unless({"akapity": "reka"}):
+                order.append("the bigger one")
+            return {"tekst": "46 przęseł ogrodzenia do naprawy. " * 9, "akapity": "reka"}
+        order.append("letter")
+        return Ai.ask_info(ai, prompt, schema)
+    ai.ask_info = ask
+    (store.dir / "protokoly").mkdir(exist_ok=True)
+    assert kontakt.summaries(store, ai, ["2024-2029"], rada.scan) == 0 and len(store.d["pisma"]) == 2 and not store.failed
+    assert order == ["own model", "letter", "letter", "own model", "the bigger one", "letter"]  # a letter, a point of a session, then the handwritten one
+
+
 def test_an_answer_that_comes_later_is_read(store):
     ai, w = Ai(store.world), store.world
     kontakt.read(store, ["2024-2029"], "2024-07-12")

@@ -140,13 +140,23 @@ def summaries(store, ai, names: list[str], scan) -> int:
         title = pytania.number(art["t"])[1]
         return store.attempt(f"summary of {k}", lambda: pytania.write(ai, title, text, bool(pytania.papers(art["files"])[1]))) if len(text) > 200 else (None, ["a letter without text"])
     # The scans of the next letters are read first, together: one model reads pages, another writes, and changing them takes time
-    for i in range(0, len(todo), WAVE):
-        wave = [(k, is_letter, x) for _, is_letter, k, x in todo[i:i + WAVE]]
+    # Handwritten pages go to a bigger model elsewhere, which can take an hour over one: last, so that nothing waits for them (30.12.2026)
+    jobs, late = [(k, is_letter, x) for _, is_letter, k, x in todo], []
+
+    def waves():
+        for store.hold, some in ((True, jobs), (False, late)):
+            for i in range(0, len(some), WAVE):
+                yield some[i:i + WAVE]
+    for wave in waves():
         if not ai.info_budget_left():
             left += len(wave)
             continue
         files = {f[0]: f for _, is_letter, x in wave if is_letter for f in store.d["articles"][x[0]["a"]]["files"] if f[2] in bip.TEXTS}
         read = {f[0]: got for f, got in side_by_side(n, files.values(), lambda f: store.attempt(f"scan {f[0]}", lambda: scan(store, ai, f, mixed=True)))}
+        if store.hold:
+            put_off = [j for j in wave if j[1] and store.late & {f[0] for f in store.d["articles"][j[2][0]["a"]]["files"]}]
+            late += put_off
+            wave = [j for j in wave if j not in put_off]
         asked = ((k, is_letter, x) for k, is_letter, x in wave)
         for (k, is_letter, x), got in side_by_side(n, asked, write):
             done = keep_letter(store, geo, k, *x, got) if is_letter else keep_point(store, k, silent(store, k, x), got)
