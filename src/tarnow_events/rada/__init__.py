@@ -28,6 +28,7 @@ import httpx
 
 from .. import http, strony
 from . import bip, lata, opis, protokol, radar, sklad, tematy, uchwaly
+from . import kontakt  # noqa: I001 - a line of its own
 from .protokol import MONTH, MONTHS, roman, slug
 
 log = logging.getLogger(__name__)
@@ -129,11 +130,14 @@ def build(settings, ai, now: datetime) -> dict:
     waiting = summaries(store, ai, names)
     waiting += years(store, ai, names, today)
     store.save()
+    kontakt.read(store, names, today)
+    waiting += kontakt.summaries(store, ai, names, scan)
     data = payload(store, names)
+    kontakt.public(store, data)
     (store.dir / "dane.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     t = data["terms"][0]
     return {"terms": len(names), "sessions": len(t["S"]), "votes": len(t["V"]), "summaries": sum("ai" in v for x in data["terms"] for v in x["V"]),
-            "years": sum(len(r.get("lata", [])) for x in data["terms"] for r in x["R"]), "questions": len(t["Q"]), "ai_waiting": waiting, "failed": len(store.failed)}
+            "years": sum(len(r.get("lata", [])) for x in data["terms"] for r in x["R"]), "questions": len(t["Q"]), "letters": sum(map(len, store.d.get("pytania", {}).values())), "ai_waiting": waiting, "failed": len(store.failed)}
 
 
 def again(store: Store) -> None:
@@ -176,6 +180,7 @@ def recover(store: Store, base: str) -> None:
             for y in r.get("lata", []):
                 named_ = lambda i, t=t: key({**t["V"][i], "rom": t["S"][t["V"][i]["s"]]["rom"]})  # noqa: E731
                 store.d["lata"].setdefault(f"{t['n']} {r['s']} {y['y']}", {"n": 1, "ai": _votes({k: x for k, x in y.items() if k != "y"}, named_)})
+    kontakt.recover(store, base, d)
     store.d["live"] = True
     log.info("rada: %d summaries and %d years taken back from the live page", len(store.d["opisy"]), len(store.d["lata"]))
 
@@ -400,26 +405,33 @@ def document(store: Store, v: dict) -> str:
 
 
 def scanned(store: Store, ai, v: dict) -> bool | None:
-    """Papers that are only photographs of pages, read by the open model a page at a time and kept as their text. None: no
-    answer came; False: there is nothing to read."""
+    """The papers of a vote that are only photographs of pages (see scan). None: no answer came; False: nothing to read."""
     for k in ("_u", "_p"):
         f = bip.text_file(store.d["articles"][v["ids"][k]]["files"]) if k in v["ids"] else None
-        if not f or f[2] != "pdf" or store.text(f[0], f[2]).strip():
-            continue
-        pages = uchwaly.pages_of(bip.download(f[0]))
-        was = store.d.setdefault("scans", {}).setdefault(str(f[0]), {"n": 0, "p": {}})  # the pages read so far
-        for n, shot in enumerate(pages, 1):
-            if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(pages)), opis.SCAN_SCHEMA, [("image/jpeg", shot)])):
-                was["p"][str(n)] = str(ans.get("tekst") or "")
-        if len(was["p"]) < len(pages):
-            was["n"] += 1
-            if was["n"] < TRIES:
-                return None  # a page with no answer is asked for again the next day; one always refused is left out
-        if t := "\n".join(was["p"].get(str(n), "") for n in range(1, len(pages) + 1)).strip():
-            (store.dir / "protokoly" / f"{f[0]}.txt").write_text(t)
-            log.info("rada: a scan read: %d pages of %d, %d letters", len(was["p"]), len(pages), len(t))
-            del store.d["scans"][str(f[0])]
-            return True
+        if (got := scan(store, ai, f)) is not False:
+            return got
+    return False
+
+
+def scan(store: Store, ai, f: list | None) -> bool | None:
+    """A file that is only photographs of pages, read by the open model a page at a time and kept as its text. None: no answer
+    came; False: there is nothing to read."""
+    if not f or f[2] != "pdf" or store.text(f[0], f[2]).strip():
+        return False
+    pages = uchwaly.pages_of(bip.download(f[0]))
+    was = store.d.setdefault("scans", {}).setdefault(str(f[0]), {"n": 0, "p": {}})  # the pages read so far
+    for n, shot in enumerate(pages, 1):
+        if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(pages)), opis.SCAN_SCHEMA, [("image/jpeg", shot)])):
+            was["p"][str(n)] = str(ans.get("tekst") or "")
+    if len(was["p"]) < len(pages):
+        was["n"] += 1
+        if was["n"] < TRIES:
+            return None  # a page with no answer is asked for again the next day; one always refused is left out
+    if t := "\n".join(was["p"].get(str(n), "") for n in range(1, len(pages) + 1)).strip():
+        (store.dir / "protokoly" / f"{f[0]}.txt").write_text(t)
+        log.info("rada: a scan read: %d pages of %d, %d letters", len(was["p"]), len(pages), len(t))
+        del store.d["scans"][str(f[0])]
+        return True
     return False
 
 

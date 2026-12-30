@@ -83,6 +83,7 @@ def city(monkeypatch):
     add("m24", "a1", "Protokół Nr II/2024 zwyczajnej sesji z 5 czerwca 2024 r.", MINUTES)
     monkeypatch.setattr(rada.bip, "terms", lambda menu: c.minutes if menu == rada.bip.MINUTES else {})
     monkeypatch.setattr(rada.bip, "resolution_folders", lambda: [])
+    monkeypatch.setattr(rada.bip, "_nodes", lambda menu: [])
     monkeypatch.setattr(rada.bip, "articles", lambda menu, **_: [{"id": i, "t": c.articles[i]["t"], "d": None} for i in c.lists.get(menu, [])])
     monkeypatch.setattr(rada.bip, "article", lambda i: dict(c.articles[i]))
     monkeypatch.setattr(rada.bip, "download", lambda i: c.texts[i].encode())

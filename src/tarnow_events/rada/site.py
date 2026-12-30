@@ -13,7 +13,7 @@ from html import escape
 from pathlib import Path
 
 from .. import nawigacja
-from . import DIR, load
+from . import DIR, load, okregi
 from .protokol import MONTHS
 from .tematy import TOPICS
 
@@ -57,14 +57,15 @@ def icons(js: str, page: str) -> str:
     names = set(re.findall(r'\bms\("([a-z_]+)"', js)) | set(re.findall(r'class="ms[^"]*"[^>]*>([a-z_]+)<', js + page))
     for call in re.findall(r"\bms\(([^()]*?)\)", js):
         names |= set(re.findall(r'[?:]\s*"([a-z_]+)"', call))
-    names |= {w for w in re.findall(r'"([a-z]+(?:_[a-z]+)+|add|check|close|pause|remove|group|person|balance|category|block|gavel|description|draft|info|lock|lightbulb|groups|leaderboard|radar)"', js)}
+    names |= {w for w in re.findall(r'"([a-z]+(?:_[a-z]+)+|add|check|close|pause|remove|group|person|balance|category|block|gavel|description|draft|info|lock|lightbulb|groups|leaderboard|radar|forum|schedule|search|home)"', js)}
     names |= {"brightness_auto", "light_mode", "dark_mode"} | {i for _, _, i, _ in TOPICS}
     return ",".join(sorted(names))
 
 
 # ── the text of each page ────────────────────────────────────────────────────────────────────────
-def pages(data: dict):
-    """(address, title, description, text, day of the last change, how important) of every page."""
+def pages(data: dict, more=lambda slug: ""):
+    """(address, title, description, text, day of the last change, how important) of every page. more: what the text of a councillor's page has
+    beside the votes."""
     terms, now = data["terms"], data["terms"][0]
     base = f"/{ROOT}/"
     session = lambda s: f"{base}sesje/{s['s']}/"  # noqa: E731
@@ -134,7 +135,7 @@ def pages(data: dict):
         t, i, r = terms_of[0]
         who = r["f"] or f"{'' if r['k'] is None else t['K'][r['k']]['n']}"
         yield (person(r), f"{name}: jak głosuje w Radzie Miejskiej w Tarnowie", _short(f"{name} ({who}): głosy za i przeciw w każdej sprawie, frekwencja i zgłoszone projekty uchwał. {COUNCIL}."),
-               f"<h1>{escape(name)}</h1><p>{escape(who)}</p>" + "".join(text), last, "0.6")
+               f"<h1>{escape(name)}</h1><p>{escape(who)}</p>" + "".join(text) + more(r["s"]), last, "0.6")
     for terms_of in clubs.values():
         k = terms_of[0][2]
         text = "".join(f"<h2>Kadencja {escape(t['n'].replace('-', '–'))}</h2>" + _ul(_a(person(r), r["n"]) for r in t["R"] if r["k"] == i) for t, i, _ in terms_of)
@@ -174,6 +175,24 @@ def pages(data: dict):
                 yield (vote(t, v), f"{_short(v['t'], 70)} | Jak głosowali radni Tarnowa", _short(f"{ai.get('o') or v['t']} {day}: {_result(v)}, {_tally(v)}."), text, changed, "0.5" if v["u"] else "0.2")
 
 
+def beside(folder: Path, data: dict):
+    """more() of pages(): the district and the committees, the letters to the city with their answers, what was said at sessions."""
+    def text(slug: str) -> str:
+        r = next((r for t in data["terms"] for r in t["R"] if r["s"] == slug), {})
+        out = (f"<h2>Okręg wyborczy nr {r['okr']}</h2>" if r.get("okr") else "") + (("<h2>Komisje</h2>" + _ul(escape(k + (f" ({f})" if f else "")) for k, f in r["kom"])) if r.get("kom") else "")
+        try:
+            terms = list(json.loads((folder / DIR / "kontakt" / f"{slug}.json").read_text()).values())
+        except (OSError, ValueError):
+            return out
+        letters, said = [q for t in terms for q in t["p"]], [(s, x) for t in terms for s in t["m"] for x in s["x"] if x.get("o")]
+        if letters:
+            out += "<h2>Pytania do miasta</h2>" + _ul(f"{_a(q['l'], q['t'])} ({_day(q['d'])})" + escape(f": {q['q']} {q['a']}" if q["q"] else "") for q in letters[:LISTED])
+        if said:
+            out += "<h2>Wypowiedzi na sesjach</h2>" + _ul(f"{_day(s['d'])}, {escape(x['t'])}: {escape(x['o'])}" for s, x in said[:LISTED])
+        return out
+    return text
+
+
 # ── the files ────────────────────────────────────────────────────────────────────────────────────
 def _shell(calendar: str, css: str, js: str, payload: str) -> str:
     ver = lambda t: hashlib.sha1(t.encode()).hexdigest()[:10]  # noqa: E731
@@ -197,13 +216,18 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
     if not data or not any(t["S"] for t in data["terms"]):
         data = None
     calendar = (WEB / "kalendarz.html").read_text(encoding="utf-8")
-    css = re.search(r"<style>\n?(.*?)</style>", calendar, re.S)[1] + "".join((WEB / f).read_text(encoding="utf-8") for f in ("powstaje.css", "rada.css"))
+    css = re.search(r"<style>\n?(.*?)</style>", calendar, re.S)[1] + "".join((WEB / f).read_text(encoding="utf-8") for f in ("powstaje.css", "rada.css", "radny.css"))
     js = (WEB / "rada.js").read_text(encoding="utf-8").replace("/*__MOTYW__*/", (WEB / "motyw.js").read_text(encoding="utf-8"), 1)
+    js += (WEB / "radny.js").read_text(encoding="utf-8").replace("/*__SPRING__*/", re.search(r"const SPRING = \{.*?\n\};", calendar, re.S)[0], 1)
+    districts = okregi.public(data) if data else {"kad": {}}
+    outlines = json.dumps(districts, ensure_ascii=False, separators=(",", ":"))
+    if districts["kad"]:
+        data.update(ok=list(districts["kad"]), okv=hashlib.sha1(outlines.encode()).hexdigest()[:8])
     payload = json.dumps(data or {"terms": []}, ensure_ascii=False, separators=(",", ":"))
     root = out / ROOT
     shutil.rmtree(root, ignore_errors=True)
     root.mkdir(parents=True)
-    for name, body in (("strona.css", css), ("strona.js", js), ("dane.json", payload)):
+    for name, body in (("strona.css", css), ("strona.js", js), ("dane.json", payload), *([("okregi.json", outlines)] if districts["kad"] else [])):
         (root / name).write_text(body, encoding="utf-8")
     if not data:
         shell = _shell(calendar, css, js, "")
@@ -215,9 +239,12 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
     for name in sorted(pictures - {""}):
         if (f := folder / DIR / "foto" / name).exists():
             shutil.copyfile(f, root / "foto" / name)
+    for part in ("kontakt", "mowy"):  # loaded by a councillor's page (radny.js)
+        if (folder / DIR / part).is_dir():
+            shutil.copytree(folder / DIR / part, root / part)
     shell = _shell(calendar, css, js, payload)
     urls = []
-    for path, title, desc, text, changed, weight in pages(data):
+    for path, title, desc, text, changed, weight in pages(data, beside(folder, data)):
         url = base.rstrip("/") + path
         d = out / path.strip("/")
         d.mkdir(parents=True, exist_ok=True)

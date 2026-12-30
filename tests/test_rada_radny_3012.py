@@ -1,0 +1,211 @@
+"""A councillor's page beside the votes: letters to the city, speeches, the district and the committees. Every name is made up."""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tarnow_events import rada, wybory
+from tarnow_events.rada import kontakt, mowy, okregi, pytania, site
+
+NAMES = ["Anna Nowak", "Jan Kowal", "Maria Wilk-Sowa"]
+LONG = "Panie Prezydencie, chcę zapytać o remont ulicy Długiej, bo mieszkańcy czekają na niego od pięciu lat. " * 4
+
+
+def minutes(*said):
+    return "Protokół Nr II/2024 zwyczajnej sesji Rady Miejskiej w Tarnowie z 5 czerwca 2024 r.\n" + "\n".join(said)
+
+
+# ── speeches ─────────────────────────────────────────────────────────────────────────────────────
+def test_a_speech_ends_where_anybody_else_begins():
+    raw = minutes("Ad. 7) Zmiana uchwały budżetowej Gminy Miasta Tarnowa na rok 2024 – podjęcie uchwały.", "Radny Jan Kowal: " + LONG, "Prezes Spółki Miejskiej Adam Mróz: " + "Odpowiadam na to pytanie bardzo dokładnie. " * 12,
+                  "Radna Maria Wilk-Sowa: Dziękuję bardzo.", "Radna Anna Nowak: " + LONG, "Głosów w dyskusji więcej nie było.", "Uchwała Nr II/5/2024 została podjęta.")
+    p, = mowy.parse(raw, NAMES)
+    assert (p["ad"], p["nr"]) == (7, ["II/5/2024"]) and list(p["kto"]) == ["Jan Kowal", "Anna Nowak"]  # a thank you is no speech
+    assert p["kto"]["Jan Kowal"] == [" ".join(LONG.split())] and "Odpowiadam" not in json.dumps(p, ensure_ascii=False) and "Głosów" not in p["kto"]["Anna Nowak"][0]
+
+
+def test_who_presides_and_who_left_the_council():
+    raw = minutes("Ad. 2) Rozpatrzenie wniosków w sprawie zmiany porządku obrad.", "Przewodnicząca Rady Miejskiej Anna Nowak: " + LONG, "Zastępca Prezydenta Miasta Tarnowa Jan Kowal: " + LONG, "Radna Maria Wilk-\nSowa: " + LONG)
+    p, = mowy.parse(raw, NAMES)
+    assert p["t"] == "Zmiany w porządku obrad" and p["prow"] == ["Anna Nowak"]
+    assert list(p["kto"]) == ["Anna Nowak", "Maria Wilk-Sowa"]  # a deputy of the president is no councillor any more
+
+
+def test_words_broken_at_the_end_of_a_line():
+    assert mowy._lines("na 100-\nlecie Mościc, ulica Bora-\nKomorowskiego i kana-\nlizacja") == "na 100-lecie Mościc, ulica Bora-Komorowskiego i kanalizacja"
+
+
+@pytest.mark.parametrize("said, bad", [("Pyta, kiedy zacznie się remont ulicy Długiej.", None), ("Pyta o 45 mln zł na remont.", "not said"), ("Jan Kowal pyta o remont.", "starts with"), ("Radny pyta o remont.", "starts with")])
+def test_a_sentence_says_only_what_was_said(said, bad):
+    got = mowy.good(said, "Jan Kowal", LONG)
+    assert got is None if bad is None else bad in got
+
+
+# ── letters ──────────────────────────────────────────────────────────────────────────────────────
+ANS = {"tytul": "Dziury w ogrodzeniu szkoły", "temat": "szkoly", "pytanie": "Kiedy zostanie naprawione ogrodzenie?", "odpowiedz": "Uszkodzonych jest 46 przęseł. Naprawa ruszy w 2027 roku.", "wynik": "p",
+       "miejsca": [{"nazwa": "Szkoła przy ul. Warzywnej 3", "adres": "Warzywna 3"}, {"nazwa": "Szkoła przy ul. Krótkiej", "adres": "Krótka 8"}]}
+TEXT = "Wnoszę o naprawę ogrodzenia szkoły przy ulicy Warzywnej 3. Uszkodzonych jest 46 przęseł, naprawa w 2027 r."
+
+
+def test_a_summary_of_a_letter_says_only_what_the_letters_say():
+    got, bad = pytania.checked(ANS, TEXT, True)
+    assert got["w"] == "p" and [m[1] for m in got["m"]] == ["Warzywna 3"] and "Krótkiej" in bad[0]
+    assert pytania.checked({**ANS, "odpowiedz": "Uszkodzonych jest 99 przęseł."}, TEXT, True)[0] is None
+    assert pytania.checked({**ANS, "pytanie": "Prosi o naprawę."}, TEXT, True)[0] is None
+    waits, _ = pytania.checked(ANS, TEXT, False)
+    assert (waits["a"], waits["w"]) == ("", "")  # no answer yet: none is made up
+
+
+def test_places_on_the_map():
+    streets = pytania._streets()
+    assert pytania.point("Warzywna 3", "szkoła") == list(streets[pytania.street("Warzywna")]["3"]) == pytania.point("ul. Warzywna 3, Tarnów", "")
+    assert pytania.street("Hodowlanej") == pytania.street("ul. Hodowlana") and pytania.street("Nieistniejąca") is None
+    both = pytania.point("Klikowskiej i Szujskiego", "")
+    assert both and all(min(pytania._metres(both, p) for p in streets[pytania.street(s)].values()) < pytania.CROSS for s in ("Klikowska", "Szujskiego"))
+    assert pytania.point("Lwowska i Słoneczna", "") is None  # they do not meet
+    assert pytania.point("Krakowska", "") is None  # kilometres long: no one place
+    town = SimpleNamespace(query=lambda q: pytania.CITY)
+    assert pytania.point("Kładka nad potokiem", "", town) is None  # the geocoder knows only the city
+
+
+@pytest.mark.parametrize("title, n, kind, plain", [("068. Interpelacja ws. budowy boiska", "68", "Interpelacja", "W sprawie budowy boiska"), ("12. Wniosek o zakup ławek", "12", "Wniosek", "O zakup ławek"),
+                                                  ("9. Zapytanie dot. parkingu", "9", "Zapytanie", "W sprawie parkingu"), ("Poparcie apelu", "", "Pismo", "Poparcie apelu")])
+def test_the_city_s_own_titles(title, n, kind, plain):
+    got, t = pytania.number(title)
+    assert (got, pytania.kind(t), pytania.plain(t)) == (n, kind, plain)
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    """A term with a session, a joint letter with an answer and one that waits."""
+    s = rada.Store(tmp_path / "rada")
+    prof = {"okr": 4, "kom": [["Komisja Oświaty", "przewodnicząca"], ["Komisja Strategii", ""]]}
+    s.d["terms"]["2024-2029"] = {"people": {n: {"foto": "", "prof": prof} for n in NAMES}, "order": NAMES, "S": [{"rom": "II", "s": "2-5-czerwca-2024", "d": "2024-06-05", "bip": "https://bip.example/m"}]}
+    s.d["articles"]["m"] = {"t": "Protokół", "link": "https://bip.example/m", "pub": "2024-06-20", "files": [["m", "Protokół", "pdf", 9]]}
+    lists = {"1": [("q1", "2024-07-10"), ("q2", "2024-07-01")], "2": [("q3", "2024-07-10")]}
+    arts = {"q1": ("7. Interpelacja ws. ogrodzenia", [[71, "pismo", "pdf", 1], [72, "7. odpowiedź", "pdf", 1]]), "q3": ("7. Interpelacja ws. ogrodzenia", [[73, "pismo", "pdf", 1]]), "q2": ("8. Wniosek o ławki", [[81, "pismo", "pdf", 1]])}
+    texts = {"m": minutes("Ad. 7) Zmiana uchwały budżetowej Gminy Miasta Tarnowa na rok 2024 – podjęcie uchwały.", "Radny Jan Kowal: " + LONG, "Uchwała Nr II/5/2024 została podjęta."), 71: TEXT * 3, 72: TEXT * 3, 73: TEXT * 3, 81: "Wnoszę o ustawienie ławek w parku. " * 9}
+    s.world = SimpleNamespace(lists=lists, arts=arts, texts=texts, asked=[])
+    monkeypatch.setattr(rada.bip, "_nodes", lambda menu: [{"id": pytania.FOLDER, "name": "x", "children": [{"id": "1", "name": "Anna Nowak"}, {"id": "2", "name": "Jan Kowal - wygaśnięcie mandatu"}]}])
+    monkeypatch.setattr(rada.bip, "articles", lambda menu, **_: [{"id": i, "link": i, "t": arts[i][0], "d": d} for i, d in lists[menu]])
+    monkeypatch.setattr(rada.bip, "article", lambda i: {"t": arts[i][0], "link": i, "pub": "2024-07-01", "files": [list(f) for f in arts[i][1]], "html": ""})
+    monkeypatch.setattr(s, "text", lambda n, ext: texts[n])
+    monkeypatch.setattr(okregi, "read", lambda *a: None)
+    return s
+
+
+class Ai:
+    def __init__(self, world):
+        self.world = world
+
+    def info_budget_left(self):
+        return True
+
+    def ask_info(self, prompt, schema, pictures=None):
+        self.world.asked.append(prompt)
+        if "osoby" in schema["properties"]:
+            return {"osoby": [{"nr": 1, "zdanie": "Pyta o remont ulicy Długiej."}]}
+        return ANS if "46 przęseł" in prompt else {**ANS, "tytul": "Ławki w parku", "pytanie": "Czy w parku staną ławki?", "odpowiedz": "Ławki staną w parku.", "miejsca": []}
+
+
+def data():
+    return {"terms": [{"n": "2024-2029", "R": [{"n": n, "s": rada.slug(n), "k": 0, "foto": ""} for n in NAMES], "K": [{"n": "Zielona Lista"}], "V": [{"nr": "II/5/2024"}]}]}
+
+
+def test_letters_and_speeches_from_the_bulletin_to_the_page(store):
+    kontakt.read(store, ["2024-2029"], "2024-07-12")
+    assert not store.failed and {k: q["kto"] for k, q in store.d["pytania"]["2024-2029"].items()} == {"7 interpelacja-ws-ogrodzenia": ["Anna Nowak", "Jan Kowal"], "8 wniosek-o-lawki": ["Anna Nowak"]}
+    ai = Ai(store.world)
+    assert kontakt.summaries(store, ai, ["2024-2029"], None) == 0 and len(store.world.asked) == 3
+    assert kontakt.summaries(store, ai, ["2024-2029"], None) == 0 and len(store.world.asked) == 3  # nothing is asked twice
+    d = data()
+    kontakt.public(store, d)
+    r = d["terms"][0]["R"]
+    assert [(x.get("np"), x.get("nm"), x["okr"]) for x in r] == [(2, 0, 4), (1, 1, 4), (None, None, 4)] and r[0]["kom"][0] == ["Komisja Oświaty", "przewodnicząca"]
+    anna, jan = (json.loads((store.dir / f"kontakt/{s}.json").read_text())["2024-2029"] for s in ("anna-nowak", "jan-kowal"))
+    assert anna["p"][1]["t"] == "Dziury w ogrodzeniu szkoły" and anna["p"][1]["r"] == ["jan-kowal"] and anna["p"][1]["m"][0][2] == "Szkoła przy ul. Warzywnej 3"
+    assert (anna["p"][0]["w"], anna["p"][0]["fa"]) == ("", []) and jan["m"][0]["x"] == [{"ad": 7, "t": jan["m"][0]["x"][0]["t"], "v": 0, "o": "Pyta o remont ulicy Długiej."}]
+    assert json.loads((store.dir / "mowy/2-5-czerwca-2024.json").read_text())["jan-kowal"]["7"][0].startswith("Panie Prezydencie")
+    text = site.beside(store.dir.parent, d)("anna-nowak")
+    assert "Okręg wyborczy nr 4" in text and "Kiedy zostanie naprawione ogrodzenie?" in text
+
+
+def test_an_answer_that_comes_later_is_read(store):
+    ai, w = Ai(store.world), store.world
+    kontakt.read(store, ["2024-2029"], "2024-07-12")
+    kontakt.summaries(store, ai, ["2024-2029"], None)
+    w.arts["q2"][1].append([82, "8. odpowiedź", "pdf", 1])
+    w.texts[82] = "Ławki staną w parku. " * 9
+    kontakt.read(store, ["2024-2029"], "2024-07-20")
+    waiting = pytania.key("8", "Wniosek o ławki")
+    d = data()
+    kontakt.public(store, d)  # before the model has read it: the old "no answer" is not shown
+    assert json.loads((store.dir / "kontakt/anna-nowak.json").read_text())["2024-2029"]["p"][0]["q"] == ""
+    assert kontakt.summaries(store, ai, ["2024-2029"], None) == 0 and store.d["pisma"][f"2024-2029 {waiting}"]["ai"]["w"] == "p"
+    # a list that comes back empty takes nothing away
+    w.lists.update({"1": [], "2": []})
+    kontakt.read(store, ["2024-2029"], "2024-07-21")
+    assert len(store.d["pytania"]["2024-2029"]) == 2
+
+
+def test_a_lost_cache_takes_the_summaries_back(store, tmp_path, monkeypatch):
+    kontakt.read(store, ["2024-2029"], "2024-07-12")
+    kontakt.summaries(store, Ai(store.world), ["2024-2029"], None)
+    d = data()
+    kontakt.public(store, d)
+    live = {f.stem: json.loads(f.read_text()) for f in (store.dir / "kontakt").glob("*.json")}
+    monkeypatch.setattr(kontakt.http, "get", lambda url: SimpleNamespace(json=lambda: live[Path(url).stem]))
+    store.d["pisma"], store.d["mowy"], asked = {}, {}, len(store.world.asked)
+    kontakt.recover(store, "https://x.pl", d)
+    assert kontakt.summaries(store, Ai(store.world), ["2024-2029"], None) == 0 and len(store.world.asked) == asked
+
+
+def test_a_letter_belongs_to_the_council_of_its_day():
+    starts = [("2029-05-07", "2029-2034"), ("2024-01-01", "2024-2029")]
+    assert [pytania.term_of(d, starts) for d in ("2029-06-01", "2028-01-01", "2020-01-01")] == ["2029-2034", "2024-2029", None]
+
+
+# ── the district and the committees ──────────────────────────────────────────────────────────────
+def test_a_councillor_s_page():
+    got = okregi.profile("Wybrana z okręgu nr III Pracuje w komisjach Rady Miejskiej w Tarnowie - Komisji Ekonomicznej Rady Miejskiej w Tarnowie - przewodnicząca - Doraźnej Komisji do spraw Osiedli Rady Miejskiej w Tarnowie - Komisji Strategii Rozwoju Rady Miejskiej w Tarnowie")
+    assert got == {"okr": 3, "kom": [["Komisja Ekonomiczna", "przewodnicząca"], ["Komisja ds. Osiedli", ""], ["Komisja Strategii Rozwoju", ""]]}
+    assert okregi.same({"Komisja Strategii Rozwoju", "Komisja Strategii Rozwoju Miasta", "Komisja Oświaty"}) == {"Komisja Strategii Rozwoju": "Komisja Strategii Rozwoju Miasta"}
+
+
+def test_districts_cover_every_polling_district_once_and_only_of_their_term():
+    listed = {o["n"] for o in json.loads((wybory.DATA / "dane.json").read_text())["obw"] if o["g"] == wybory.CITY}
+    for term, t in okregi.shapes().items():
+        of = [n for o in t["okr"].values() for n in o["obw"]]
+        assert len(of) == len(set(of)) and set(of) == listed, term
+    d = data()
+    d["terms"][0]["R"][0]["okr"] = 4
+    got = okregi.public(d)
+    assert got["teraz"] == "2024-2029" and [p["s"] for p in got["kad"]["2024-2029"]["okr"]["4"]["kto"]] == ["anna-nowak"]
+    new = {"terms": [{"n": "2029-2034", "R": [{**d["terms"][0]["R"][0], "okr": 1}], "K": d["terms"][0]["K"]}, *d["terms"]]}
+    got = okregi.public(new)
+    assert "teraz" not in got and "2029-2034" not in got["kad"]  # the old council's districts are never the new one's
+
+
+# ── the scripts ──────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.skipif(not shutil.which("node"), reason="no node")
+def test_the_joined_script_is_whole(tmp_path):
+    js = "".join((site.WEB / f).read_text() for f in ("rada.js", "radny.js"))
+    (tmp_path / "x.js").write_text(js)
+    subprocess.run(["node", "--check", tmp_path / "x.js"], check=True)
+
+
+def test_no_name_declared_twice_in_the_joined_script():
+    votes, beside = (set(re.findall(r"(?m)^(?:const|let|function|async function) ([A-Za-z]\w*)", (site.WEB / f).read_text())) for f in ("rada.js", "radny.js"))
+    assert not votes & beside
+
+
+def test_every_symbol_of_the_page_is_asked_for():
+    js = (site.WEB / "radny.js").read_text()
+    have = site.icons(js, "").split(",")
+    used = {"how_to_vote", "forum", "groups", "location_on", "task_alt", "hourglass_top", "search", "block", "info", "schedule", "description", "mark_email_read", "subdirectory_arrow_right", "home", "close", "expand_more", "chevron_right", "category"}
+    assert used <= set(have)

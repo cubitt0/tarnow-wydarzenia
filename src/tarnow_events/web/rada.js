@@ -259,7 +259,7 @@ const DOSC=t=>t.S.length>2&&t.V.filter(v=>v.u&&!v.taj).length>=20,kadencje=(f=t=
 const brak=()=>`<h1>Nie ma takiej strony</h1><p class="lead"><a href="${B}/">Wróć na stronę Jak kto głosował?</a></p>`;
 function strona(){const x=location.pathname.slice(B.length).split("/").filter(Boolean).map(decodeURIComponent),q=new URLSearchParams(location.search).get("kad"),ma=(f)=>{const i=TT.findIndex((t,i)=>(!q||t.n===q)&&f(t));return i<0?TT.findIndex(f):i};let i;
 const LS={radni:[t=>t.R.length,lista],kluby:[t=>t.R.length&&t.K.length,kluby],statystyki:[DOSC,liczby],sesje:[t=>t.S.length,wszs],radar:[t=>t.Q.length,radar]}[x[0]];if(LS&&!x[1])return(i=ma(LS[0]))>=0?(na(i),LS[1]):brak;
-if(x[0]==="radni"&&(i=ma(t=>t.S.length&&t.R.some(r=>r.s===x[1])))>=0){na(i);return()=>radny(R.find(r=>r.s===x[1]))}
+if(x[0]==="radni"&&(i=ma(t=>t.S.length&&t.R.some(r=>r.s===x[1])))>=0){na(i);return()=>osobaR(R.find(r=>r.s===x[1]))}
 if(x[0]==="kluby"&&(i=ma(t=>t.S.length&&t.K.some(k=>k.s===x[1])))>=0){na(i);return()=>klub(K.find(k=>k.s===x[1]))}
 if(x[0]==="projekty"&&(i=ma(t=>t.S.length&&t.I.some(a=>a.s===x[1])))>=0){na(i);return()=>projekty(T.I.find(a=>a.s===x[1]))}
 if(x[0]==="sesje"&&(i=TT.findIndex(t=>t.S.some(s=>s.s===x[1])))>=0){na(i);const s=S.find(s=>s.s===x[1]),v=x[2]&&V.find(v=>v.s===S.indexOf(s)&&v.a===x[2]);if(!x[2]||v)return()=>v?glos(v):sesja(s)}
@@ -280,7 +280,7 @@ const p=$(".pbr i");if(p&&pas0)ruch(p,[{width:pas0},{width:p.style.width}],{dura
 h.tabIndex=-1;h.focus({preventScroll:true})}
 function rysuj(keep,yy){const m=$("main"),teraz=krokR(),old=!keep&&gdzie>=0&&teraz>=0&&teraz!==gdzie&&$(".kro"),top=old&&old.getBoundingClientRect().top,pas0=old&&$(".pbr i")?.style.width,kier=teraz>gdzie?1:-1;gdzie=teraz;if(old)old.remove();else if(!keep)m.classList.remove("idzie");if(keep)trzymaj();else{m.style.minHeight="";rob=strona();st.m=/[?&]m=(\w+)/.exec(location.search)?.[1]||st.m}
 m.innerHTML=rob();const dz=$(".dzi [aria-current]");if(dz)dz.parentNode.scrollLeft=dz.offsetLeft-dz.parentNode.offsetLeft-(dz.parentNode.clientWidth-dz.offsetWidth)/2;document.title=$("h1").textContent.replace(/\u00ad/g,"")+" | Tarnów – wydarzenia";if($("#q")&&st.q){$("#q").value=st.q;szukajQ()}
-const cel=/[?&]m=/.test(location.search)?$("#rnk"):location.hash.length>1&&$(location.hash);if(!keep)yy!=null?scrollTo(0,yy):cel?cel.scrollIntoView():scrollTo(0,0);if(old&&$(".kro"))przejdz(old,top,pas0,kier)}
+const cel=/[?&]m=/.test(location.search)?$("#rnk"):location.hash.length>1&&$(location.hash);if(!keep)yy!=null?scrollTo(0,yy):cel?cel.scrollIntoView():scrollTo(0,0);if(old&&$(".kro"))przejdz(old,top,pas0,kier);poR(yy)}
 const KL=["f","w","te","fo","n","rq","m","q","lat","gr","ro","ses"];let pam={},wpis;try{pam=JSON.parse(sessionStorage.jgPam||"{}")}catch{}
 history.scrollRestoration="manual";
 const zapisz=()=>{if(!wpis)return;pam[wpis]={y:scrollY,s:Object.fromEntries(KL.map(k=>[k,st[k]]))};try{sessionStorage.jgPam=JSON.stringify(pam)}catch{}},otworz=()=>{const stary=history.state?.k;wpis=stary||Date.now().toString(36)+Math.random().toString(36).slice(2,6);if(!stary)history.replaceState({k:wpis},"");const m=stary&&pam[stary];if(m||!pierwszy)KL.forEach(k=>st[k]=m?.s[k]||0);pierwszy=0;rysuj(0,m?.y)};let pierwszy=1;

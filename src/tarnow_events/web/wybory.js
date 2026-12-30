@@ -9,6 +9,10 @@ const $=s=>document.querySelector(s),H=s=>String(s).replace(/[&<>"]/g,c=>({"&":"
 const O=DANE.obw,BY=Object.fromEntries(O.map(o=>[o.id,o])),GM=DANE.gm,CITY="126301",GS=Object.keys(GM).sort((a,b)=>(b===CITY)-(a===CITY)||GM[a].n.localeCompare(GM[b].n,"pl")),PW=DANE.pow;
 const SENAT={35:["1204","1216","1263"],34:["1201","1202","1214","1219"]},nameP=k=>k==="1263"?"miasto Tarnów":PW[k][0];
 const COL=["#3d7dca","#e08a2e","#3f9d6b","#b9529a","#8a6fd1","#c9574b","#2f9aa0"],fold=s=>s.toLowerCase().replace(/ł/g,"l").normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+// the council's electoral districts and who was elected in each: /jak-kto-glosowal/ makes the file for the council in office
+// (rada/okregi.py). Without it, or when the new council's districts are not known yet, nothing is said about them.
+let RADA=null,ro=0;const KR=["#3d7dca","#3f9d6b","#8a6fd1","#c9574b"],NR=()=>Object.keys(RADA.okr).map(Number),okrRady=o=>RADA&&o.g===CITY?NR().find(n=>RADA.okr[n].obw.includes(o.n)):0;
+const rada=fetch("/jak-kto-glosowal/okregi.json").then(r=>r.ok?r.json():null).then(d=>{const t=d?.kad?.[d.teraz];if(t){RADA={...t,n:d.teraz};$('.wy-tab [data-m="rada"]').hidden=false;if(sel)$("#wyn").innerHTML=card(BY[sel]);}}).catch(()=>0);
 let mode="obw",sel=0,me=null,map=null,sug=[],cur=-1;
 const phone=()=>innerWidth<=800;
 // ---------- the address ----------
@@ -43,7 +47,7 @@ function card(o){ const mine=me&&me.id===o.id,same=O.filter(x=>x.g===o.g&&x.lok=
   return `<section class="wy-card"><button class="wy-x" data-x aria-label="Zamknij"><span class="ms">close</span></button><div class="wy-nr"><small>${mine?"Twój obwód":"Obwód nr"}</small><b>${o.n}</b></div>
   <div><h2>${H(o.lok)}</h2><p>${H(o.adr)}, ${o.kod} ${H(o.pocz)}</p><p class="m">${o.g===CITY?"":`${H(GM[o.g].n[0].toUpperCase()+GM[o.g].n.slice(1))}. `}${mine&&o.at?`${H(me.t)}: w linii prostej ${far(dist(me.at,o.at))}.`:""}${same.length?` W tym samym budynku głosuje też obwód ${same.join(" i ")}.`:""}</p>${o.ok?`<p class="wy-acc"><span class="ms">accessible</span>Przystosowany dla osób z niepełnosprawnością</p>`:""}</div>
   <a class="wy-go" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${o.at?o.at[1]+","+o.at[0]:encodeURIComponent(`${o.lok}, ${o.adr}, ${o.kod} ${o.pocz}`)}${mine?`&origin=${me.at[1]},${me.at[0]}`:""}&travelmode=walking"><span class="ms">directions</span>Trasa do lokalu</a>
-  <div class="wy-ok"><button data-m="sejm">Sejm<b>okręg nr 15</b></button><button data-m="senat">Senat<b>okręg nr 35</b></button></div>
+  <div class="wy-ok">${okrRady(o)?`<button data-m="rada" data-r="${okrRady(o)}" class="wr-ok">Rada Miejska<b>okręg nr ${okrRady(o)}: ${H(RADA.okr[okrRady(o)].gdzie)}</b></button>`:""}<button data-m="sejm">Sejm<b>okręg nr 15</b></button><button data-m="senat">Senat<b>okręg nr 35</b></button></div>
   <details><summary>Granice obwodu</summary><p>${H(o.ul)}</p></details></section>`; }
 function none(){ sel=0; $("#wyn").innerHTML=`<section class="wy-card" style="grid-template-columns:1fr"><button class="wy-x" data-x aria-label="Zamknij"><span class="ms">close</span></button><div><h2>${H(me.t)}</h2><p>Oficjalny wykaz nie podaje obwodu dla tego numeru. Sprawdź go w aplikacji mObywatel albo w ${me.g===CITY?"Urzędzie Miasta":"urzędzie gminy"}.</p></div></section>`; paint(); map?.flyTo({center:me.at,zoom:15.5}); }
 function show(n){ const o=BY[n]; sel=n; if(me&&me.id!==n)me=null; $("#wyn").innerHTML=card(o); paint(); document.querySelectorAll(".cp-row").forEach(r=>r.classList.toggle("on",r.dataset.n.split(",").includes(String(n)))); openG(o.g); $(".cp-side").scrollTo?.({top:0,behavior:"smooth"});
@@ -55,15 +59,16 @@ function draw(){ document.querySelectorAll(".wy-tab button").forEach(b=>b.setAtt
       return `<details class="wy-g" data-g="${k}"><summary><b>${H(GM[k].n[0].toUpperCase()+GM[k].n.slice(1))}</b><small>${n} ${n%10>1&&n%10<5&&(n%100<12||n%100>14)?"lokale":"lokali"}</small></summary>`+Object.values(g).map(v=>`<button class="cp-row" data-n="${v.map(o=>o.id)}"><span class="wy-n">${v.map(o=>`<i>${o.n}</i>`).join("")}</span><span><b>${H(v[0].lok)}</b><small>${H(v[0].adr)}</small></span></button>`).join("")
         +(x.length?`<p class="cp-src">Osobne obwody tylko dla przebywających na miejscu (wybory 2025): ${H(x.map(i=>i.lok).join("; "))}.</p>`:"")+`</details>`;}).join("")
       +`<p class="cp-src">Źródła: Państwowa Komisja Wyborcza, obwody z wyborów 2025, oraz postanowienia Komisarza Wyborczego w Tarnowie I z 6 marca 2025 (miasto) i 17 grudnia 2026 (Pleśna, Wierzchosławice). Adresy i granice gmin: GUGiK. Granice obwodów na mapie wyznaczone według adresów. Przed wyborami lokale mogą się zmienić.</p>`;
+  else if(mode==="rada")L.innerHTML=`<div class="wr-l">${NR().map(n=>{const o=RADA.okr[n];return `<section class="wr-o" style="--k:${KR[(n-1)%4]}"><button data-r="${n}" aria-expanded="${n===ro}"><i>${n}</i><span><b>Okręg ${n}</b><small>${H(o.gdzie)}</small></span></button>${n===ro?`<div class="wr-k">${o.kto.map(r=>`<a href="/jak-kto-glosowal/radni/${r.s}/">${r.foto?`<img src="/jak-kto-glosowal/foto/${r.foto}" alt="">`:""}<span>${H(r.n)}<small>${H(r.k)}</small></span></a>`).join("")}</div>`:""}</section>`;}).join("")}</div><p class="cp-src">Osoby zasiadające w Radzie Miejskiej w kadencji ${RADA.n.replace("-","–")}. Źródło: ${H(RADA.zr)}. Granice wyznaczone według adresów.</p>`;
   else if(mode==="sejm")L.innerHTML=`<section class="wy-reg"><h2>Sejm: okręg nr 15</h2><p>Wybieramy tu <b>9 posłów</b>. Głos oddajesz na jednego kandydata z jednej listy.</p><p>Powiaty: bocheński, brzeski, dąbrowski, proszowicki, tarnowski i wielicki oraz miasto Tarnów.</p></section><p class="cp-src">Źródło: Kodeks wyborczy, załącznik nr 1 (Dz.U. 2026 poz. 1261). Granice: GUGiK.</p>`;
   else L.innerHTML=`<section class="wy-reg"><h2>Senat: okręg nr 35</h2><p>Wybieramy <b>jednego senatora</b>.</p><p>Miasto Tarnów oraz powiaty tarnowski i dąbrowski.</p></section><section class="wy-reg o"><h2>Obok: okręg nr 34</h2><p>Powiaty bocheński, brzeski, proszowicki i wielicki.</p></section><p class="cp-src">Źródło: Kodeks wyborczy, załącznik nr 2 (Dz.U. 2026 poz. 1261). Granice: GUGiK.</p>`; }
 const openG=k=>document.querySelectorAll(".wy-g").forEach(d=>d.open=d.dataset.g===k);
 const bounds=a=>{const b=new maplibregl.LngLatBounds();a.flat(Infinity).forEach((v,i,l)=>i%2||b.extend([v,l[i+1]]));return b;};
-function home(){ map?.fitBounds(mode==="obw"?bounds(O.map(o=>o.G)):bounds(Object.values(PW).map(p=>p[1])),{padding:phone()?14:36,duration:700}); }
-function setMode(m,fly=true){ mode=m; draw(); paint(); if(fly)sel&&m==="obw"?show(sel):home(); }
+function home(){ map?.fitBounds(mode==="rada"?bounds((ro?[ro]:NR()).map(n=>RADA.okr[n].c)):mode==="obw"?bounds(O.map(o=>o.G)):bounds(Object.values(PW).map(p=>p[1])),{padding:phone()?14:36,duration:700}); }
+function setMode(m,fly=true){ if(m==="rada"&&!RADA)m="obw"; if(m!=="rada")ro=0; mode=m; draw(); paint(); if(fly)sel&&m==="obw"?show(sel):home(); }
 document.addEventListener("click",e=>{ const t=e.target,m=t.closest("[data-m]"),r=t.closest(".cp-row"),gs=t.closest(".wy-g>summary"),l=t.closest("#sug li");
   if(l)return pick(sug[l.dataset.i]); if(!t.closest(".wy-q"))box.hidden=true; if(t.closest("#qx")){close();return inp.focus();}
-  if(gs){const d=gs.parentElement;if(!d.open)map?.fitBounds(bounds(GM[d.dataset.g].G),{padding:phone()?14:40,duration:700});} else if(m){setMode(m.dataset.m);if(phone())$(".cp-map").scrollIntoView({behavior:"smooth"});} else if(r){const ns=r.dataset.n.split(",");if(phone())$(".cp-hd").scrollIntoView({behavior:"smooth"});show(ns[(ns.indexOf(sel)+1)%ns.length]);} else if(t.closest("[data-x]"))close(); });
+  if(t.closest("[data-r]")){const n=+t.closest("[data-r]").dataset.r;ro=mode==="rada"&&ro===n?0:n;setMode("rada");if(phone()&&m)$(".cp-map").scrollIntoView({behavior:"smooth"});return;} if(gs){const d=gs.parentElement;if(!d.open)map?.fitBounds(bounds(GM[d.dataset.g].G),{padding:phone()?14:40,duration:700});} else if(m){setMode(m.dataset.m);if(phone())$(".cp-map").scrollIntoView({behavior:"smooth"});} else if(r){const ns=r.dataset.n.split(",");if(phone())$(".cp-hd").scrollIntoView({behavior:"smooth"});show(ns[(ns.indexOf(sel)+1)%ns.length]);} else if(t.closest("[data-x]"))close(); });
 // ---------- the next election: from the official journal (wybory.py); until the 2027 one is announced, what the constitution says ----------
 {const day=s=>new Date(s+"T12:00"),long=s=>day(s).toLocaleDateString("pl",{weekday:"long",day:"numeric",month:"long",year:"numeric"}),now=new Date().toLocaleDateString("sv",{timeZone:"Europe/Warsaw"}),stan=document.body.dataset.stan,
   e=JSON.parse(document.body.dataset.next).find(x=>x.end>=now),p=$("#wyb p");
@@ -75,11 +80,17 @@ if(!window.maplibregl)return;  // the search and the list work without the map
 map=new maplibregl.Map({container:"cpMap",style:pageTheme.style(),center:[20.95,49.98],zoom:9.4,attributionControl:{compact:true},cooperativeGestures:phone()}); window.cpMap=map; pageTheme.follow(map);
 map.addControl(new maplibregl.NavigationControl({showCompass:false}),"bottom-right");
 const OL=["o-f","o-l","g-l","o-s","o-n","g-n","o-p"],RL=["r-f","r-l","r-n"];
-function paint(){ if(!map?.getLayer("r-n"))return; const o=mode==="obw";
-  OL.forEach(l=>map.setLayoutProperty(l,"visibility",o?"visible":"none")); RL.forEach(l=>map.setLayoutProperty(l,"visibility",o?"none":"visible"));
+function paint(){ if(!map?.getLayer("r-n"))return; const o=mode==="obw",rd=mode==="rada";
+  if(RADA&&!map.getLayer("w-n"))okregiRady(); if(map.getLayer("w-n")){["w-f","w-l","w-s","w-n"].forEach(l=>map.setLayoutProperty(l,"visibility",rd?"visible":"none")); map.setPaintProperty("w-f","fill-opacity",ro?["case",["==",["get","n"],ro],.5,.13]:.34); map.setFilter("w-s",["==",["get","n"],ro]);}
+ 
+  OL.forEach(l=>map.setLayoutProperty(l,"visibility",o?"visible":"none")); RL.forEach(l=>map.setLayoutProperty(l,"visibility",o||rd?"none":"visible"));
   map.setPaintProperty("o-f","fill-opacity",sel?["case",["==",["get","id"],sel||""],.5,.13]:.34); map.setFilter("o-s",["==",["get","id"],sel||""]);
   map.setPaintProperty("r-f","fill-color",mode==="senat"?["case",["get","s35"],COL[0],COL[1]]:COL[0]);
   map.getSource("me").setData({type:"FeatureCollection",features:me?[{type:"Feature",properties:{},geometry:{type:"Point",coordinates:me.at}},{type:"Feature",properties:{},geometry:{type:"LineString",coordinates:[me.at,...(me.id?[BY[me.id].at||me.at]:[me.at])]}}]:[]}); }
+function okregiRady(){ const DARK=pageTheme.dark(),ink=DARK?"#fff":"#1c1b1a",halo=DARK?"#1c1b1a":"#fff",fc=f=>({type:"geojson",data:{type:"FeatureCollection",features:f}}),F=(p,t,c)=>({type:"Feature",properties:p,geometry:{type:t,coordinates:c}});
+  map.addSource("w",fc(NR().map(n=>F({n,c:KR[(n-1)%4]},"MultiPolygon",RADA.okr[n].c)))); map.addSource("wn",fc(NR().map(n=>F({t:"Okręg "+n},"Point",RADA.okr[n].lb))));
+  map.addLayer({id:"w-f",type:"fill",source:"w",paint:{"fill-color":["get","c"],"fill-opacity":.34}},"me-l"); map.addLayer({id:"w-l",type:"line",source:"w",paint:{"line-color":["get","c"],"line-width":2.4}},"me-l"); map.addLayer({id:"w-s",type:"line",source:"w",filter:["==",["get","n"],0],paint:{"line-color":ink,"line-width":4}},"me-l");
+  map.addLayer({id:"w-n",type:"symbol",source:"wn",layout:{"text-field":["get","t"],"text-font":["Noto Sans Bold"],"text-size":["interpolate",["linear"],["zoom"],11,15,14,22]},paint:{"text-color":ink,"text-halo-color":halo,"text-halo-width":2.5}}); }
 map.on("style.load",()=>{  // again after each change of the theme
   const DARK=pageTheme.dark();
   for(const l of map.getStyle().layers)if(/^poi/.test(l.id))map.setLayoutProperty(l.id,"visibility","none");
@@ -97,7 +108,7 @@ map.on("style.load",()=>{  // again after each change of the theme
   map.addLayer({id:"r-n",type:"symbol",source:"r",layout:{"text-field":["get","t"],"text-font":["Noto Sans Bold"],"text-size":14},paint:{"text-color":ink,"text-halo-color":halo,"text-halo-width":2}});
   paint();
 });
-map.on("click",e=>{ const f=map.queryRenderedFeatures(e.point,{layers:[mode==="obw"?"o-f":"r-f"]})[0]; if(!f)return; if(mode==="obw")show(f.properties.id); else{const p=f.properties;new maplibregl.Popup({closeButton:false}).setLngLat(e.lngLat).setHTML(`${p.t}<br>${mode==="sejm"?"Sejm: okręg nr 15":"Senat: okręg nr "+(p.s35?35:34)}`).addTo(map);} });
-for(const l of["o-f","r-f"]){map.on("mouseenter",l,()=>map.getCanvas().style.cursor="pointer");map.on("mouseleave",l,()=>map.getCanvas().style.cursor="");}
-map.once("load",()=>{ home(); if(Q.get("a"))find(Q.get("a")).then(x=>pick(x[0])); if(Q.get("m"))setMode(Q.get("m")); });
+map.on("click",e=>{ if(mode==="rada"){const k=map.queryRenderedFeatures(e.point,{layers:["w-f"]})[0];if(k){ro=k.properties.n;draw();paint();home();}return;} const f=map.queryRenderedFeatures(e.point,{layers:[mode==="obw"?"o-f":"r-f"]})[0]; if(!f)return; if(mode==="obw")show(f.properties.id); else{const p=f.properties;new maplibregl.Popup({closeButton:false}).setLngLat(e.lngLat).setHTML(`${p.t}<br>${mode==="sejm"?"Sejm: okręg nr 15":"Senat: okręg nr "+(p.s35?35:34)}`).addTo(map);} });
+for(const l of["o-f","r-f","w-f"]){map.on("mouseenter",l,()=>map.getCanvas().style.cursor="pointer");map.on("mouseleave",l,()=>map.getCanvas().style.cursor="");}
+map.once("load",()=>{ home(); if(Q.get("a"))find(Q.get("a")).then(x=>pick(x[0])); if(Q.get("m"))rada.then(()=>{if(RADA&&NR().includes(+Q.get("r")))ro=+Q.get("r");setMode(Q.get("m"));}); });
 });

@@ -1,0 +1,295 @@
+"""What councillors ask the city: their interpellations, inquiries and motions, with the city's answers, from the public bulletin.
+
+The bulletin has a folder for every councillor; a letter signed by several stands in the folder of each, under the same number.
+The model reads both letters and writes the question, the answer and what came of it; the code checks that every number and every
+place it names is in the letters. A letter whose answer has come since is read anew."""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+from functools import lru_cache
+from pathlib import Path
+
+from .. import geo as geography
+from . import bip, opis, tematy
+from .protokol import fold, slug
+
+log = logging.getLogger(__name__)
+
+FOLDER = "314957"
+VERSION = "1"
+PAGE = "strona"  # a summary taken back from the live page
+TRIES = 3
+LOOK_FOR = 150  # days in which a letter without an answer is looked at again each time
+ADDRESSES = Path(__file__).parent.parent / "web" / "wybory" / "adr" / "126301.json"
+CITY = geography.KNOWN_TOWNS["tarnow"]
+WITHIN = 9.0  # km from the city's centre
+SHORT = 450  # metres: a street longer than that has no one place to mark
+CROSS = 160  # metres between the nearest houses of two streets that meet
+
+# what came of it: key, name, icon, what it means (for the model and for the page's hint)
+RESULTS = (
+    ("z", "Zrobione", "task_alt", "miasto pisze, że już to zrobiło albo naprawiło, albo przekazało dokumenty, o które ktoś prosił"),
+    ("p", "Zapowiedź", "hourglass_top", "miasto obiecuje, że to zrobi, albo podaje termin"),
+    ("a", "Do analizy", "search", "miasto dopiero sprawdza, czeka na pieniądze, decyzję albo opinię i niczego nie obiecuje"),
+    ("n", "Odmowa", "block", "miasto pisze, że tego nie zrobi albo nie może zrobić"),
+    ("i", "Wyjaśnienie", "info", "odpowiedź tylko wyjaśnia albo podaje dane, bo pytanie nie było prośbą o zrobienie czegoś"),
+)
+KINDS = (("inter", "Interpelacja"), ("zap", "Zapytanie"), ("wnios", "Wniosek"), ("ponown", "Wniosek"))
+
+
+def number(title: str) -> tuple[str, str]:
+    """("757", "Interpelacja ws. przyszłości stadionu")."""
+    m = re.match(r"\s*(\d+)\s*[a-z]?\s*[.)]?\s+(.*)", title, re.S)
+    return (m[1].lstrip("0") or "0", " ".join(m[2].split())) if m else ("", " ".join(title.split()))
+
+
+def key(n: str, title: str) -> str:
+    """A letter's own name: the number alone was once given to two."""
+    return f"{n} {slug(title)[:60]}"
+
+
+def kind(title: str) -> str:
+    f = fold(title)
+    return next((n for k, n in KINDS if f.startswith(k)), "Pismo")
+
+
+def plain(title: str) -> str:
+    """The city's title until there is a better one: "Wniosek o zakup wentylatorów" → "O zakup wentylatorów"."""
+    t = re.sub(r"^\w+(?: interpelacj\w| wnios\w+| zapytani\w)? (?:(?:ws|dot|dotycząc\w)\.? |w sprawie )", "W sprawie ", title, flags=re.I)
+    t = re.sub(r"^(?:Wnios\w+|Zapytani\w|Interpelacj\w) (?=o |z )", "", t)
+    return t[:1].upper() + t[1:]
+
+
+# ── reading ──────────────────────────────────────────────────────────────────────────────────────
+def folders() -> dict[str, list[str]]:
+    """{a councillor's name: the folders with their letters}, of the term in office and of those since FIRST."""
+    top = next((n for n in bip._nodes(FOLDER) if str(n["id"]) == FOLDER), {})
+    out: dict[str, list[str]] = {}
+    for c in top.get("children") or []:
+        m = bip.TERM.search(c["name"])
+        for x in ([c] if not m else (c.get("children") or []) if int(m[1]) >= bip.FIRST else []):
+            out.setdefault(re.split(r"\s[-–(]", x["name"])[0].strip(), []).append(str(x["id"]))
+    return out
+
+
+def term_of(day: str, starts: list[tuple[str, str]]) -> str | None:
+    """Whose council it was: the newest term begun by that day. starts: [(first day, term)], the newest first."""
+    return next((n for d, n in starts if d <= day), None)
+
+
+def read(store, names: list[str], today: str) -> None:
+    """store.d["pytania"][term][key] = {a: the article, d: the day in the list, kto: [names]}. A list that did not come keeps
+    what there was."""
+    starts = [(f"{n[:4]}-01-01" if i == len(names) - 1 else store.d["terms"][n]["S"][-1]["d"], n) for i, n in enumerate(names) if i == len(names) - 1 or store.d["terms"][n].get("S")]
+    kept = store.d.setdefault("pytania", {})
+    listed: list[tuple[str, dict]] = []
+    for who, ids in store.attempt("folders of questions", folders, {}).items():
+        for i in ids:
+            listed += [(who, a) for a in store.attempt(f"questions of {who}", lambda i=i: bip.articles(i), [])]
+    if not listed:
+        return
+    was = {q["a"]: q for t in kept.values() for q in t.values()}
+    store.fetch([a["id"] for _, a in listed])
+    since = (date.fromisoformat(today) - timedelta(days=LOOK_FOR)).isoformat()
+    look = []
+    for _, a in listed:
+        x = store.d["articles"].get(a["id"])
+        old = was.get(a["id"])
+        if x and old and (old["d"] != a["d"] or not papers(x["files"])[1] and x["pub"] >= since):
+            look.append(a["id"])
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda i: store.attempt(f"article {i}", lambda: store.article(i, again=True)), dict.fromkeys(look)))
+    found: dict[str, dict] = {}
+    for who, a in listed:
+        x = store.d["articles"].get(a["id"])
+        if not x or not (term := term_of(x["pub"] or a["d"], starts)):
+            continue
+        n, title = number(x["t"])
+        q = found.setdefault(term, {}).setdefault(key(n, title), {"a": a["id"], "d": a["d"], "kto": []})
+        if who not in q["kto"]:
+            q["kto"].append(who)
+        if len(x["files"]) > len(store.d["articles"][q["a"]]["files"]):  # of a joint letter's entries the fullest one
+            q.update(a=a["id"], d=a["d"])
+    for term, qs in found.items():
+        if len(qs) < .9 * len(kept.get(term, {})):
+            store.failed.append(f"questions of {term}: {len(qs)}, {len(kept[term])} before")
+            continue
+        for k, q in qs.items():  # a joint letter whose other folders did not come this time
+            q["kto"] += [n for n in kept.get(term, {}).get(k, {}).get("kto", []) if n not in q["kto"]]
+        kept[term] = {**kept.get(term, {}), **qs}
+    log.info("rada: %d letters to the city, %d looked at again", sum(map(len, kept.values())), len(look))
+
+
+def papers(files: list[list]) -> tuple[list[list], list[list]]:
+    """(the letters, the answers) of an entry's files."""
+    sent, got = [], []
+    for f in files:
+        (got if "odpow" in fold(f[1]) else sent).append(f)
+    return sent, got
+
+
+# ── the summary ──────────────────────────────────────────────────────────────────────────────────
+PROMPT = """Radny albo radna Tarnowa wysłali do miasta pismo, a miasto odpowiedziało. Streść to mieszkańcom prostym językiem, tak żeby zrozumiał je uczeń i senior.
+
+Wypełnij pola:
+- tytul: o czym jest sprawa, do 60 znaków, bez słów „interpelacja”, „wniosek”, „zapytanie”, „w sprawie”. Z miejscem, jeśli dotyczy konkretnego miejsca. Na przykład „Dziury w ogrodzeniu szkoły przy Warzywnej”. Nazwy ulic odmieniaj: „Latarnie na ulicy Warzywnej”, nie „na ulicy Warzywna”.
+- temat: jeden z: {topics}.
+- pytanie: o co radny pyta albo o co prosi, jedno zdanie zakończone znakiem zapytania, do 150 znaków. Na przykład „Kiedy zostanie naprawione ogrodzenie?”.
+- odpowiedz: co konkretnie odpowiedziało miasto, jedno albo dwa krótkie zdania, do 220 znaków. Najpierw to, co najważniejsze dla mieszkańca: czy to będzie, kiedy, za ile, a jeśli nie, dlaczego. {none}
+- wynik: jedna litera:
+{results}
+- miejsca: do 3 konkretnych miejsc w Tarnowie, których dotyczy sprawa: nazwa (krótka, na przykład „Szkoła przy ul. Warzywnej 3”) i adres w mianowniku: „Warzywna 3”, skrzyżowanie „Hodowlana i Wyszyńskiego” albo sama ulica „Widok”. Gdy pismo nie podaje ulicy, w adresie wpisz nazwę miejsca. Pusta lista, gdy sprawa dotyczy całego miasta.
+
+Zasady:
+- Pisz tylko to, co jest w pismach. Nic nie zgaduj. Liczby, kwoty i daty dokładnie takie jak w piśmie.
+- Nie oceniaj ani radnego, ani miasta. Bez urzędowych zwrotów i skrótów, których nikt nie zna.
+- Daty podawaj z rokiem („do lipca 2026”), bo ktoś przeczyta to później.
+- Gdy pismo ma wiele spraw, w tytule nazwij dwie albo trzy najważniejsze, a w pytaniu i odpowiedzi opisz najważniejszą i dodaj, ile jest pozostałych tylko wtedy, gdy są policzone w piśmie.
+- Gdy pism jest kilka, liczy się ostatnia odpowiedź.
+- Nie podawaj nazwisk mieszkańców ani innych osób prywatnych, ani ich adresów.
+
+Tytuł w Biuletynie: „{title}”
+
+{text}"""
+NO_ANSWER = "Odpowiedzi jeszcze nie ma: zostaw to pole puste."
+_S = {"type": "STRING"}
+SCHEMA = {"type": "OBJECT", "properties": {"tytul": _S, "temat": {"type": "STRING", "enum": [k for k, *_ in tematy.TOPICS]}, "pytanie": _S, "odpowiedz": _S, "wynik": {"type": "STRING", "enum": [r[0] for r in RESULTS]},
+          "miejsca": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"nazwa": _S, "adres": _S}, "required": ["nazwa", "adres"]}}},
+          "required": ["tytul", "temat", "pytanie", "odpowiedz", "wynik", "miejsca"]}
+REJECTED = "\n\nPoprzednia odpowiedź została odrzucona: {bad}. Popraw to."
+
+
+def checked(ans: dict, text: str, answered: bool) -> tuple[dict | None, list[str]]:
+    """({t, k, q, a, w, m: [[name, address]]} or None, what is wrong or was left out)."""
+    say = {k: " ".join(str(ans.get(k) or "").split()) for k in ("tytul", "pytanie", "odpowiedz")}
+    say = opis.latin(say)
+    bad, known = [], opis.numbers(text)
+    if not answered:
+        say["odpowiedz"] = ""
+    for k, most in (("tytul", 95), ("pytanie", 230), ("odpowiedz", 330)):
+        if not say[k] and (k != "odpowiedz" or answered):
+            bad.append(f"puste pole {k}")
+        elif len(say[k]) > most:
+            bad.append(f"za długie pole {k}")
+        if n := opis.unknown(say[k], known):
+            bad.append(f"liczb {', '.join(n)} nie ma w pismach")
+        if opis.foreign(say[k]):
+            bad.append(f"obce litery w polu {k}")
+    if say["pytanie"] and not say["pytanie"].endswith("?"):
+        bad.append("pytanie nie kończy się znakiem zapytania")
+    result = str(ans.get("wynik") or "") if answered else ""
+    if answered and result not in {r[0] for r in RESULTS}:
+        bad.append("nieznany wynik")
+    if bad:
+        return None, bad
+    topic = ans.get("temat") if ans.get("temat") in tematy.NAMES else ""
+    places = []
+    for p in (ans.get("miejsca") or [])[:3]:
+        name, where = (" ".join(str((p or {}).get(k) or "").split()) for k in ("nazwa", "adres"))
+        if name and len(name) <= 70 and told(where or name, text):
+            places.append([opis.latin(name), opis.latin(where or name)])
+        elif name:
+            bad.append(f"miejsca „{name[:50]}” nie ma w pismach")
+    title = say["tytul"].rstrip(".")
+    return {"t": title[:1].upper() + title[1:], "k": topic, "q": say["pytanie"], "a": say["odpowiedz"], "w": result, "m": places}, bad
+
+
+def told(where: str, text: str) -> bool:
+    """Is every word of the place in the letters, in any case, and its house number?"""
+    words = fold(text)
+    have = {w[:max(4, len(w) - 3)] for w in re.findall(r"[a-z]{3,}", words)}
+    stems = [w[:max(4, len(w) - 3)] for w in re.findall(r"[a-z]{4,}", fold(where))]
+    return bool(stems) and all(any(h.startswith(s[:5]) for h in have) for s in stems) and all(re.search(rf"\b{n}\b", words) for n in re.findall(r"\d+", where))
+
+
+def write(ai, title: str, text: str, answered: bool) -> tuple[dict | None, list[str]] | None:
+    """None: no answer came."""
+    ask = lambda t: PROMPT.format(topics=", ".join(f"{k} ({n})" for k, n, *_ in tematy.TOPICS), results="\n".join(f"  {k}: {why}" for k, _, _, why in RESULTS),  # noqa: E731
+                                  none="" if answered else NO_ANSWER, title=title[:300], text=t)
+    read_ = text
+    for step in (opis.once, None, None):  # a letter with long papers attached is read in parts
+        if opis.tokens(ask(read_)) <= opis.ROOM - 200:
+            break
+        read_ = step(read_) if step else opis.noted(ai, title, read_, opis.ROOM)
+        if read_ is None:
+            return None
+    lost: list[str] = []
+    for _ in range(2):
+        ans = ai.ask_info(ask(read_) + (REJECTED.format(bad="; ".join(lost)[:300]) if lost else ""), SCHEMA)
+        if not ans:
+            return None
+        out, bad = checked(ans, f"{title}\n{text}", answered)
+        lost += bad
+        if out:
+            break
+    return out, lost
+
+
+# ── the place on the map ─────────────────────────────────────────────────────────────────────────
+def _metres(a, b) -> float:
+    k = math.cos(math.radians(50)) * 111_320
+    return math.hypot((a[0] - b[0]) * k, (a[1] - b[1]) * 111_320)
+
+
+@lru_cache(1)
+def _streets() -> dict[str, dict[str, tuple[float, float]]]:
+    """{a street of the city: {house: (lon, lat)}}."""
+    return {k.split("|")[1]: {n.upper(): (x[1], x[2]) for n, x in v.items()} for k, v in json.loads(ADDRESSES.read_text(encoding="utf-8")).items()}
+
+
+def _alike(a: str, b: str) -> bool:
+    """One word in two cases: "hodowlana", "hodowlanej"."""
+    same = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
+    return a == b or same >= max(4, min(len(a), len(b)) - 2)
+
+
+def street(said: str) -> str | None:
+    """The one street of the city meant by "Tuwima" or "Hodowlanej": every word of it, the last one the same."""
+    said = re.sub(r"^\s*(?:(?:ul|al|os|pl)\.|ulic\w+|alej\w+|osiedl\w+|plac\w*)\s*", "", said, flags=re.I)
+    words = re.findall(r"[a-z0-9]+", fold(said))
+    if not words:
+        return None
+    exact, near = [], []
+    for name in _streets():
+        have = re.findall(r"[a-z0-9]+", fold(name))
+        if not have:
+            continue
+        if have[-1] == words[-1] and all(w in have for w in words):
+            exact.append((len(have) - len(words), name))
+        if abs(len(have[-1]) - len(words[-1])) <= 3 and _alike(have[-1], words[-1]) and all(any(_alike(w, h) for h in have) for w in words):
+            near.append((len(have) - len(words), name))
+    for hits in (exact, near):
+        hits.sort()
+        if hits and (len(hits) == 1 or hits[0][0] < hits[1][0]):
+            return hits[0][1]
+    return None
+
+
+def point(where: str, name: str, geo=None) -> list[float] | None:
+    """[lon, lat] of a place: a house, the crossing of two streets, a short street, else what the map knows under its name.
+    None when it is not sure: no mark is better than a wrong one."""
+    where = re.sub(r",?\s*(?:\d\d-\d{3}\s*)?Tarn[oó]w\w*$", "", where).strip()
+    if m := re.fullmatch(r"(.*?[^\W\d].*?)\s+(\d+\s*[a-zA-Z]?)(?:\s*[-–/,].*)?", where):
+        if (s := street(m[1])) and (at := _streets()[s].get(re.sub(r"\s", "", m[2]).upper())):
+            return list(at)
+    if len(two := [s for s in map(street, re.split(r"\s+i\s+|\s*[/–]\s*|\s*,\s*|\s+z\s+(?:ul\.)?", where)) if s]) == 2 and two[0] != two[1]:
+        a, b = min(((a, b) for a in _streets()[two[0]].values() for b in _streets()[two[1]].values()), key=lambda ab: _metres(*ab))
+        if _metres(a, b) <= CROSS:
+            return [round((a[0] + b[0]) / 2, 5), round((a[1] + b[1]) / 2, 5)]
+        return None
+    if s := street(where):
+        houses = list(_streets()[s].values())
+        mid = [sum(p[k] for p in houses) / len(houses) for k in (0, 1)]
+        best = min(houses, key=lambda p: _metres(p, mid))
+        return list(best) if max(_metres(p, best) for p in houses) <= SHORT else None
+    known = geography.known_place(where) or geography.known_place(name)
+    at = known[0] if known else geo.query(f"{where}, Tarnów") if geo and len(where) > 5 and not re.search(r"\b(?:ul|al)\.|ulic", where) else None
+    if not at or geography.haversine_km(*at, *CITY) > WITHIN or geography.haversine_km(*at, *CITY) < .02:  # the city itself: not found
+        return None
+    return [round(at[1], 5), round(at[0], 5)]
