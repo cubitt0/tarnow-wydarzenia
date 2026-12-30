@@ -560,7 +560,7 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
     events = [snapshot.restore(d) for sid, rec in records.items() if sid in cfg_by_id for d in rec["events"]]
     kept: list[Event] = []
     dropped = {"window": 0, "junk": 0, "no_location": 0, "elsewhere": 0, "too_far": 0, "contest_area": 0,
-               "contest_school": 0, "contest_over": 0, "no_hours": 0}
+               "contest_school": 0, "contest_none": 0, "contest_over": 0, "no_hours": 0}
     dropped_items = list(got["dropped_items"])
 
     def drop(ev: Event, reason: str, dist: float | None = None) -> None:
@@ -693,7 +693,8 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
                               ai_only=always,
                               articles={c.id for c in configs if c.type == "rss"}, resellers=resellers)
     for e in [e for e in merged if is_contest(e) and e.priority < OWN_PRIORITY]:
-        # its own page says it closed before, its text that it is over or for one school's pupils
+        contest.end_by_results(e)
+        # its own page says it closed before, its text that it is over, for one school's pupils or no contest at all
         if why := "window" if (e.end or e.start) < lo else contest.not_to_enter(e):
             drop(e, why)
             merged.remove(e)

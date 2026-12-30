@@ -156,9 +156,41 @@ def over(text: str | None) -> bool:
     return bool(_OVER.search(" ".join(unidecode(text or "").lower().split())))
 
 
+# "Zagłosuj na ulubioną dekorację" for "tytuł najpiękniejszej dekoracji": readers only vote, a town's decoration wins
+_VOTE = re.compile(r"\b(?:za|od)?glosuj|\bglosowani|\bplebiscyt|\boddaj\w*\s+glos")
+_ONLY_A_TITLE = re.compile(r"(?:tytul|miano|wyroznieni|uznani|satysfakcj|brak)\w*\b")
+_COLLECTION = re.compile(r"\bzbiork\w*|\bsiepomaga|\bwplat\w*\s+na\b|\bcharytatywn")
+_TO_WIN = re.compile(r"\bkonkurs|\bwygra|\blosowan|\blosuj|\bnagrod")
+
+
+def nothing_to_win(e: Event) -> bool:
+    """A poll whose winner is none of its voters, or a collection of money, taken for a contest (30.12.2026)."""
+    c = {k: unidecode(str((e.contest or {}).get(k) or "")).lower() for k in ("pr", "task")}
+    title = unidecode(e.title).lower()
+    if _VOTE.search(f"{title} {c['task']}") and _ONLY_A_TITLE.match(c["pr"]):
+        return True
+    return bool(_COLLECTION.search(f"{title} {c['task']}") and not _TO_WIN.search(f"{title} {c['task']} {c['pr']}"))
+
+
+_RESULTS = re.compile(r"\bwynik|\brozstrzygni|\bwybor zwyciez|\bogloszenie zwyciez")
+
+
+def end_by_results(e: Event) -> None:
+    """Nobody enters once the winners are known: a contest with its results on 30.12 was shown as open to 10.01."""
+    days = {d[:10] for d, what, *_ in (e.contest or {}).get("tl") or [] if len(d) >= 10 and _RESULTS.search(unidecode(what).lower())}
+    if len(days) != 1 or e.end is None:
+        return
+    last = date.fromisoformat(days.pop())
+    if e.start.astimezone(TZ).date() <= last < deadline(e):
+        e.contest = {k: v for k, v in e.contest.items() if k != "nd"}
+        _ends(e, last)
+
+
 def not_to_enter(e: Event) -> str | None:
-    """Why nobody reading can enter this contest, by its own texts: "contest_school" (one school's pupils only) or
-    "contest_over" (its text says it has ended); None for a contest open to enter."""
+    """Why nobody reading can enter this contest, by its own texts: "contest_school" (one school's pupils only),
+    "contest_none" (nothing to win) or "contest_over" (its text says it has ended); None for a contest open to enter."""
+    if nothing_to_win(e):
+        return "contest_none"
     t = " ".join(unidecode("\n".join([e.title, e.description or "", *(x[2] for x in e.source_texts)])).lower().split())
     if _SCHOOL.search(t) and not _OPEN.search(t):
         return "contest_school"

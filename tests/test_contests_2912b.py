@@ -65,6 +65,30 @@ def test_a_contest_nobody_reading_can_enter(text, why):
     assert contest.not_to_enter(made(text, title="Konkurs")) == why
 
 
+@pytest.mark.parametrize("title, c, none", [
+    ("Głosowanie na najpiękniejszą dekorację", {"pr": "Tytuł najpiękniejszej dekoracji", "task": "Zagłosuj na ulubioną dekorację za pomocą wybranej reakcji"}, True),
+    ("Zbiórka na leczenie Julii", {"pr": "Wsparcie leczenia i terapii", "task": "Wpłata na zbiórkę charytatywną lub wysłanie SMS charytatywnego"}, True),
+    ("Zagłosuj i wygraj bilety", {"pr": "Dwa bilety do kina", "task": "Zagłosuj na ulubioną dekorację"}, False),
+    ("Tarnów Pełen Blasku", {"pr": "Tytuł najpiękniejszego balkonu", "task": "Zgłoś swój przystrojony balkon"}, False),
+    ("Konkurs charytatywny", {"pr": "Koszulka z podpisami", "task": "Wpłata na zbiórkę i losowanie"}, False),
+])
+def test_a_poll_and_a_collection_are_no_contests(title, c, none):
+    e = made(title=title)
+    e.contest = c
+    assert contest.not_to_enter(e) == ("contest_none" if none else None)
+
+
+def test_entries_end_with_the_results():
+    e = made(start=datetime(2026, 12, 25, tzinfo=TZ))
+    e.contest = {"pr": "Zaproszenie", "tl": [["2026-12-30", "ogłoszenie wyników"], ["2027-01-03", "spektakl"]]}
+    e.end = datetime(2027, 1, 10, tzinfo=TZ)
+    contest.end_by_results(e)
+    assert contest.deadline(e) == date(2026, 12, 30)
+    e.contest["tl"][0][0] = "2027-01-20"
+    contest.end_by_results(e)
+    assert contest.deadline(e) == date(2026, 12, 30)
+
+
 def test_the_announcement_links_no_event():
     e, other = made(), Event(title="Koncert", start=datetime(2026, 12, 27, 18, tzinfo=TZ), source=SourceRef("szkola", "Szkoła", "https://x.pl"), uid="u1")
     contest.assume_end(e)
