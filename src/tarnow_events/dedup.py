@@ -1175,7 +1175,25 @@ def two_homes(xs: list[Event], ys: list[Event], homes: Set[str]) -> bool:
     def of(e: Event) -> set[str]:
         return {r.source_id for r in e.all_sources()} & homes
     return bool(homes) and any(
-        (hx := of(x)) and (hy := of(y)) and not hx & hy and not _one_building(x, y) for x in xs for y in ys)
+        ((hx := of(x)) and (hy := of(y)) and not hx & hy and not _one_building(x, y))
+        or (bool(of(x)) != bool(of(y)) and _another_church(x, y)) for x in xs for y in ys)
+
+
+_CHURCH = re.compile(r"\b(kosciol|kosciele|bazylik|katedr|sanktuari|kaplic|parafi)")
+CHURCHES_KM = 0.3  # two pins of one church differ less
+
+
+def _another_church(a: Event, b: Event) -> bool:
+    """A parish's event and another source's at another church of the town: a parish's carol singing at 12:30 is not the
+    boys' choir's concert in the cathedral, 1 km away, that a portal gave without its hour (30.12.2026). In the city
+    only: a village's one church is pinned in two spots by two sources."""
+    named = [unidecode(e.location_name or "").lower() for e in (a, b)]
+    if not all(_CHURCH.search(n) for n in named) or norm_town(a.town) != "tarnow" or norm_town(b.town) != "tarnow" \
+            or same_venue_text(a, b):
+        return False
+    if None in (a.lat, a.lon, b.lat, b.lon) or _at_town_centre(a.lat, a.lon) or _at_town_centre(b.lat, b.lon):
+        return False
+    return haversine_km(a.lat, a.lon, b.lat, b.lon) > CHURCHES_KM
 
 
 def _one_building(a: Event, b: Event) -> bool:

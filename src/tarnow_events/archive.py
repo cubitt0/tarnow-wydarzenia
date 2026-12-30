@@ -146,6 +146,12 @@ def update(archive: dict[str, dict], events: list[Event], paths: dict[str, str],
     for uid in paths:
         for r in current[uid].all_sources():
             by_url.setdefault(r.url, set()).add(uid)
+    from .dedup import norm_title  # here: dedup is the heavier import
+    # Each source page's titles: an address of one event only is that event's own page, whatever day it was given.
+    titles: dict[str, set[str]] = {}
+    for rec in archive.values():
+        for r in rec["event"].get("sources") or [rec["event"]["source"]]:
+            titles.setdefault(r["url"], set()).add(norm_title(rec["event"]["title"]))
     out: list[tuple[Event, dict]] = []
     for uid, rec in sorted(archive.items(), key=lambda kv: kv[1].get("seen", ""), reverse=True):
         if uid in paths:
@@ -181,9 +187,15 @@ def update(archive: dict[str, dict], events: list[Event], paths: dict[str, str],
                 rec.update(gone=True, why="far")
             elif fetched is None or _source_ids(rec) <= fetched:
                 rec["gone"] = True
+        elif uid not in current and any(r.url in far and r.url not in by_url and len(titles.get(r.url, ())) == 1
+                                        for r in e.all_sources()):
+            # The same page's earlier copies, on days already past: they did not take place here either (an exhibition
+            # in Elbląg had stood in Tarnów under three dates, 30.12.2026).
+            rec.update(gone=True, why="far")
         if rec["gone"]:
             since = datetime.fromisoformat(rec.setdefault("gone_at", stamp)).astimezone(TZ).date()
-            if (now.astimezone(TZ).date() - since).days >= GONE_DAYS and not _held(e, rec, now):
+            if (now.astimezone(TZ).date() - since).days >= GONE_DAYS \
+                    and (rec.get("why") == "far" or not _held(e, rec, now)):
                 log.info("archive: %s removed, not tracked since %s", rec["path"], since)
                 del archive[uid]
                 continue

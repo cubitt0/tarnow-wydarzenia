@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
+from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 from .. import documents, http
 from ..htmltext import html_to_text
@@ -29,6 +31,51 @@ MAX_READS = 60  # pages read in one build per source; the rest in the next ones
 MAX_CHARS = 6000
 DOCUMENT_CHARS = 3000  # of each document the page links (documents.py), after the page's text
 DOCUMENTS_PER_PAGE = 2
+PLACE_LABEL = "Miejsce: "  # the line place_box puts before a page's text
+_POSTAL_LINE = re.compile(r"\b\d{2}-\d{3}\s+[A-ZĄĆĘŁŃÓŚŹŻ]")
+_BOX_LINES = 15  # after the heading
+
+
+def place_box(html: str, link: str, text: str) -> str | None:
+    """The place a page gives in a box between its heading and its article ("Centrum Sztuki Galeria EL", "ul.
+    Kuśnierska 6, 82-300 Elbląg"): the article's block leaves it out, and the AI, told no other place, gave the
+    organiser's own (an exhibition in Elbląg shown in Tarnów, 30.12.2026). Known by its postal code; None when the
+    page has no such line there, or the article says it itself."""
+    heading = HTMLParser(html).css_first("main h1, article h1, h1")
+    title = " ".join(heading.text().split()) if heading else ""
+    if not title:
+        return None
+    lines = [s for line in html_to_text(html, link).split("\n") if (s := " ".join(line.split()).strip("#* "))]
+    at = next((i for i, line in enumerate(lines) if line == title), None)
+    if at is None:
+        return None
+    start = " ".join(text.split())[:60]
+    before = None
+    for line in lines[at + 1:at + 1 + _BOX_LINES]:
+        if len(line) > 200 or (start and line.startswith(start)):
+            return None  # the article has begun
+        if _POSTAL_LINE.search(line):
+            if line in text:
+                return None
+            named = before if before and len(before) <= 100 and not before.endswith(":") and not re.search(r"\d{4}", before) else None
+            return ", ".join(p for p in (named, line) if p)
+        before = line
+    return None
+
+
+def forget_articles(source_id: str, cache_dir: Path) -> int:
+    """Have this source's articles read again at its next fetch (run --forget pages). Their texts stay until then: a
+    page that cannot be read today keeps the one it had."""
+    path = cache_dir / f"rss-full-{source_id}.json"
+    try:
+        store = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return 0
+    due = time.time() - (AGAIN_DAYS + 1) * 86400
+    for entry in store.values():
+        entry[1] = min(entry[1], due)
+    path.write_text(json.dumps(store, ensure_ascii=False))
+    return len(store)
 
 
 def read_articles(source_id: str, opts: dict, links: list[str], cache_dir: Path,
@@ -81,6 +128,8 @@ def read_articles(source_id: str, opts: dict, links: list[str], cache_dir: Path,
         html = resp.text
         text = html_to_text(html, link, opts["article_selector"]) if opts.get("article_selector") \
             else full_text(html, "auto", link) or html_to_text(html, link)
+        if text and not opts.get("article_selector") and (box := place_box(html, link, text)):
+            text = f"{PLACE_LABEL}{box}\n\n{text}"
         text = (text or "")[:MAX_CHARS]
         # The documents it links for the details, read with it: a timetable's hours and place only in its PDF
         for doc in document_links(text, link)[:DOCUMENTS_PER_PAGE]:

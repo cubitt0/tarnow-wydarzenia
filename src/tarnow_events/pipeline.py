@@ -32,7 +32,7 @@ from .images import enrich_images, forget_pages, parse_place, price_in_text, tid
 from .poster_place import PosterPlaces
 from .mirror import mirror_pictures
 from .geo import (KNOWN_TOWNS, Geocoder, canonical_town, correct_tarnow, distance_from_tarnow, haversine_km, known_place,
-                  FAR_CITIES, in_poland, nearest_town, norm_town, town_named)
+                  FAR_CITIES, in_poland, nearest_town, norm_town, postal_town, town_named)
 from .ical_out import build_calendar
 from .models import CATEGORIES, TZ, Event
 from .series import collapse_series, is_long
@@ -47,7 +47,8 @@ from .places import base_form, holiday_note, place
 from .prices import plainly_free, price_parts, shown_price
 from .venues import BY_KEY, VENUES as DRAWN_VENUES, assign_venues, watermark
 from .sources import REGISTRY
-from .sources.base import apply_stated_end, is_machine_url, untrack, untrack_text
+from .sources.articles import forget_articles
+from .sources.base import apply_stated_end, first_of_several, is_machine_url, untrack, untrack_text
 from .sources.facebook import FacebookSource, find_event_ids
 
 log = logging.getLogger(__name__)
@@ -275,7 +276,7 @@ def placeless_reason(ev: Event) -> str:
     portal's concert in Gdańsk, a webinar), "no_location" when nothing says where it is (owner, 21.12.2026: the two
     were one list)."""
     words = " ".join(p for p in (ev.location_name, ev.address, ev.town, ev.title, (ev.description or "")[:400]) if p)
-    if ONLINE.search(words) or town_named(words) in FAR_CITIES:
+    if ONLINE.search(words) or town_named(words) in FAR_CITIES or postal_town(ev.address):
         return "elsewhere"
     return "no_location"
 
@@ -345,7 +346,11 @@ def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> flo
             pt = geo.query(q)
             if pt is None and ev.address and ev.location_name:
                 pt = geo.query(", ".join(p for p in (ev.location_name, town) if p))
-        pt = pt or town_pt or geo.town(cfg.town)
+        pt = pt or town_pt
+        if pt is None and not postal_town(ev.address):
+            # Not for an address in another town that the map did not find (or did not answer for): in the source's own
+            # town, an exhibition in Elbląg was published as in Tarnów (30.12.2026).
+            pt = geo.town(cfg.town)
         if pt is None:
             return None
         ev.lat, ev.lon = pt
@@ -448,6 +453,10 @@ def read(settings: Settings, only: set[str] | None = None, refetch: set[str] | N
         for s in sources:
             if s.cfg.id in chosen and (n := s.forget_ai()):
                 log.info("forget: %s: %d AI answers", s.cfg.id, n)
+    if "pages" in forget and refetch is not None:  # not for every source at once
+        for sid in sorted(chosen):
+            if n := sum(forget_articles(sid, d) for d in (settings.cache_dir, settings.cache_dir / "ai")):
+                log.info("forget: %s: %d articles", sid, n)
     fetching = [s for s in sources if s.cfg.id not in reused]
     if refetch is not None and not fetching:
         raise SystemExit("no source by this name: nothing to read")
@@ -611,6 +620,8 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
             if not ev.price:  # "Bilet: 40 zł" in the text of a source without a price field (Facebook)
                 ev.price = price_in_text(ev.description)
         infer_free(ev)
+        if not own:
+            first_of_several(ev)
         if not own:  # "aż do 2 lutego": the end its text gives, when the source gave none
             apply_stated_end(ev, f"{ev.title}\n{ev.description or ''}")
         contest.assume_end(ev)  # a contest that names no last day of entries

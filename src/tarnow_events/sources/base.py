@@ -473,6 +473,21 @@ def apply_stated_end(ev: Event, text: str | None) -> bool:
     return True
 
 
+_FIRST_OF = re.compile(r"\bpierwsz\w+ z (?:dwoch|trzech|czterech|pieciu|szesciu|kilku|cyklu|serii)\b[^.\n]{0,60}?"
+                       r"\b(?:spotka|koncert|wystep|spektakl|pokaz|wieczor|warsztat|wyklad|seans|projekcj|spacer|zajec)")
+
+
+def first_of_several(ev: Event) -> bool:
+    """An event "from 3 to 24 January" whose text says it is the first of two meetings: two days three weeks apart, in
+    two churches, that a portal's calendar gave as one long event (30.12.2026). It is on its first day; the others are
+    events of their own. True when the end was dropped."""
+    if not ev.end or (ev.end.astimezone(TZ).date() - ev.start.astimezone(TZ).date()).days < 2 \
+            or not _FIRST_OF.search(unidecode(ev.description or "").lower()):
+        return False
+    ev.end = None
+    return True
+
+
 def month_only(start: str | None, text: str | None, item: dict | None = None) -> bool:
     """An AI-read event on the first of a month its text never names: the AI's day for a month or a part of the year
     alone. A driving school's "Zakliczyn – styczeń 2027 r. – Godzina 15:30" and a village's "Warsztaty ruszą

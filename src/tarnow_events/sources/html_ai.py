@@ -14,7 +14,8 @@ from ..ai import LEGACY_PROMPT_VERSIONS, PROMPT_VERSION, STALE_PROMPT_VERSIONS, 
 from ..htmltext import chunks, html_to_text
 from ..pictures import listing_images, listing_picture, section_images, section_pictures
 from ..dedup import norm_title, norm_url
-from .articles import read_articles
+from ..geo import norm_town, postal_town
+from .articles import PLACE_LABEL, read_articles
 from .base import (CONTEST_HINT, Source, absolutize, apply_stated_end, around_title, as_linked, expand_url,
                    is_machine_url, names_day, says_day, to_datetime, undated)
 from .jsonld import JsonLdSource, extract_jsonld_events
@@ -103,6 +104,22 @@ def _listed_days(kept: list[dict], listing: list[dict], text: str, today: date) 
             kept = [k for k in kept if not any(k is x for x in past)]
             back.append(item)
     return kept, back
+
+
+def _at_box(item: dict, text: str | None, default: dict, default_town: str | None) -> dict:
+    """The place of the page's own box (articles.place_box) for an event the AI put at the source's default place, when
+    the box names another town: the gallery's exhibition shown in Elbląg came out at the gallery's address, or in
+    Tarnów under the other hall's name, in one build and not in the next (30.12.2026)."""
+    if not (text or "").startswith(PLACE_LABEL):
+        return item
+    box = text.split("\n", 1)[0].removeprefix(PLACE_LABEL)
+    town = postal_town(box)
+    if not town or norm_town(town) == norm_town(default_town) \
+            or norm_town(item.get("town") or default_town) != norm_town(default_town) \
+            or (item.get("address") and item["address"] != default.get("address") and item["address"] not in box):
+        return item
+    name, _, street = box.rpartition(", ul.") if ", ul." in box else ("", "", "")
+    return {**item, "location_name": name or box.split(",")[0], "address": f"ul.{street}" if street else box, "town": town}
 
 
 def _page_of(got: dict, pages: list[str], by_page: dict[str, list[dict]]) -> str | None:
@@ -336,7 +353,11 @@ class HtmlAiSource(Source):
         if replaced:
             log.info("%s: %d events read from their own pages (%d pages)", self.cfg.id, len(out),
                      len({u for u in answers if any(id(i) in replaced for i in by_page[u])}))
-        return [t for t in listed if id(t[0]) not in replaced] + out
+        # The page's box, whatever the AI answered: also for an event left as the listing gave it
+        here = {id(i): texts.get(u) for u, its in by_page.items() for i in its}
+        where = self.cfg.location or {}, (self.cfg.location or {}).get("town") or self.cfg.town
+        return [(_at_box(i, own or here.get(id(i)), *where), own, day)
+                for i, own, day in [*(t for t in listed if id(t[0]) not in replaced), *out]]
 
     def _page_answers(self, texts: dict[str, str], by_page: dict[str, list[dict]], listing: str, ai,
                       refresh: float) -> dict[str, tuple[list[dict], date]]:

@@ -167,7 +167,23 @@ def correct_tarnow(town: str | None, place_text: str | None) -> str | None:
     if norm_town(town) != "tarnow":
         return town
     named = town_in_text(place_text)
-    return named if named and named != "Tarnów" else town
+    if named and named != "Tarnów":
+        return named
+    return postal_town(place_text) or town
+
+
+_POSTAL = re.compile(r"\b(\d{2}-\d{3})\s+([A-ZĄĆĘŁŃÓŚŹŻ][\w-]+(?:\s+[A-ZĄĆĘŁŃÓŚŹŻ][\w-]+){0,2})")
+
+
+def postal_town(text: str | None) -> str | None:
+    """The town a postal address names, when it is not Tarnów's: "ul. Kuśnierska 6, 82-300 Elbląg" (a Tarnów gallery's
+    list of its exhibitions, one of them shown in Elbląg, was published as in Tarnów, 30.12.2026). Any town, also one
+    we do not know. None when Tarnów's own code (33-1xx) is there too: the address of the organiser or of a post
+    office's village."""
+    found = [(code, name.removesuffix(" Polska")) for code, name in _POSTAL.findall(text or "")]
+    if not found or any(code.startswith("33-1") or norm_town(name) == "tarnow" for code, name in found):
+        return None
+    return found[0][1]
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
