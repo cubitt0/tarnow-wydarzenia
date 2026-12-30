@@ -1118,3 +1118,16 @@ def test_street_view_stands_where_the_owner_wants_it():
     assert text["informacje.js"].count("map_action=pano") == text["wybory.js"].count("map_action=pano") == 1
     assert "streetView(it.at" in text["powstaje.js"]
     assert "map_action=pano" not in text["kalendarz.html"] + text["radny.js"]
+
+
+@pytest.mark.parametrize("said, shown", [
+    ("9 miesięcy od podpisania umowy", "9 miesięcy od podpisania umowy"),
+    ("11 grudnia 2026 r. do godz. 08:00", "11 grudnia 2026 r. do godz. 08:00"),
+    ("za około 2 lata od rozpoczęcia inwestycji (2028 rok przy 13 miesiącach kontraktu) / 13 miesięcy. Wait, from_text/to_text are not required.",
+     "za około 2 lata od rozpoczęcia inwestycji"),
+    ("koniec 2027 roku. Exact end date unstated explicitly as a single calendar day, let's keep null", "koniec 2027 roku"),
+    ("the end date is not stated anywhere in the texts and so it should be left out of the answer", None),
+    (None, None),
+])
+def test_a_date_said_in_words_carries_no_notes_of_the_ai(said, shown):
+    assert informacje._date_words(said) == shown

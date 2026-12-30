@@ -232,6 +232,18 @@ def _no_dashes(f: dict) -> dict:
     return f
 
 
+DATE_WORDS = 60  # "9 miesięcy od podpisania umowy": a date said in words is no longer than that
+
+
+def _date_words(text: str | None) -> str | None:
+    """A date said in words, without what the AI adds to it: Plac Drzewny's end came with 600 characters of its own notes
+    ("Wait, from_text/to_text are not required…"), and the page showed them (30.12.2026)."""
+    if not text or len(text) <= DATE_WORDS:
+        return text
+    first = re.split(r"\s*(?:[(;\n]|\s/\s|\.\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ]))", text.strip(), maxsplit=1)[0].strip(" ,.")
+    return first if first and len(first) <= DATE_WORDS else None
+
+
 def _title_key(title: str) -> str:
     return re.sub(r"[^a-z0-9]", "", unidecode(title or "").lower())
 
@@ -1022,6 +1034,9 @@ class Informacje:
         boards = [t for t in texts if t["kind"] == "board"]
         last = boards[-1] if boards else None
         rec = {k: v for k, v in f.items() if k not in ("diff", "kinds", "changes", "marker")}
+        for k in ("from_text", "to_text"):
+            if k in rec:
+                rec[k] = _date_words(rec[k])
         rec.update({
             "id": w["id"], "slug": w["id"], "title": self._title(w), "town": w.get("town", "Tarnów"),
             **({"media": True} if w.get("media") else {}), **({"line": own_line} if own_line else {}),
