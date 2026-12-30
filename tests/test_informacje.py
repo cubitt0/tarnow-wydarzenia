@@ -1108,3 +1108,13 @@ def test_what_a_page_s_answer_is_cleared_of():
     got = _cleared({"what": "Nowy wiadukt (T10, T11).", "to": "2027-01-01", "changes": [{"d": "Ruch wahadłowy [T3]. Linia T1"}]}, texts)
     assert got == {"what": "Nowy wiadukt.", "to": None, "to_text": "2027", "changes": [{"d": "Ruch wahadłowy. Linia T1"}]}
     assert _cleared({"to": "2027-01-01"}, [{"title": "x", "body": "Zamknięte do 1 stycznia 2027."}])["to"] == "2027-01-01"
+
+
+def test_street_view_stands_where_the_owner_wants_it():
+    """30.12.2026: the building permits, the road works (one link, the main point) and the polling places; not the calendar's map."""
+    web = Path(informacje.__file__).parent.parent / "web"
+    text = {n: (web / n).read_text(encoding="utf-8") for n in ("informacje.js", "powstaje.js", "wybory.js", "kalendarz.html", "radny.js")}
+    assert "streetView(it.marker.at" in text["informacje.js"] and "!it.marker.approx" in text["informacje.js"]
+    assert text["informacje.js"].count("map_action=pano") == text["wybory.js"].count("map_action=pano") == 1
+    assert "streetView(it.at" in text["powstaje.js"]
+    assert "map_action=pano" not in text["kalendarz.html"] + text["radny.js"]

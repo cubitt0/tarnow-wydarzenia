@@ -59,6 +59,7 @@
 .pst{position:relative;display:flex;align-items:center;gap:16px}
 .pst h2{margin:4px 0 4px;font:900 clamp(24px,4.2vw,32px)/1.04 var(--font);font-stretch:75%;text-transform:uppercase;letter-spacing:-.2px}
 .pst .pp{margin:0;font-weight:600;font-size:14px;color:var(--on-surface-var)}
+.pst-sv{display:inline-flex;align-items:center;gap:7px;min-height:38px;margin-top:10px;padding:0 14px 0 10px;border-radius:999px;font:700 14px/1 var(--font);text-decoration:none;color:var(--ci);background:color-mix(in srgb,var(--ci) 13%,var(--surface-c-lowest));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ci) 45%,transparent)}.pst-sv:hover{background:color-mix(in srgb,var(--ci) 22%,var(--surface-c-lowest))}.svi{width:20px;height:20px;flex:none;fill:currentColor}
 .pk{font:800 11px/1 var(--font);letter-spacing:1.6px;text-transform:uppercase;color:var(--ka-informacje)}
 .ptx{min-width:0;flex:1}
 .cone{display:block;flex:none;filter:drop-shadow(2px 3px 0 rgb(0 0 0 / .18))}

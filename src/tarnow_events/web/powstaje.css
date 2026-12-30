@@ -29,6 +29,7 @@
 #cpDet[hidden]{display:none}#cpDet .isheet{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}#cpDet .actions{position:static;flex:none;flex-wrap:nowrap;padding:12px 16px 18px}#cpDet .key{flex:1 1 auto;justify-content:center;padding:0 10px;font-size:13.5px}
 #cpDet .pst{padding-right:64px}#cpDet .closex{position:absolute}
 .cp-go{display:flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:0 16px;border-radius:16px;background:var(--c);color:#fff!important;font:700 15px/1 var(--font);text-decoration:none}.cp-go:hover{background:color-mix(in srgb,var(--c) 86%,#000)}.cp-go:focus-visible{outline:3px solid var(--c);outline-offset:2px}.cp-go .ms{font-size:20px}
+.cp-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.cp-go.cp-sv{color:var(--ci)!important;background:color-mix(in srgb,var(--ci) 13%,var(--surface-c-lowest));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ci) 45%,transparent)}.cp-go.cp-sv:hover{background:color-mix(in srgb,var(--ci) 22%,var(--surface-c-lowest))}.svi{width:20px;height:20px;flex:none;fill:currentColor}
 .cp-from{margin:0;padding:2px 4px;font-size:12.5px;line-height:1.5;color:var(--on-surface-var)}.cp-of{background:var(--t-box,var(--surface-c));border-radius:20px;padding:12px 16px;font-size:14px}.cp-of summary{cursor:pointer;font-weight:650}.cp-of p{margin:8px 0 0}
 /* the investor's own words */
 .cp-inw{background:var(--t-box,var(--surface-c));border-radius:20px;padding:16px}.cp-inw h3{margin:2px 0 12px;font:900 26px/1 var(--font);font-stretch:80%;overflow-wrap:anywhere}

@@ -106,8 +106,10 @@ window.infoRefresh = () => {
 const CONE = (w = 64) => `<svg class="cone" width="${w}" viewBox="0 0 64 80" aria-hidden="true"><path d="M6 78h52l-7-9H13z" fill="#3b3f45"/>
   <path d="M15 69 28 6h8l13 63z" fill="#f36f21"/><path d="M20 46h24l-2.4-11H22.4zM24.6 24h14.8l-1.7-8H26.3z" fill="#fff"/>
   <path d="M28 6h4l-9 63h-6z" fill="#ff9a52" opacity=".5"/></svg>`;
+// Google Street View at a point ([lon, lat]): the nearest photo, turned to it; no key needed
+const streetView = (at, cls) => `<a class="${cls}" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${at[1]},${at[0]}" target="_blank" rel="noopener"><svg class="svi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.6" r="3.1"/><path d="M8 9.6c0-1 .8-1.7 1.7-1.7h4.6c.9 0 1.7.7 1.7 1.7v4.3h-1.6v4.3H9.6v-4.3H8z"/><path d="M6.6 16.3C3.9 16.9 2.4 18 2.4 19.2c0 1.9 4.3 3.3 9.6 3.3s9.6-1.4 9.6-3.3c0-1.2-1.5-2.3-4.2-2.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Street View</a>`;
 const posterHead = it => `<header class="pst ha"><span class="ha-cone">${CONE(70)}</span><div class="ptx"><span class="pk">Utrudnienie w ruchu${it.media ? " · według doniesień mediów" : ""}</span>
-  <h2>${H(it.title)}</h2><p class="pp">${H(it.place)}${it.town && it.town !== "Tarnów" ? " · " + H(it.town) : ""}</p></div></header>`;
+  <h2>${H(it.title)}</h2><p class="pp">${H(it.place)}${it.town && it.town !== "Tarnów" ? " · " + H(it.town) : ""}</p>${it.marker?.at && !it.marker.approx ? streetView(it.marker.at, "pst-sv") : ""}</div></header>`;
 const W = {};
 const sec = (ic, t, n) => `<div class="whd"><span class="ms">${ic}</span><span>${t}</span>${n ? `<span class="cnt">${n}</span>` : ""}</div>`;
 // "od początek 2025" → "od początku 2025": a rough start date after "od" takes the genitive.
@@ -408,7 +410,7 @@ function cityPage(it) {
 
 // ---------- start ----------
 const use = d => { DATA = {utrudnienia: d.utrudnienia || 0, syreny: d.syreny || null, budzety: d.budzety || [], budowy: d.budowy || 0, wybory: d.wybory || [], rada: d.rada || null}; return DATA; };
-window.InfoWidgets = {W, MS, drawnOf, LINE, KIND, SIGNS, H, D, fd, isDate, longDate, odm, sec, statusTxt, posterHead, bboxOf, addLines, fitOs, nameplateFont, cityPage, use, testNow, godziny, GDZIE, tileOf, za};
+window.InfoWidgets = {W, MS, drawnOf, LINE, KIND, SIGNS, H, D, fd, isDate, longDate, odm, sec, statusTxt, posterHead, streetView, bboxOf, addLines, fitOs, nameplateFont, cityPage, use, testNow, godziny, GDZIE, tileOf, za};
 if (INFO.lib) return;  // another page's widgets: nothing is fetched for it
 fetch(INFO.json || "informacje.json").then(r => r.ok ? r.json() : {}).catch(() => ({})).then(d => {
   use(d); window.infoRefresh();

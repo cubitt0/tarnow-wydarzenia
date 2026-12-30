@@ -12,7 +12,7 @@ const favHTML = (url, name, cls = "fav") => { let h = ""; try { h = new URL(url)
 /*__SPRING__*/
 /*__MOTYW__*/
 addEventListener("DOMContentLoaded", async () => {
-  const {W, MS, H, D, fd, longDate, sec, fitOs, nameplateFont} = window.InfoWidgets;
+  const {W, MS, H, D, fd, longDate, sec, streetView, fitOs, nameplateFont} = window.InfoWidgets;
   Object.assign(MS, {wniosek: {ic: "description"}, pozwolenie: {ic: "verified"}, przetarg: {ic: "gavel"}});
   const TY = {m: "Mieszkania", u: "Sklepy i usługi", p: "Publiczne", f: "Firmy i hale"}, TIC = {m: {ic: "apartment"}, u: {ic: "storefront"}, p: {ic: "account_balance"}, f: {ic: "warehouse"}, d: {ic: "holiday_village"}};
   const $ = s => document.querySelector(s), HOME = "/co-tu-powstaje/", web = location.protocol.startsWith("http"), body = document.body;
@@ -109,7 +109,7 @@ addEventListener("DOMContentLoaded", async () => {
     const app = it.milestones.find(m => m.t === "wniosek");
     return `<button class="closex sl" data-close aria-label="Zamknij"><span class="ms">close</span></button>
     <div class="isheet"><header class="pst ha nh"><span class="nik"><span class="ms f">${TIC[it.dom ? "d" : it.t].ic}</span></span><div class="ptx"><span class="pk">${TY[it.t]}</span><h2>${H(it.title)}</h2><p class="pp">${H(place(it))}</p></div></header>
-    <div class="ibody">${it.at ? `<a class="cp-go" href="https://www.google.com/maps/dir/?api=1&destination=${it.at[1]},${it.at[0]}" target="_blank" rel="noopener"><span class="ms">directions</span>Trasa w Mapach Google</a>` : ""}<section class="wbox wterm"><div class="wtiles">${tile(it.d)}</div><div class="wtx"><span class="plab">Pozwolenie na budowę</span><div class="wtime">${longDate(it.d)}</div>
+    <div class="ibody">${it.at ? `<div class="cp-two"><a class="cp-go" href="https://www.google.com/maps/dir/?api=1&destination=${it.at[1]},${it.at[0]}" target="_blank" rel="noopener"><span class="ms">directions</span>Trasa</a>${streetView(it.at, "cp-go cp-sv")}</div>` : ""}<section class="wbox wterm"><div class="wtiles">${tile(it.d)}</div><div class="wtx"><span class="plab">Pozwolenie na budowę</span><div class="wtime">${longDate(it.d)}</div>
       <div class="wdate">${it.first !== it.d ? "pierwsze: " + fd(it.first, true) : app ? "wniosek: " + fd(app.d, true) : ""}</div></div><span class="wrel${it.st === "gotowe" ? " st-konczy" : it.st === "budowa" ? " st-trwa" : ""}">${it.st === "gotowe" ? "gotowe" : ST[it.st]?.[1] || "wydane"}</span></section>
     ${W.os(rec)}${tender(it.bzp)}${offer(it.offer, it.site)}${W.tablica(rec)}<details class="cp-of"><summary>Pełna nazwa z rejestru</summary><p>${H(it.of)}</p></details>${W.kronika(rec)}${sources(it)}</div></div>
     <div class="actions keys"><button class="key" data-copy><span class="ms">link</span>Kopiuj link</button><a class="key pri" href="https://wyszukiwarka.gunb.gov.pl/" target="_blank" rel="noopener"><span class="ms">open_in_new</span>Rejestr GUNB</a></div>`;
