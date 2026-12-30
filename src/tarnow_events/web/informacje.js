@@ -47,10 +47,12 @@ function statusTxt(it) {
   return ["trwa", "Trwa"];
 }
 // ---------- map drawing ----------
+// the changes' lines; a work with none (nothing said of its traffic) has its own street in `line`
+const drawnOf = it => it.line ? [...(it.changes || []), {lines: [it.line]}] : it.changes || [];
 function featsOf(items) {
   const F = [], mk = [];
   for (const it of items) {
-    for (const c of it.changes || []) for (const ln of c.lines || []) {
+    for (const c of drawnOf(it)) for (const ln of c.lines || []) {
       const L = LINE[KIND[c.k]?.line] || LINE.restr;
       F.push({type: "Feature", properties: {id: it.id, c: L.c, dash: L.dash ? 1 : 0, thin: L.thin ? 1 : 0}, geometry: {type: "LineString", coordinates: ln}});
     }
@@ -406,7 +408,7 @@ function cityPage(it) {
 
 // ---------- start ----------
 const use = d => { DATA = {utrudnienia: d.utrudnienia || 0, syreny: d.syreny || null, budzety: d.budzety || [], budowy: d.budowy || 0, wybory: d.wybory || [], rada: d.rada || null}; return DATA; };
-window.InfoWidgets = {W, MS, LINE, KIND, SIGNS, H, D, fd, isDate, longDate, odm, sec, statusTxt, posterHead, bboxOf, addLines, fitOs, nameplateFont, cityPage, use, testNow, godziny, GDZIE, tileOf, za};
+window.InfoWidgets = {W, MS, drawnOf, LINE, KIND, SIGNS, H, D, fd, isDate, longDate, odm, sec, statusTxt, posterHead, bboxOf, addLines, fitOs, nameplateFont, cityPage, use, testNow, godziny, GDZIE, tileOf, za};
 if (INFO.lib) return;  // another page's widgets: nothing is fetched for it
 fetch(INFO.json || "informacje.json").then(r => r.ok ? r.json() : {}).catch(() => ({})).then(d => {
   use(d); window.infoRefresh();

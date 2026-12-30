@@ -917,9 +917,11 @@ class Informacje:
                         missing.append(f"{street} od {g['from']} do {g['to']}")
                 elif g.get("at") or g.get("from") or g.get("to"):
                     place = self._one(g.get("at") or g.get("from") or g.get("to"))
-                    p = res.point(street, place) or self._place_point(place, street, town, pt)
+                    # two streets that do not meet on the map: the geocoder would give the middle of one of them
+                    p = res.point(street, place) or (None if res.knows(place) else self._place_point(place, street, town, pt))
                     if p:
-                        c.setdefault("points", []).append(p)
+                        if p not in c.setdefault("points", []):  # "Słoneczna at Fatimska" and "Fatimska at Słoneczna"
+                            c["points"].append(p)
                     elif line := own_stretch(street):
                         lines.append(line)
                         approx.append(f"{street} / {place}")
@@ -936,7 +938,7 @@ class Informacje:
         marker = None
         if mk.get("street"):
             at = self._one(mk.get("at"))
-            p = res.point(mk["street"], at) or self._place_point(at or mk["street"], mk["street"] if at else "", town, pt)
+            p = res.point(mk["street"], at) or (None if at and res.knows(at) else self._place_point(at or mk["street"], mk["street"] if at else "", town, pt))
             if p:
                 marker = {"at": p, "t": mk.get("t", "")}
             else:
@@ -953,11 +955,21 @@ class Informacje:
             p = None
             if parts and not ref_of(parts[0]):
                 try:
-                    p = res.point(parts[0], parts[1] if len(parts) > 1 else None) or (res.point(parts[0], None) if len(parts) > 1 else None)
+                    # any two of its streets that meet, then a junction one of the changes names; a street's middle only when there is neither
+                    p = (next((x for i, a in enumerate(parts) for b in parts[i + 1:] if (x := res.point(a, b))), None)
+                         or next((x for c in changes for x in c.get("points", [])), None) or res.point(parts[0], None))
                 except Exception:  # noqa: BLE001 - a map server's hiccup: the town, as before
                     p = None
             if p:
                 marker = {"at": p, "t": mk.get("t", ""), "from_place": True}
+            # nothing is said of the traffic (a street under construction): the street itself, or the stretch the place names
+            if parts and not any(c["lines"] or c.get("points") for c in changes):
+                try:
+                    own_line = res.whole(parts[0]) if len(parts) == 1 else res.stretch(parts[0], parts[1], parts[-1]) if len(parts) > 2 else None
+                except Exception:  # noqa: BLE001
+                    own_line = None
+                if own_line:
+                    marker = {"at": own_line[len(own_line) // 2], "t": mk.get("t", ""), "from_place": True, "line": own_line}
         if marker is None:
             marker = {"at": [pt[1], pt[0]], "t": mk.get("t", ""), "approx": True}
         return changes, marker, missing + [f"~{a}" for a in approx]
@@ -1001,6 +1013,7 @@ class Informacje:
         texts = self.texts_of(w)
         kinds = {k.get("id"): k.get("ty") for k in f.get("kinds", []) if isinstance(k, dict)}
         changes, marker, missing = self.geometry(w)
+        own_line = (marker or {}).pop("line", None)
         dated = {t["url"]: t["date"] for t in texts}
         for c in changes:  # when the change came: its newest text ("the lights work" since December, not since the start)
             since = max((dated[u] for u in c.get("src") or [] if u in dated), default=None)
@@ -1011,7 +1024,7 @@ class Informacje:
         rec = {k: v for k, v in f.items() if k not in ("diff", "kinds", "changes", "marker")}
         rec.update({
             "id": w["id"], "slug": w["id"], "title": self._title(w), "town": w.get("town", "Tarnów"),
-            **({"media": True} if w.get("media") else {}),
+            **({"media": True} if w.get("media") else {}), **({"line": own_line} if own_line else {}),
             "changes": changes, "marker": marker, "drawn": _drawn(changes, marker) and not self._drifted(w),
             "official": {"t": last["title"], "url": last["url"], "name": last["name"]} if last else None,
             "timeline": [{"d": t["date"], "s": t["name"], "title": t["title"], "u": t["url"],

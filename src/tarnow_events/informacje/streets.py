@@ -54,6 +54,17 @@ def ref_of(said: str | None) -> str | None:
     return m.group(1).replace(" ", "") if m else None
 
 
+_CASES = re.compile(r"(?i)(?<=[skcd]k)(?:a|iej)$|(?<=[^k\W]n)(?:a|ej)$")
+
+
+def other_case(said: str | None) -> str | None:
+    """"ul. Fatimska" → "ul. Fatimskiej" and back: OpenStreetMap has "Aleja Matki Bożej Fatimskiej", the notice said "ul. Fatimska"."""
+    if not said or not (m := _CASES.search(said.strip())):
+        return None
+    s = said.strip()
+    return s[:m.start()] + ("a" if m[0].lower() != "a" else "iej" if s[m.start() - 1].lower() == "k" else "ej")
+
+
 def way_matches(tags: dict, said: str) -> bool:
     """The way is the street said: by its name, or by its number ("droga powiatowa nr 1390K" is ref 1390K)."""
     ref = ref_of(said)
@@ -69,6 +80,8 @@ def name_matches(osm: str, said: str) -> bool:
     if not a or not b:
         return False
     b = re.sub(r"^(ul|ulica|al|aleja|aleje|pl|plac|os|osiedle) ", "", b)
+    if (c := other_case(b)) and a.endswith(" " + c):  # of a longer name only: "Krakowska" and "Krakowskiej" alone are not asked
+        return True
     return a == b or a.endswith(" " + b) or b.endswith(" " + a) or f" {b} " in f" {a} "
 
 
@@ -253,7 +266,12 @@ class Resolver:
             self.names = sorted(set(self.names) | set(names))
             self._the_net = None
         if self._the_net is None:
-            self._the_net = Net(self.streets.ways(self.names, self.lat, self.lon, self.radius))
+            ways = self.streets.ways(self.names, self.lat, self.lon, self.radius)
+            # a street no way is named like: once more in the other case, a question of its own (the first one's answer is kept for a month)
+            again = sorted({c for n in self.names if (c := other_case(n)) and not any(way_matches(w.get("tags", {}), n) for w in ways)})
+            if again:
+                ways += self.streets.ways(again, self.lat, self.lon, self.radius)
+            self._the_net = Net(ways)
         return self._the_net
 
     def _ends(self, net: Net, street: list[dict], said: str | None) -> set[int] | None:
@@ -374,6 +392,10 @@ class Resolver:
         if not p or len(p) < 2 or sum(_dist(net.coord[x], net.coord[y]) for x, y in zip(p, p[1:])) > self.WHOLE_MAX_M:
             return None
         return [[round(net.coord[n][1], 6), round(net.coord[n][0], 6)] for n in p]
+
+    def knows(self, name: str | None) -> bool:
+        """Is it a street of the map?"""
+        return bool(name) and not is_junction_word(name) and bool(self._net([name]).named(name))
 
     def point(self, street: str, at: str | None) -> list[float] | None:
         """[lon, lat] where the street meets the place said (a junction), or the street's middle without one."""

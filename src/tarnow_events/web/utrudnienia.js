@@ -12,7 +12,7 @@ const favHTML = (url, name, cls = "fav") => { let h = ""; try { h = new URL(url)
 /*__SPRING__*/
 /*__MOTYW__*/
 addEventListener("DOMContentLoaded", async () => {
-  const {W, LINE, KIND, SIGNS, H, fd, isDate, longDate, statusTxt, posterHead, bboxOf, addLines, fitOs, nameplateFont} = window.InfoWidgets;
+  const {W, LINE, KIND, SIGNS, H, drawnOf, fd, isDate, longDate, statusTxt, posterHead, bboxOf, addLines, fitOs, nameplateFont} = window.InfoWidgets;
   const TY = {z: "Zamknięte", u: "Zwężenia i zakazy", i: "Inne prace", k: "Zakończone"}, TIC = {z: {ic: "block"}, u: {ic: "warning"}, i: {ic: "construction"}, k: {ic: "check_circle"}};
   const $ = s => document.querySelector(s), ROOT = "/informacje/", HOME = ROOT + "utrudnienia/", web = location.protocol.startsWith("http"), body = document.body;
   document.fonts?.load('20px "Material Symbols Rounded"').finally(() => document.documentElement.classList.add("icons"));
@@ -110,7 +110,7 @@ addEventListener("DOMContentLoaded", async () => {
   map = window.cpMap = new maplibregl.Map({container: "cpMap", style: pageTheme.style(), attributionControl: {compact: true}, cooperativeGestures: false,
     ...(bboxOf(first ? [first] : near) ? {bounds: bboxOf(first ? [first] : near), fitBoundsOptions: {padding: phone() ? 34 : 90, maxZoom: first ? 15.8 : 14}} : {center: [20.975, 50.018], zoom: phone() ? 11.6 : 12.6})});
   map.addControl(new maplibregl.NavigationControl({showCompass: false}), "bottom-right");
-  const used = new Set(SHOWN.filter(i => kind(i) !== "k").flatMap(i => (i.changes || []).filter(c => c.lines?.length).map(c => KIND[c.k]?.line || "restr")));
+  const used = new Set(SHOWN.filter(i => kind(i) !== "k").flatMap(i => drawnOf(i).filter(c => c.lines?.length).map(c => KIND[c.k]?.line || "restr")));
   $("#cpMap").insertAdjacentHTML("beforeend", `<div class="ulegend">${Object.entries(LINE).filter(([k]) => used.has(k)).map(([, l]) => `<span><i style="--l:${l.c}"${l.dash ? ' class="d"' : ""}></i>${l.lab}</span>`).join("")}</div>`);
   if (sel) frame();
   pageTheme.follow(map);
