@@ -324,6 +324,8 @@ class City:
         self.kept: dict[str, dict] = raw.get("kept", {})  # editions taken back from our own site (recover)
         self.works: dict[str, dict] = raw.get("works", {})  # {edition: {project: its tenders' parts}} (realizacja)
         self.matched: dict[str, dict] = raw.get("matched", {})  # the AI's answers to that
+        self.articles: dict[str, dict] = raw.get("press", {})  # and to the news articles about the winners
+        self.press = realizacja.Press(self.articles, fetch.kept_in(cfg.get("news", []), self.path.parent), ai, self.today, realizacja.checked())
         self.tenders = realizacja.bulletin(self.path.parent, self.today)
         self.new = not raw
 
@@ -342,7 +344,7 @@ class City:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"texts": self.texts, "said": self.said, "official": self.official, "names": self.names,
-                                   "checked": self.checked, "kept": self.kept, "works": self.works, "matched": self.matched}, ensure_ascii=False))
+                                   "checked": self.checked, "kept": self.kept, "works": self.works, "matched": self.matched, "press": self.articles}, ensure_ascii=False))
         tmp.replace(self.path)
 
     def _seed_urls(self) -> set[str]:
@@ -447,8 +449,9 @@ class City:
             e.update((self.own.get("ustaw") or {}).get(int(year)) or {})
             if not (e.get("submit_to") or e.get("vote_to") or e.get("projects")):
                 continue  # only spoken of so far: no page before it has a date
+            e["year"] = int(year)
             mark_winners(e)
-            realizacja.fill(e, units, self.works.get(year, {}), self.today, {p["kod"]: p["r"] for p in self.kept.get(year, {}).get("projects") or [] if p.get("r")})
+            realizacja.fill(e, units, self.works.get(year, {}), self.today, {p["kod"]: p for p in self.kept.get(year, {}).get("projects") or []}, self.press)
             self._short_names(year, e)
             recs.append({**e, "id": f"budzet-{year}", "slug": f"budzet-obywatelski/{year}", "year": int(year),
                          "timeline": self._timeline(lines.get(year, []))})
@@ -467,7 +470,7 @@ class City:
                 p["sn"] = have[p["kod"]]
 
     def follow(self) -> None:
-        """Which tenders carry out the winners of each edition."""
+        """Which tenders carry out the winners of each edition, and which articles are about them."""
         if not self.own.get("budzet"):
             return
         self.tenders.read()
@@ -475,6 +478,8 @@ class City:
         for e in self.editions():
             if e.get("projects") and e["year"] >= self.today.year - 1:
                 self.works[str(e["year"])] = realizacja.match(e, units, self.ai, self.matched.setdefault(str(e["year"]), {}))
+        self.save()
+        self.press.read(self.editions(), [t for t in self.texts.values() if realizacja.BUDGET.search(t["title"] + t["body"])], self.since)
 
     def run(self) -> dict:
         self.read()

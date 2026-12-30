@@ -1017,16 +1017,16 @@ def tender_rows(t: dict) -> list[tuple[str, str]]:
 def place_text(r: dict) -> str:
     rows = [("Adres", f"ul. {r['ul']}, Tarnów" if r["ul"] else "Tarnów"), ("Inwestor", r["inw"]), ("Pozwolenie", f"nr {r['nr']} z {_date(r['d'])}"), ("Wydał", r["org"]),
             ("Stan", state_text(r)), ("Nazwa w rejestrze", r["of"])]
-    news = "".join(f'<li>{_date(t["d"])} · {escape(t["s"])}: <a href="{escape(t["u"], quote=True)}" rel="nofollow noopener">{escape(t["title"])}</a></li>' for t in r["timeline"])
+    news = "".join(f'<li>{_date(t["d"])} · {escape(t["s"])}: <a href="{escape(t["u"], quote=True)}" target="_blank" rel="nofollow noopener">{escape(t["title"])}</a></li>' for t in r["timeline"])
     if o := r.get("offer"):
-        offer = "<h3>Co podaje inwestor</h3><ul>" + "".join(f"<li>{k}: {escape(v)}</li>" for k, v in offer_rows(o)) + f'<li><a href="{escape(o["u"], quote=True)}" rel="nofollow noopener">Źródło</a></li></ul>'
+        offer = "<h3>Co podaje inwestor</h3><ul>" + "".join(f"<li>{k}: {escape(v)}</li>" for k, v in offer_rows(o)) + f'<li><a href="{escape(o["u"], quote=True)}" target="_blank" rel="nofollow noopener">Źródło</a></li></ul>'
     else:
         offer = ""
     if b := r.get("bzp"):
         offer = ("<h3>Przetarg i umowa</h3><ul>" + "".join(f"<li>{k}: {escape(v)}</li>" for k, v in tender_rows(b))
-                 + f'<li><a href="{przetargi.PAGE.format((b.get("b") or b["p"])["id"])}" rel="nofollow noopener">Biuletyn Zamówień Publicznych</a></li></ul>') + offer
+                 + f'<li><a href="{przetargi.PAGE.format((b.get("b") or b["p"])["id"])}" target="_blank" rel="nofollow noopener">Biuletyn Zamówień Publicznych</a></li></ul>') + offer
     if u := r.get("site"):
-        offer += f'<p><a href="{escape(u, quote=True)}" rel="nofollow noopener">Strona inwestora</a></p>'
+        offer += f'<p><a href="{escape(u, quote=True)}" target="_blank" rel="nofollow noopener">Strona inwestora</a></p>'
     return (f"<article><h2>{escape(r['title'])}</h2><ul>" + "".join(f"<li>{k}: {escape(v)}</li>" for k, v in rows) + "</ul>" + offer
             + (f"<h3>Kronika</h3><ul>{news}</ul>" if news else "") + f'<p><a href="/{ROOT}/">Co tu powstaje? Wszystkie miejsca</a></p></article>')
 

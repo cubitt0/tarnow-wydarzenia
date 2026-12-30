@@ -28,6 +28,11 @@ class AI:
         self.left -= 1
         if schema is miasto.NAMES_SCHEMA:
             return {"items": []}
+        if schema is realizacja.WORDS_SCHEMA:
+            return {"items": [{"kod": k, "szukaj": ["plac zabaw", "x"]} for k in re.findall(r"(?m)^(\d+): ", prompt)]}
+        if schema is realizacja.ABOUT_SCHEMA:
+            self.judged = [*getattr(self, "judged", []), re.search(r"(?m)^Tytuł: (.*)$", prompt)[1]]
+            return {"items": [{"nr": int(n), "cytat": quote} for name, quote in self.answers.get("press", {}).items() for n in re.findall(rf"(?m)^nr (\d+): {re.escape(name)}", prompt)]}
         if schema is realizacja.SCHEMA:
             self.matched = [*getattr(self, "matched", []), prompt]
             return {"items": [{"nr": int(n), "o_tym": "finansowane z budżetu obywatelskiego" in row} for n, row in re.findall(r"(?m)^nr (\d+) (.*)$", prompt) if "psów i kotów" in row and "zwierząt w Mieście" in prompt]}
@@ -220,6 +225,29 @@ def test_a_projects_state(rows, state, words):
     assert r["s"] == state and words in r["t"] and r["u"].endswith("/x")
 
 
+def test_articles_about_a_project(run):
+    ours = text("Nowy plac zabaw dla szkoły", "2026-10-09", "Plac zabaw przy Szkole Podstawowej nr 18 w Tarnowie będzie gotowy jeszcze w tym roku.")
+    early = text("Plac zabaw przed laty", "2025-10-01", "Plac zabaw przy szkole w Tarnowie zamknięto.")
+    data, ai = run([ours, early], {"press": {"Plac zabaw przy SP 18": "Plac zabaw przy Szkole Podstawowej nr 18 w Tarnowie będzie gotowy", "Siłownia plenerowa przy SP 18": "Siłownia, o której artykuł nie mówi ani słowa."}})
+    a = {p["n"]: [x["s"] + " " + x["d"] for x in p.get("a", [])] for p in data["budzet"][1]["projects"]}
+    assert a["Plac zabaw przy SP 18"] == ["RDN 2026-10-09", "TEMI 2026-10-08"] and a["Siłownia plenerowa przy SP 18"] == ["TEMI 2026-10-08"]  # a quote that is not there proves nothing
+    assert len(a["Przeciwdziałanie bezdomności zwierząt w Mieście Tarnowie - 2026"]) == 2 and ai.judged == [ours.title]
+    again, ai = run([ours, early])
+    assert again["budzet"][1]["projects"] == data["budzet"][1]["projects"] and not getattr(ai, "judged", [])  # judged once
+
+
+def test_every_checked_link_has_its_icon():
+    for u in [*realizacja.checked(), przetargi.PAGE]:
+        assert (realizacja.SEED.parents[1] / "web/ikony" / f"{re.sub('^https?://(www[.])?', '', u).split('/')[0]}.png").exists(), u
+
+
 def test_budget_labels_have_their_icons_in_the_font():
     js = (site.WEB / "informacje.js").read_text() if hasattr(site, "WEB") else (realizacja.SEED.parents[1] / "web/informacje.js").read_text()
     assert {"task_alt", "construction", "gavel", "hourglass_empty", "help", "open_in_new"} <= site.icons(js)
+
+
+def test_links_that_leave_the_site_open_in_a_new_tab():
+    """What is written with rel=noopener leaves the site (the owner's rule, 30.12.2026: every such link in a new tab)."""
+    for p in [*realizacja.SEED.parents[1].rglob("*.py"), *(realizacja.SEED.parents[1] / "web").glob("*.html"), *(realizacja.SEED.parents[1] / "web").glob("*.js")]:
+        bad = [m[0][:120] for m in re.finditer(r"<a\b[^>]*rel=.(?:noopener|nofollow)[^>]*>", p.read_text()) if "_blank" not in m[0]]
+        assert not bad, (p.name, bad)

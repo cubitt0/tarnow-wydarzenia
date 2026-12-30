@@ -350,9 +350,11 @@ W.bowyniki = e => {
   if (!e.projects?.length) return "";
   const mx = Math.max(...e.projects.map(p => p.v)), known = e.projects.some(p => p.r);
   const li = (p, i) => `<li><span class="bn">${i + 1}</span><div><b title="${H(p.n)}">${H(p.sn || p.n)}</b><i style="--w:${p.v / mx * 100}%"></i><span>${glosow(p.v)} · ${zl(p.k)}</span></div></li>`;
-  const stan = p => { const k = p.r?.s || (p.s === "czeka" ? "czeka" : known ? "brak" : ""), {ic, t} = BO_STAN[k] || {}; return t ? `<em class="rp ${k}"><span class="ms">${ic}</span>${t}</em>` : ""; };
+  const stan = p => { const k = p.r?.s || (p.s === "czeka" ? "czeka" : known && !p.a ? "brak" : ""), {ic, t} = BO_STAN[k] || {}; return t ? `<em class="rp ${k}"><span class="ms">${ic}</span>${t}</em>` : ""; };
+  // where it is from: the tender's notice and the articles, each with its site's icon
+  const skad = p => [...(p.r ? [{u: p.r.u, s: "Zamówienia publiczne"}] : []), ...(p.a || [])].map(x => `<a href="${H(x.u)}" target="_blank" rel="noopener"${x.t ? ` title="${H(x.t)}"` : ""}>${favHTML(x.u, x.s)}${H(x.s)}${x.d ? `<small>${fd(x.d)}</small>` : ""}<span class="ms">open_in_new</span></a>`).join("");
   const won = (p, i) => `<li><span class="bn">${i + 1}</span><b title="${H(p.n)}">${H(p.sn || p.n)}</b>${stan(p)}${p.r ? `<p><strong>${H(p.r.t)}.</strong> ${H(p.r.f)}</p>` : ""}
-    <p class="m">${glosow(p.v)} · plan: ${zl(p.k)}${p.r ? `<a href="${H(p.r.u)}" target="_blank" rel="noopener">Zamówienia publiczne<span class="ms">open_in_new</span></a>` : ""}</p></li>`;
+    <p>${glosow(p.v)} · plan: ${zl(p.k)}</p>${p.r || p.a ? `<p class="m">${skad(p)}</p>` : ""}</li>`;
   const col = (h, l) => { const top = l.filter(p => p.s), rest = l.map((p, i) => p.s ? "" : li(p, i)).filter(Boolean), first = top.length ? 0 : 10;
     return `<div>${h ? `<h3>${h}</h3>` : ""}${top.length ? `<ol class="rl">${top.map(p => won(p, l.indexOf(p))).join("")}</ol>` : `<ol>${rest.slice(0, first).join("")}</ol>`}${rest.length > first ? `<details><summary>Pozostałe projekty (${rest.length - first})</summary><ol>${rest.slice(first).join("")}</ol></details>` : ""}</div>`; };
   const g = k => e.projects.filter(p => p.g === k);

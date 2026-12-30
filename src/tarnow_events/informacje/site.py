@@ -136,7 +136,7 @@ def listing(r: dict) -> str:
     bus_html = (f"<h2>Komunikacja miejska</h2><p>Zmiany na liniach {e(', '.join(bus.get('lines', [])))}."
                 + "".join(f" Nieczynny przystanek {e(s)}." for s in bus.get("closed_stops", []))
                 + "".join(f" {e(x.get('s', ''))}: {e(x.get('st', ''))}." for x in bus.get("rows", [])) + "</p>") if bus.get("lines") else ""
-    kronika = "".join(f'<li>{e(t["d"])} · {e(t["s"])}: <a href="{e(t["u"], quote=True)}" rel="nofollow noopener">{e(t["title"])}</a></li>'
+    kronika = "".join(f'<li>{e(t["d"])} · {e(t["s"])}: <a href="{e(t["u"], quote=True)}" target="_blank" rel="nofollow noopener">{e(t["title"])}</a></li>'
                       for t in r.get("timeline", []))
     return (f'<article><h1>{e(r["title"])}</h1><p>Utrudnienie w ruchu · {e(r.get("place", ""))} · {e(r.get("town", ""))}</p>'
             f'<p>{e(r.get("what", ""))}</p><p>Termin: {e(when)}</p>'
@@ -192,7 +192,7 @@ def _page(calendar: str, url: str, title: str, desc: str, text: str, info_head: 
 
 
 def _links(rows: list[dict]) -> str:
-    return "".join(f'<li>{escape(t["d"])} · {escape(t["s"])}: <a href="{escape(t["u"], quote=True)}" rel="nofollow noopener">{escape(t["title"])}</a></li>'
+    return "".join(f'<li>{escape(t["d"])} · {escape(t["s"])}: <a href="{escape(t["u"], quote=True)}" target="_blank" rel="nofollow noopener">{escape(t["title"])}</a></li>'
                    for t in rows)
 
 

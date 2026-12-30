@@ -892,7 +892,7 @@ def prize_box(e: Event) -> str:
         how = ('<div class="khlab">Jak się zgłosić</div>'
                + (f'<div class="ktask"><span class="ms">assignment</span><span>{escape(k["task"])}</span></div>' if k.get("task") else "")
                + (f'<div class="khow2">{"".join(tiles)}</div>' if tiles else "")
-               + (f'<a class="krules" href="{escape(k["rules"][1])}" rel="noopener nofollow"><span class="ms">description</span>'
+               + (f'<a class="krules" href="{escape(k["rules"][1])}" target="_blank" rel="noopener nofollow"><span class="ms">description</span>'
                   f'{escape(k["rules"][0])}<span class="ms">open_in_new</span></a>' if k.get("rules") else ""))
     f = k.get("fa") or {}
     rows = [(i, label, f[key]) for i, label, key in (
@@ -910,7 +910,7 @@ def ticket_box(p: Price | None, tickets: str | None) -> str:
     """"Bilety", as in the calendar's ticketHTML(): the tidy amount (prices.py) and the shop's button on a stub."""
     if p is None:
         return ""
-    buy = (f'<div class="cstub"><a class="cbuy" href="{escape(tickets)}" rel="noopener nofollow">{escape(p.action)}'
+    buy = (f'<div class="cstub"><a class="cbuy" href="{escape(tickets)}" target="_blank" rel="noopener nofollow">{escape(p.action)}'
            '<span class="ms">open_in_new</span></a></div>') if p.action and tickets else ""
     detail = f'<div class="cdet">{escape(p.detail)}</div>' if p.detail else ""
     return (f'<section class="cbox{" free" if p.free else ""}"><div class="cmain"><div class="cico"><span class="ms">'
