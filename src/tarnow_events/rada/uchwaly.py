@@ -182,26 +182,36 @@ def words_of(data: bytes, ext: str) -> str:
     return re.sub(r"[ \t]{2,}", "  ", re.sub(r"\n{3,}", "\n\n", "\n".join(pages))).strip()
 
 
-def pages_of(data: bytes) -> list[bytes]:
-    """The photograph of each page of a scan, as JPEG."""
+def pages_of(data: bytes) -> list[tuple[str, bytes | None]]:
+    """Of each page its text and, where it is only a photograph, that as JPEG. A letter is often a typed page with the
+    paper it speaks of photographed behind it."""
     import io
 
     from pypdf import PdfReader
     out = []
     try:
         pages = list(PdfReader(io.BytesIO(data)).pages)[:40]
-        photos = [[i.image for i in p.images if i.image is not None and min(i.image.size) > 500] for p in pages]
     except Exception as e:  # noqa: BLE001 - damaged
         log.info("rada: a scan not opened: %s", type(e).__name__)
         return []
-    for shots in photos:
-        if not shots:
-            continue
-        shot = max(shots, key=lambda i: i.size[0] * i.size[1]).convert("RGB")
-        shot.thumbnail((1700, 2400))
-        f = io.BytesIO()
-        shot.save(f, "JPEG", quality=85)
-        out.append(f.getvalue())
+    for p in pages:
+        try:
+            text = (p.extract_text() or "").strip()
+        except Exception:  # noqa: BLE001 - a map, or damaged
+            text = ""
+        try:
+            shots = [i.image for i in p.images if i.image is not None and min(i.image.size) > 500] if len(text) < 40 else []
+            if not shots:
+                out.append((text, None))
+                continue
+            shot = max(shots, key=lambda i: i.size[0] * i.size[1]).convert("RGB")
+            shot.thumbnail((1700, 2400))
+            f = io.BytesIO()
+            shot.save(f, "JPEG", quality=85)
+            out.append((text, f.getvalue()))
+        except Exception as e:  # noqa: BLE001 - a picture of a kind it does not know
+            log.info("rada: a photographed page not opened: %s", type(e).__name__)
+            out.append((text, None))
     return out
 
 

@@ -137,6 +137,9 @@ jobs:
   city:
     needs: plan
     if: needs.plan.outputs.city == 'true'
+    permissions:
+      contents: read
+      id-token: write  # for our own AI model (city.yml)
     uses: ./.github/workflows/city.yml
     secrets: inherit
     with:

@@ -85,6 +85,25 @@ def _month_end(d: str) -> str:
     return (date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)).isoformat()
 
 
+# The end of a detour or of works, told of alone: there is nothing left to make a page of (30.12.2026)
+_OVER = re.compile(r"(?i)\W*(?:zakończeni[eu]|koniec|odwołani[eu]|przywróceni[eu])\b")
+_REFS = re.compile(r"\s*[\[(]\s*T\d+(?:\s*(?:,|;|i|oraz)\s*T\d+)*\s*[\])]")  # "(T10, T11)": a text's id in a sentence of the page
+
+
+def _cleared(ans: dict, texts: list[dict]) -> dict:
+    """The answer without the texts' ids in its sentences, and without an end on 1 January that no text names: a year alone,
+    made into a day."""
+    def clean(x):
+        if isinstance(x, dict):
+            return {k: clean(v) for k, v in x.items()}
+        return [clean(v) for v in x] if isinstance(x, list) else _REFS.sub("", x) if isinstance(x, str) else x
+    out = clean(ans)
+    named = any(re.search(r"(?i)\b0?1\.0?1\.20|\b1 stycznia|nowego roku", t["title"] + " " + t["body"]) for t in texts)
+    if str(out.get("to") or "").endswith("-01-01") and not named:
+        out.update(to=None, to_text=out.get("to_text") or out["to"][:4])
+    return out
+
+
 _ROUGH = re.compile(r"\d{4}(-(0[1-9]|1[0-2])(-\d\d)?)?")  # a day, a month or a year
 
 
@@ -323,8 +342,8 @@ class Informacje:
             entry = {"v": prompts.LINK_VERSION, "road": bool(ans.get("road")), "why": ans.get("why", "")}
             if entry["road"]:
                 wid = ans.get("work")
-                if wid not in self.state.works:
-                    wid = self._new_work(t, ans)
+                if wid not in self.state.works:  # a new one needs a place, and to be still ahead or on
+                    wid = self._new_work(t, ans) if (ans.get("place") or "").strip() and not _OVER.match(t["title"]) else None
                 if wid:
                     entry["work"] = wid
                     w = self.state.works[wid]
@@ -813,7 +832,7 @@ class Informacje:
             if ans is None:
                 self.stats["ai_waiting"] += 1
                 continue
-            ans = _no_dashes(self._resolve_refs(ans, ids))
+            ans = _cleared(_no_dashes(self._resolve_refs(ans, ids)), texts)
             w["fill"], w["fill_key"], w["filled"], w["fill_v"] = ans, key, self.today.isoformat(), prompts.FILL_VERSION
             if ans.get("diff") or not w.get("history"):
                 w.setdefault("history", []).insert(0, {"d": self.today.isoformat(), "diff": ans.get("diff", []),

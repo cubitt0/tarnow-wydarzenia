@@ -243,9 +243,9 @@ def test_a_scan_is_read_from_the_photographs_of_its_pages(tmp_path, monkeypatch)
     (tmp_path / "protokoly").mkdir(exist_ok=True)
     (tmp_path / "protokoly" / "70.txt").write_text("")
     monkeypatch.setattr(rada.bip, "download", lambda n: b"scan")
-    monkeypatch.setattr(uchwaly, "pages_of", lambda data: [b"1", b"2"])
+    monkeypatch.setattr(uchwaly, "pages_of", lambda data: [("", b"1"), ("", b"2")])
     shown, read = [], []
-    ai = SimpleNamespace(info_budget_left=lambda: True, ask_info=lambda prompt, schema, pictures: shown.append(pictures[0][1]) or {"tekst": f"Strona {len(shown)}. " + "Rada sprzeciwia się budowie. " * 10})
+    ai = SimpleNamespace(info_budget_left=lambda: True, ask_info=lambda prompt, schema, pictures, unless: shown.append(pictures[0][1]) or {"tekst": f"Strona {len(shown)}. " + "Rada sprzeciwia się budowie. " * 10})
     monkeypatch.setattr(opis, "write", lambda ai, title, text, fallen: read.append(text) or ({"o": "Opis."}, []))
     assert rada.summaries(store, ai, ["2029-2034"]) == 0
     assert shown == [b"1", b"2"] and "Strona 1." in read[0] and "Strona 2." in read[0] and store.text("70", "pdf").startswith("Strona 1.")
@@ -263,12 +263,27 @@ def test_a_page_of_a_scan_that_is_always_refused_is_left_out_in_the_end(tmp_path
     (tmp_path / "protokoly").mkdir()
     (tmp_path / "protokoly" / "70.txt").write_text("")
     monkeypatch.setattr(rada.bip, "download", lambda n: b"scan")
-    monkeypatch.setattr(uchwaly, "pages_of", lambda data: [b"1", b"2", b"3"])
+    monkeypatch.setattr(uchwaly, "pages_of", lambda data: [("", b"1"), ("", b"2"), ("", b"3")])
     asked = []
-    ai = SimpleNamespace(ask_info=lambda prompt, schema, pictures: asked.append(pictures[0][1]) or (None if pictures[0][1] == b"2" else {"tekst": "Strona " + pictures[0][1].decode()}))
+    ai = SimpleNamespace(ask_info=lambda prompt, schema, pictures, unless: asked.append(pictures[0][1]) or (None if pictures[0][1] == b"2" else {"tekst": "Strona " + pictures[0][1].decode()}))
     v = {"ids": {"_p": "7"}}
     assert [rada.scanned(store, ai, v) for _ in range(3)] == [None, None, True]
     assert store.text("70", "pdf") == "Strona 1\n\nStrona 3" and asked.count(b"1") == 1 and asked.count(b"2") == 3
+
+
+def test_the_photographed_pages_of_a_typed_letter_are_read_too(tmp_path, monkeypatch):
+    store = rada.Store(tmp_path)
+    (tmp_path / "protokoly").mkdir()
+    (tmp_path / "protokoly" / "70.txt").write_text("W załączeniu przekazuję odpowiedź wydziału na pismo.")
+    got = []
+    monkeypatch.setattr(rada.bip, "download", lambda n: got.append(n) or b"letter")
+    monkeypatch.setattr(uchwaly, "pages_of", lambda data: [("W załączeniu przekazuję odpowiedź.", None), ("", b"1"), ("Z poważaniem", None)])
+    ai = SimpleNamespace(ask_info=lambda prompt, schema, pictures, unless: None if unless({"odreczne": True}) and not got[1:] else {"tekst": "Remont zacznie się w maju."})
+    f = ["70", "x", "pdf"]
+    assert rada.scan(store, ai, f) is False and not got  # a resolution's maps and plans are not read
+    assert rada.scan(store, ai, f, mixed=True) is None and rada.scan(store, ai, f, mixed=True) is True
+    assert store.text("70", "pdf") == "W załączeniu przekazuję odpowiedź.\nRemont zacznie się w maju.\nZ poważaniem"
+    assert rada.scan(store, ai, f, mixed=True) is False and len(got) == 2  # looked at once
 
 
 def test_a_rejected_draft_is_described_as_what_would_have_been():

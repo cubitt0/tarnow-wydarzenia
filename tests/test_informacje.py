@@ -1068,3 +1068,17 @@ def test_a_work_from_the_news_is_not_taken_over_by_another(run, tmp_path, monkey
     out = run(ai, posts, today="2026-12-26")
     assert len(given) == 1 and "Środkowej" in given[0] and "Lwowsk" not in given[0].split("Środkowej", 1)[1]
     assert side in {r["id"] for r in out["unshown"]} and {r["id"] for r in out["all"]} == {EAST, VIADUCT}
+
+
+def test_the_end_of_a_detour_makes_no_page_of_its_own(run):
+    ai = FakeAI()
+    out = run(ai, _texts(("https://board.example/koniec", "2026-10-01", "Zakończenie objazdu na trasie linii nr 0, 3 i 6", "Linie wracają na stałe trasy.")))
+    assert not (out or {}).get("items") and ai.asked == ["link"]
+
+
+def test_what_a_page_s_answer_is_cleared_of():
+    from tarnow_events.informacje import _cleared
+    texts = [{"title": "Lwowska", "body": "Budowa wiaduktu potrwa do 2027 roku."}]
+    got = _cleared({"what": "Nowy wiadukt (T10, T11).", "to": "2027-01-01", "changes": [{"d": "Ruch wahadłowy [T3]. Linia T1"}]}, texts)
+    assert got == {"what": "Nowy wiadukt.", "to": None, "to_text": "2027", "changes": [{"d": "Ruch wahadłowy. Linia T1"}]}
+    assert _cleared({"to": "2027-01-01"}, [{"title": "x", "body": "Zamknięte do 1 stycznia 2027."}])["to"] == "2027-01-01"

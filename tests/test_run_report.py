@@ -143,5 +143,5 @@ def test_informacje_is_counted_by_section(tmp_path, monkeypatch):
     assert got["sections"]["run"] == {"drogi": {"info_open": 1}, "powstaje": {"info_open": 2}}
     run = collected(tmp_path, monkeypatch, status={**STATUS, "ai": got, "powstaje": {"unchanged": 7}})
     md = "\n".join(run_report.markdown(run, {}))
-    assert "| Road works | 1 | 1 | 2 | 1 |" in md and "| Co tu powstaje | 2 | 2 | 4 | 2 |" in md
+    assert "| Road works | 1 | 1 | 0 | 2 | 1 | 0 |" in md and "| Co tu powstaje | 2 | 2 | 0 | 4 | 2 | 0 |" in md
     assert "| Siren tests, citizens' budget | 0 | 0 | 0 | 0 |" in md and "| Wybory | no AI |" in md and "7 investors' sites" in md

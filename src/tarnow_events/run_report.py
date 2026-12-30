@@ -26,7 +26,7 @@ MODES = {"full": "every source read", "sources": "only some sources read, the re
 CITY = {"informacje": "Informacje", "powstaje": "Co tu powstaje", "wybory": "Wybory", "rada": "Jak kto głosował"}
 AI_ROWS = (("sources", "Reading sources and posters"), ("descriptions", "Descriptions"),
            ("audiences", "Audiences, trips"), ("informacje", "The city's pages"),
-           ("informacje_open", "the same, open model"))
+           ("informacje_open", "the same, open model"), ("informacje_own", "the same, our own model"))
 SECTIONS = (("drogi", "Road works"), ("miasto", "Siren tests, citizens' budget"), ("powstaje", "Co tu powstaje"), ("rada", "Jak kto głosował"))
 
 
@@ -196,7 +196,7 @@ def markdown(run: dict, previous: dict) -> list[str]:
         rows = []
         for key, name in AI_ROWS:
             u = used.get(key) or {"run": 0, "today": 0, "limit": None}
-            if key == "informacje_open" and not u["today"]:
+            if key in ("informacje_open", "informacje_own") and not u["today"]:
                 continue
             full = " 🔴" if u["limit"] is not None and u["today"] >= u["limit"] else ""
             rows.append([name, "; ".join(f"{n} {what}" for n, what in waits.get(key, [])) or "–", u["run"],
@@ -206,9 +206,9 @@ def markdown(run: dict, previous: dict) -> list[str]:
         if parts := ai.get("sections"):
             n = lambda when, key, kind: parts[when].get(key, {}).get(kind, 0)  # noqa: E731
             out += ["Informacje by section:", "", *_table(
-                ["Section", "Requests", "of them open model", "Today", "of them open model"],
-                [[name, *(x for when in ("run", "today") for x in (n(when, key, "info") + n(when, key, "info_open"), n(when, key, "info_open")))]
-                 for key, name in SECTIONS] + [["Wybory", "no AI", "–", "no AI", "–"]], right=4)]
+                ["Section", "Requests", "of them open model", "our own", "Today", "of them open model", "our own"],
+                [[name, *(x for when in ("run", "today") for x in (n(when, key, "info") + n(when, key, "info_open") + n(when, key, "info_own"), n(when, key, "info_open"), n(when, key, "info_own")))]
+                 for key, name in SECTIONS] + [["Wybory", "no AI", "–", "–", "no AI", "–", "–"]], right=6)]
             if same := (status.get("powstaje") or {}).get("unchanged"):
                 out += [f"Co tu powstaje: {same} investors' sites are as they were at the last reading, the AI was not asked about them.", ""]
         if mode in ("sources", "event"):

@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write  # shows our own AI model that it is this build that asks (src/tarnow_events/own.py)
 
 jobs:
   informacje:
@@ -50,6 +51,7 @@ jobs:
         env:
           TE_CACHE_DIR: cache/city/${{ github.job }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TE_AI_HOME_URL: ${{ secrets.TE_AI_HOME_URL }}
           # Requests a day to the quick models, for each part; past them its open fallback model reads on, uncounted.
           TE_AI_INFO_DAILY_LIMIT: ${{ inputs.limit || vars.TE_AI_INFO_DAILY_LIMIT || '40' }}
           TE_RADA_QUICK: ${{ inputs.limit }}  # Jak kto głosował asks them only in a run by hand that says how many times

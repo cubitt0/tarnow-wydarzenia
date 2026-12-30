@@ -1,0 +1,76 @@
+"""Our own open model, asked before Google's by the parts of the city (ai.ask_info). There is no password: a job on GitHub shows a pass
+that GitHub signed for it (OIDC), made for this one question, so nobody else can ask. Needs TE_AI_HOME_URL and, in the job, the
+permission id-token: write. No answer, for whatever reason, is None: the caller goes on to Google as before."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import time
+
+import httpx
+
+log = logging.getLogger(__name__)
+TEXT, PICTURES = "muse-1.5-30b", "gemma-4-26b"  # compared on the site's own questions, 30.12.2026
+WAIT = 1800  # s for one answer: the parts of the city ask side by side and are answered in turn
+PAUSE = 7  # between two looks for an answer
+TRIES, REST = 2, 600  # so many questions in a row nobody took: left alone for so many seconds
+
+
+class Own:
+    def __init__(self, url: str | None = None):
+        self.url = (url or os.environ.get("TE_AI_HOME_URL") or "").rstrip("/")
+        self.token_url, self.token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL"), os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+        self.silent, self.until = 0, 0.0
+
+    @property
+    def on(self) -> bool:
+        return bool(self.url and self.token_url and self.token) and time.monotonic() >= self.until
+
+    def _nobody(self, why: str) -> None:
+        log.info("own model: %s", why)
+        self.silent += 1
+        if self.silent >= TRIES:
+            self.silent, self.until = 0, time.monotonic() + REST
+
+    def _pass(self, body: bytes) -> str:
+        """GitHub's signature under this very question (its SHA-256 is the audience)."""
+        r = httpx.get(self.token_url, params={**dict(httpx.URL(self.token_url).params), "audience": "tarnow-ai:" + hashlib.sha256(body).hexdigest()},
+                      headers={"Authorization": f"Bearer {self.token}"}, timeout=20)
+        r.raise_for_status()
+        return r.json()["value"]
+
+    def ask(self, model: str, question: dict) -> httpx.Response | None:
+        """The answer in the form Google's have."""
+        if not self.on:
+            return None
+        body, lost = json.dumps({"model": model, **question}, ensure_ascii=False).encode(), 0
+        try:
+            r = httpx.post(self.url + "/ask", content=body, headers={"Authorization": f"Bearer {self._pass(body)}", "Content-Type": "application/json"}, timeout=90)
+            if r.status_code == 400:
+                log.info("own model: a question it does not take")
+                return None
+            if r.status_code != 202:
+                return self._nobody(f"not now ({r.status_code})")
+            at, end = f"{self.url}/ask/{r.json()['id']}", time.monotonic() + WAIT
+            while time.monotonic() < end and lost < 20:
+                time.sleep(PAUSE)
+                try:
+                    r = httpx.get(at, timeout=60)
+                except httpx.HTTPError:
+                    lost += 1
+                    continue
+                if r.status_code == 200:
+                    self.silent = 0
+                    return r
+                if r.status_code == 202:
+                    lost = 0
+                elif r.status_code in (400, 404) or r.status_code == 500 and '"error"' in r.text:
+                    log.info("own model: no answer (%d)", r.status_code)
+                    return None
+                else:  # the line broke for a moment
+                    lost += 1
+        except (httpx.HTTPError, ValueError, KeyError) as e:
+            return self._nobody(type(e).__name__)
+        return self._nobody("no answer in time")

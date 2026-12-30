@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 CITY = {"informacje": "Informacje", "powstaje": "Co tu powstaje", "wybory": "Wybory", "rada": "Jak kto głosował"}  # part: its step in the report
 _AI_COUNTS = {"ai_calls": "calls", "ai_cache_hits": "cache_hits", "ai_stale_reuses": "stale_reuses", "ai_desc_calls": "desc_calls",
-              "ai_aud_calls": "aud_calls", "ai_info_calls": "info_calls", "ai_info_open_calls": "info_open_calls"}
+              "ai_aud_calls": "aud_calls", "ai_info_calls": "info_calls", "ai_info_open_calls": "info_open_calls", "ai_info_own_calls": "own_calls"}
 # Counted by one pass of a stage; a stage run once more (Stage.run) did both passes' work.
 _PER_PASS = ("descriptions_new", "audiences_new", "trips_new", "pictures_read")
 

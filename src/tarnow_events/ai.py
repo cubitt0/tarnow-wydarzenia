@@ -10,16 +10,19 @@ import hashlib
 import os
 import json
 import logging
+import re
 import threading
 import time
 from datetime import date
 
 import httpx
 
+from . import own
 from .config import Settings
 from .models import with_weekday
 
 log = logging.getLogger(__name__)
+_ODD = re.compile("[\u0370-\u03ff\u0590-\u1cff\u2e80-\ud7ff]")  # an open model slips a letter of another alphabet in now and then
 
 BASE = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -591,6 +594,7 @@ class Gemini:
         # asked in this run: {part: {"info": lite models, "info_open": open model}}. One allowance for all, the report
         # shows them apart.
         self.section = ""
+        self.own, self.own_calls = own.Own(), 0  # our own model: asked first by the city's parts, uncounted
         self.by_section: dict[str, dict[str, int]] = {}
         # For the owner's report (run_report.py): what found no allowance in this run, and each model's requests
         self.waiting: dict[str, int] = {}
@@ -651,7 +655,7 @@ class Gemini:
                 log.info("AI: this part's time is up, the rest is read the next day")
             self.info_out_of_time = True
             return False
-        return self.enabled and (self._info_lite_left() or self._info_fallback_left())
+        return self.enabled and (self.own.on or self._info_lite_left() or self._info_fallback_left())
 
     def _info_lite_left(self) -> bool:
         return self._usage().get("info", 0) < self.info_daily_limit
@@ -667,6 +671,8 @@ class Gemini:
             self.info_calls += n
         elif kind == "info_open":
             self.info_open_calls += n
+        elif kind == "info_own":
+            self.own_calls += n
         else:
             self.calls += n
         if kind.startswith("info") and self.section:
@@ -683,7 +689,8 @@ class Gemini:
                 "descriptions": (self.desc_calls, u.get("desc", 0), self.desc_daily_limit),
                 "audiences": (self.aud_calls, u.get("aud", 0), self.aud_daily_limit),
                 "informacje": (self.info_calls, u.get("info", 0), self.info_daily_limit),
-                "informacje_open": (self.info_open_calls, u.get("info_open", 0), None)}
+                "informacje_open": (self.info_open_calls, u.get("info_open", 0), None),
+                "informacje_own": (self.own_calls, u.get("info_own", 0), None)}
         return {"used": {k: {"run": run, "today": today, "limit": limit} for k, (run, today, limit) in used.items()},
                 "run_limit": self.max_calls, "waiting": dict(self.waiting),
                 "sections": {"run": self.by_section, "today": u.get("sections", {})}, "models": self.by_model,
@@ -693,12 +700,34 @@ class Gemini:
         """One audience request (audience.py), on the sources' models within the audiences' allowance."""
         return self._generate(prompt, schema=schema, kind="aud")
 
-    def ask_info(self, prompt: str, schema: dict, pictures: list[tuple[str, bytes]] | None = None) -> dict | None:
-        """One Informacje request (informacje/), on the sources' models within its own allowance, with pictures (mime type,
-        bytes) if there are any."""
+    def ask_info(self, prompt: str, schema: dict, pictures: list[tuple[str, bytes]] | None = None, unless=None) -> dict | None:
+        """One request of the city's parts, with pictures (mime type, bytes) if there are any: our own model's answer (not one
+        that unless() finds beyond it), else one of the sources' models within the city's own allowance."""
         import base64
         parts = [{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}} for mime, data in pictures or []]
+        if (got := self._ask_own(prompt, parts, schema)) is not None and not (unless and unless(got)):
+            return got
         return self._generate(prompt, parts or None, schema=schema, kind="info")
+
+    def _ask_own(self, prompt: str, parts: list[dict], schema: dict) -> dict | None:
+        if not self.own.on or not self.info_budget_left():
+            return None
+        model = own.PICTURES if parts else own.TEXT
+        with self._count_lock:
+            count = self.by_model.setdefault(model, {"asked": 0, "answered": 0})
+            count["asked"] += 1
+        self._add("info_own", 1)
+        resp = self.own.ask(model, {"contents": [{"parts": [{"text": prompt}, *parts]}],
+                                    "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": schema}})
+        got = self._parse(model, resp) if resp is not None else None
+        if isinstance(got, dict) and (odd := _ODD.search(json.dumps(got, ensure_ascii=False))):
+            log.info("own model: a foreign letter in the answer (%s), asked elsewhere", odd[0])
+            got = None
+        if not isinstance(got, dict):
+            return None
+        with self._count_lock:
+            count["answered"] += 1
+        return got
 
     def _count_call(self, kind: str = "calls", n: int = 1) -> None:
         u = self._usage()

@@ -99,6 +99,9 @@ def store(tmp_path, monkeypatch):
     return s
 
 
+TYPED = lambda *a, **k: False  # noqa: E731 - no photographed page in any file
+
+
 class Ai:
     def __init__(self, world):
         self.world = world
@@ -106,7 +109,7 @@ class Ai:
     def info_budget_left(self):
         return True
 
-    def ask_info(self, prompt, schema, pictures=None):
+    def ask_info(self, prompt, schema, pictures=None, unless=None):
         self.world.asked.append(prompt)
         if "osoby" in schema["properties"]:
             return {"osoby": [{"nr": 1, "zdanie": "Pyta o remont ulicy Długiej."}]}
@@ -121,8 +124,8 @@ def test_letters_and_speeches_from_the_bulletin_to_the_page(store):
     kontakt.read(store, ["2024-2029"], "2024-07-12")
     assert not store.failed and {k: q["kto"] for k, q in store.d["pytania"]["2024-2029"].items()} == {"7 interpelacja-ws-ogrodzenia": ["Anna Nowak", "Jan Kowal"], "8 wniosek-o-lawki": ["Anna Nowak"]}
     ai = Ai(store.world)
-    assert kontakt.summaries(store, ai, ["2024-2029"], None) == 0 and len(store.world.asked) == 3
-    assert kontakt.summaries(store, ai, ["2024-2029"], None) == 0 and len(store.world.asked) == 3  # nothing is asked twice
+    assert kontakt.summaries(store, ai, ["2024-2029"], TYPED) == 0 and len(store.world.asked) == 3
+    assert kontakt.summaries(store, ai, ["2024-2029"], TYPED) == 0 and len(store.world.asked) == 3  # nothing is asked twice
     d = data()
     kontakt.public(store, d)
     r = d["terms"][0]["R"]
@@ -138,7 +141,7 @@ def test_letters_and_speeches_from_the_bulletin_to_the_page(store):
 def test_an_answer_that_comes_later_is_read(store):
     ai, w = Ai(store.world), store.world
     kontakt.read(store, ["2024-2029"], "2024-07-12")
-    kontakt.summaries(store, ai, ["2024-2029"], None)
+    kontakt.summaries(store, ai, ["2024-2029"], TYPED)
     w.arts["q2"][1].append([82, "8. odpowiedź", "pdf", 1])
     w.texts[82] = "Ławki staną w parku. " * 9
     kontakt.read(store, ["2024-2029"], "2024-07-20")
@@ -146,7 +149,7 @@ def test_an_answer_that_comes_later_is_read(store):
     d = data()
     kontakt.public(store, d)  # before the model has read it: the old "no answer" is not shown
     assert json.loads((store.dir / "kontakt/anna-nowak.json").read_text())["2024-2029"]["p"][0]["q"] == ""
-    assert kontakt.summaries(store, ai, ["2024-2029"], None) == 0 and store.d["pisma"][f"2024-2029 {waiting}"]["ai"]["w"] == "p"
+    assert kontakt.summaries(store, ai, ["2024-2029"], TYPED) == 0 and store.d["pisma"][f"2024-2029 {waiting}"]["ai"]["w"] == "p"
     # a list that comes back empty takes nothing away
     w.lists.update({"1": [], "2": []})
     kontakt.read(store, ["2024-2029"], "2024-07-21")
@@ -155,14 +158,14 @@ def test_an_answer_that_comes_later_is_read(store):
 
 def test_a_lost_cache_takes_the_summaries_back(store, tmp_path, monkeypatch):
     kontakt.read(store, ["2024-2029"], "2024-07-12")
-    kontakt.summaries(store, Ai(store.world), ["2024-2029"], None)
+    kontakt.summaries(store, Ai(store.world), ["2024-2029"], TYPED)
     d = data()
     kontakt.public(store, d)
     live = {f.stem: json.loads(f.read_text()) for f in (store.dir / "kontakt").glob("*.json")}
     monkeypatch.setattr(kontakt.http, "get", lambda url: SimpleNamespace(json=lambda: live[Path(url).stem]))
     store.d["pisma"], store.d["mowy"], asked = {}, {}, len(store.world.asked)
     kontakt.recover(store, "https://x.pl", d)
-    assert kontakt.summaries(store, Ai(store.world), ["2024-2029"], None) == 0 and len(store.world.asked) == asked
+    assert kontakt.summaries(store, Ai(store.world), ["2024-2029"], TYPED) == 0 and len(store.world.asked) == asked
 
 
 def test_a_letter_belongs_to_the_council_of_its_day():

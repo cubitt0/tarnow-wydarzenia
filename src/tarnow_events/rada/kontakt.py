@@ -64,7 +64,7 @@ def letter(store, ai, geo, scan, k: str, q: dict, src: str) -> bool:
         for n, f in enumerate(files, 1):
             if f[2] not in bip.TEXTS:
                 continue
-            if len((store.text(f[0], f[2])).strip()) < 40 and scan(store, ai, f) is None:
+            if scan(store, ai, f, mixed=True) is None:
                 return False
             if t := store.text(f[0], f[2]).strip():
                 parts.append(f"=== {head}{f' {n}' if len(files) > 1 else ''}: {f[1]} ===\n{t}")

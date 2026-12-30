@@ -413,23 +413,32 @@ def scanned(store: Store, ai, v: dict) -> bool | None:
     return False
 
 
-def scan(store: Store, ai, f: list | None) -> bool | None:
-    """A file that is only photographs of pages, read by the open model a page at a time and kept as its text. None: no answer
-    came; False: there is nothing to read."""
-    if not f or f[2] != "pdf" or store.text(f[0], f[2]).strip():
+def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
+    """A file that is only photographs of pages, read by the open model a page at a time and kept as its text; mixed: also the
+    photographed pages of a file whose others have a text. None: no answer came; False: there is nothing to read."""
+    if not f or f[2] != "pdf":
         return False
-    pages = uchwaly.pages_of(bip.download(f[0]))
+    whole = store.d.setdefault("whole", [])  # the files with a text that have no such page left
+    if store.text(f[0], f[2]).strip() and (not mixed or str(f[0]) in whole):
+        return False
+    leaves = uchwaly.pages_of(bip.download(f[0]))
+    shots = [shot for _, shot in leaves if shot]
+    if not shots:
+        whole.append(str(f[0]))
+        return False
     was = store.d.setdefault("scans", {}).setdefault(str(f[0]), {"n": 0, "p": {}})  # the pages read so far
-    for n, shot in enumerate(pages, 1):
-        if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(pages)), opis.SCAN_SCHEMA, [("image/jpeg", shot)])):
+    for n, shot in enumerate(shots, 1):
+        if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(shots)), opis.SCAN_SCHEMA, [("image/jpeg", shot)], lambda a: a.get("odreczne"))):
             was["p"][str(n)] = str(ans.get("tekst") or "")
-    if len(was["p"]) < len(pages):
+    if len(was["p"]) < len(shots):
         was["n"] += 1
         if was["n"] < TRIES:
             return None  # a page with no answer is asked for again the next day; one always refused is left out
-    if t := "\n".join(was["p"].get(str(n), "") for n in range(1, len(pages) + 1)).strip():
+    read = iter(range(1, len(shots) + 1))
+    if t := "\n".join(was["p"].get(str(next(read)), "") if shot else text for text, shot in leaves).strip():
         (store.dir / "protokoly" / f"{f[0]}.txt").write_text(t)
-        log.info("rada: a scan read: %d pages of %d, %d letters", len(was["p"]), len(pages), len(t))
+        whole.append(str(f[0]))
+        log.info("rada: a scan read: %d pages of %d, %d letters", len(was["p"]), len(shots), len(t))
         del store.d["scans"][str(f[0])]
         return True
     return False
