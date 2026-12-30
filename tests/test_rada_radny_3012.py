@@ -309,3 +309,10 @@ def test_a_place_opens_the_district_it_lies_in():
     out = subprocess.run(["node", "-e", f"const okrP=()=>({json.dumps({'okr': okr})});{line}console.log(JSON.stringify([[3,0],[0.5,0],[20,0.5],[50,50]].map(wOkr)))"], check=True, capture_output=True, text=True).stdout
     assert json.loads(out) == [1, 2, 2, 0]
     assert "poMapie].m)" in js and "wOkr(at||" in js
+
+
+def test_the_waiting_bars_move_from_the_first_moment():
+    """A delay above zero left every bar at full height until its turn came (31.12.2026)."""
+    css = (site.WEB / "rada.css").read_text()
+    delays = [float(x) for x in re.findall(r"\.pus>i:nth-child\(\d+\)\{animation-delay:(-?[\d.]+)s\}", css)]
+    assert len(delays) > 10 and max(delays) <= 0
