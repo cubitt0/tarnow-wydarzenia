@@ -1016,7 +1016,13 @@ class Informacje:
             days = (date.fromisoformat(rec["to"]) - self.today).days if re.fullmatch(r"\d{4}-\d\d-\d\d", rec["to"]) else 99
             if days <= 30 and rec.get("status") == "trwa":
                 rec["status"] = "konczy"
+            elif 30 < days != 99 and rec.get("status") == "konczy":  # Rady Europy: "ending", its end half a year away
+                rec["status"] = "trwa"
         rec["milestones"] = _milestones(rec, dated)
+        if rec.get("status") != "zakonczone" and not any(str(m.get("t")).startswith("koniec") for m in rec["milestones"]):
+            end = rec["to"] if re.fullmatch(r"\d{4}-\d\d-\d\d", str(rec.get("to") or "")) else _rough_end(rec.get("to_text"))
+            if end and (end if len(end) == 10 else _month_end((end + "-12")[:7])) >= self.today.isoformat():
+                rec["milestones"].append({"t": "koniec_plan", "n": "Planowany koniec prac", "d": end, "src": []})
         return rec
 
     def report(self) -> list[dict]:
@@ -1074,6 +1080,10 @@ class Informacje:
         fetch.update_archives(self.cfg.get("news", []))
         self.read_boards()
         self.link_posts()
+        # Pages written by an older prompt first, those of running works before the finished: hundreds of articles to judge
+        # took the day's allowance and one page of 28 was written again (29.12.2026).
+        old = [w for w in self._live() if w.get("fill") and w.get("fill_v") != prompts.FILL_VERSION]
+        self.fill(sorted(old, key=lambda w: w["fill"].get("status") == "zakonczone"))
         if self.cfg.get("discover", {}).get("enabled", True):
             for w in self._live():  # what discovery tells the works of one street apart by
                 if self._searchable(w):

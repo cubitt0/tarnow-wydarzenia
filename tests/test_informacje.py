@@ -642,6 +642,33 @@ def test_a_start_given_only_as_a_milestone_is_the_start(run, tmp_path):
     assert r["from"] == "2026-10-01"
 
 
+def test_a_page_by_an_older_prompt_is_written_before_anything_else_is_asked(run, tmp_path):
+    """The day's allowance went on judging articles; the pages people see waited (29.12.2026)."""
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+    _edit_state(tmp_path, lambda s: s["works"]["2026-10-01/przebudowa-ronda"].update(fill_v=prompts.FILL_VERSION - 1, fill_key="old"))
+    _edit_state(tmp_path, lambda s: [r.update(v=0) for r in s["rel"]["2026-10-01/przebudowa-ronda"].values()])  # its news to judge again
+    ai = FakeAI()
+    run(ai, posts)
+    assert ai.asked[0] == "fill" and "relevant" in ai.asked
+
+
+def test_a_planned_end_far_ahead(run, tmp_path):
+    """Rady Europy: "ending" with its end in June, and that end not on the time line."""
+    posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo", "Wschodnia zamknięta"))
+    run(FakeAI(), posts)
+
+    def far(to, words=None):
+        _edit_state(tmp_path, lambda s: s["works"]["2026-10-01/przebudowa-ronda"]["fill"].update(
+            status="konczy", to=to, to_text=words, milestones=[{"t": "start", "n": "Start", "d": "2026-10-01", "src": []}]))
+        [r] = run(FakeAI(), posts)["items"]
+        return r["status"], [(m["t"], m["d"]) for m in r["milestones"][1:]]
+    assert far("2027-06-04") == ("trwa", [("koniec_plan", "2027-06-04")])
+    assert far("2026-10-20") == ("konczy", [("koniec_plan", "2026-10-20")])
+    assert far(None, "2027") == ("konczy", [("koniec_plan", "2027")])
+    assert far(None, "wrzesień 2026") == ("konczy", []) and far(None, "kilka miesięcy") == ("konczy", [])
+
+
 def test_every_icon_the_section_draws_is_in_the_font():
     from pathlib import Path
     from tarnow_events.informacje.site import icons
