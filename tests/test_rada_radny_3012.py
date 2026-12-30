@@ -69,8 +69,42 @@ def test_places_on_the_map():
     assert both and all(min(pytania._metres(both, p) for p in streets[pytania.street(s)].values()) < pytania.CROSS for s in ("Klikowska", "Szujskiego"))
     assert pytania.point("Lwowska i Słoneczna", "") is None  # they do not meet
     assert pytania.point("Krakowska", "") is None  # kilometres long: no one place
-    town = SimpleNamespace(query=lambda q: pytania.CITY)
+    town = SimpleNamespace(query=lambda q: pytania.CITY, named=lambda q: [])
     assert pytania.point("Kładka nad potokiem", "", town) is None  # the geocoder knows only the city
+
+
+def knows(**places):
+    """A geocoder: {what is asked: [(name, kind, lat, lon)]}."""
+    return SimpleNamespace(query=lambda q: pytania.CITY, named=lambda q: None if q == "Osiedle Nieczynne" else [{"n": n, "k": k, "at": [a, b]} for n, k, a, b in places.get(q.replace(" ", "_"), [])])
+
+
+def test_an_estate_is_not_the_street_of_the_same_name():
+    """Osiedle Nauczycielskie by the hospital stood on Nauczycielska street in Mościce, 8 km away (30.12.2026)."""
+    there, street = [21.04155, 50.00897], [20.92826, 50.00029]
+    geo = knows(Osiedle_Nauczycielskie=[("Osiedle Nauczycielskie", "place", 50.00897, 21.04155), ("Osiedle Nauczycielskie", "highway", 50.0083, 21.0412)], Krzyż=[("Krzyż", "place", 50.045, 20.998)],
+                Osiedle_Koszyckie=[("Nauczycielska", "highway", 50.0, 20.93), ("Osiedle Koszyckie", "amenity", 49.9948, 20.9478)], Osiedle_Zielone=[("Osiedle Zielone", "place", 50.0214, 21.0142)], Koszyckie=[("Koszyckie", "place", 49.9655, 20.9573)])
+    assert pytania.street("os. Nauczycielskie") is None and pytania.street("Nauczycielska") and pytania.street("os. Zielone") == "Osiedle Zielone"
+    for where in ("Osiedle Nauczycielskie", "Nauczycielska", "os. Nauczycielskie"):
+        assert pytania.point(where, "Osiedle Nauczycielskie", geo) == there
+    assert pytania.settled(street, "Osiedle Nauczycielskie", geo) == there == pytania.settled(street, "Ławki na osiedlu Nauczycielskim", geo)
+    assert pytania.area("osiedle Krzyż", geo) == [20.998, 50.045] and pytania.area("Osiedle Koszyckie", geo) == [20.9478, 49.9948]  # a district; the stop of that name
+    assert pytania.settled(street, "Osiedle Zmyślone", geo) is None  # nobody knows it: no mark
+    assert pytania.settled(street, "Osiedle Nieczynne", geo) == street  # no answer now: asked again by the next build
+    assert pytania.area("osiedlu Zielonym", geo) == [21.0142, 50.0214] == pytania.area("osiedla Zielonego", geo)
+    house = pytania.point("Osiedle Zielone 3", "Blok", geo)
+    assert house and pytania.settled(house, "Osiedle Zielone 3", geo) == house
+
+
+def test_a_park_is_the_one_of_that_name():
+    geo = knows(**{"Park_im._Eugeniusza_Kwiatkowskiego": [("Skwer Romualda Wowkonowicza", "leisure", 50.0145, 20.9237), ("Park Eugeniusza Kwiatkowskiego", "leisure", 50.0115, 20.9181)]})
+    assert pytania.point("Eugeniusza Kwiatkowskiego", "Park im. Eugeniusza Kwiatkowskiego w Mościcach", geo) == [20.9181, 50.0115]
+    assert not pytania._AREA.match("Plac zabaw przy ul. Topolowej") and not pytania._AREA.match("Parking przy Mickiewicza")
+
+
+def test_places_kept_before_are_looked_at_again():
+    store = SimpleNamespace(d={"pisma": {"a": {"ai": {"m": [[20.92826, 50.00029, "Osiedle Nauczycielskie"], [20.98836, 50.01248, "Rynek"]]}}, "b": {"ai": None}}})
+    kontakt.settle(store, knows(Osiedle_Nauczycielskie=[("Osiedle Nauczycielskie", "place", 50.00897, 21.04155)]))
+    assert store.d["pisma"]["a"]["ai"]["m"] == [[21.04155, 50.00897, "Osiedle Nauczycielskie"], [20.98836, 50.01248, "Rynek"]]
 
 
 @pytest.mark.parametrize("title, n, kind, plain", [("068. Interpelacja ws. budowy boiska", "68", "Interpelacja", "W sprawie budowy boiska"), ("12. Wniosek o zakup ławek", "12", "Wniosek", "O zakup ławek"),

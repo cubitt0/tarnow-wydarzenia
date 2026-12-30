@@ -82,10 +82,26 @@ def keep_letter(store, geo, k: str, q: dict, src: str, out: tuple | None) -> boo
     was = store.d["pisma"].get(k) or {}
     tries = was.get("n", 0) + 1 if was.get("src") == src else 1
     if out[0]:
-        places = [[*at, name] for name, where in out[0]["m"] if (at := store.attempt(f"place {where}", lambda where=where, name=name: pytania.point(where, name, geo)))]
+        places = [[*at, name] for name, where in out[0]["m"] if (at := store.attempt(f"place {where}", lambda where=where, name=name: pytania.settled(pytania.point(where, name, geo), name, geo)))]
         out[0]["m"] = [p for i, p in enumerate(places) if p[:2] not in [o[:2] for o in places[:i]]]
     store.d["pisma"][k] = {"src": src, "n": tries, "ai": out[0]}
     return bool(out[0]) or tries >= TRIES
+
+
+def settle(store, geo) -> None:
+    """Every place of every letter looked at again with its own name: an estate once stood on the street of the same name, 8 km away
+    (30.12.2026). The answers are kept, so a build asks only about new names."""
+    for p in store.d.get("pisma", {}).values():
+        if not (p.get("ai") or {}).get("m"):
+            continue
+        new = []
+        for lon, lat, name in p["ai"]["m"]:
+            at = pytania.settled([lon, lat], name, geo)
+            if at != [lon, lat]:
+                log.info("rada: place %s: %s, not %s", name, at, [lon, lat])
+            if at and at not in [o[:2] for o in new]:
+                new.append([*at, name])
+        p["ai"]["m"] = new
 
 
 def silent(store, k: str, p: dict) -> list[tuple[str, list[str]]]:
@@ -139,6 +155,7 @@ def summaries(store, ai, names: list[str], scan) -> int:
             return None
         title = pytania.number(art["t"])[1]
         return store.attempt(f"summary of {k}", lambda: pytania.write(ai, title, text, bool(pytania.papers(art["files"])[1]))) if len(text) > 200 else (None, ["a letter without text"])
+    store.attempt("places of the letters", lambda: settle(store, geo))
     # The scans of the next letters are read first, together: one model reads pages, another writes, and changing them takes time
     # Handwritten pages go to a bigger model elsewhere, which can take an hour over one: last, so that nothing waits for them (30.12.2026)
     jobs, late = [(k, is_letter, x) for _, is_letter, k, x in todo], []

@@ -270,6 +270,7 @@ LIKELY = 0.6  # of the most important answer's importance: a namesake village is
 RECHECK_KM = 50  # an earlier single answer farther than this is asked again
 # Around Tarnów, past the radius: Nominatim ranks places in it first (bounded=0: others still come).
 VIEWBOX = "19.9,50.6,22.1,49.4"
+CITY_BOX = "20.88,50.08,21.09,49.95"  # Tarnów alone
 TOWN_KM = 15  # an answer this far from the known town the query names is a namesake elsewhere
 
 
@@ -313,6 +314,33 @@ class Geocoder:
         if key in KNOWN_TOWNS:
             return KNOWN_TOWNS[key]
         return self.query(f"{town}, Polska")
+
+    def named(self, name: str) -> list[dict] | None:
+        """All Nominatim knows under this name in and around Tarnów, its order: [{"n": name, "k": its kind (place, leisure,
+        highway…), "at": [lat, lon]}]. For one who must tell an estate from the street of the same name. None: no answer now."""
+        key = "named|" + " ".join(name.split()).lower()
+        with self._lock:
+            row = self.db.execute("SELECT result FROM geo WHERE q = ?", (key,)).fetchone()
+            if row is not None:
+                return json.loads(row[0])
+            if not self.online:
+                return None
+            wait = 1.1 - (time.monotonic() - self._last)
+            if wait > 0:
+                time.sleep(wait)
+            self._last = time.monotonic()
+            self.lookups += 1
+            try:
+                resp = httpx.get(NOMINATIM, params={"q": f"{name}, Tarnów", "format": "jsonv2", "limit": 10, "countrycodes": "pl", "viewbox": CITY_BOX, "bounded": 1},
+                                 headers={"User-Agent": USER_AGENT, "Accept-Language": "pl"}, timeout=20)
+                resp.raise_for_status()
+                hits = [{"n": h.get("name") or "", "k": h.get("category") or "", "at": [float(h["lat"]), float(h["lon"])]} for h in resp.json()]
+            except (httpx.HTTPError, ValueError, KeyError) as e:
+                log.info("geocode failed for %r: %s", name, e)
+                return None
+            self.db.execute("INSERT OR REPLACE INTO geo VALUES (?, ?)", (key, json.dumps(hits, ensure_ascii=False)))
+            self.db.commit()
+            return hits
 
     def query(self, q: str) -> tuple[float, float] | None:
         q = clean_address(q)

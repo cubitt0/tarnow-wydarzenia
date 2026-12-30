@@ -30,6 +30,7 @@ ADDRESSES = Path(__file__).parent.parent / "web" / "wybory" / "adr" / "126301.js
 CITY = geography.KNOWN_TOWNS["tarnow"]
 WITHIN = 9.0  # km from the city's centre
 SHORT = 450  # metres: a street longer than that has no one place to mark
+FAR = 900  # metres from the middle of an estate: farther is not on it
 CROSS = 160  # metres between the nearest houses of two streets that meet
 
 # what came of it: key, name, icon, what it means (for the model and for the page's hint)
@@ -251,6 +252,7 @@ def _alike(a: str, b: str) -> bool:
 
 def street(said: str) -> str | None:
     """The one street of the city meant by "Tuwima" or "Hodowlanej": every word of it, the last one the same."""
+    estate = re.match(r"(?i)\s*(?:os\.|osiedl)", said)  # "Osiedle Nauczycielskie" is not Nauczycielska street, 8 km away
     said = re.sub(r"^\s*(?:(?:ul|al|os|pl)\.|ulic\w+|alej\w+|osiedl\w+|plac\w*)\s*", "", said, flags=re.I)
     words = re.findall(r"[a-z0-9]+", fold(said))
     if not words:
@@ -258,7 +260,7 @@ def street(said: str) -> str | None:
     exact, near = [], []
     for name in _streets():
         have = re.findall(r"[a-z0-9]+", fold(name))
-        if not have:
+        if not have or estate and (have[0] != "osiedle" or len(have) < 2):
             continue
         if have[-1] == words[-1] and all(w in have for w in words):
             exact.append((len(have) - len(words), name))
@@ -269,6 +271,57 @@ def street(said: str) -> str | None:
         if hits and (len(hits) == 1 or hits[0][0] < hits[1][0]):
             return hits[0][1]
     return None
+
+
+_AREA = re.compile(r"(?i)^\s*(os\.|osiedl\w*|park(?:u|iem)?\b|skwer\w*|plant(?:y|ach|ami)?\b|pl\.|plac(?:u|em)?\b(?!\s+(?:zabaw|parking|budow|przy|przed|za|między|manewr)))\s*(.+)")
+_ESTATE = re.compile(r"\b((?:[Oo]s\.|[Oo]siedl\w*)\s+[A-ZĄĆĘŁŃÓŚŹŻ].*)")
+_KIND = {"os": ("Osiedle", "place"), "park": ("Park", "leisure"), "skwer": ("Skwer", "leisure"), "plant": ("Planty", "leisure"), "pl": ("Plac", "")}  # what the map calls them; a square: by its name alone
+_HOUSE = re.compile(r"\s+\d+\s*[a-zA-Z]?(?:\s*[-–/].*)?$")
+_SMALL = {"im", "imienia", "gen", "generala", "ks", "ksiedza", "sw", "swietego", "ul", "nr", "w", "na", "przy", "tarnow", "tarnowie"}
+
+
+def area(said: str, geo) -> list[float] | None:
+    """The middle of an estate, a park or a square: only what the map has under that name and of that kind. []: it knows none.
+    None: no answer now."""
+    m = _AREA.match(said)
+    rest = re.split(r"\s*[,(]|\s+(?:przy|między|pomiędzy|od|obok|koło|w|na)\s", m[2])[0].strip()
+    rest = _HOUSE.sub("", rest)
+    if fold(m[1]).startswith("os"):  # "na osiedlu Nauczycielskim", "osiedla Zielonego": the map knows "Nauczycielskie", "Zielone"
+        rest = re.sub(r"^(\w{3,}?)(?:(?<=[sc]k)i(?:m|ego)|ym|ego)\b", lambda x: x[1] + ("ie" if x[1][-1] == "k" else "e"), rest)
+    words = [w for w in re.findall(r"[a-z0-9]+", fold(rest)) if len(w) > 1 and w not in _SMALL]
+    if not words:
+        return []
+    kind = next(k for k in _KIND if fold(m[1]).startswith(k))
+    word, of = _KIND[kind]
+    near = []
+    for asked in (f"{word} {rest}", *([rest] if kind == "os" else [])):  # "osiedle Krzyż": the map has a district "Krzyż"
+        if (hits := geo.named(asked)) is None:
+            return None
+        for h in hits:
+            have = re.findall(r"[a-z0-9]+", fold(h["n"]))
+            if geography.haversine_km(*h["at"], *CITY) > WITHIN or not all(any(w == x if asked == rest else _alike(w, x) for x in have) for w in words):
+                continue  # without "osiedle" only the very name: "Koszyckie" is not the village Koszyce
+            at = [round(x, 5) for x in h["at"][::-1]]
+            if h["k"] == of:
+                return at
+            if have[0].startswith(kind):  # a square; a bus stop with the estate's own name stands on it
+                near.append(at)
+        if near:
+            return near[0]
+    return []
+
+
+def settled(at: list[float] | None, name: str, geo) -> list[float] | None:
+    """A point looked at again with the place's own name: an estate, a park or a square is where the map has it, and a thing
+    "na osiedlu X" is not far from it."""
+    if _AREA.match(name):
+        got = area(name, geo)
+        if got is None or at and _HOUSE.search(name) and (not got or _metres(at, got) <= FAR):  # "Osiedle Zielone 5": the house itself
+            return at
+        return got or None
+    if at and (m := _ESTATE.search(name)) and (got := area(m[1], geo)) and _metres(at, got) > FAR:
+        return got
+    return at
 
 
 def point(where: str, name: str, geo=None) -> list[float] | None:
@@ -283,6 +336,8 @@ def point(where: str, name: str, geo=None) -> list[float] | None:
         if _metres(a, b) <= CROSS:
             return [round((a[0] + b[0]) / 2, 5), round((a[1] + b[1]) / 2, 5)]
         return None
+    if geo and (said := next((x for x in (name, where) if _AREA.match(x)), None)):
+        return area(said, geo) or None
     if s := street(where):
         houses = list(_streets()[s].values())
         mid = [sum(p[k] for p in houses) / len(houses) for k in (0, 1)]
