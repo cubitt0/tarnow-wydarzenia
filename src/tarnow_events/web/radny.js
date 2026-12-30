@@ -40,6 +40,8 @@ plikJ(`${B}/mowy/${s}.json?v=${RT0.r.kv}`,"m"+s).p.then(t=>{if(d.isConnected)p.i
 /* the district and the committees */
 const zOkr=n=>R.filter(r=>r.okr===n&&!r.do).sort((a,b)=>a.n.split(" ").at(-1).localeCompare(b.n.split(" ").at(-1),"pl"));
 const osobyR=(l,ja)=>`<div class="rk-oso">${l.map(r=>`<a href="${lr(r)}"${r===ja?' aria-current="true"':""}>${fot(r)}<span>${H(r.n)}<small>${H(K[r.k].n)}</small></span>${ms("chevron_right")}</a>`).join("")}</div>`,osob=n=>od(n,"osoba","osoby","osób");
+// the district a point lies in: "Na mapie" beside a question and a dot on the map open that one, not the councillor's own
+const wPier=([x,y],r)=>{let t=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const[a,b]=r[i],[c,d]=r[j];if(b>y!==d>y&&x<(c-a)*(y-b)/(d-b)+a)t=!t}return t},wOkr=p=>{const O=okrP()?.okr||{};return+Object.keys(O).find(n=>O[n].c.some(([z,...w])=>wPier(p,z)&&!w.some(r=>wPier(p,r))))||0};
 const nrO=()=>st.kn2||RT0.r.okr;
 function panO(){const n=nrO(),O=okrP(),o=O?.okr[n],l=zOkr(n);return`${O?`<div class="rk-okr" role="group" aria-label="Okręg">${Object.keys(O.okr).map(k=>`<button style="--k:${wzKol(+k)}" data-kj="${k}" aria-pressed="${+k===n}" aria-label="Okręg ${k}">${k}</button>`).join("")}</div>`:""}<h3>Okręg ${n}</h3>${o?`<p>${H(o.gdzie)}</p>`:""}${JA&&JA.o===n?`<p class="rk-ja">${ms("home")}${H(JA.t)} jest w tym okręgu</p>`:""}<h4>${osob(l.length)} w radzie</h4>${osobyR(l,RT0.r)}`}
 function okregR(r){const kom=(r.kom||[]).slice().sort((a,b)=>!a[1]-!b[1]),mam=maMape(r),pin=mam&&r.np;
@@ -48,11 +50,11 @@ const LIB="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.
 const mapaL=()=>lib||=new Promise((ok,zle)=>{if(window.maplibregl)return ok();document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:LIB+".css"}));document.head.append(Object.assign(document.createElement("script"),{src:LIB+".js",onload:ok,onerror:()=>{lib=0;zle()}}))});
 const pinyR=()=>{const g={};for(const p of kon(RT0.r)?.p||[])for(const m of p.m)(g[miej(m)]||={m,p:[]}).p.push(p);return g};
 const ramka=n=>{const b=new maplibregl.LngLatBounds();okrP().okr[n].c.flat(2).forEach(p=>b.extend(p));return b},lecDo=(n=nrO())=>mapaK?.fitBounds(ramka(n),{padding:innerWidth<760?22:46,duration:600});
-function okno(kk,at){const g=pinyR(),l=kk.filter(k=>g[k]);if(!l.length)return;dymek?.remove();dymek=new maplibregl.Popup({offset:16,maxWidth:"270px",closeButton:false}).setLngLat(at||g[l[0]].m.slice(0,2)).setHTML(l.map(k=>`<b>${H(g[k].m[2])}</b>`+g[k].p.map(p=>`<button data-kp="${k}">${H(p.t)}</button>`).join("")).join("")).addTo(mapaK)}
+function okno(kk,at){const g=pinyR(),l=kk.filter(k=>g[k]);if(!l.length)return;dymek?.remove();dymek=new maplibregl.Popup({offset:16,maxWidth:"270px",closeButton:false}).setLngLat(at||g[l[0]].m.slice(0,2)).setHTML(l.map(k=>`<b>${H(g[k].m[2])}</b>`+g[k].p.map(p=>`<button data-kp="${k}">${H(p.t)}</button>`).join("")).join("")).addTo(mapaK);const n=wOkr(at||g[l[0]].m);if(n&&n!==nrO()){st.kn2=n;malujO()}}
 function malujO(){const p=$("#rk-pan");if(p)p.innerHTML=panO();if(!mapaK?.getLayer("p-n"))return;const n=nrO();mapaK.setPaintProperty("k-f","fill-opacity",["case",["==",["get","n"],n],.42,.12]);mapaK.setFilter("k-s",["==",["get","n"],n]);mapaK.getSource("ja").setData({type:"FeatureCollection",features:JA?[{type:"Feature",properties:{},geometry:{type:"Point",coordinates:JA.at}}]:[]});for(const l of["p-c","p-n"])mapaK.setLayoutProperty(l,"visibility",st.kz?"none":"visible")}
 function zdejmij(){dymek=null;if(mapaK){try{mapaK.remove()}catch{}mapaK=null}}
 async function mapaO(){const el=$("#rk-mapa"),r=RT0?.r;if(!el)return;try{await Promise.all([mapaL(),okrB(),r.kv?plikJ(konU(r)).p:0])}catch{if(el.isConnected&&!okrP())el.closest(".rk-m").remove();}
-if(!el.isConnected||mapaK||!window.maplibregl||!okrP())return;const O=okrP().okr,N=Object.keys(O).map(Number),g=pinyR(),pin=$(".rk-pin");if(pin)pin.hidden=!Object.keys(g).length;malujO();
+if(!el.isConnected||mapaK||!window.maplibregl||!okrP())return;const O=okrP().okr,N=Object.keys(O).map(Number),g=pinyR(),pin=$(".rk-pin");if(pin)pin.hidden=!Object.keys(g).length;if(poMapie&&g[poMapie])st.kn2=wOkr(g[poMapie].m)||st.kn2;malujO();
 const map=mapaK=new maplibregl.Map({container:el,style:pageTheme.style(),bounds:ramka(nrO()),fitBoundsOptions:{padding:innerWidth<760?22:46},attributionControl:{compact:true},cooperativeGestures:innerWidth<=800});map.addControl(new maplibregl.NavigationControl({showCompass:false}),"bottom-right");
 map.on("style.load",()=>{const K=pageTheme.dark(),ink=K?"#fff":"#1c1b1a",halo=K?"#1c1b1a":"#fff",F=(p,t,c)=>({type:"Feature",properties:p,geometry:{type:t,coordinates:c}}),fc=f=>({type:"geojson",data:{type:"FeatureCollection",features:f}});
 for(const l of map.getStyle().layers)if(/^poi/.test(l.id))map.setLayoutProperty(l.id,"visibility","none");
@@ -69,12 +71,14 @@ map.on("click",e=>{const p=st.kz?0:map.queryRenderedFeatures(e.point,{layers:["p
 for(const l of["k-f","p-c"]){map.on("mouseenter",l,()=>map.getCanvas().style.cursor="pointer");map.on("mouseleave",l,()=>map.getCanvas().style.cursor="")}}
 pageTheme.changed(()=>mapaK?.setStyle(pageTheme.style(),{diff:false}));
 /* an address: the city's own list (/wybory/), its polling district says which council district it is in */
-let ulR=null,podp=[],kto=0;const adresyR=()=>Promise.all([plikJ("/wybory/adr/126301.json","adr").p,okrB()]).then(([a])=>ulR||=Object.entries(a).map(([k,n])=>({s:k.split("|")[1]||"Tarnów",n})).map(x=>({...x,w:nz(x.s).split(/[\s-]+/)})));
-const okrA=x=>Object.keys(okrP().okr).find(n=>okrP().okr[n].obw.includes(x));
-async function szukA(){const q=$("#rk-a");try{await adresyR()}catch{return}if(!q.isConnected)return;const w=nz(q.value).replace(/^(ul|al|os|pl)\.?\s+/,"").trim().split(/[\s,]+/).filter(Boolean),b=$("#rk-ul"),pok=x=>{b.hidden=!x;q.setAttribute("aria-expanded",!!x)};podp=[];kto=0;if(!w.length)return pok(0);
+let ulR=null,podp=[],kto=0;const uliceR=()=>plikJ("/wybory/adr/126301.json","adr").p.then(a=>ulR||=Object.entries(a).map(([k,n])=>({s:k.split("|")[1]||"Tarnów",n})).map(x=>({...x,w:nz(x.s).split(/[\s-]+/)}))),adresyR=()=>Promise.all([uliceR(),okrB()]);
+// what is typed -> [{x: a street, n: a house}], a street alone until its name leaves one choice
+function trafA(v){const w=nz(v).replace(/^(ul|al|os|pl)\.?\s+/,"").trim().split(/[\s,]+/).filter(Boolean);if(!w.length)return null;
 const hit=a=>ulR.filter(x=>a.every(v=>x.w.some(y=>y.startsWith(v)))).sort((a,b)=>a.w.length-b.w.length||a.s.localeCompare(b.s,"pl"));let l=hit(w).slice(0,7).map(x=>({x}));
-if(!l.length&&w[1]&&/^\d/.test(w.at(-1)))l=hit(w.slice(0,-1)).slice(0,5).flatMap(x=>Object.keys(x.n).filter(n=>nz(n).startsWith(w.at(-1))).sort((a,b)=>a.localeCompare(b,"pl",{numeric:true})).slice(0,6).map(n=>({x,n}))).slice(0,8);
-podp=l;b.innerHTML=l.map((o,i)=>`<li role="option" data-ki="${i}">${H(o.x.s)}${o.n?" "+H(o.n):""}</li>`).join("")||"<li>Nie ma takiego adresu w Tarnowie</li>";pok(1)}
+if(!l.length&&w[1]&&/^\d/.test(w.at(-1)))l=hit(w.slice(0,-1)).slice(0,5).flatMap(x=>Object.keys(x.n).filter(n=>nz(n).startsWith(w.at(-1))).sort((a,b)=>a.localeCompare(b,"pl",{numeric:true})).slice(0,6).map(n=>({x,n}))).slice(0,8);return l}
+const podpA=(l,k)=>l.map((o,i)=>`<li role="option" data-${k}="${i}">${H(o.x.s)}${o.n?" "+H(o.n):""}</li>`).join("")||"<li>Nie ma takiego adresu w Tarnowie</li>";
+const okrA=x=>Object.keys(okrP().okr).find(n=>okrP().okr[n].obw.includes(x));
+async function szukA(){const q=$("#rk-a");try{await adresyR()}catch{return}if(!q.isConnected)return;const b=$("#rk-ul"),pok=x=>{b.hidden=!x;q.setAttribute("aria-expanded",!!x)},l=trafA(q.value);podp=l||[];kto=0;if(!l)return pok(0);b.innerHTML=podpA(l,"ki");pok(1)}
 function wezA(o){const q=$("#rk-a");if(!o)return;if(!o.n){q.value=o.x.s+" ";q.focus();return szukA()}const[ob,x,y]=o.x.n[o.n],n=+okrA(ob);q.value=o.x.s+" "+o.n;$("#rk-ul").hidden=true;q.setAttribute("aria-expanded",false);if(!n)return;st.kn2=n;JA={t:q.value,o:n,at:[x,y]};malujO();lecDo()}
 /* from one part to another: the bar stays, the old part leaves to one side as the new one comes from the other */
 function przelacz(t,gora=1){if(!RT0)return;const L=RT0.L.map(x=>x[0]),box=$(".rk-gr"),pas=$(".rk-tab"),stary=$("#rk-p"),byl=stary.dataset.g;if(!L.includes(t))return;if(t===byl){if(gora)pas.scrollIntoView({behavior:"smooth",block:"start"});return}
@@ -89,7 +93,7 @@ ruch(b1.querySelector("i"),[{transform:`translateX(${z.left-d.left}px) scaleX(${
 ruch(stary,[{opacity:1,transform:"none"},{opacity:0,transform:`translateX(${-36*kier}px)`}],{duration:170,easing:"cubic-bezier(.4,0,.8,.6)",fill:"both"}).onfinish=koniec;setTimeout(koniec,500);
 ruch(nowy,[{opacity:0,transform:`translateX(${44*kier}px)`},{opacity:1,transform:"none"}],{duration:400,easing:"cubic-bezier(.05,.7,.1,1)",delay:90});poR()}
 // after a part is drawn: its file, its map; and the place on the page once what fills it has come
-function poR(y){const t=$("#rk-p")?.dataset.g;if(!t||t!=="okreg")zdejmij();if(!RT0||!t)return;const r=RT0.r;
+function poR(y){if($("#mp"))return poMP(y);const t=$("#rk-p")?.dataset.g;if(!t||t!=="okreg")zdejmij();if(!RT0||!t)return;const r=RT0.r;
 if(r.kv&&!kon(r)){const p=()=>plikJ(konU(r)).p.then(()=>{const g=$("#rk-p");if(RT0?.r!==r||!g||!["pytania","sesje"].includes(g.dataset.g)||!g.querySelector(".rk-cze"))return;const w=document.createElement("template");w.innerHTML=panelR(g.dataset.g);g.replaceWith(w.content);ruch($("#rk-p"),[{opacity:0},{opacity:1}],{duration:220});if(y&&scrollY<y)scrollTo(0,y)}).catch(()=>{const g=$("#rk-p .rk-cze");if(g&&RT0?.r===r)g.outerHTML=czekaR(r)});t==="glosy"&&window.requestIdleCallback?requestIdleCallback(p,{timeout:3000}):p()}
 if(t==="okreg"){if(mapaK&&!$("#rk-mapa canvas"))zdejmij();mapaO()}}
 {const h=$(".cp-top"),f=()=>document.body.style.setProperty("--hh",(/sticky|fixed/.test(getComputedStyle(h).position)?h.offsetHeight:0)+"px");f();addEventListener("resize",f)}

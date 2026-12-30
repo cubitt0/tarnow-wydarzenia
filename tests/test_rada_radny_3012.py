@@ -259,20 +259,53 @@ def test_districts_cover_every_polling_district_once_and_only_of_their_term():
 
 
 # ── the scripts ──────────────────────────────────────────────────────────────────────────────────
+SCRIPTS = ("rada.js", "radny.js", "mapapytan.js")
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="no node")
 def test_the_joined_script_is_whole(tmp_path):
-    js = "".join((site.WEB / f).read_text() for f in ("rada.js", "radny.js"))
+    js = "".join((site.WEB / f).read_text() for f in SCRIPTS)
     (tmp_path / "x.js").write_text(js)
     subprocess.run(["node", "--check", tmp_path / "x.js"], check=True)
 
 
 def test_no_name_declared_twice_in_the_joined_script():
-    votes, beside = (set(re.findall(r"(?m)^(?:const|let|function|async function) ([A-Za-z]\w*)", (site.WEB / f).read_text())) for f in ("rada.js", "radny.js"))
-    assert not votes & beside
+    names = [n for f in SCRIPTS for n in set(re.findall(r"(?m)^(?:const|let|function|async function) ([A-Za-z]\w*)", (site.WEB / f).read_text()))]
+    assert len(names) == len(set(names))
 
 
 def test_every_symbol_of_the_page_is_asked_for():
-    js = (site.WEB / "radny.js").read_text()
+    js = (site.WEB / "radny.js").read_text() + (site.WEB / "mapapytan.js").read_text()
     have = site.icons(js, "").split(",")
-    used = {"how_to_vote", "forum", "groups", "location_on", "task_alt", "hourglass_top", "search", "block", "info", "schedule", "description", "mark_email_read", "subdirectory_arrow_right", "home", "close", "expand_more", "chevron_right", "category"}
+    used = {"how_to_vote", "forum", "groups", "location_on", "task_alt", "hourglass_top", "search", "block", "info", "schedule", "description", "mark_email_read", "subdirectory_arrow_right", "home", "close", "expand_more", "chevron_right", "category", "arrow_forward"}
     assert used <= set(have)
+
+
+# ── the map of the questions ─────────────────────────────────────────────────────────────────────
+def letter(n, **more):
+    return {"n": str(n), "typ": "Wniosek", "d": f"2026-10-{n:02}", "full": "x", "l": f"https://bip.pl/{n}", "fq": [n], "fa": [], "t": f"Sprawa {n}", "k": "drogi", "q": "Czy?", "a": "", "w": "", "m": [[20.99, 50.01, "Rynek"]], "r": [], **more}
+
+
+def test_the_map_has_every_question_with_a_place_once(tmp_path, monkeypatch):
+    d = tmp_path / rada.DIR / "kontakt"
+    d.mkdir(parents=True)
+    both = letter(3, fa=[9], w="p")
+    (d / "anna-nowak.json").write_text(json.dumps({"2024-2029": {"p": [letter(1), letter(2, m=[]), {**both, "r": ["jan-kowal"]}], "m": []}}))
+    (d / "jan-kowal.json").write_text(json.dumps({"2024-2029": {"p": [{**both, "r": ["anna-nowak"]}, letter(4, fa=[8])], "m": []}}))
+    data = {"terms": [{"R": [{"s": "anna-nowak", "np": 3}, {"s": "jan-kowal", "np": 2}, {"s": "maria-wilk-sowa", "np": 1}]}]}
+    assert site.questions_map(tmp_path, data) == []  # three are no map yet
+    monkeypatch.setattr(site, "MAP_FROM", 3)
+    got = site.questions_map(tmp_path, data)
+    assert [(q["t"], q["w"], q["r"]) for q in got] == [("Sprawa 4", "i", ["jan-kowal"]), ("Sprawa 3", "p", ["anna-nowak", "jan-kowal"]), ("Sprawa 1", "b", ["anna-nowak"])]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node")
+def test_a_place_opens_the_district_it_lies_in():
+    """"Na mapie" flew to the place, the district picked before stayed (31.12.2026)."""
+    js = (site.WEB / "radny.js").read_text()
+    line = next(x for x in js.splitlines() if x.startswith("const wPier="))
+    sq = lambda x, y, r: [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r], [x - r, y - r]]  # noqa: E731
+    okr = {"1": {"c": [[sq(0, 0, 4), sq(0, 0, 1)]]}, "2": {"c": [[sq(0, 0, 1)], [sq(20, 0, 1)]]}}
+    out = subprocess.run(["node", "-e", f"const okrP=()=>({json.dumps({'okr': okr})});{line}console.log(JSON.stringify([[3,0],[0.5,0],[20,0.5],[50,50]].map(wOkr)))"], check=True, capture_output=True, text=True).stdout
+    assert json.loads(out) == [1, 2, 2, 0]
+    assert "poMapie].m)" in js and "wOkr(at||" in js
