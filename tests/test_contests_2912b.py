@@ -78,6 +78,12 @@ def test_a_poll_and_a_collection_are_no_contests(title, c, none):
     assert contest.not_to_enter(e) == ("contest_none" if none else None)
 
 
+def test_a_handle_opens_its_instagram_profile():
+    e = made(url="https://www.facebook.com/salon/posts/1")
+    assert contest.social(e, "photo_camera", "@glamour_beauty_tarnow") == ["@glamour_beauty_tarnow", "https://www.instagram.com/glamour_beauty_tarnow/", "Na Instagramie"]
+    assert contest.social(e, "photo_camera", "zaobserwuj profil") == ["zaobserwuj profil"]
+
+
 def test_entries_end_with_the_results():
     e = made(start=datetime(2026, 12, 25, tzinfo=TZ))
     e.contest = {"pr": "Zaproszenie", "tl": [["2026-12-30", "ogłoszenie wyników"], ["2027-01-03", "spektakl"]]}

@@ -269,9 +269,11 @@ def social(e: Event, icon: str, words: str) -> list[str]:
         return [words]
     own = re.search(r"https?://\S+", words)
     link = own[0] if own and want.match(own[0]) else next((r.url for r in e.all_sources() if want.match(r.url or "")), None)
+    ig = want is _IG
+    if not link and ig and (name := re.fullmatch(r"@([\w.]{2,30})", words.strip(), re.A)):  # the profile the words name
+        link = f"https://www.instagram.com/{name[1]}/"
     if not link:
         return [words]
-    ig = want is _IG
     if words.strip() == (own[0] if own else None):  # the words were only the link
         words = "profil na Instagramie" if ig else "profil na Facebooku"
     caption = ("Skomentuj" if icon == "chat" else "Na Instagramie" if ig
