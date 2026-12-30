@@ -42,7 +42,8 @@ ULDK = "https://uldk.gugik.gov.pl/"
 TERYT = "1263"  # the city
 SINCE = "2024-01-01"
 KRONIKA_DAYS = 3
-KRONIKA_VERSION = 3  # bump when KRONIKA or its check changes: the texts already kept are read once more
+KRONIKA_VERSION = 4  # bump when KRONIKA or its check changes: the texts already kept are read once more
+MENTION, SHORT_TEXT = 3, 600  # sentences about a building that make an article one about it, but in a text of so few letters
 SITE_DAYS, SITE_RETRY, SITE_SECONDS = 60, 4, 200  # the investor's address on the web: looked for again after so many days, found or not; seconds: for the addresses, never the AI's reading
 SITE_VERSION = 1
 FACTS_DAYS = 14
@@ -108,14 +109,17 @@ slowa: najwyżej dwie frazy, po których znajdzie się w gazecie artykuły wła�
 KRONIKA_SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
     "nr": {"type": "integer"}, "o_tym": {"type": "boolean"}, "rodzaj": {"type": "string", "enum": ["ogolne", "zapowiedz", "postep", "opoznienie", "zmiana"]},
     "stan": {"type": "string", "enum": ["przed", "budowa", "gotowe", "brak"]}, "plan": {"type": "string"}, "cytat": {"type": "string"},
-    "budowy": {"type": "array", "items": {"type": "object", "properties": {"ulica": {"type": "string"}, "miejscowosc": {"type": "string"}, "zdan": {"type": "integer"}}, "required": ["ulica", "miejscowosc", "zdan"]}}, "nazwy": {"type": "array", "items": {"type": "string"}}},
+    "budowy": {"type": "array", "items": {"type": "object", "properties": {"co": {"type": "string"}, "ulica": {"type": "string"}, "numer": {"type": "string"}, "miejscowosc": {"type": "string"},
+        "zdan": {"type": "integer"}, "ta": {"type": "boolean"}}, "required": ["co", "ulica", "numer", "miejscowosc", "zdan", "ta"]}}, "nazwy": {"type": "array", "items": {"type": "string"}}},
     "required": ["nr", "budowy", "o_tym", "rodzaj", "stan"]}}}, "required": ["items"]}
 KRONIKA = """Które z tych artykułów są o tej jednej budowie w Tarnowie?
 
 Budowa: {name} ({place}). Inwestor: {investor}. Nazwa urzędowa: {official}
 {known}
-budowy: najpierw wypisz każdą budowę (istniejącą lub planowaną), o której pisze artykuł, także te w innych miejscach: jej ulica (bez „ul.”) i miejscowosc
-  dokładnie z artykułu, puste, gdy ich nie podaje; dzielnica Tarnowa to miejscowosc Tarnów; zdan: ile zdań artykułu jest o niej.
+budowy: najpierw wypisz każdą budowę (istniejącą lub planowaną), o której pisze artykuł, także te w innych miejscach: co to jest (kilka słów: „blok komunalny, 88 mieszkań”),
+  jej ulica (bez „ul.”), numer domu i miejscowosc dokładnie z artykułu, puste, gdy ich nie podaje; dzielnica Tarnowa to miejscowosc Tarnów; zdan: ile zdań artykułu jest o niej;
+  ta: true tylko, gdy to na pewno budowa, o którą pytam: zgadza się i miejsce, i rodzaj budynku z nazwy urzędowej. Ta sama ulica nie wystarcza: blok nie jest rozbudową poradni,
+  a budynek pod innym numerem to inna budowa.
 o_tym: true tylko, gdy ta budowa (jej plany, przebieg, otwarcie, spór o nią) jest głównym tematem artykułu albo jego dużą częścią. Wzmianka, inna
 budowa (także podobna, przy innej ulicy albo w innej miejscowości, choćby artykuł przypominał też tę), wydarzenie w gotowym już budynku albo coś z innego miasta to false.
 rodzaj: zapowiedz (plany, przed budową), postep (prace trwają), opoznienie, zmiana (zmiana planów, rezygnacja), ogolne (reszta).
@@ -292,11 +296,43 @@ def names_of(said: list[str], title: str, uls: list[str]) -> list[str]:
     return list(out.values())[:NAMES_MAX]
 
 
+_BARE = str.maketrans("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ", "acelnoszzACELNOSZZ")
+_ADJECTIVE = re.compile(r"[A-Z]\w*(?:(?<![Bb]ud)ow|sk|ck|[^n]n)a")
+
+
+def _said(word: str) -> str:
+    """A pattern for a word of a search as a text without Polish letters may have it. A name like an adjective ("Środkowa") keeps
+    its capital letter and has its own endings only: it is not in "brak środków"."""
+    word = word.translate(_BARE)
+    stem = re.escape(any_ending(word))
+    if _ADJECTIVE.fullmatch(word):
+        return rf"\b{word[0]}(?i:{re.escape(word[1:-1])}(?:a|i?ej|e)\b)"
+    return rf"\b(?i:{stem})"
+
+
+def road_said(road: str, text: str) -> bool:
+    return bool(re.search(_said(road), text.translate(_BARE)))
+
+
 def speaks_of(phrase: str, text: str) -> bool:
     """The phrase's words begin words of the text, a few sentences apart at most: the newspapers' search finds them anywhere,
     also inside other words."""
-    text, words = inwestor.fold(text), [re.escape(inwestor.fold(w)) for w in any_ending(phrase).split()]
-    return any(all(re.search(rf"\b{w}", text[max(0, m.start() - 400):m.end() + 400]) for w in words) for m in re.finditer(rf"\b{words[-1]}", text)) if words else False
+    text, words = text.translate(_BARE), [_said(w) for w in phrase.split()]
+    return any(all(re.search(w, text[max(0, m.start() - 400):m.end() + 400]) for w in words) for m in re.finditer(words[-1], text)) if words else False
+
+
+def same_building(x: dict, ul: str, body: str) -> bool:
+    """The AI's yes to an article, held against its own list of the buildings the article writes of: ours is among them, with
+    more than a mention, and those on our street do not all stand under another number (30.12.2026: ten articles about a
+    block at Krzyska 13 were on the page of a clinic at Krzyska 17A)."""
+    if not x.get("o_tym") or not (built := x.get("budowy") or []):
+        return bool(x.get("o_tym"))
+    ours = [b for b in built if b.get("ta")]
+    if not ours or len(body) > SHORT_TEXT and max(b.get("zdan") or 0 for b in ours) < MENTION:
+        return False
+    number, road = re.search(r"\d+", ul), max(re.findall(r"[^\W\d_]{4,}", ul), key=len, default="")
+    there = {n[0] for b in built if road and road_said(road, (b.get("ulica") or "").title()) and (n := re.search(r"\d+", b.get("numer") or ""))}
+    return not number or not there or number[0] in there
 
 
 def proven(state: str, quote: str, title: str, body: str, about: set[str]) -> str:
@@ -817,7 +853,12 @@ class Powstaje:
                     whole = False
                     continue
                 whole = whole and found
-                new.update({t.url: t for t in texts if t.url in unread or anew(t) or t.url not in mine["texts"] and (any(speaks_of(w, f"{t.title} {t.body}") for w in own[r["id"]]) or any(called(n, f"{t.title} {t.body}") for n in names[r["id"]]))})
+                about_it = lambda t: any(speaks_of(w, f"{t.title} {t.body}") for w in own[r["id"]]) or any(called(n, f"{t.title} {t.body}") for n in names[r["id"]])  # noqa: B023, E731
+                for t in texts:
+                    if t.url in unread and not about_it(t):  # taken once by a wider search: not about the place, no need to ask
+                        mine["texts"][t.url] = {**mine["texts"][t.url], "o": False, "st": "", "v": KRONIKA_VERSION}
+                    elif t.url in unread or anew(t) or t.url not in mine["texts"] and about_it(t):
+                        new[t.url] = t
             todo = sorted(new.values(), key=lambda t: t.date, reverse=True)[:30]
             for i in range(0, len(todo), 5):
                 part = todo[i:i + 5]
@@ -831,6 +872,7 @@ class Powstaje:
                 for n, t in enumerate(part):
                     if n in said:
                         x = said[n]
+                        x["o_tym"] = same_building(x, r["ul"], t.body)
                         st = proven(x.get("stan") or "", x.get("cytat") or "", t.title, t.body, about)
                         plan = x.get("plan") or ""
                         if x.get("o_tym"):

@@ -338,6 +338,29 @@ def test_the_words_stand_together_in_the_article():
     assert P.speaks_of("Dino Kąpielowa", "Pierwszy market Dino powstaje na rogu ulic Krakowskiej i Kąpielowej")
     assert not P.speaks_of("Dino Kąpielowa", "Dinozaury. " + "Tekst o czym innym. " * 60 + "Ulica Kąpielowa.")
     assert not P.speaks_of("AWD Katarzyny", "Jarmark św. Katarzyny. Naprawdę warto.")
+    assert not P.speaks_of("budowa Środkowa", "Budowa obwodnicy: brak środków, trzeci, środkowy zjazd.")
+    assert P.speaks_of("budowa Środkowa", "Rusza budowa ośmiu domów przy ul. Środkowej.") and P.speaks_of("budowa Krzyska", "W budowie jest blok przy Krzyskiej 13")
+    assert P.speaks_of("Budowa Kołłątaja", "budowy przy ul. Kołłątaja") and P.speaks_of("Zakład Anatomii", "budynek zakładu anatomii")
+
+
+def test_an_article_about_another_building_on_the_same_street_is_not_the_places():
+    block = {"co": "blok komunalny", "ulica": "Krzyskiej", "numer": "13", "miejscowosc": "Tarnów", "zdan": 9, "ta": True}
+    clinic = {**block, "co": "poradnia", "numer": "17 A"}
+    yes = lambda *built, ul="Krzyska 17A", body="x" * 2000: P.same_building({"o_tym": True, "budowy": list(built)}, ul, body)  # noqa: E731
+    assert not yes(block)  # the AI says it is ours, its own list gives another number
+    assert yes(clinic) and yes(block, clinic) and yes({**clinic, "numer": ""}) and yes(block, ul="Krzyska")
+    assert not yes({**clinic, "ta": False})
+    assert not yes({**clinic, "zdan": 1}) and yes({**clinic, "zdan": 1}, body="Krótka wiadomość.")
+    assert yes({**clinic, "ulica": "Lwowska", "numer": "4"})  # a corner: another street's number says nothing
+    assert P.same_building({"o_tym": True}, "", "") and not P.same_building({"o_tym": False, "budowy": [clinic]}, "Krzyska 17A", "")
+
+
+def test_an_article_kept_by_a_wider_search_goes_without_a_question(world, monkeypatch):
+    world([{}], "2026-06-01")
+    monkeypatch.setattr(P, "KRONIKA_VERSION", P.KRONIKA_VERSION + 1)
+    monkeypatch.setattr(fetch, "news_search", lambda *a: ([fetch.Text("https://rdn.pl/1", "2026-05-01", "Budex buduje", "Budex wstrzymał prace w mroźne dni", "rdn", "RDN", "news")], True))
+    data, ai, _ = world([{}], "2026-06-02")
+    assert not data["items"][0]["timeline"] and ai.kronika == 0
     assert P.search_words({"inw": "JAKA OKOŃSKI SPÓŁKA KOMANDYTOWA", "ul": ""}, []) == []
 
 
