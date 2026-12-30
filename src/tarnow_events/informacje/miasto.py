@@ -23,6 +23,7 @@ from urllib.parse import urljoin
 import httpx
 
 from .. import http
+from ..progress import Progress
 from . import fetch, realizacja
 
 log = logging.getLogger(__name__)
@@ -381,6 +382,7 @@ class City:
     def ask(self) -> None:
         todo = sorted((t for t in self.texts.values() if (self.said.get(t["url"]) or {}).get("v") != VERSION
                        or self.said[t["url"]].get("h") != t["h"]), key=lambda t: t["date"], reverse=True)
+        step = Progress(log, "informacje: teksty o mieście", len(todo[:AI_PER_BUILD]))
         for t in todo[:AI_PER_BUILD]:
             if not self.ai.info_budget_left():
                 break
@@ -389,6 +391,8 @@ class City:
                 continue
             self.said[t["url"]] = {**{k: v for k, v in ans.items() if v not in (None, [])}, "v": VERSION, "h": t["h"]}
             self.save()
+            step()
+        step.end()
 
     @staticmethod
     def _line(t: dict) -> dict:

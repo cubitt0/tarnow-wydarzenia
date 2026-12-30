@@ -30,6 +30,7 @@ import yaml
 from unidecode import unidecode
 
 from ..models import with_weekday
+from ..progress import Progress
 from . import fetch, miasto, prompts
 from .streets import Resolver, Streets, is_junction_word, ref_of
 
@@ -303,6 +304,7 @@ class Informacje:
         self.deadline = self._clock() + float(os.environ.get("TE_INFO_MINUTES", "150")) * 60
         self.stats = {"board_texts": 0, "linked": 0, "new_works": 0, "news_found": 0, "judged": 0, "filled": 0,
                       "ai_waiting": 0}
+        self.judging, self.counted = Progress(log, "informacje: artykuły do oceny", 0), {}  # {work: its articles counted at the start}
 
     def _ai_ok(self) -> bool:
         if self._clock() > self.deadline:
@@ -339,6 +341,7 @@ class Informacje:
         todo = sorted((t for t in self.state.texts.values() if t["kind"] == "board"
                        and self.state.link.get(t["url"], {}).get("v") != prompts.LINK_VERSION),
                       key=lambda t: (t["date"], t["url"]))
+        step = Progress(log, "informacje: komunikaty zarządców dróg", len(todo))
         for t in todo:
             if not self._ai_ok():
                 self.stats["ai_waiting"] += 1
@@ -365,6 +368,8 @@ class Informacje:
                     entry["road"] = False
             self.state.link[t["url"]] = entry
             self.state.save()
+            step()
+        step.end()
 
     def _new_work(self, t: dict, ans: dict) -> str | None:
         town = (ans.get("town") or "Tarnów").strip()
@@ -447,8 +452,9 @@ class Informacje:
         for t in todo:
             if wid := again.get(t["url"]):
                 groups.setdefault(self.state.works.get(wid, {}).get("merged_into") or wid, []).append(t)
+        step = Progress(log, "informacje: artykuły bez swojej pracy", len(todo))
         for wid, group in groups.items():
-            self._discover_refused(group, wid)
+            self._discover_refused(group, wid, step)
         todo = [t for t in todo if t["url"] not in again]
         for i in range(0, len(todo), DISCOVER_BATCH):
             batch = todo[i:i + DISCOVER_BATCH]
@@ -461,6 +467,7 @@ class Informacje:
             if ans is None:
                 self.stats["ai_waiting"] += len(batch)
                 break
+            step(len(batch))
             for item in ans.get("items", []):
                 m = re.fullmatch(r"A?(\d+)", str(item.get("id", "")).strip())
                 if not m or not 1 <= int(m.group(1)) <= len(batch):
@@ -488,6 +495,7 @@ class Informacje:
                         self.state.rel.setdefault(wid, {}).setdefault(t["url"], {})
                 self.state.disc[t["url"]] = entry
             self.state.save()
+        step.end()
 
     @staticmethod
     def _starts(words) -> set[str]:
@@ -524,7 +532,7 @@ class Informacje:
         return {u: wid for wid, us in by_work.items() if wid in waiting or any("by" not in self.state.disc[u] for u in us)
                 for u in us}
 
-    def _discover_refused(self, group: list[dict], street_of: str) -> None:
+    def _discover_refused(self, group: list[dict], street_of: str, step=lambda n: None) -> None:
         """Articles discovery gave a work that has since judged them not its own, put to the AI together and without that
         work on the list: grouped into the works they are about. (Asked one by one with the rest, it gave the same work
         again, or none, "already under way": Lwowska under the viaduct had no page, 26.12.2026.) street_of: the known
@@ -540,6 +548,7 @@ class Informacje:
             if ans is None:
                 self.stats["ai_waiting"] += len(batch)
                 return
+            step(len(batch))
             entries = {t["url"]: {"v": prompts.DISCOVER_VERSION, "why": "żadna duża praca drogowa", "again": True,
                                   "by": sorted(self._refused_by(t["url"]))} for t in batch}
             for g in ans.get("works", []):
@@ -749,11 +758,15 @@ class Informacje:
         self.state.save()
         return True
 
+    def _unjudged(self, w: dict) -> list[str]:
+        return [u for u, r in self.state.rel.get(w["id"], {}).items() if r.get("v") != prompts.RELEVANT_VERSION and u in self.state.texts
+                and not (r.get("v") in prompts.RELEVANT_NO_KEPT and r.get("about") is False)]
+
     def judge_news(self, works: list[dict] | None = None) -> None:
         for w in works if works is not None else self._live():
             rel = self.state.rel.get(w["id"], {})
-            todo = [u for u, r in rel.items() if r.get("v") != prompts.RELEVANT_VERSION and u in self.state.texts
-                    and not (r.get("v") in prompts.RELEVANT_NO_KEPT and r.get("about") is False)]
+            todo = self._unjudged(w)
+            self.judging.more(len(todo) - self.counted.pop(w["id"], 0))
             todo.sort(key=lambda u: self.state.texts[u]["date"])
             if not todo:
                 continue
@@ -786,6 +799,7 @@ class Informacje:
                                                            "ty": item.get("ty", "ogolne"), "why": item.get("why", "")}
                         self.stats["judged"] += 1
                 self.state.save()
+                self.judging(len(batch))
 
     # ── 4. everything a work's page shows ────────────────────────────────────────────────────
     def _names_work(self, w: dict, t: dict) -> bool:
@@ -1130,7 +1144,11 @@ class Informacje:
         # Pages written by an older prompt first, those of running works before the finished: hundreds of articles to judge
         # took the day's allowance and one page of 28 was written again (29.12.2026).
         old = [w for w in self._live() if w.get("fill") and w.get("fill_v") != prompts.FILL_VERSION]
-        self.fill(sorted(old, key=lambda w: w["fill"].get("status") == "zakonczone"))
+        step = Progress(log, "informacje: strony pisane od nowa", len(old))
+        for w in sorted(old, key=lambda w: w["fill"].get("status") == "zakonczone"):
+            self.fill([w])
+            step(self._ai_ok())
+        step.end()
         if self.cfg.get("discover", {}).get("enabled", True):
             for w in self._live():  # what discovery tells the works of one street apart by
                 if self._searchable(w):
@@ -1145,10 +1163,15 @@ class Informacje:
         named = Counter(s for w in self._live() for s in self._streets(w))
         order = sorted(self._live(), key=lambda w: (any(named[s] > 1 for s in self._streets(w)), max((self.state.texts[u]["date"] for u in [*w["posts"], *self.state.rel.get(w["id"], {})]
                                                         if u in self.state.texts), default="")), reverse=True)
+        self.counted = {w["id"]: len(self._unjudged(w)) for w in order}
+        self.judging = Progress(log, "informacje: artykuły do oceny", sum(self.counted.values()))
+        step = Progress(log, "informacje: prace drogowe", len(order))
         for w in order:
             self.search_news([w])
             self.judge_news([w])
             self.fill([w])
+            step(self._ai_ok())
+        step.end()
         if self.cfg.get("discover", {}).get("enabled", True):
             # what the works' searches found and none of them took: maybe another work on the same street
             before = set(self.state.works)
@@ -1160,6 +1183,7 @@ class Informacje:
                 self.fill([w])
         for w in self._merge_media_twins():
             self.fill([w])
+        self.judging.end()
         self.state.save()
         every = [r for w in self._live() if (r := self.record(w))]
         # the owner's rule (23.12.2026): a work the map cannot draw (no line, no point of any change; a marker alone does

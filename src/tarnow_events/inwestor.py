@@ -25,6 +25,7 @@ import httpx
 
 from . import http
 from .htmltext import html_to_text
+from .progress import Progress
 
 log = logging.getLogger(__name__)
 
@@ -588,10 +589,12 @@ def look(recs: list[dict], ai, today: date, seconds: float) -> dict[str, dict]:
             return None
     pool = ThreadPoolExecutor(len(recs))  # a stalled place holds its own thread only
     asked = {pool.submit(one, r): r["id"] for r in recs}
-    left = set(asked)
+    left, step = set(asked), Progress(log, "co tu powstaje: strony inwestorów", len(recs))
     while left:
         done, left = wait(left, timeout=min(1, seconds / 4))
         out.update({asked[f]: f.result() for f in done if f.result() is not None})
+        if done:
+            step(len(done))
         left -= {f for f in left if clocks[asked[f]].waited() > seconds}
     pool.shutdown(wait=False, cancel_futures=True)
     for r in recs:

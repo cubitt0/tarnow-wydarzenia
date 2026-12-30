@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .. import przetargi
 from ..inwestor import fold
+from ..progress import Progress
 from . import fetch
 
 log = logging.getLogger(__name__)
@@ -135,9 +136,9 @@ def match(e: dict, all_: dict[str, dict], ai, known: dict) -> dict[str, list[str
             if hit := [k for k, u in mine.items() if quotes(p["n"], u)]:
                 out[p["kod"]] = hit
     taken = {k for hit in out.values() for k in hit}
-    for p in e["projects"]:
-        if not p.get("s") or p["kod"] in out:
-            continue
+    todo = [p for p in e["projects"] if p.get("s") and p["kod"] not in out]
+    step = Progress(log, f"informacje: przetargi projektów budżetu {e['year']}", len(todo) if mine else 0)
+    for p in todo:
         said = known.setdefault(p["kod"], {})
         if said.get("v") != VERSION:
             said.clear()
@@ -151,6 +152,10 @@ def match(e: dict, all_: dict[str, dict], ai, known: dict) -> dict[str, list[str
             said.update({part[x["nr"]]: bool(x.get("o_tym")) for x in (ans or {}).get("items", []) if isinstance(x.get("nr"), int) and 0 <= x["nr"] < len(part)})
         if hit := [k for k in maybe if said.get(k) is True]:
             out[p["kod"]] = hit
+        if mine:
+            step(not part or ai.info_budget_left())
+    if mine:
+        step.end()
     return out
 
 
@@ -302,16 +307,23 @@ class Press:
             found = {t.url: t.as_dict() for t in got} | found
             if done:
                 self.d["read"][site["id"]] = self.today.isoformat()
-        for t in sorted(found.values(), key=lambda t: t["date"], reverse=True):
+        todo = [t for t in sorted(found.values(), key=lambda t: t["date"], reverse=True) if (self.d["seen"].get(t["url"]) or {}).get("v") != PRESS_VERSION and self._ours(t, editions)]
+        step = Progress(log, "informacje: artykuły o budżecie obywatelskim", len(todo))
+        for t in todo:
             self.judge(t, editions)
+            step(self.ai.info_budget_left())
+        step.end()
+
+    def _ours(self, t: dict, editions: list[dict]) -> list[tuple[dict, dict]]:
+        """The winning projects an article may be about: only then the AI is asked."""
+        if "tarn" not in fold(text := f"{t['title']}\n{t['body']}"):
+            return []
+        return [(e, p) for e in editions if self.fits(e, t["date"], bool(BUDGET.search(text))) for p in e["projects"]
+                if p.get("s") and _alike(f"{p['n']} {p.get('sn', '')}", {"obj": t["title"], "about": t["body"]})]
 
     def judge(self, t: dict, editions: list[dict]) -> None:
         text, was = f"{t['title']}\n{t['body']}", self.d["seen"].get(t["url"])
-        if "tarn" not in fold(text) or was and was["v"] == PRESS_VERSION:
-            return
-        ours = [(e, p) for e in editions if self.fits(e, t["date"], bool(BUDGET.search(text))) for p in e["projects"]
-                if p.get("s") and _alike(f"{p['n']} {p.get('sn', '')}", {"obj": t["title"], "about": t["body"]})]
-        if not ours:
+        if was and was["v"] == PRESS_VERSION or not (ours := self._ours(t, editions)):
             return
         if not self.ai.info_budget_left():
             return

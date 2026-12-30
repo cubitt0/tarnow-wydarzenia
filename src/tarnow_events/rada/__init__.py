@@ -28,6 +28,7 @@ import httpx
 
 from .. import http, strony
 from ..own import side_by_side
+from ..progress import Progress
 from . import bip, dziedziny, lata, opis, osoba, protokol, radar, sklad, tematy, uchwaly
 from . import kontakt  # noqa: I001 - a line of its own
 from .protokol import MONTH, MONTHS, roman, slug
@@ -40,7 +41,6 @@ LIVE = "https://esesja.tv/transmisja_na_zywo/236/rada-miejska-w-tarnowie.htm"
 SECOND = ["gemma-4-26b-a4b-it"]  # asked when the larger open model stays overloaded (28.12.2026: 50 s for one word, this one 4)
 READER = 2  # of the files (uchwaly.words_of): 2 leaves out a page it cannot read, not the whole file
 AGAIN = 6  # the newest sessions whose pages are read again each time: files and decisions are added later
-SAY_EVERY = 10  # summaries, in the log
 TRIES = 3  # of a summary that does not pass the checks
 CITY_ICON = "tarnow-pl.png"  # in foto/
 PAGE = "strona"  # a summary taken back from the live page (recover())
@@ -489,7 +489,7 @@ def summaries(store: Store, ai, names: list[str]) -> int:
     for n in names:
         day = {s["rom"]: s["d"] for s in store.d["terms"][n]["S"]}
         todo += [(n, v) for v in sorted((v for v in store.d["terms"][n]["V"] if v["u"]), key=lambda v, day=day: day[v["rom"]], reverse=True)]
-    left = made = 0
+    left, step = 0, Progress(log, "rada: summaries of resolutions", sum(bool(missing(store, n, v)) for n, v in todo))
 
     def ready():
         """Those to write, with the papers each is of."""
@@ -523,17 +523,16 @@ def summaries(store: Store, ai, names: list[str]) -> int:
         n_ = was.get("n", 1) + 1 if was.get("src") == src and was.get("v") == opis.VERSION and not was["ai"] else 1
         store.d["opisy"][k] = {"src": src, "v": opis.VERSION, "ai": got[0] or None, **({} if got[0] else {"n": n_})}
         left += not got[0] and n_ < TRIES  # rejected: another answer is asked for the next day
-        made += 1
+        step()
         store.save()  # each: a job cut short loses only the one being written
-        if made % SAY_EVERY == 0:
-            log.info("rada: %d summaries written", made)
+    step.end()
     return left
 
 
 def years(store: Store, ai, names: list[str], today: str) -> int:
     """What the votes of every member say, for each year that is over: the oldest first, as each gets those before it. One
     written stays as it is. How many are left."""
-    left, stopped = 0, set()
+    left, stopped, jobs = 0, set(), []
     for t in reversed(payload(store, names)["terms"]):
         raw = store.d["terms"][t["n"]]
         for year in sorted({s["d"][:4] for s in t["S"]}):
@@ -546,24 +545,29 @@ def years(store: Store, ai, names: list[str], today: str) -> int:
                 was = store.d["lata"].get(k, {"n": 0, "ai": None})
                 if was["ai"] or was["n"] >= TRIES or sum(v["g"][i] in "ZPW" for v in votes) < lata.LEAST:
                     continue
-                if r["s"] in stopped or unread or not ai.info_budget_left():
-                    left += 1
-                    stopped.add(r["s"])
-                    continue
-                club = t["K"][r["k"]]
-                alone = club["s"] == "bez-klubu"
-                mates = [j for j, x in enumerate(t["R"]) if x["k"] == r["k"] and not alone]
-                kept = {q.split(" ")[2]: x["ai"] for q, x in store.d["lata"].items() if q.split(" ")[1] == r["s"] and x["ai"]}
-                got = lata.write(ai, r["n"], "" if alone else club["n"], year, votes, i, mates, None if alone else club["s"], t["K"], kept)
-                if got is None:
-                    left += 1
-                    stopped.add(r["s"])
-                    continue
-                out, gone, listed = got
-                for g in gone:
-                    log.info("rada: %s: left out: %s", k, g)
-                store.d["lata"][k] = {"n": was["n"] + 1, "ai": out and _votes(out, lambda n, listed=listed, t=t: key({**listed[n - 1], "rom": t["S"][listed[n - 1]["s"]]["rom"]}))}
-                store.save()
+                jobs.append((t, year, votes, unread, i, r, k, was))
+    step = Progress(log, "rada: years in votes", len(jobs))
+    for t, year, votes, unread, i, r, k, was in jobs:
+        if r["s"] in stopped or unread or not ai.info_budget_left():
+            left += 1
+            stopped.add(r["s"])
+            continue
+        club = t["K"][r["k"]]
+        alone = club["s"] == "bez-klubu"
+        mates = [j for j, x in enumerate(t["R"]) if x["k"] == r["k"] and not alone]
+        kept = {q.split(" ")[2]: x["ai"] for q, x in store.d["lata"].items() if q.split(" ")[1] == r["s"] and x["ai"]}
+        got = lata.write(ai, r["n"], "" if alone else club["n"], year, votes, i, mates, None if alone else club["s"], t["K"], kept)
+        if got is None:
+            left += 1
+            stopped.add(r["s"])
+            continue
+        out, gone, listed = got
+        for g in gone:
+            log.info("rada: %s: left out: %s", k, g)
+        store.d["lata"][k] = {"n": was["n"] + 1, "ai": out and _votes(out, lambda n, listed=listed, t=t: key({**listed[n - 1], "rom": t["S"][listed[n - 1]["s"]]["rom"]}))}
+        store.save()
+        step()
+    step.end()
     return left
 
 
@@ -587,6 +591,7 @@ def categories(store: Store, ai, names: list[str]) -> int:
                 was = store.d["dziedziny"].get(at) or {}
                 if src and not (was.get("src") == src and (was["pts"] or was["n"] >= TRIES)):
                     jobs.append((at, src, was, t, topic, told, who))
+    step = Progress(log, "rada: votes of the clubs by category", len(jobs))
     for (at, src, was, t, *_), got in side_by_side(_at_once(ai), jobs, lambda j: store.attempt(f"votes of {j[0]}", lambda: dziedziny.write(ai, *j[3:])) if ai.info_budget_left() else None):
         if got is None:
             left += 1
@@ -598,6 +603,8 @@ def categories(store: Store, ai, names: list[str]) -> int:
         store.d["dziedziny"][at] = {"src": src, "n": n, "pts": [{**x, "v": [key({**t["V"][m], "rom": t["S"][t["V"][m]["s"]]["rom"]}) for m in x["v"]]} for x in pts]}
         store.save()
         left += not pts and n < TRIES
+        step()
+    step.end()
     return left
 
 
@@ -629,6 +636,7 @@ def persons(store: Store, ai, names: list[str]) -> int:
             was = store.d["osoby"].get(k) or {}
             if src and not (was.get("src") == src and (was.get("ok") or was.get("n", 0) >= TRIES)):
                 jobs.append((k, src, was, t, i, notes_of(store, t, i)))
+    step = Progress(log, "rada: profiles", len(jobs))
     for (k, src, was, t, *_), got in side_by_side(_at_once(ai), jobs, lambda j: store.attempt(f"text of {j[0]}", lambda: osoba.write(ai, *j[3:])) if j[5] is not None and ai.info_budget_left() else None):
         if got is None:
             left += 1
@@ -641,6 +649,8 @@ def persons(store: Store, ai, names: list[str]) -> int:
         store.d["osoby"][k] = {"src": src, "n": n, "ok": bool(out), **new}
         store.save()
         left += not out and n < TRIES
+        step()
+    step.end()
     return left
 
 

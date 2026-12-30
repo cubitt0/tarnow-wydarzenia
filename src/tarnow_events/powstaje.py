@@ -30,6 +30,7 @@ from pathlib import Path
 
 from . import http, inwestor, nawigacja, projekty, przetargi, strony
 from .informacje import fetch
+from .progress import Progress
 
 log = logging.getLogger(__name__)
 
@@ -603,15 +604,17 @@ class Powstaje:
     def tenders(self, recs: list[dict]) -> None:
         """Which public tenders are this building's: a tender is judged once."""
         self.left += not self.bulletin.read()
-        for r in recs:
-            if r["inw"] in (PRIVATE, UNNAMED) or not (mine := self._tenders(r)):
-                continue
+        todo = [(r, mine) for r in recs if r["inw"] not in (PRIVATE, UNNAMED) and (mine := self._tenders(r))]
+        step = Progress(log, "co tu powstaje: przetargi", len(todo))
+        for r, mine in todo:
             was = self.state["tenders"].get(r["id"], {})
             if was.get("v") != przetargi.VERSION:
                 was = {}
             fresh = was.get("at", "") > (self.today - timedelta(days=przetargi.AGAIN_DAYS)).isoformat()
             known = {t: role for t, role in was.get("is", {}).items() if role or fresh}
             self.state["tenders"][r["id"]] = {"v": przetargi.VERSION, "at": was["at"] if fresh else self.today.isoformat(), "is": przetargi.chosen(r, mine, self.ai, known)}
+            step(self.ai.info_budget_left())
+        step.end()
         self.save()
 
     def _tenders(self, r: dict) -> dict:
@@ -655,9 +658,12 @@ class Powstaje:
             ask = [r for r in turn if r["t"] != "m" and sites.get(inwestor.company(r["inw"]), {}).get("u")
                    and not ((f := known.get(r["id"], {})).get("v") == SITE_VERSION and f["at"] > days(FACTS_DAYS))]
             readings = {r["id"]: inwestor.Reading(self.ai, dict(self.state["answers"].get(r["id"], {}))) for r in ask}
+            step = Progress(log, "co tu powstaje: strony firm o budowach", len(ask))
             for r, got in zip(ask, pool.map(words, ask)):
+                step(got is not None)
                 if got is not None:
                     known[r["id"]] = {**got, "at": today, "v": SITE_VERSION}
+            step.end()
             self.state["answers"].update({i: x.kept for i, x in readings.items() if x.kept})
             self.unchanged += sum(x.same for x in readings.values())
         self.save()
@@ -703,8 +709,10 @@ class Powstaje:
         return [p for p in g if self.state["names"].get(p["id"], {}).get("pokaz", True)] or g
 
     def _name(self, todo: list[dict]) -> bool:
+        step = Progress(log, "co tu powstaje: nazwy budów", len(todo))
         for i in range(0, len(todo), NAMES_PER_ASK):
             if not self.ai.info_budget_left():
+                step.end()
                 return False
             part = todo[i:i + NAMES_PER_ASK]
             lines = "\n".join(f"id {n}: {p['of']} | roboty: {p['rob']} | inwestor: {investor(p['inw'])} | ulica: {p['ul'] or 'brak'}" for n, p in enumerate(part))
@@ -715,6 +723,7 @@ class Powstaje:
                         "n": re.sub(r"\s+[–—-]\s+", ", ", x["nazwa"].strip())[:60], "t": x["rodzaj"], "pokaz": x["pokaz"] is not False, "v": VERSION,
                         "slowa": [w.strip() for w in x.get("slowa") or [] if len(w.strip()) > 5][:2]}
             self.save()
+            step(len(part))
         return True
 
     @staticmethod
@@ -819,8 +828,9 @@ class Powstaje:
             if site.get("type") == "search_page":
                 for r in waiting:
                     fetch.ask_searches(site, words[r["id"]])
-        done = 0
-        for r in turn[:KRONIKA_PER_BUILD] + [r for r in turn[KRONIKA_PER_BUILD:] if r in waiting]:
+        done, now = 0, turn[:KRONIKA_PER_BUILD] + [r for r in turn[KRONIKA_PER_BUILD:] if r in waiting]
+        step = Progress(log, "co tu powstaje: artykuły o budowach", len(now))
+        for r in now:
             if not self.ai.info_budget_left():
                 break
             mine = self.state["kronika"].setdefault(r["id"], {"texts": {}})
@@ -891,6 +901,8 @@ class Powstaje:
                     mine["at"], mine["q"], mine["sites"] = self.today.isoformat(), words[r["id"]], sorted(quick_sites)
                 done += not slow(mine)
             self.save()
+            step(self.ai.info_budget_left())
+        step.end()
         self.left += len(turn) - done
 
     def _slow_news(self, recs: list[dict], words: dict[str, list[str]]) -> None:

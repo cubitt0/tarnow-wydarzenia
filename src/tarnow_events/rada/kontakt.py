@@ -14,6 +14,7 @@ import httpx
 from .. import http
 from ..geo import Geocoder
 from ..own import side_by_side
+from ..progress import Progress
 from . import bip, mowy, okregi, pytania
 from .protokol import slug
 
@@ -21,7 +22,6 @@ log = logging.getLogger(__name__)
 
 PAGE = pytania.PAGE
 TRIES = 3
-SAY_EVERY = 10
 WAVE = 15  # letters and points of sessions done together, then saved
 
 
@@ -143,7 +143,7 @@ def summaries(store, ai, names: list[str], scan) -> int:
         for s in speeches(store, name):
             todo += [(s["d"], 0, f"{name} {s['rom']} {p['ad']}", p) for p in s["p"] if silent(store, f"{name} {s['rom']} {p['ad']}", p)]
     todo.sort(key=lambda x: x[:3], reverse=True)
-    geo, left, made, n = Geocoder(store.dir), 0, 0, getattr(ai, "at_once", 1)
+    geo, left, n, step = Geocoder(store.dir), 0, getattr(ai, "at_once", 1), Progress(log, "rada: letters and speeches", len(todo))
 
     def write(job):
         k, is_letter, x = job
@@ -178,10 +178,9 @@ def summaries(store, ai, names: list[str], scan) -> int:
         for (k, is_letter, x), got in side_by_side(n, asked, write):
             done = keep_letter(store, geo, k, *x, got) if is_letter else keep_point(store, k, silent(store, k, x), got)
             left += not done
-            made += bool(done)
-            if done and made % SAY_EVERY == 0:
-                log.info("rada: %d letters and points of sessions summed up", made)
+            step(bool(done))
         store.save()
+    step.end()
     return left
 
 
