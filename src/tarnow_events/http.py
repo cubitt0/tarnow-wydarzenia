@@ -40,20 +40,13 @@ BROWSER_HEADERS = {
 
 _client: httpx.Client | None = None
 
-# The URLs of sources marked `proxy: true` in sources.yaml are fetched through the proxy, in one of
-# two ways:
+# The URLs of sources marked `proxy: true` in sources.yaml are read from the proxy's copy (TE_PROXY_BUNDLE): each build
+# publishes proxy-wanted.json, the proxy fetches those pages, plainly or rendered (`proxy: render`), and leaves them as one
+# signed zip that the next build reads. A page fetched up to BUNDLE_MAX_AGE_DAYS ago is used (a picture: however old); one not
+# fetched yet is put on the list, and call.py asks for it at once. Event pages on those hosts that fail directly are put on
+# the list too.
 #
-# - The proxy's copy (TE_PROXY_BUNDLE): each build publishes proxy-wanted.json, the proxy fetches
-#   those pages, plainly or rendered (`proxy: render`), and leaves them as one signed zip that the
-#   next build reads. A page fetched up to BUNDLE_MAX_AGE_DAYS ago is used (a picture: however old); one not fetched yet is
-#   put on the list. Event pages on those hosts that fail directly are put on the list too.
-# - A live proxy (TE_PROXY_URL/TE_PROXY_TOKEN, proxy/gcp/: one request per site host per day, a
-#   monthly cap), asked only for what the proxy's copy does not have.
-#
-# Each answer is kept in cache/proxy/, so later builds reuse it, and a refusal falls back to the
-# last copy. Without either (local runs) everything is fetched directly.
-PROXY_URL = os.environ.get("TE_PROXY_URL", "").strip()
-PROXY_TOKEN = os.environ.get("TE_PROXY_TOKEN", "").strip()
+# Each page is kept in cache/proxy/, so later builds reuse it. Without the zips (local runs) everything is fetched directly.
 PROXY_BUNDLE = os.environ.get("TE_PROXY_BUNDLE", "").strip()
 # Shared with the proxy only (secret TE_PROXY_KEY): signs the list it is given and the zip it sends
 # back, so neither can be forged by anyone else.
@@ -105,7 +98,7 @@ def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host
         _insecure_urls.add(url)
     if login:  # marked as such on the proxy's list (pages that show only a login form otherwise)
         _login_urls.add(url)
-    if copy_only:  # read only from the proxy's copy: never asked of the live proxy (many pages, none urgent)
+    if copy_only:  # many pages, none urgent: call.py asks for them last
         _copy_only_urls.add(url)
     if hours:
         _hours_urls[url] = hours
@@ -120,24 +113,16 @@ def route_via_proxy(url: str, render: bool = False, insecure: bool = False, host
         _proxy_hosts.add(name.lower().removeprefix("www."))
 
 
-def _live_proxy() -> bool:
-    return bool(PROXY_URL and PROXY_TOKEN)
-
-
 def _bundle_mode() -> bool:
     return bool(PROXY_BUNDLE)
 
 
-def _proxy_on() -> bool:
-    return _live_proxy() or _bundle_mode()
-
-
 def _uses_proxy(url: str) -> bool:
-    return _proxy_on() and url in _proxy_urls
+    return _bundle_mode() and url in _proxy_urls
 
 
 def _on_proxied_host(url: str) -> bool:
-    return _proxy_on() and (urlparse(url).hostname or "").lower().removeprefix("www.") in _proxy_hosts
+    return _bundle_mode() and (urlparse(url).hostname or "").lower().removeprefix("www.") in _proxy_hosts
 
 
 def _cache_root() -> Path:
@@ -163,7 +148,7 @@ def _cached(target: str) -> tuple[str, httpx.Response] | None:
         return None
 
 
-def _store(target: str, resp: httpx.Response, day: str | None = None, via: str = "gcp") -> None:
+def _store(target: str, resp: httpx.Response, day: str | None = None, via: str = "proxy") -> None:
     meta_path, body_path = _cache_paths(target)
     try:
         meta_path.parent.mkdir(parents=True, exist_ok=True)
@@ -444,7 +429,7 @@ def proxy_has(url: str) -> bool:
 
 def from_proxy(url: str, render: bool = True, login: bool = False) -> httpx.Response | None:
     """This exact page from the proxy's latest copy; without one it goes on the proxy's next list (rendered
-    when render, with the login mark when login). Never asked of the live proxy, nor fetched from here: None until
+    when render, with the login mark when login). Never fetched from here: None until
     the proxy's copy has it, and outside bundle mode."""
     if not _bundle_mode():
         return None
@@ -479,35 +464,13 @@ def proxy_copy(url: str, max_days: int) -> httpx.Response | None:
     return None
 
 
-def _proxied_get(url: str, params: dict | None, headers: dict | None, insecure: bool) -> httpx.Response:
+def _proxied_get(url: str, params: dict | None, insecure: bool) -> httpx.Response:
     target = str(httpx.URL(url, params=params)) if params else url
-    if _bundle_mode():
-        if resp := _from_bundle(target):
-            return resp
-        want(target, insecure)
-        if target in _called:
-            raise ProxyLimitReached("proxy: this page is being fetched, its source is read again later")
-        # A page marked login is only ever read from the proxy's copy, never asked of the live proxy.
-        if not _live_proxy() or target in _login_urls or target in _copy_only_urls:
-            raise ProxyLimitReached("proxy: no copy of this page yet (asked for it)")
-    cached = _cached(target)
-    if cached and cached[0] == f"{datetime.now(WARSAW):%Y-%m-%d}":
-        log.info("proxy: %s already fetched today, reusing that copy", target)
-        return cached[1]
-    query = {"url": target, **({"insecure": "1"} if insecure else {})}
-    resp = client().get(PROXY_URL, params=query, headers={**(headers or {}), "X-Proxy-Token": PROXY_TOKEN},
-                        timeout=httpx.Timeout(70.0, connect=15.0))
-    if resp.status_code == 429 and "X-Proxy-Limit" in resp.headers:  # a hard cap: retrying is pointless
-        reason = resp.headers["X-Proxy-Limit"]
-        if cached:
-            log.warning("proxy: %s refused (%s), using the copy from %s", target, reason, cached[0])
-            return cached[1]
-        raise ProxyLimitReached(f"proxy: {reason}")
-    # Make resp.url (and error messages) show the site's final URL, not the proxy's.
-    resp.request = httpx.Request("GET", resp.headers.get("X-Final-Url", target))
-    if resp.status_code == 200:
-        _store(target, resp)
-    return resp
+    if resp := _from_bundle(target):
+        return resp
+    want(target, insecure)
+    raise ProxyLimitReached("proxy: this page is being fetched, its source is read again later" if target in _called
+                            else "proxy: no copy of this page yet (asked for it)")
 
 
 def client() -> httpx.Client:
@@ -524,7 +487,7 @@ def client() -> httpx.Client:
 
 def gone(url: str) -> bool:
     """True only when the server says the file is not there (404/410). Errors, other statuses and
-    proxied hosts (whose requests count against the monthly cap) are given the benefit of the doubt."""
+    proxied hosts are given the benefit of the doubt."""
     if _on_proxied_host(url) or _host(url) in _unreachable:
         return False
     try:
@@ -574,7 +537,7 @@ def _get(
     for attempt in range(retries + 1):
         try:
             if _uses_proxy(url):
-                resp = _proxied_get(url, params, headers, insecure)
+                resp = _proxied_get(url, params, insecure)
             elif bare or insecure:
                 base = {"User-Agent": BROWSER_HEADERS["User-Agent"]} if bare else dict(BROWSER_HEADERS)
                 resp = httpx.get(url, params=params, follow_redirects=True, timeout=30, verify=not insecure,
@@ -604,8 +567,7 @@ def _get(
 # ── Short links ──────────────────────────────────────────────────────────────────────────────
 # Organisers put tiny.pl & co. in "event website" fields. A short link never changes where it
 # leads, so each is resolved once and kept in cache/short_links.json. Only the redirect's Location
-# is read, never the page behind it. When a shortener gives no answer here, the proxy is asked:
-# its copy, or the live proxy's resolve mode (proxy/gcp/).
+# is read, never the page behind it. When a shortener gives no answer here, the proxy is asked.
 SHORTENERS = {"tiny.pl", "fb.me", "bit.ly", "tinyurl.com", "goo.gl", "t.ly", "shorturl.at"}
 SHORT_MISS_RETRY = 7 * 86400  # a link that led nowhere is asked again after a week
 _short_lock = threading.Lock()
@@ -638,18 +600,6 @@ def _location(url: str) -> tuple[int, str | None]:
     return resp.status_code, urljoin(url, loc) if loc else None
 
 
-def _proxied_location(url: str) -> tuple[int, str | None]:
-    """(the shortener's status, Location) as the proxy saw them; status -1 when the proxy refused."""
-    resp = client().get(PROXY_URL, params={"url": url, "resolve": "1"}, headers={"X-Proxy-Token": PROXY_TOKEN},
-                        timeout=httpx.Timeout(40.0, connect=15.0))
-    if resp.status_code != 200:  # refused: over its cap, or a shortener it does not serve
-        log.info("proxy: short link %s not resolved: %s %s", url, resp.status_code,
-                 resp.headers.get("X-Proxy-Limit") or resp.text[:120])
-        return -1, None
-    loc = resp.headers.get("X-Location")
-    return int(resp.headers.get("X-Status") or 0), urljoin(url, loc) if loc else None
-
-
 def _proxy_location(url: str) -> tuple[int, str | None]:
     """Where the proxy's copy says the short link leads; not seen yet: asked for, (0, None)."""
     resp = _from_bundle(url)
@@ -660,22 +610,9 @@ def _proxy_location(url: str) -> tuple[int, str | None]:
     return 0, None
 
 
-def _blocked_key(url: str) -> str:
-    return "blocked:" + (urlparse(url).hostname or "").lower().removeprefix("www.")
-
-
-def _proxy_may_ask(url: str, now: float) -> bool:
-    """Not while the shortener gives the live proxy no answer either: each try would spend proxy quota
-    on nothing."""
-    with _short_lock:
-        blocked = _short_store().get(_blocked_key(url))
-    return _live_proxy() and not (isinstance(blocked, dict) and now - blocked.get("miss", 0) < SHORT_MISS_RETRY)
-
-
 def _follow_short(url: str) -> tuple[str | None, bool]:
     """(where the short link leads, whether it is gone: the shortener says there is no such link).
     A chain of shorteners is followed, at most three deep."""
-    now = time.time()
     for _ in range(3):
         try:
             status, target = _location(url)
@@ -683,14 +620,6 @@ def _follow_short(url: str) -> tuple[str | None, bool]:
             status, target = 0, None
         if not target and status not in (404, 410) and _bundle_mode():
             status, target = _proxy_location(url)
-        if not target and status not in (404, 410) and _proxy_may_ask(url, now):
-            # Not a redirect, and not "no such link": asked through the live proxy.
-            status, target = _proxied_location(url)
-            if not target and status not in (-1, 404, 410):  # no redirect for the proxy either
-                log.info("short links: %s gives the proxy no redirect either, not asked again for a week",
-                         urlparse(url).hostname)
-                with _short_lock:
-                    _short_store()[_blocked_key(url)] = {"miss": now}
         if not target or not target.startswith("http"):
             return None, status in (404, 410)
         if not is_short_link(target):

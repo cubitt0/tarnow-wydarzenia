@@ -59,8 +59,6 @@ def bundled(monkeypatch, tmp_path):
 
     (tmp_path / "bundle").mkdir()
     monkeypatch.setenv("TE_CACHE_DIR", str(tmp_path / "cache"))
-    monkeypatch.setattr(http, "PROXY_URL", "")
-    monkeypatch.setattr(http, "PROXY_TOKEN", "")
     monkeypatch.setattr(http, "PROXY_BUNDLE", str(tmp_path / "bundle"))
     monkeypatch.setattr(http, "PROXY_KEY", KEY)
     for name, val in (("_proxy_hosts", set()), ("_proxy_urls", set()), ("_render_urls", set()),

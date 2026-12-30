@@ -162,14 +162,12 @@ def test_proxy_login_pages_come_only_from_the_proxy_copies(monkeypatch):
     from tarnow_events import http
 
     monkeypatch.setattr(http, "PROXY_BUNDLE", "/nowhere")
-    monkeypatch.setattr(http, "PROXY_URL", "https://proxy.example")
-    monkeypatch.setattr(http, "PROXY_TOKEN", "t")
     monkeypatch.setattr(http, "_from_bundle", lambda target: None)
     url = "https://www.facebook.com/events/1/"
     http.route_via_proxy(url, render=True, host=False, login=True)
     try:
-        http._proxied_get(url, None, None, False)
-        raise AssertionError("should not reach PROXY_URL")
+        http._proxied_get(url, None, False)
+        raise AssertionError("there is no copy")
     except http.ProxyLimitReached:
         pass
     finally:

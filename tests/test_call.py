@@ -20,7 +20,6 @@ def site(monkeypatch, tmp_path):
     (tmp_path / "bundle").mkdir()
     monkeypatch.setattr(http, "PROXY_BUNDLE", str(tmp_path / "bundle"))
     monkeypatch.setattr(http, "PROXY_KEY", KEY)
-    monkeypatch.setattr(http, "PROXY_URL", "")
     for name in ("_proxy_urls", "_proxy_hosts", "_render_urls", "_insecure_urls", "_login_urls", "_copy_only_urls", "_gone", "_called"):
         monkeypatch.setattr(http, name, set())
     for name in ("_wanted", "_wall_urls", "_scroll_urls", "_hours_urls", "_follow_urls", "_asked_by"):

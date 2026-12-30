@@ -57,8 +57,6 @@ jobs:
           TE_PUBLIC_BASE_URL: ${{ inputs.site }}
           TE_PROXY_BUNDLE: proxy-bundle
           TE_PROXY_KEY: ${{ secrets.TE_PROXY_KEY }}
-          TE_PROXY_URL: ${{ secrets.TE_PROXY_URL }}
-          TE_PROXY_TOKEN: ${{ secrets.TE_PROXY_TOKEN }}
           TE_RELAY_URL: ${{ secrets.TE_RELAY_URL }}
           TE_RELAY_TOKEN: ${{ secrets.TE_RELAY_TOKEN }}
           TE_PROXY_REPO: ${{ secrets.TE_PROXY_REPO }}

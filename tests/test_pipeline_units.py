@@ -1635,20 +1635,16 @@ class _Answer:
 
 def _short_links(monkeypatch, tmp_path, direct, proxied=None):
     """http.resolve_short with the shortener answering `direct` (url → (status, Location)) and, when
-    given, the proxy's resolve mode answering `proxied`. Returns the list of proxy calls."""
+    given, the proxy's copy answering `proxied`. Returns the links the proxy was asked about."""
     from tarnow_events import http
     monkeypatch.setenv("TE_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(http, "_short_cache", None)
-    monkeypatch.setattr(http, "PROXY_URL", "https://proxy.example/fetch" if proxied is not None else "")
-    monkeypatch.setattr(http, "PROXY_TOKEN", "t" if proxied is not None else "")
+    monkeypatch.setattr(http, "PROXY_BUNDLE", "/nowhere" if proxied is not None else "")
     calls: list[str] = []
+    monkeypatch.setattr(http, "_proxy_location", lambda url: calls.append(url) or proxied[url])
 
     class Client:
         def get(self, url, params=None, headers=None, **kw):
-            if params and params.get("resolve") == "1":
-                calls.append(params["url"])
-                status, loc = proxied[params["url"]]
-                return _Answer(200, {"X-Status": str(status), **({"X-Location": loc} if loc else {})})
             assert kw.get("follow_redirects") is False  # only the redirect is read, never the page
             status, loc = direct[url]
             return _Answer(status, {"Location": loc} if loc else {})
@@ -1662,7 +1658,7 @@ def test_short_link_resolved_through_the_proxy_when_refused(monkeypatch, tmp_pat
               "https://bit.ly/y": (301, "https://tiny.pl/inner"), "https://tiny.pl/inner": (403, None),
               "https://tiny.pl/gone": (404, None)}
     proxied = {"https://tiny.pl/j9w7rvyq8": (301, "https://puellaeorantes.pl/"),
-               "https://tiny.pl/inner": (200, None)}  # no redirect: nobody can tell
+               "https://tiny.pl/inner": (0, None)}  # not seen yet: nobody can tell
     calls = _short_links(monkeypatch, tmp_path, direct, proxied)
     assert http.resolve_short("https://tiny.pl/j9w7rvyq8") == "https://puellaeorantes.pl/"
     assert http.resolve_short("https://tiny.pl/gone") is None and "https://tiny.pl/gone" not in calls  # no such link
@@ -1676,22 +1672,6 @@ def test_short_link_resolved_through_the_proxy_when_refused(monkeypatch, tmp_pat
     assert http.resolve_short("https://tiny.pl/j9w7rvyq8") == "https://puellaeorantes.pl/"
     assert http.resolve_short("https://tiny.pl/gone") is None  # a miss waits a week
     assert http.short_link_gone("https://tiny.pl/gone") and not http.short_link_gone("https://bit.ly/y")
-
-
-def test_proxy_not_asked_again_while_the_shortener_refuses_it(monkeypatch, tmp_path):
-    from tarnow_events import http
-    direct = {f"https://tiny.pl/{k}": (403, None) for k in "abc"}  # refused
-    proxied = {f"https://tiny.pl/{k}": (403, None) for k in "abc"}  # through the proxy too
-    calls = _short_links(monkeypatch, tmp_path, direct, proxied)
-    assert [http.resolve_short(f"https://tiny.pl/{k}") for k in "abc"] == [None] * 3
-    assert calls == ["https://tiny.pl/a"]  # one try of the proxy's quota, then a week's rest
-    assert not http.short_link_gone("https://tiny.pl/a")  # refused, not gone
-
-    # A refusal of the proxy (its cap) says nothing of the shortener: the next link asks again.
-    calls = _short_links(monkeypatch, tmp_path / "2", direct, proxied)
-    monkeypatch.setattr(http, "_proxied_location", lambda url: calls.append(url) or (-1, None))
-    assert http.resolve_short("https://tiny.pl/a") is None and http.resolve_short("https://tiny.pl/b") is None
-    assert calls == ["https://tiny.pl/a", "https://tiny.pl/b"]
 
 
 def test_tribe_short_link_becomes_the_second_link(monkeypatch, tmp_path):

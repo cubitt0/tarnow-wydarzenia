@@ -3,8 +3,6 @@
 Sources marked `proxy: true` (or `proxy: render`, which runs the page in a real browser) in
 `sources.yaml` are not fetched directly by the build but through the proxy.
 
-## 1. The proxy's copy (main route)
-
 1. Each build writes `proxy-wanted.json` to the site. It holds the proxied sources' own URLs, the event
    pages on those hosts that failed or came back empty, and short links to resolve. The list is signed
    (HMAC-SHA256) with `TE_PROXY_KEY`.
@@ -37,8 +35,3 @@ one build later. Secrets: `TE_PROXY_KEY` (shared with the proxy), `TE_PROXY_REPO
    40 minutes later it reads the list again and fetches only the pages the list did not have before
    (new event pages, posters, short links), uploads and starts one more build, so those pages arrive the
    same day.
-
-## 2. The live proxy (fallback)
-
-`proxy/gcp/` is only asked for a page the proxy's copy does not have (`TE_PROXY_URL`, `TE_PROXY_TOKEN`).
-Drop those secrets to stop using it altogether.

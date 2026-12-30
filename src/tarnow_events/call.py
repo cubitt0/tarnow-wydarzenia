@@ -123,7 +123,7 @@ class Calls:
 
     def collect(self, wait: bool = False) -> set[str]:
         """The pages that have come (now in the cache, http.proxy_has); wait: until every call is answered or its time is
-        up. A page not asked for any more may go to the live proxy again."""
+        up."""
         came: set[str] = set()
         while self.pending:
             for call_id, name, asset in self._zips():
