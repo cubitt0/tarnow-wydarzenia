@@ -134,3 +134,11 @@ def test_forgotten_articles_are_read_again_but_kept_until_then(monkeypatch, tmp_
         assert articles.read_articles("s", {}, [URL], tmp_path)[URL].startswith("Ekspozycja")
     articles.forget_articles("s", tmp_path)
     assert _read(monkeypatch, tmp_path, new).startswith(BOX)
+
+
+def test_the_first_of_three_screenings_known_from_the_full_text():
+    ev = _ev("portal", "Cinemarzenie: Film", 17, end=31, text="17 stycznia w ramach cyklu pokazany zostanie film.")
+    assert not first_of_several(ev)
+    ev.source_texts = [("portal", "Portal", "To pierwszy z trzech styczniowych seansów specjalnych zaplanowanych w kinie; "
+                        "kolejne odbędą się 24 i 31 stycznia.")]
+    assert first_of_several(ev) and ev.end is None

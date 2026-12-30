@@ -482,7 +482,8 @@ def first_of_several(ev: Event) -> bool:
     two churches, that a portal's calendar gave as one long event (30.12.2026). It is on its first day; the others are
     events of their own. True when the end was dropped."""
     if not ev.end or (ev.end.astimezone(TZ).date() - ev.start.astimezone(TZ).date()).days < 2 \
-            or not _FIRST_OF.search(unidecode(ev.description or "").lower()):
+            or not any(_FIRST_OF.search(unidecode(t or "").lower())
+                       for t in (ev.description, *(text for _, _, text in ev.source_texts))):
         return False
     ev.end = None
     return True

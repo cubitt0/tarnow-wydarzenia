@@ -709,6 +709,9 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
         if why := "window" if (e.end or e.start) < lo else contest.not_to_enter(e):
             drop(e, why)
             merged.remove(e)
+    for e in merged:  # once more, with the events' full texts: a portal's own text is cut before "the first of three"
+        if e.priority < OWN_PRIORITY and not is_contest(e) and first_of_several(e):
+            log.info("the first of several, on its own day: %r", e.title[:60])
     # A course's timetable ("Środa 20:00 - 21:00, Piątek 19:00 - 20:00") often comes with its page's full text only.
     for e in merged:
         if eligible(e) and (scheduled := weekday_time(e.description or "", e.start.weekday())):
