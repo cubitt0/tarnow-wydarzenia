@@ -219,7 +219,7 @@ def budget_text(e: dict, others: list[dict]) -> str:
     dates = [("Zgłaszanie projektów", e.get("submit_from"), e.get("submit_to")), ("Głosowanie", e.get("vote_from"), e.get("vote_to")),
              ("Wyniki", None, e.get("results_date"))]
     when = "".join(f"<li>{n}: {f'od {_date(a)} do ' if a else 'do ' if n[0] == 'Z' else ''}{_date(b)}</li>" for n, a, b in dates if b)
-    rows = "".join(f"<li>{escape(p['n'])}: {_votes(p['v'])}, {f'{p[chr(107)]:,}'.replace(',', ' ')} zł{' (wybrany)' if p.get('s') == 'tak' else ''}</li>"
+    rows = "".join(f"<li>{escape(p['n'])}: {_votes(p['v'])}, {f'{p[chr(107)]:,}'.replace(',', ' ')} zł{' (wybrany)' if p.get('s') == 'tak' else ''}{'. ' + escape(p['r']['t'] + '. ' + p['r']['f']).strip() if p.get('r') else ''}</li>"
                    for p in e.get("projects") or [])
     more = "".join(f'<li><a href="/{ROOT}/{o["slug"]}/">Budżet Obywatelski Tarnowa {o["year"]}</a></li>' for o in others)
     return (f"<article><h1>Budżet Obywatelski Tarnowa {e['year']}</h1><h2>Terminy</h2><ul>{when}</ul>"
@@ -245,7 +245,8 @@ def write_city_pages(out: Path, base: str, data: dict, assets: dict, calendar: s
     for e in editions:
         done = bool(e.get("projects"))
         title = f"Budżet Obywatelski Tarnowa {e['year']}: " + ("wyniki, projekty i głosy" if done else "terminy, zasady i głosowanie")
-        desc = (f"Co wygrało w Budżecie Obywatelskim Tarnowa na {e['year']} rok: projekty, liczba głosów i kwoty." if done else
+        desc = (f"Co wygrało w Budżecie Obywatelskim Tarnowa na {e['year']} rok: projekty, liczba głosów i kwoty"
+                + (", co już gotowe, a co jeszcze powstaje." if any(p.get("r") for p in e["projects"]) else ".") if done else
                 f"Budżet Obywatelski Tarnowa na {e['year']} rok: do kiedy zgłosić projekt, kiedy głosować i ile jest do podziału.")
         text, page = budget_text(e, [o for o in editions if o is not e]), f"{root}/{e['slug']}/"
         for slug in (e["slug"], "budzet-obywatelski") if e is editions[0] else (e["slug"],):

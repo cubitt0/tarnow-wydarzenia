@@ -134,21 +134,22 @@ def compact(n: dict) -> dict | None:
     return {k: v for k, v in out.items() if v not in ("", 0, 0.0) or k == "works"}
 
 
-def windows(kind: str, today: date) -> list[tuple[str, str]]:
+def windows(kind: str, today: date, since: date = date(SINCE, 1, 1)) -> list[tuple[str, str]]:
     out, step = [], MONTHS[kind]
-    for y in range(SINCE, today.year + 1):
+    for y in range(since.year, today.year + 1):
         for m in range(1, 13, step):
             first = date(y, m, 1)
-            if first <= today:
+            if since <= first <= today:
                 out.append((first.isoformat(), (date(y + (m + step > 12), (m + step - 1) % 12 + 1, 1) - timedelta(days=1)).isoformat()))
     return out
 
 
 class Bulletin:
-    """The city's building tenders, kept in a file beside the page's state."""
+    """The city's building tenders, kept in a file beside the page's state. keep: what of a notice is kept, as many rows as it
+    likes; far: closed windows may be asked of the proxy too."""
 
-    def __init__(self, path: Path, today: date):
-        self.path, self.today = path, today
+    def __init__(self, path: Path, today: date, keep=lambda n: [c] if (c := compact(n)) else [], since: date = date(SINCE, 1, 1), far: bool = False):
+        self.path, self.today, self.keep, self.since, self.far = path, today, keep, since, far
         try:
             self.state = json.loads(path.read_text())
         except (OSError, ValueError):
@@ -164,7 +165,7 @@ class Bulletin:
             except httpx.TransportError:
                 if left:
                     continue
-                if b >= self.today.isoformat() and http.copied_host(API) and (r := http.proxy_copy(url, 4)):  # out of the build's reach: the current windows by the proxy
+                if (self.far or b >= self.today.isoformat()) and http.copied_host(API) and (r := http.proxy_copy(url, 4)):  # out of the build's reach: the current windows by the proxy
                     return r.json()
                 raise
             except httpx.HTTPStatusError:
@@ -176,7 +177,7 @@ class Bulletin:
     def read(self) -> bool:
         """Whether every window is read."""
         until, have = time.monotonic() + SECONDS, {n["id"]: n for n in self.state["notices"]}
-        todo = [(kind, a, b) for kind in MONTHS for a, b in windows(kind, self.today)
+        todo = [(kind, a, b) for kind in MONTHS for a, b in windows(kind, self.today, self.since)
                 if self.state["read"].get(f"{kind} {a}", "") <= (date.fromisoformat(b) + timedelta(days=GRACE)).isoformat() and self.state["read"].get(f"{kind} {a}") != self.today.isoformat()]
         todo.sort(key=lambda w: w[1], reverse=True)
         bad = 0
@@ -191,14 +192,14 @@ class Bulletin:
                 continue
             if len(got) >= TOP:
                 log.warning("przetargi: %s od %s: ponad %d ogłoszeń, reszty nie widać", kind, a, TOP)
-            have.update({c["id"]: c for n in got if (c := compact(n))})
+            have.update({c["id"]: c for n in got for c in self.keep(n)})
             self.state["read"][f"{kind} {a}"] = self.today.isoformat()
             time.sleep(PAUSE)
         self.state["notices"] = sorted(have.values(), key=lambda n: (n["d"], n["id"]))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(self.state, ensure_ascii=False))
-        left = sum(1 for kind in MONTHS for a, _ in windows(kind, self.today) if f"{kind} {a}" not in self.state["read"])
-        log.info("przetargi: %d ogłoszeń o budowach, %d okresów jeszcze do odczytania", len(have), left)
+        left = sum(1 for kind in MONTHS for a, _ in windows(kind, self.today, self.since) if f"{kind} {a}" not in self.state["read"])
+        log.info("przetargi: %d ogłoszeń, %d okresów jeszcze do odczytania", len(have), left)
         return not left and not bad
 
     def web(self, investor: str) -> str:

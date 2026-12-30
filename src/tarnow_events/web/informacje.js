@@ -343,14 +343,20 @@ W.bozasady = e => {
   return rows.length ? `<section class="wg wbx">${sec("info", p === "glos" || p === "ocena" ? "Jak zagłosować" : "Jak zgłosić")}<div class="wchg">${rows.map(r =>
     `<div class="ch"><span class="chs"><span class="rs rsq bo"><span class="ms">${r.ic}</span></span></span><p><b>${H(r.a)}</b>${r.b ? `<span>${H(r.b)}</span>` : ""}</p></div>`).join("")}</div></section>` : "";
 };
+// what became of a winner (realizacja.py)
+const BO_STAN = {gotowe: {ic: "task_alt", t: "gotowe"}, umowa: {ic: "construction", t: "umowa podpisana"}, przetarg: {ic: "gavel", t: "przetarg"}, off: {ic: "gavel", t: "przetarg unieważniony"},
+  czeka: {ic: "hourglass_empty", t: "czeka na listę miasta"}, brak: {ic: "help", t: "brak informacji"}};
 W.bowyniki = e => {
   if (!e.projects?.length) return "";
-  const mx = Math.max(...e.projects.map(p => p.v));
-  const li = (p, i) => `<li class="${p.s === "czeka" ? "q" : ""}"><span class="bn">${i + 1}</span><div><b title="${H(p.n)}">${H(p.sn || p.n)}</b><i style="--w:${p.v / mx * 100}%"></i><span>${glosow(p.v)} · ${zl(p.k)}${p.s === "czeka" ? " · czeka na listę miasta" : ""}</span></div></li>`;
-  const col = (h, l) => { const rows = l.map(li), top = l.filter(p => p.s).length;
-    return `<div>${h ? `<h3>${h}</h3>` : ""}<ol>${rows.slice(0, top || 10).join("")}</ol>${rows.length > (top || 10) ? `<details><summary>Pozostałe projekty (${rows.length - (top || 10)})</summary><ol>${rows.slice(top || 10).join("")}</ol></details>` : ""}</div>`; };
+  const mx = Math.max(...e.projects.map(p => p.v)), known = e.projects.some(p => p.r);
+  const li = (p, i) => `<li><span class="bn">${i + 1}</span><div><b title="${H(p.n)}">${H(p.sn || p.n)}</b><i style="--w:${p.v / mx * 100}%"></i><span>${glosow(p.v)} · ${zl(p.k)}</span></div></li>`;
+  const stan = p => { const k = p.r?.s || (p.s === "czeka" ? "czeka" : known ? "brak" : ""), {ic, t} = BO_STAN[k] || {}; return t ? `<em class="rp ${k}"><span class="ms">${ic}</span>${t}</em>` : ""; };
+  const won = (p, i) => `<li><span class="bn">${i + 1}</span><b title="${H(p.n)}">${H(p.sn || p.n)}</b>${stan(p)}${p.r ? `<p><strong>${H(p.r.t)}.</strong> ${H(p.r.f)}</p>` : ""}
+    <p class="m">${glosow(p.v)} · plan: ${zl(p.k)}${p.r ? `<a href="${H(p.r.u)}" target="_blank" rel="noopener">Zamówienia publiczne<span class="ms">open_in_new</span></a>` : ""}</p></li>`;
+  const col = (h, l) => { const top = l.filter(p => p.s), rest = l.map((p, i) => p.s ? "" : li(p, i)).filter(Boolean), first = top.length ? 0 : 10;
+    return `<div>${h ? `<h3>${h}</h3>` : ""}${top.length ? `<ol class="rl">${top.map(p => won(p, l.indexOf(p))).join("")}</ol>` : `<ol>${rest.slice(0, first).join("")}</ol>`}${rest.length > first ? `<details><summary>Pozostałe projekty (${rest.length - first})</summary><ol>${rest.slice(first).join("")}</ol></details>` : ""}</div>`; };
   const g = k => e.projects.filter(p => p.g === k);
-  return `<section class="wg wbx">${sec("emoji_events", "Co wygrało")}${g("duze").length && g("male").length ? `<div class="bo-t" role="group" aria-label="Które projekty"><button type="button" aria-pressed="true">Duże projekty</button><button type="button" aria-pressed="false">Małe projekty</button></div>` : ""}<div class="bow">${g("duze").length || g("male").length ? col("Duże projekty", g("duze")) + col("Małe projekty", g("male")) : col("", e.projects)}</div></section>`;
+  return `<section class="wg wbx">${sec("emoji_events", known ? "Co wygrało i co z tego powstało" : "Co wygrało")}${g("duze").length && g("male").length ? `<div class="bo-t" role="group" aria-label="Które projekty"><button type="button" aria-pressed="true">Duże projekty</button><button type="button" aria-pressed="false">Małe projekty</button></div>` : ""}<div class="bow">${g("duze").length || g("male").length ? col("Duże projekty", g("duze")) + col("Małe projekty", g("male")) : col("", e.projects)}</div></section>`;
 };
 const boSteps = e => ({milestones: [[e.submit_from, "zgl", "start zgłoszeń"], [e.submit_to, "zgl", "koniec zgłaszania"], [e.list_date, "lista", "lista projektów"], [e.vote_from, "glos", "start głosowania"],
   [e.vote_to, "glos", "ostatni dzień głosowania"], [e.results_date, "wyniki", "wyniki"], [`${e.year}-01-01`, "start_r", "rok realizacji"]].filter(m => m[0]).map(([d, t, n]) => ({d, t, n}))});

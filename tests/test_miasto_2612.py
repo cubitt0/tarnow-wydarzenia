@@ -5,7 +5,8 @@ from datetime import datetime
 
 import pytest
 
-from tarnow_events.informacje import fetch, miasto, site
+from tarnow_events import przetargi
+from tarnow_events.informacje import fetch, miasto, realizacja, site
 from tarnow_events.models import TZ
 
 NOW = datetime(2026, 12, 26, 12, tzinfo=TZ)
@@ -27,6 +28,9 @@ class AI:
         self.left -= 1
         if schema is miasto.NAMES_SCHEMA:
             return {"items": []}
+        if schema is realizacja.SCHEMA:
+            self.matched = [*getattr(self, "matched", []), prompt]
+            return {"items": [{"nr": int(n), "o_tym": "finansowane z budżetu obywatelskiego" in row} for n, row in re.findall(r"(?m)^nr (\d+) (.*)$", prompt) if "psów i kotów" in row and "zwierząt w Mieście" in prompt]}
         title = re.search(r"(?m)^Tytuł: (.*)$", prompt)[1]
         self.asked.append(title)
         return self.answers.get(title)
@@ -38,6 +42,8 @@ def run(tmp_path, monkeypatch):
         monkeypatch.setattr(fetch, "news_search", lambda s, w, since: (list(texts), True))
         monkeypatch.setattr(miasto, "city_texts", lambda *a: [])
         monkeypatch.setattr(miasto, "budget_site", lambda url: official or {})
+        monkeypatch.setattr(przetargi.Bulletin, "_ask", lambda *a: [])
+        monkeypatch.setattr(przetargi, "PAUSE", 0)
         ai = AI(answers, left)
         return miasto.City(tmp_path, ai, now, cfg).run(), ai
     return go
@@ -56,7 +62,7 @@ def test_seed_editions_and_winners(run):
     assert sum(p["k"] for p in won) <= e27["pool"]
     assert [p["kod"] for p in e27["projects"] if p.get("s") == "czeka"] == ["17", "10"]  # 1 mln no longer fits, 400 tys. does
     assert all(p.get("sn") for p in e27["projects"] if p.get("s"))
-    assert sum(p.get("s") == "tak" for p in e26["projects"]) == 8 and sum(p["v"] for p in e26["projects"]) == 13443
+    assert sum(p.get("s") == "tak" for p in e26["projects"]) == e26["chosen"] == 9 and sum(p["v"] for p in e26["projects"]) == 13443
 
 
 def test_a_new_edition_gets_its_own_page_and_the_old_one_stays(run):
@@ -182,3 +188,38 @@ def test_siren_page_icons_are_in_its_font():
     from tarnow_events.informacje import site
     names = site.icons((site.WEB / "informacja.js").read_text(encoding="utf-8"))
     assert {"play_arrow", "stop", "timer", "hearing", "checklist", "check_circle", "notification_important"} <= names
+
+
+def test_what_became_of_the_winners(run):
+    data, ai = run()
+    e27, e26 = data["budzet"]
+    r = {p["n"]: p["r"] for p in e26["projects"] if p.get("r")}
+    assert {n: x["s"] for n, x in r.items()} == {
+        "Sztuczna trawa na boisku Osiedla Legionów": "umowa", "Rozbudowa kompleksu sportowego Klubu Sportowego ISKRA": "umowa", "Plac zabaw przy SP 18": "gotowe",
+        "Remont i modernizacja istniejącego boiska sportowego przy Osiedlu Zielonym w Tarnowie": "gotowe", "Siłownia plenerowa przy SP 18": "gotowe",  # below the line, its own part of a tender
+        "Przeciwdziałanie bezdomności zwierząt w Mieście Tarnowie - 2026": "gotowe"}
+    assert r["Plac zabaw przy SP 18"] | {"u": ""} == {"s": "gotowe", "t": "Gotowe od 26 listopada 2026", "f": "Koszt: 235 tys. zł, o 515 tys. zł mniej niż w planie.", "u": ""}
+    assert r["Sztuczna trawa na boisku Osiedla Legionów"]["f"].startswith("Koszt: 1,14 mln zł, o 389 tys. zł więcej niż w planie.")
+    assert "drugim przetargu" in r["Rozbudowa kompleksu sportowego Klubu Sportowego ISKRA"]["f"] and "Termin minął" in r["Rozbudowa kompleksu sportowego Klubu Sportowego ISKRA"]["f"]
+    assert not any(p.get("r") for p in e27["projects"])  # last year's work at one estate is not the next year's project there
+    asked = len(ai.matched)
+    assert asked and not any("Plac zabaw przy SP 18\n" in x.split("Które")[0] for x in ai.matched)
+    again, ai = run()
+    assert again["budzet"][1]["projects"] == e26["projects"] and len(getattr(ai, "matched", [])) < asked  # an answer is kept
+
+
+@pytest.mark.parametrize("rows, state, words", [
+    ([{"k": "o", "until": "2026-12-31"}], "przetarg", "Trwa przetarg, oferty do 31 grudnia 2026"),
+    ([{"k": "o", "until": "2026-12-20"}], "przetarg", "Przetarg ogłoszono 1 grudnia 2026"),
+    ([{"k": "o", "until": "2026-12-20"}, {"k": "w", "off": 1}], "off", "Przetarg unieważniono"),
+    ([{"k": "w", "sign": "2026-12-01", "term": "30 dni", "val": 100000.0}], "umowa", "termin: 31 grudnia 2026"),
+])
+def test_a_projects_state(rows, state, words):
+    notices = [{"id": "x#1", "t": "t", "p": "1", "d": "2026-12-01", "obj": "Park", "works": 1, **r} for r in rows]
+    r = realizacja.told({"n": "Park", "k": 100000}, list(realizacja.units(notices).values()), NOW.date())
+    assert r["s"] == state and words in r["t"] and r["u"].endswith("/x")
+
+
+def test_budget_labels_have_their_icons_in_the_font():
+    js = (site.WEB / "informacje.js").read_text() if hasattr(site, "WEB") else (realizacja.SEED.parents[1] / "web/informacje.js").read_text()
+    assert {"task_alt", "construction", "gavel", "hourglass_empty", "help", "open_in_new"} <= site.icons(js)

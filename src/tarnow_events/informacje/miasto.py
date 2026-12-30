@@ -23,7 +23,7 @@ from urllib.parse import urljoin
 import httpx
 
 from .. import http
-from . import fetch
+from . import fetch, realizacja
 
 log = logging.getLogger(__name__)
 
@@ -322,6 +322,9 @@ class City:
         self.names: dict[str, dict] = raw.get("names", {})
         self.checked: dict[str, str] = raw.get("checked", {})
         self.kept: dict[str, dict] = raw.get("kept", {})  # editions taken back from our own site (recover)
+        self.works: dict[str, dict] = raw.get("works", {})  # {edition: {project: its tenders' parts}} (realizacja)
+        self.matched: dict[str, dict] = raw.get("matched", {})  # the AI's answers to that
+        self.tenders = realizacja.bulletin(self.path.parent, self.today)
         self.new = not raw
 
     def recover(self, base: str) -> None:
@@ -339,7 +342,7 @@ class City:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"texts": self.texts, "said": self.said, "official": self.official, "names": self.names,
-                                   "checked": self.checked, "kept": self.kept}, ensure_ascii=False))
+                                   "checked": self.checked, "kept": self.kept, "works": self.works, "matched": self.matched}, ensure_ascii=False))
         tmp.replace(self.path)
 
     def _seed_urls(self) -> set[str]:
@@ -438,13 +441,14 @@ class City:
         for year, f in self.seed["budzet"].items():
             out.setdefault(year, {}).update({k: v for k, v in f.items() if k != "timeline"})
             lines.setdefault(year, []).extend(f["timeline"])
-        recs = []
+        recs, units = [], realizacja.units(self.tenders.state["notices"])
         for year, e in out.items():
             e = json.loads(json.dumps(e))
             e.update((self.own.get("ustaw") or {}).get(int(year)) or {})
             if not (e.get("submit_to") or e.get("vote_to") or e.get("projects")):
                 continue  # only spoken of so far: no page before it has a date
             mark_winners(e)
+            realizacja.fill(e, units, self.works.get(year, {}), self.today, {p["kod"]: p["r"] for p in self.kept.get(year, {}).get("projects") or [] if p.get("r")})
             self._short_names(year, e)
             recs.append({**e, "id": f"budzet-{year}", "slug": f"budzet-obywatelski/{year}", "year": int(year),
                          "timeline": self._timeline(lines.get(year, []))})
@@ -462,9 +466,20 @@ class City:
             if have.get(p["kod"]):
                 p["sn"] = have[p["kod"]]
 
+    def follow(self) -> None:
+        """Which tenders carry out the winners of each edition."""
+        if not self.own.get("budzet"):
+            return
+        self.tenders.read()
+        units = realizacja.units(self.tenders.state["notices"])
+        for e in self.editions():
+            if e.get("projects") and e["year"] >= self.today.year - 1:
+                self.works[str(e["year"])] = realizacja.match(e, units, self.ai, self.matched.setdefault(str(e["year"]), {}))
+
     def run(self) -> dict:
         self.read()
         self.ask()
+        self.follow()
         data = {"syreny": self.sirens(), "budzet": self.editions()}
         self.save()
         return data
