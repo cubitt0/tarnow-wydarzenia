@@ -7,14 +7,14 @@ from types import SimpleNamespace
 import pytest
 
 from tarnow_events import rada
-from tarnow_events.rada import lata, opis, radar, tematy, uchwaly
+from tarnow_events.rada import dziedziny, lata, opis, osoba, radar, site, tematy, uchwaly
 
 
 class Model:
     """Answers as the open model does, and never gets more than it takes."""
 
-    def __init__(self, year=None):
-        self.asked, self.year = [], year
+    def __init__(self, year=None, said=(None,)):
+        self.asked, self.year, self.said = [], year, list(said)
 
     def info_budget_left(self):
         return True
@@ -24,6 +24,10 @@ class Model:
         self.asked.append(prompt)
         if "fakty" in schema["properties"]:
             return {"fakty": ["Droga kosztuje 77 zł."], "kwoty": []}
+        if "punkty" in schema["properties"]:
+            return {"punkty": [{"nazwa": "Nowe drogi", "opis": "Głosy za drogami w mieście.", "glos": "za", "dowody": [1, 2]}]}
+        if "zdania" in schema["properties"]:
+            return self.said.pop(0) if len(self.said) > 1 else self.said[0]
         if "popiera" in schema["properties"]:
             return self.year
         return {"tytul": "Droga", "o_co_chodzi": "Nowa droga za 77 zł.", "co_zmienia": ["Powstanie droga."], "za": "nowa droga", "przeciw": "brak drogi", "pytanie": "Czy budować drogę?", "grupy": []}
@@ -84,9 +88,21 @@ def test_usually_is_not_said_when_the_other_votes_of_the_topic_say_otherwise():
     """28.12.2026: "backs most of the president's drafts" was written of 7 votes in 16."""
     listed = [vote(n, g, "Droga") for n, g in enumerate(["ZZZZPPP", "ZPPPZZZ", "PZZZPPZ", "PZZZPPZ", "WZZZPPZ"])]
     out, gone = lata.checked({**ANSWER, "odrzuca": [], "wazne": []}, listed, 0, True, "")
-    assert out is None and any("2 of 5 on drogi" in g for g in gone)
+    assert out is None and any("2 of 5 on the matter" in g for g in gone)
     same = [vote(n, "ZZZZZZZ", "Droga") for n in range(3)]
     assert lata.checked({**ANSWER, "odrzuca": [], "wazne": []}, same, 0, True, "")[0] is None  # all alike: says nothing of one person
+
+
+def test_the_unanimous_votes_count_too_and_a_single_vote_is_no_habit():
+    """30.12.2026: "always against changes to the budget" was written of somebody who voted for 12 of 18 of them."""
+    votes = [vote(n, "PPPPZZZZ", "Zmiany w budżecie") for n in range(4)] + [vote(n, "ZZZZZZZZ", "Zmiana budżetu") for n in range(4, 16)] + [vote(n, "PPPPZZZZ", "Szkoła sportowa") for n in (16, 17)] + [vote(18, "WZZZZZZZ", "Szpital"), vote(19, "ZZZZZZZZ", "Szpital")]
+    point = lambda t, *v: {"t": t, "d": "Opis.", "v": list(v)}  # noqa: E731
+    year = {"o": "Głosy dotyczyły budżetu.", "zm": point("", 0, 1), "od": [point("Budżet", 0, 1, 2, 3), point("Szkoła", 16, 17)], "po": [point("Szpital", 19)], "wa": [point("Szkoły", 16, 17), point("Budżet", 0)]}
+    out, gone = lata.sift(year, votes, votes, 0)
+    assert out == {"od": [point("Szkoła", 16, 17)]}  # nor the opening, nor what changed: no votes bear those out
+    assert any("4 of 16 on the matter" in g for g in gone) and sum("one vote" in g for g in gone) == 2 and any("said already" in g for g in gone)
+    assert "others voted so" in lata.against(votes[4:6], votes[4:16], 0, "Z")  # the whole council did
+    assert lata.sift(None, votes, votes, 0) == ({}, [])
 
 
 @pytest.mark.parametrize(("today", "waits", "ready"), [("2030-12-30", [], False), ("2031-01-02", ["2030-12-18"], False), ("2031-01-02", [], True), ("2031-01-02", ["2031-01-20"], True), ("2031-04-01", ["2030-12-18"], True)])
@@ -118,7 +134,11 @@ def test_every_year_is_written_once_and_gets_those_before(tmp_path):
     data = rada.payload(store, ["2029-2034"])["terms"][0]
     said = data["R"][0]["lata"]
     assert [y["y"] for y in said] == ["2030", "2031"] and all(data["S"][data["V"][n]["s"]]["d"].startswith("2030") for n in said[0]["po"][0]["v"])
-    assert "zm" in said[1] and "zm" not in said[0]
+    assert not {"o", "zm"} & {*said[0], *said[1]}  # written, but nothing bears them out: not shown
+    said[1].pop("po")  # a year with no point left still has a page
+    texts = {path: text for path, _, _, text, *_ in site.pages({"terms": [data]})}
+    text = next(x for path, x in texts.items() if "anna-nowak" in path)
+    assert "Rok 2030 w głosach" in text and "Zwykle głosy za." in text and "Rok 2031 w głosach" not in text
 
 
 def test_a_silent_model_leaves_the_years_for_later(tmp_path):
@@ -135,7 +155,9 @@ def test_a_lost_cache_takes_its_summaries_from_the_live_page(tmp_path, monkeypat
     fresh = council(tmp_path / "b")
     fresh.d["opisy"] = {}
     rada.recover(fresh, "https://example.org/")
-    assert fresh.d["lata"] == store.d["lata"] and fresh.d["lata"]
+    points = lambda st: {k: x["ai"]["po"] for k, x in st.d["lata"].items()}  # noqa: E731
+    assert points(fresh) == points(store) and len(points(fresh)) == 6
+    assert "2030: \n" in lata.before({"2030": fresh.d["lata"]["2029-2034 jan-kowal 2030"]["ai"]})
     v = {**fresh.d["terms"]["2029-2034"]["V"][0], "ids": {"_u": "7"}}
     assert rada.missing(fresh, "2029-2034", v) is None and rada.missing(rada.Store(tmp_path / "c"), "2029-2034", v)
 
@@ -314,3 +336,180 @@ def test_only_summaries_that_miss_the_rejection_are_written_anew(tmp_path, monke
     monkeypatch.setattr(opis, "write", lambda ai, title, text, fallen: told.append(fallen) or ({"o": "Miasto budowałoby.", "nie": 1}, []))
     assert [rada.summaries(store, Model(ANSWER), [n]) for _ in range(2)] == [0, 0] and told == [True]
     assert rada.payload(store, [n])["terms"][0]["V"][1]["ai"]["nie"] == 1  # so a cache lost and taken back from the page keeps it
+
+
+def away(folder: Path) -> rada.Store:
+    """The council above, with Anna Nowak gone from the last four sessions of six and Jan Kowal once against the club."""
+    store = council(folder)
+    t = store.d["terms"]["2029-2034"]
+    for v in t["V"]:
+        if v["rom"] in ("2031-3", "2031-2", "2031-1", "2030-3"):
+            v["g"] = "N" + v["g"][1:]
+    t["people"]["Piotr Sowa"], t["order"] = {"klub": "drogi"}, [*t["order"], "Piotr Sowa"]
+    for v in t["V"]:
+        v["g"] += v["g"][1]
+    next(v for v in t["V"] if v["nr"] == "2030-1/0")["g"] = "ZPZ---Z"
+    return store
+
+
+def test_a_long_absence_reaches_the_model_and_it_decides(tmp_path):
+    t = rada.payload(away(tmp_path), ["2029-2034"])["terms"][0]
+    assert osoba.attendance(t, 0) == {"was": 16, "of": 48, "missed": 4, "sessions": 6, "row": 4, "since": "2030-03-10"}
+    said = {k: x for k, (x, _) in osoba.lines(t, 0).items()}
+    assert "nieobecność na 4 ostatnich sesjach z rzędu, od 10 marca 2030" in said["A3"] and "4 z 6; u połowy rady najwyżej 0" in said["A2"]
+    said = {k: x for k, (x, _) in osoba.lines(t, 1).items()}
+    assert "A3" not in said and "głos: PRZECIW, większość klubu: ZA" in said["G1"] and "(głos przeciw oznaczał: nie)" in said["G1"]
+    assert "większość rady" in " ".join(x for x, _ in osoba.lines(t, 2).values())  # nobody's club
+
+
+KNOWN = {"A1": ("nieobecność na 4 ostatnich sesjach z rzędu, od 10 marca 2030", None), "F1": ("głos inny niż większość klubu: 1 z 48", None), "P1": ("zwykle popiera: Drogi", None), "G1": ("2030, głos: PRZECIW | Droga", {"n": 7, "g_me": "P"})}
+
+
+@pytest.mark.parametrize(("text", "named", "holds"), [
+    ("Nieobecność na 4 ostatnich sesjach z rzędu.", ["A1"], True), ("Nieobecność na 5 ostatnich sesjach z rzędu.", ["A1"], False), ("Częsta nieobecność.", ["F1"], False),
+    ("Ta osoba unika sesji.", ["A1"], False), ("Głos przeciw drodze [G1].", ["G1"], True), ("Wstrzymanie się w sprawie drogi.", ["G1"], False), ("Zwykle głos przeciw drogom.", ["G1"], False),
+    ("Zwykle popiera drogi.", ["P1"], True), ("Głosy koncentrowały się na budżecie.", ["P1"], False), ("Głos przeciw drodze.", ["G9"], False), ("Głos przeciw drodze.", [], False)])
+def test_a_sentence_about_a_person_stands_on_its_lines(text, named, holds):
+    sure = {"tekst": "Głos inny niż klub: 1 z 48", "dowody": ["F1"]}
+    out, gone = osoba.checked({"zdania": [sure, sure, {"tekst": text, "dowody": named}]}, KNOWN)
+    assert (len(gone) == 0) is holds and out["o"].startswith("Głos inny niż klub: 1 z 48.") and "[G1]" not in out["o"]
+    assert out["v"] == ([7] if holds and "G1" in named else [])
+    assert osoba.checked({"zdania": [sure]}, KNOWN)[0] is None  # one sentence is not a few
+
+
+def test_a_text_fits_a_woman_and_a_man():
+    known = {"F1": ("głosy nad uchwałami: 9", None)}
+    for text, holds in (("Poparł podatek.", False), ("Głosowała przeciw drodze.", False), ("Ta osoba poparła podatek.", True), ("Poparcie dla drogi.", True)):
+        assert any("płeć" in g for g in osoba.checked({"zdania": [{"tekst": text, "dowody": ["F1"]}]}, known)[1]) is not holds, text
+
+
+def test_a_person_is_not_shown_by_charges_alone():
+    """30.12.2026: of a club that also stopped a crematorium and joined schools only "backs higher taxes and fees" was written."""
+    known = {"F1": ("fakt", None), "S1": ("głos: ZA | Opłata", {"n": 1, "g_me": "Z", "te": ["podatki", "odpady"]}), "S2": ("głos: PRZECIW | Spopielarnia", {"n": 2, "g_me": "P", "te": ["plany"]})}
+    fee, other = {"tekst": "Głos za wyższą opłatą za śmieci.", "dowody": ["S1"]}, {"tekst": "Głos przeciw spopielarni.", "dowody": ["S2"]}
+    fact = {"tekst": "Głosy takie jak klub.", "dowody": ["F1"]}
+    out, gone = osoba.checked({"zdania": [fact, fee]}, known)
+    assert out is None and "jednostronny" in gone[-1]
+    assert osoba.checked({"zdania": [fact, fee, other]}, known)[0] is None  # charges and one thing more are still charges
+    known["S3"] = ("głos: ZA | Szkoły", {"n": 3, "g_me": "Z", "te": ["szkoly"]})
+    assert osoba.checked({"zdania": [fact, fee, other, {"tekst": "Głos za połączeniem szkół.", "dowody": ["S3"]}]}, known)[0]["v"] == [1, 2, 3]
+    known["T1"] = ("Mieszkania i działki, ZA: Podatek", {"te": ["nieruch"], "ns": [1], "answer": "Z", "votes": [{"t": "Podatek", "te": ["podatki", "nieruch"]}]})
+    assert osoba.checked({"zdania": [fact, fee, other, {"tekst": "Głos za podatkiem.", "dowody": ["T1"]}]}, known)[0] is None  # a tax under another heading
+
+
+def test_the_model_gets_divided_matters_of_every_topic():
+    taxes = ["Podatek od psów i kotów domowych", "Opłata targowa przy Burku", "Stawki podatku garażowego", "Opłaty cmentarne w Krzyżu", "Podatek leśny i rolny"]
+    votes = [vote(n, "ZZZPPP", w) for n, w in enumerate(taxes)] + [vote(5, "PZZZPP", "Szkoła na Zabłociu"), vote(6, "ZZZZZZ", "Biblioteka")]
+    got = [v["t"] for v in osoba.matters(votes, 0)]
+    assert "Szkoła na Zabłociu" in got and "Biblioteka" not in got and sum(x in taxes for x in got) == osoba.EACH
+
+
+def test_every_category_is_read_whole_and_each_member_gets_only_their_own_votes():
+    """30.12.2026, the owner: every category, not only the votes that divided the council."""
+    votes = [vote(n, "ZZZZZ", f"Szkoła numer {n}") for n in range(4)] + [vote(n, "PPNPP", f"Droga numer {n}") for n in range(4, 7)] + [vote(7, "ZZPZZ", "Szkoła przy lesie")]
+    t = {"n": "x", "V": votes, "S": [{"d": f"2030-01-{n + 10}", "rom": str(n)} for n in range(8)], "K": [{"s": "klub", "n": "Klub"}, {"s": "bez-klubu", "n": "Bez klubu"}],
+         "R": [{"s": f"r{n}", "k": 0} for n in range(4)] + [{"s": "sam", "k": 1}]}
+    assert [(k, who) for k, _, who in dziedziny.groups(t)] == [("klub", [0, 1, 2, 3]), ("sam", [4])]
+    given = dziedziny.votes_of(t, "szkoly", [0, 1, 2, 3])
+    assert [n for n, _ in given] == [0, 1, 2, 3, 7]  # unanimous ones too
+    ok = {"nazwa": "Szkoły", "opis": "Cztery szkoły.", "glos": "za", "dowody": [1, 2, 3, 4]}
+    pts, gone = dziedziny.checked({"punkty": [ok, {**ok, "glos": "przeciw"}, {**ok, "opis": "Szkoły za 55 mln zł."}, {**ok, "dowody": [99]}]}, given, t, "Szkoła numer 3")
+    assert len(pts) == 1 and len(gone) == 3
+    assert dziedziny.checked({"punkty": [{**ok, "opis": "Brak zwrotów za nieobecność dziecka."}]}, given, t, "")[0]  # a child's, not a member's
+    notes = {"szkoly": [{"t": "Szkoły", "d": "Nowe.", "a": "Z", "v": [0, 1, 2, 3]}, {"t": "Las", "d": "Szkoła.", "a": "Z", "v": [7]}], "drogi": [{"t": "Drogi", "d": "Trzy.", "a": "P", "v": [4, 5, 6]}]}
+    of = {topic: (count, [x["t"] for x in points]) for topic, count, points in dziedziny.of_person(t, 2, notes)}
+    assert of["szkoly"] == ("Szkoły i przedszkola: 5 głosów, za 4, przeciw 1, wstrzymanie się 0", ["Szkoły"]) and "drogi" not in of  # away for the roads, against the school by the wood
+    assert [x["t"] for x in dict((a, c) for a, _, c in dziedziny.of_person(t, 0, notes))["drogi"]] == ["Drogi"]
+
+
+@pytest.mark.parametrize(("title", "answer", "text", "wrong"), [
+    ("Sprzeciw wobec budowy spopielarni", "P", "Sprzeciw wobec budowy spopielarni.", True), ("Sprzeciw wobec budowy spopielarni", "P", "Głos przeciw spopielarni.", True),
+    ("Sprzeciw wobec budowy spopielarni", "P", "Głos przeciw uchwale, która sprzeciwiała się budowie.", False), ("Sprzeciw wobec budowy spopielarni", "Z", "Sprzeciw wobec budowy spopielarni.", False),
+    ("Koniec komisji do spraw osiedli", "P", "Głos przeciw likwidacji komisji.", False), ("Budowa spopielarni", "P", "Głos przeciw spopielarni.", False),
+    ("Sprzeciw wobec budowy spopielarni", "P", "Głos przeciw uchwale o sprzeciwie, co oznaczało zgodę na budowę.", True),
+    ("Strategiczne inwestycje", "P", "Głos przeciw uchwale, która odrzucała plan inwestycji.", True), ("Strategiczne inwestycje", "P", "Głos przeciw planowi inwestycji.", False),
+    ("Odrzucenie petycji", "P", "Głos przeciw uchwale, która odrzucała petycję.", False)])
+def test_a_vote_against_an_objection_is_not_an_objection(title, answer, text, wrong):
+    """30.12.2026: a club that voted down an objection to a crematorium was said to object to the crematorium."""
+    v = vote(1, answer * 5, title)
+    assert lata.turned(text, [(v, answer)]) is wrong
+    t = {"V": [v]}
+    assert (not dziedziny.checked({"punkty": [{"nazwa": "Sprawa", "opis": text, "glos": "przeciw" if answer == "P" else "za", "dowody": [1]}]}, [(0, answer)], t, "")[0]) is wrong
+    gone = osoba.checked({"zdania": [{"tekst": text, "dowody": ["S1"]}]}, {"S1": (f"głos | {title}", {"n": 0, "g_me": answer, "te": [], "vote": v})})[1]
+    assert any("odwrócone" in g for g in gone) is wrong
+
+
+def test_a_category_left_early_is_read_on_and_a_matter_is_told_once():
+    """30.12.2026: of 37 votes on schools the model wrote of the grants for artists alone; the property tax stood in two categories."""
+    votes = [vote(n, "ZZZZ", f"Szkoła numer {n}") for n in range(12)]
+    t = {"n": "x", "V": votes, "S": [{"d": f"2030-01-{n + 10}", "rom": str(n)} for n in range(12)], "K": [{"s": "klub", "n": "Klub"}], "R": [{"s": f"r{n}", "k": 0} for n in range(4)]}
+    asked = []
+
+    class Ai:
+        def ask_info(self, prompt, schema):
+            asked.append(prompt)
+            return {"punkty": [{"nazwa": "stypendia" if len(asked) == 1 else "połączenia szkół", "opis": "dla mieszkańców", "glos": "za", "dowody": [1, 2]}]}
+    points, gone = dziedziny.write(Ai(), t, "szkoly", "klubu Klub", [0, 1, 2, 3])
+    assert [(p["t"], p["v"]) for p in points] == [("Stypendia", [0, 1]), ("Połączenia szkół", [2, 3])] and len(asked) == 2 and not gone
+    assert "Szkoła numer 1." in asked[0] and "Szkoła numer 1." not in asked[1]
+    for v in votes:
+        v["te"] = ["szkoly", "kultura"]
+    of = {topic: len(mine) for topic, _, mine in dziedziny.of_person(t, 0, {"szkoly": points, "kultura": [dict(points[0])]})}
+    assert of == {"szkoly": 2, "kultura": 0}
+    assert opis.english("enlargement of the hospital") and not opis.english("Dom dla seniorów")
+
+
+def test_one_who_missed_a_part_of_a_matter_is_told_only_their_own_votes():
+    """30.12.2026: free buses in the summer were told of one who was away for them and had voted for free buses on election days."""
+    votes = [vote(1, "ZN", "Darmowe autobusy latem"), vote(2, "ZZ", "Darmowe autobusy w dniu wyborów."), vote(3, "ZZ", "Darmowe autobusy w drugiej turze")]
+    for v in votes:
+        v["te"] = ["drogi"]
+    t = {"V": votes}
+    notes = {"drogi": [{"t": "Darmowe autobusy", "d": "Bez biletu latem i w dniu wyborów.", "a": "Z", "v": [0, 1, 2]}]}
+    of = lambda i: dziedziny.of_person(t, i, notes)[0][2][0]  # noqa: E731
+    assert of(0)["d"] == "Bez biletu latem i w dniu wyborów." and of(1)["v"] == [1, 2]
+    assert of(1)["d"] == "Ta osoba głosowała tu tylko nad: Darmowe autobusy w dniu wyborów; Darmowe autobusy w drugiej turze"
+    assert dziedziny.only({"V": [{"t": f"Sprawa {n}"} for n in range(9)]}, list(range(9))).endswith("Sprawa 5; i 3 podobnych")
+
+
+def test_a_vote_against_an_objection_is_no_permission():
+    ai = {"o": "x", "za": "sprzeciw wobec budowy spopielarni", "pr": "zgoda na budowę spopielarni"}
+    assert opis.no_consent(ai)["pr"] == "brak sprzeciwu wobec budowy spopielarni"
+    fee = {"za": "wprowadzenie opłaty", "pr": "zgoda na brak opłaty"}
+    assert opis.no_consent(fee) == fee and opis.no_consent(None) is None
+
+
+def test_a_vote_against_is_never_a_lack_of_objection_to_the_thing():
+    ans = {"tytul": "Budżet", "o_co_chodzi": "Miasto zmienia budżet.", "co_zmienia": ["Więcej na drogi."], "za": "zmiany w budżecie", "przeciw": "brak sprzeciwu wobec zmian", "pytanie": "Czy zmienić budżet?"}
+    out, gone = opis.checked(ans, "")
+    assert "pr" not in out and any("turned round" in g for g in gone)
+    assert opis.checked({**ans, "za": "sprzeciw wobec budowy", "przeciw": "brak sprzeciwu wobec budowy"}, "")[0]["pr"] == "brak sprzeciwu wobec budowy"
+
+
+def test_a_broken_down_answer_is_not_kept():
+    assert opis.babble("Rozbudowa dróg, miasto miasto miasto miasto") and opis.babble("słowo i " * 40) and not opis.babble("Od 1 do 1 zł, krok po kroku, dla mieszkańców.")
+
+
+def test_the_text_is_written_anew_after_each_session_and_else_stays(tmp_path, monkeypatch):
+    good = {"zdania": [{"tekst": "Wszystkie głosy nad uchwałami są policzone.", "dowody": ["F1"]}, {"tekst": "Policzone są też głosy inne niż większość.", "dowody": ["F2"]}, {"tekst": "Głos przeciw drodze.", "dowody": ["G1"]}]}
+    bad = {"zdania": [{"tekst": "Ta osoba uważa drogi za ważne.", "dowody": ["F1"]}]}
+    store, ai = away(tmp_path / "a"), Model(said=[good])
+    assert rada.persons(store, ai, ["2029-2034"]) == 3 and not ai.asked  # not before every category is read
+    assert rada.categories(store, ai, ["2029-2034"]) == 0 and rada.persons(store, ai, ["2029-2034"]) == 0
+    r = rada.payload(store, ["2029-2034"])["terms"][0]
+    jan = r["R"][1]["o"]
+    assert jan["o"].endswith("Głos przeciw drodze.") and [r["V"][n]["nr"] for n in jan["v"]] == ["2030-1/0"] and jan["d"] == "2031-03-10"
+    assert "Głos przeciw drodze." in next(x[3] for x in site.pages({"terms": [r]}) if "jan-kowal" in x[0])
+    asked = len(ai.asked)
+    assert rada.persons(store, ai, ["2029-2034"]) == 0 and len(ai.asked) == asked  # nothing new
+    monkeypatch.setattr(rada.http, "get", lambda url: type("R", (), {"json": lambda self: {"terms": [r]}})())
+    fresh = away(tmp_path / "b")
+    assert rada.categories(fresh, Model(), ["2029-2034"]) == 0
+    rada.recover(fresh, "https://example.org/")
+    assert rada.persons(fresh, ai, ["2029-2034"]) == 0 and len(ai.asked) == asked and rada.payload(fresh, ["2029-2034"])["terms"][0]["R"][1]["o"] == jan
+    t = store.d["terms"]["2029-2034"]
+    t["S"].insert(0, {**t["S"][0], "rom": "2031-4", "nr": 4, "d": "2031-04-10", "pub": "2031-04-20", "s": "4-2031"})
+    assert rada.categories(store, Model(), ["2029-2034"]) == 0
+    assert rada.persons(store, Model(said=[None]), ["2029-2034"]) > 0  # no answer: asked again the next day
+    assert rada.persons(store, Model(said=[bad]), ["2029-2034"]) > 0
+    assert rada.payload(store, ["2029-2034"])["terms"][0]["R"][1]["o"] == jan  # the last one stays, with its day

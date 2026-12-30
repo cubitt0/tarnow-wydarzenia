@@ -12,6 +12,7 @@ from collections import Counter
 from datetime import date
 
 from . import opis
+from .protokol import fold
 from .tematy import NAMES
 
 log = logging.getLogger(__name__)
@@ -20,6 +21,9 @@ VERSION = "1"
 LEAST = 20  # votes in the year, for a summary to say anything
 WAIT = (4, 1)  # minutes not out by then are not waited for
 ANSWER = {"Z": "ZA", "P": "PRZECIW", "W": "WSTRZYMANIE SIĘ", "B": "bez głosu", "N": "nieobecność"}
+USUALLY = .8  # of the votes on a matter, for "usually" (owner, 30.12.2026)
+NEARLY_ALL = .8  # of the others voting the same, and it says nothing of one person
+PLAIN = {"tarno", "miast", "miejs", "lata", "latac", "roku", "zmian", "nowe", "nowy", "nowa", "nowyc", "spraw", "rada", "rady", "oraz", "przez", "przy", "zasad", "dla"}  # words of any title, cut to 5 letters
 SIDES = ("prezydent", "własny klub", "inny klub", "przewodniczący lub komisja rady", "inni")
 
 PROMPT = """Napisz mieszkańcom Tarnowa, co mówią głosy jednej osoby z Rady Miejskiej w {year} roku. Masz wszystkie jej głosy nad uchwałami z tego roku.
@@ -28,16 +32,17 @@ Jak czytać dane:
 - Uchwały ważne dla obrazu tej osoby to te, które PODZIELIŁY radę. Jednomyślne głosy mówią mało: prawie wszyscy głosują wtedy tak samo.
 - „ZA” przy skardze albo petycji często znaczy odmowę. Sprawdź „głos za znaczy”.
 - Szukaj powtarzających się rzeczy: tematów, wydatków, inwestycji, opłat, szkół, osiedli, środowiska.
-- Zanim napiszesz „zwykle”, sprawdź WSZYSTKIE głosy z tego tematu. Jeśli są podzielone, nie pisz o tym albo napisz, że są różne.
+- Zanim napiszesz „zwykle”, sprawdź WSZYSTKIE głosy z tego tematu, także te prawie jednomyślne. Jeśli mniej niż 8 na 10 jest takich samych, nie pisz o tym albo napisz, że są różne.
 
 Zasady:
 - Opieraj się tylko na danych poniżej. Nie zgaduj powodów, poglądów ani charakteru. Pisz „głosy wskazują”, „zwykle”, „raczej”, nigdy „uważa” ani „chce”.
 - Nie oceniaj. Nie chwal i nie krytykuj. Nie pisz o nieobecnościach: powodów nie znamy.
-- Bądź konkretny: nazwij sprawy (np. „nowe zespoły przedszkoli”, „opłata za śmieci”), a nie „różne uchwały”.
+- Bądź konkretny: nazwij sprawy (np. „nowe zespoły przedszkoli”, „opłata za śmieci”), a nie „różne uchwały”, „budżet miasta” ani „sprawy osiedli”: o tym głosują wszyscy.
+- Najpierw szukaj spraw, w których głos tej osoby jest inny niż głos jej klubu albo większości rady. To one odróżniają ją od innych.
 - Proste, krótkie zdania. Bez języka urzędowego i bez myślników w zdaniach. Pisz tak, żeby zdanie pasowało do kobiety i mężczyzny: „głosy”, „ta osoba”, bez nazwiska.
 - Nie pisz o prezydencie, o klubie, o większości rady ani o tym, jak często ta osoba się z nimi zgadza. To liczymy osobno.
 - Nie pisz, że ta osoba popiera większość uchwał: prawie każdy tak głosuje.
-- Każde stwierdzenie ma „dowody”: numery głosowań z listy, które je pokazują, od 2 do 6 (w polu wazne wystarczy 1), w tym co najmniej jedno z tych, które podzieliły radę. Bez dowodów go nie pisz. Numerów nie wpisuj w zdania.
+- Każde stwierdzenie ma „dowody”: numery głosowań z listy, które je pokazują, od 2 do 6, w tym co najmniej jedno z tych, które podzieliły radę. Bez dowodów go nie pisz. Numerów nie wpisuj w zdania.
 - Jeśli czegoś w głosach nie widać, zostaw pustą listę albo pusty tekst. Mniej, ale prawdziwie.
 
 Pola odpowiedzi:
@@ -69,7 +74,15 @@ _ONE = {"type": "OBJECT", "properties": {"opis": {"type": "STRING"}, "dowody": {
 SCHEMA = {"type": "OBJECT", "properties": {"skrot": {"type": "STRING"}, "popiera": _LIST, "odrzuca": _LIST, "wazne": _LIST, "zmiana": _ONE},
           "required": ["skrot", "popiera", "odrzuca", "wazne", "zmiana"]}
 COUNTED = re.compile(r"prezydent|klub|większoś|zgodnoś|rzadko głosuje|przewodnicząc", re.I)  # said by numbers only
-NOT_SAID = re.compile(r"nieobecn|unika|lekcewa|leniw|nie przychodz|\buważa|\bchce\b|\bnienawi|skrajn|radykaln", re.I)  # no motives, no verdicts
+MOTIVE = re.compile(r"unika|lekcewa|leniw|nie przychodz|\buważa|\bchce\b|\bnienawi|skrajn|radykaln", re.I)  # no motives, no verdicts
+NOT_SAID = re.compile(rf"nieobecn|{MOTIVE.pattern}", re.I)
+
+
+_NO = r"sprzeciw|odrzuc|odm[oó]w|uchyl|unieważn|znies|likwid|końc|koniec|zakończ|rezygn"
+REFUSAL = re.compile(_NO, re.I)  # titles of resolutions that say no to something
+AGAINST_IT = re.compile(rf"przeciw\w*\s+(?:\w+\s+){{0,2}}(?:uchwa|stanowisk|projekt|{_NO})", re.I)  # "przeciw uchwale…", "przeciw likwidacji…"
+CONSENT = re.compile(r"\bzgod\w* na\b", re.I)
+AGAINST_NO = re.compile(rf"przeciw\w*\s+(?:\w+,?\s+){{0,5}}(?:{_NO})", re.I)  # "przeciw uchwale, która odrzucała…"
 
 
 def ready(year: str, today: str, announced: list[dict]) -> bool:
@@ -128,21 +141,81 @@ def before(kept: dict[str, dict]) -> str:
     """The years already written, as the model gets them."""
     out = []
     for year, a in sorted(kept.items()):
-        out.append(f"{year}: {a['o']}")
+        out.append(f"{year}: {a.get('o', '')}")  # taken back from the live page, it has no opening
         for k, head in (("po", "popiera"), ("od", "nie popiera"), ("wa", "ważne")):
             out += [f"  {head}: {x['t']}. {x['d']}" for x in a.get(k, [])]
     return "\n".join(out) or "brak, to pierwszy rok"
 
 
-def against(listed: list[dict], named: list[int], me: int, codes: str) -> str | None:
-    """What speaks against "usually": in the topics most of the named votes share, the member's votes on which the council was
-    divided go the other way too often."""
-    topics = Counter(t for n in named for t in listed[n - 1]["te"])
-    for t in (t for t, c in topics.items() if c * 2 > len(named)):
-        of = [v["g"][me] in codes for v in listed if t in v["te"] and split(v["g"])]
-        if len(of) >= 3 and sum(of) < .6 * len(of):
-            return f"{sum(of)} of {len(of)} on {t}"
-    return None
+def stems(title: str) -> set[str]:
+    return {w[:5] for w in re.findall(r"[a-z]{4,}", fold(title))} - PLAIN
+
+
+def matter(named: list[dict], votes: list[dict]) -> list[dict]:
+    """The votes on the same matter as those named: a word that half of the named titles share (at least two), and the topics most
+    of them have. A topic alone is too wide (45 of the 149 resolutions of 2025 were "budżet"): it counts only when the named
+    votes have no word in common."""
+    said = Counter(w for v in named for w in stems(v["t"]))
+    key = {w for w, c in said.items() if c > 1 and c * 2 >= len(named)}
+    top = {t for t, c in Counter(t for v in named for t in v["te"]).items() if c * 2 > len(named)}
+    return [v for v in votes if any(v is x for x in named) or ((not key or stems(v["t"]) & key) and (top <= set(v["te"]) if top else key))]
+
+
+def against(named: list[dict], votes: list[dict], me: int, codes: str) -> str | None:
+    """What speaks against a statement of what one usually does: a single vote, the member's other votes of the year on the same
+    matter (the unanimous ones too: on 30.12.2026 "always against changes to the budget" stood by 12 votes of 18 for them),
+    or that nearly the whole council voted so."""
+    if len(named) < 2:
+        return "one vote"
+    of = [v["g"][me] in codes for v in matter(named, votes) if v["g"][me] in "ZPW"]
+    if sum(of) < USUALLY * len(of):
+        return f"{sum(of)} of {len(of)} on the matter"
+    others = [[v["g"][j] in codes for v in named if v["g"][j] in "ZPW"] for j in range(len(named[0]["g"])) if j != me]
+    others = [o for o in others if o]
+    same = sum(sum(o) * 2 > len(o) for o in others)
+    return f"{same} of {len(others)} others voted so" if others and same >= NEARLY_ALL * len(others) else None
+
+
+def turned(text: str, given: list[tuple[dict, str]]) -> bool:
+    """A vote against a resolution that itself refuses something, told as being against that thing: on 30.12.2026 a club that voted
+    down an objection to a crematorium was said to object to it. And the other way round: a vote against a plan told as "against a
+    resolution that rejected the plan". given: [(vote, the answer)]."""
+    if AGAINST_NO.search(text) and any(a == "P" for _, a in given) and not any(a == "P" and REFUSAL.search(v["t"] + v.get("full", "")) for v, a in given):
+        return True
+    if not any(a == "P" and (REFUSAL.search(v["t"]) or ((v.get("ai") or {}).get("za") or "").startswith("sprzeciw")) for v, a in given):
+        return False
+    if CONSENT.search(text):  # not to object is not yet to allow
+        return True
+    return bool(re.search(r"przeciw", text, re.I)) and not AGAINST_IT.search(text)
+
+
+def meant(v: dict, answer: str) -> str:
+    """What one answer meant, so that nobody has to turn a double "no" around themselves."""
+    ai = v.get("ai") or {}
+    return f" ({'głos za' if answer == 'Z' else 'głos przeciw'} oznaczał: {ai['za' if answer == 'Z' else 'pr']})" if answer in "ZP" and ai.get("za") and ai.get("pr") else ""
+
+
+def leaning(named: list[dict], me: int) -> str:
+    return "Z" if sum(v["g"][me] == "Z" for v in named) * 2 > len(named) else "PW"
+
+
+def sift(year: dict | None, votes: list[dict], in_year: list[dict], me: int) -> tuple[dict, list[str]]:
+    """(what of a written year the page shows, what it does not): asked of every summary at every build, so a stricter rule
+    needs no new writing. The opening sentences and "what changed" name no votes that could bear them out, so they are not
+    shown: the page counts instead (web/rada.js)."""
+    out, gone, seen = {}, [], []
+    for k, codes in (("po", "Z"), ("od", "PW"), ("wa", None)):
+        for x in (year or {}).get(k, []):
+            named = [votes[n] for n in x["v"]]
+            bad = against(named, in_year, me, codes or leaning(named, me)) or (turned(f"{x['t']} {x['d']}", [(v, v["g"][me]) for v in named]) and "turned round")
+            if not bad and k == "wa" and any(len(set(x["v"]) & s) * 2 >= len(x["v"]) for s in seen):
+                bad = "said already"
+            if bad:
+                gone.append(f"{k}: {x['t']} ({bad})")
+                continue
+            seen.append(set(x["v"]))
+            out.setdefault(k, []).append(x)
+    return out, gone
 
 
 def checked(ans: dict, listed: list[dict], me: int, first: bool, given: str) -> tuple[dict | None, list[str]]:
@@ -162,20 +235,22 @@ def checked(ans: dict, listed: list[dict], me: int, first: bool, given: str) -> 
         good = [n for n in named if listed[n - 1]["g"][me] in codes]
         return good[:6] if good and len(good) * 2 > len(named) else []
 
-    def items(k: str, codes: str, most: int, least: int = 2) -> list[dict]:
+    def items(k: str, codes: str, most: int) -> list[dict]:
         out = []
         for x in ans.get(k) or []:
             t, d = tidy(x.get("nazwa")).rstrip("."), tidy(x.get("opis"))
             if not t or not d or not says(f"{t}. {d}"):
                 continue
             p = proof(x, codes)
-            if len(p) >= least and any(split(listed[n - 1]["g"]) for n in p) and not (least > 1 and against(listed, p, me, codes)):
+            named = [listed[n - 1] for n in p]
+            bad = against(named, listed, me, codes if k != "wazne" else leaning(named, me)) if p else "no votes"
+            if not bad and any(split(v["g"]) for v in named):
                 out.append({"t": t[:1].upper() + t[1:], "d": d, "v": p})
             else:
-                gone.append(f"votes do not show it ({p}{', ' + str(against(listed, p, me, codes)) if p else ''}): {k}: {t}")
+                gone.append(f"votes do not show it ({p}, {bad or 'the council was not divided'}): {k}: {t}")
         return out[:most]
     out = {"o": " ".join(s for s in re.split(r"(?<=[.!?])\s+", tidy(ans.get("skrot"))) if s and says(s)),  # a sentence at a time
-           "po": items("popiera", "Z", 4), "od": items("odrzuca", "PW", 4), "wa": items("wazne", "ZPW", 3, 1)}
+           "po": items("popiera", "Z", 4), "od": items("odrzuca", "PW", 4), "wa": items("wazne", "ZPW", 3)}
     x = ans.get("zmiana") or {}
     d = tidy(x.get("opis"))
     if d and not first and says(d) and len(p := proof(x, "ZPW")) > 1:

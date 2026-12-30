@@ -28,7 +28,7 @@ import httpx
 
 from .. import http, strony
 from ..own import side_by_side
-from . import bip, lata, opis, protokol, radar, sklad, tematy, uchwaly
+from . import bip, dziedziny, lata, opis, osoba, protokol, radar, sklad, tematy, uchwaly
 from . import kontakt  # noqa: I001 - a line of its own
 from .protokol import MONTH, MONTHS, roman, slug
 
@@ -57,7 +57,7 @@ class Store:
             self.d = json.loads((folder / "stan.json").read_text())
         except (OSError, ValueError):
             self.d = {}
-        for k in ("terms", "articles", "photos", "opisy", "nagrania", "lata"):
+        for k in ("terms", "articles", "photos", "opisy", "nagrania", "lata", "osoby", "dziedziny"):
             self.d.setdefault(k, {})
         self.d.setdefault("president", [])
 
@@ -131,6 +131,8 @@ def build(settings, ai, now: datetime) -> dict:
     store.attempt("files read again", lambda: again(store))
     waiting = summaries(store, ai, names)
     waiting += years(store, ai, names, today)
+    waiting += categories(store, ai, names)
+    waiting += persons(store, ai, names)
     store.save()
     kontakt.read(store, names, today)
     waiting += kontakt.summaries(store, ai, names, scan)
@@ -178,9 +180,12 @@ def recover(store: Store, base: str) -> None:
             for v in t["V"]:
                 if v.get("ai"):
                     store.d["opisy"].setdefault(named(v), {"src": PAGE, "v": opis.VERSION, "ai": {"t": v["t"], **v["ai"]}})
-        for r in t["R"]:
+        for i, r in enumerate(t["R"]):
+            named_ = lambda i, t=t: key({**t["V"][i], "rom": t["S"][t["V"][i]["s"]]["rom"]})  # noqa: E731
+            if x := r.get("o"):
+                fresh = osoba.due(t, i)
+                store.d["osoby"].setdefault(f"{t['n']} {r['s']}", {"src": fresh if fresh and fresh.endswith(x["d"]) else "", "n": 1, "ok": True, "d": x["d"], "ai": _votes({"o": x["o"], "g": {"v": x["v"]}}, named_)})
             for y in r.get("lata", []):
-                named_ = lambda i, t=t: key({**t["V"][i], "rom": t["S"][t["V"][i]["s"]]["rom"]})  # noqa: E731
                 store.d["lata"].setdefault(f"{t['n']} {r['s']} {y['y']}", {"n": 1, "ai": _votes({k: x for k, x in y.items() if k != "y"}, named_)})
     kontakt.recover(store, base, d)
     store.d["live"] = True
@@ -508,7 +513,7 @@ def summaries(store: Store, ai, names: list[str]) -> int:
     def write(job):
         k, _, v, text = job
         return store.attempt(f"summary of {k}", lambda: opis.write(ai, v["full"], text, fallen(v))) if len(text) > 200 else ({}, ["a scan without text"])
-    for (k, src, _, _), got in side_by_side(1 if opis.quick(ai) else getattr(ai, "at_once", 1), ready(), write):
+    for (k, src, _, _), got in side_by_side(_at_once(ai), ready(), write):
         if got is None:
             left += 1
             continue
@@ -562,6 +567,83 @@ def years(store: Store, ai, names: list[str], today: str) -> int:
     return left
 
 
+def shown(k: str, year: dict | None, votes: list[dict], sessions: list[dict], me: int) -> dict:
+    """What the page shows of a member's year (k: "term name year")."""
+    out, gone = lata.sift(year, votes, [v for v in votes if v["u"] and not v.get("taj") and sessions[v["s"]]["d"].startswith(k.split(" ")[2])], me)
+    if gone:
+        log.debug("rada: %s: not shown: %s", k, "; ".join(gone))
+    return out
+
+
+def categories(store: Store, ai, names: list[str]) -> int:
+    """The notes on every category of votes of every club (dziedziny.py), each anew when a vote is added to it. How many are left."""
+    left, jobs = 0, []
+    for t in payload(store, names)["terms"]:
+        for k, told, who in dziedziny.groups(t):
+            if all(osoba.due(t, i) is None for i in who):
+                continue
+            for topic in dziedziny.TOPICS:
+                at, src = f"{t['n']} {k} {topic}", dziedziny.due(t, topic, who)
+                was = store.d["dziedziny"].get(at) or {}
+                if src and not (was.get("src") == src and (was["pts"] or was["n"] >= TRIES)):
+                    jobs.append((at, src, was, t, topic, told, who))
+    for (at, src, was, t, *_), got in side_by_side(_at_once(ai), jobs, lambda j: store.attempt(f"votes of {j[0]}", lambda: dziedziny.write(ai, *j[3:])) if ai.info_budget_left() else None):
+        if got is None:
+            left += 1
+            continue
+        pts, gone = got
+        for g in gone:
+            log.info("rada: %s: left out: %s", at, g)
+        n = was["n"] + 1 if was.get("src") == src else 1
+        store.d["dziedziny"][at] = {"src": src, "n": n, "pts": [{**x, "v": [key({**t["V"][m], "rom": t["S"][t["V"][m]["s"]]["rom"]}) for m in x["v"]]} for x in pts]}
+        store.save()
+        left += not pts and n < TRIES
+    return left
+
+
+def _at_once(ai) -> int:
+    return 1 if opis.quick(ai) else getattr(ai, "at_once", 1)
+
+
+def notes_of(store: Store, t: dict, i: int) -> dict[str, list[dict]] | None:
+    """{category: points} for the group a member belongs to, votes by their place in t["V"]; None while some wait to be read."""
+    k, who = next((k, who) for k, _, who in dziedziny.groups(t) if i in who)
+    place = {key({**v, "rom": t["S"][v["s"]]["rom"]}): n for n, v in enumerate(t["V"])}
+    out = {}
+    for topic in dziedziny.TOPICS:
+        if src := dziedziny.due(t, topic, who):
+            was = store.d["dziedziny"].get(f"{t['n']} {k} {topic}") or {}
+            if was.get("src") != src or not was["pts"] and was["n"] < TRIES:
+                return None
+            out[topic] = [{**x, "v": [place[v] for v in x["v"] if v in place]} for x in was["pts"]]
+    return out
+
+
+def persons(store: Store, ai, names: list[str]) -> int:
+    """The few sentences about every member (osoba.py), anew after each session whose minutes came out. Until then, and when
+    the model gives none that hold, the last text stays, with the day it speaks of. How many are left."""
+    left, jobs = 0, []
+    for t in payload(store, names)["terms"]:
+        for i, r in enumerate(t["R"]):
+            k, src = f"{t['n']} {r['s']}", osoba.due(t, i)
+            was = store.d["osoby"].get(k) or {}
+            if src and not (was.get("src") == src and (was.get("ok") or was.get("n", 0) >= TRIES)):
+                jobs.append((k, src, was, t, i, notes_of(store, t, i)))
+    for (k, src, was, t, *_), got in side_by_side(_at_once(ai), jobs, lambda j: store.attempt(f"text of {j[0]}", lambda: osoba.write(ai, *j[3:])) if j[5] is not None and ai.info_budget_left() else None):
+        if got is None:
+            left += 1
+            continue
+        out, gone = got
+        for g in gone:
+            log.info("rada: %s: left out: %s", k, g)
+        n = was.get("n", 0) + 1 if was.get("src") == src else 1
+        new = {"d": src.split(" ")[-1], "ai": _votes({"o": out["o"], "g": {"v": out["v"]}}, lambda n, t=t: key({**t["V"][n], "rom": t["S"][t["V"][n]["s"]]["rom"]}))} if out else {x: was[x] for x in ("d", "ai") if x in was}
+        store.d["osoby"][k] = {"src": src, "n": n, "ok": bool(out), **new}
+        store.save()
+        left += not out and n < TRIES
+    return left
+
+
 def _votes(year: dict, change) -> dict:
     """A year's summary with the votes it names (each v) put through change()."""
     one = lambda x: {**x, "v": [n for n in map(change, x["v"]) if n is not None]}  # noqa: E731
@@ -607,7 +689,7 @@ def payload(store: Store, names: list[str]) -> dict:
         index = {s["rom"]: k for k, s in enumerate(t["S"])}
         used, votes = set(), []
         for v in t["V"]:
-            ai = opis.latin((store.d["opisy"].get(f"{name} {key(v)}") or {}).get("ai")) if v["u"] else None
+            ai = opis.no_consent(opis.latin((store.d["opisy"].get(f"{name} {key(v)}") or {}).get("ai"))) if v["u"] else None
             title = (ai or {}).get("t") or protokol.plain(v["t"])
             base = address(v["t"])  # never from the model's title: an address stays
             a = next(x for x in (base, *(f"{base}-{k}" for k in range(2, 99))) if (v["rom"], x) not in used)
@@ -622,8 +704,12 @@ def payload(store: Store, names: list[str]) -> dict:
         lag = [(date.fromisoformat(s["pub"]) - date.fromisoformat(s["d"])).days for s in t["S"] if s.get("pub")] or [0]
         place = {key({**v, "rom": t["S"][v["s"]]["rom"]}): k for k, v in enumerate(votes)}
         for r in people_:
-            if said := [{"y": q.split(" ")[2], **_votes(opis.latin(x["ai"]), place.get)} for q, x in sorted(store.d["lata"].items()) if x["ai"] and q.startswith(f"{name} {r['s']} ")]:
-                r["lata"] = said
+            for q, x in sorted(store.d["lata"].items()):
+                if q.startswith(f"{name} {r['s']} "):
+                    r.setdefault("lata", []).append({"y": q.split(" ")[2], **shown(q, x["ai"] and _votes(opis.latin(x["ai"]), place.get), votes, t["S"], order.index(r["n"]))})
+            if (said := store.d["osoby"].get(f"{name} {r['s']}") or {}).get("ai"):
+                x = _votes(said["ai"], place.get)
+                r["o"] = {"o": x["o"], "v": x["g"]["v"], "d": said["d"]}
         authors = initiators(store, t, votes, people_, clubs)
         for v in votes:
             if "wn" in v:

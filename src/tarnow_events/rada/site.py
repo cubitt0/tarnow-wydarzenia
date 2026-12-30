@@ -129,7 +129,7 @@ def pages(data: dict, more=lambda slug: ""):
             mine = [v for v in t["V"] if v["g"][i] != "-"]
             said = [v for v in mine if v["u"] and not v.get("taj")]
             k = t["K"][r["k"]]
-            years = "".join(f"<h3>Rok {y['y']} w głosach</h3><p>{escape(y['o'])}</p>" + _ul(f"{escape(x['t'])}: {escape(x['d'])}" for g in ("po", "od", "wa") for x in y.get(g, [])) for y in r.get("lata", []))
+            years = (f"<p>{escape(r['o']['o'])}</p>" if r.get("o") else "") + "".join(f"<h3>Rok {y['y']} w głosach</h3>" + _ul(f"{escape(x['t'])}: {escape(x['d'])}" for g in ("po", "od", "wa") for x in y.get(g, [])) for y in r.get("lata", []) if y.keys() - {"y"})
             text.append(f"<h2>Kadencja {escape(t['n'].replace('-', '–'))}: {_a(club(k), k['n'])}</h2><p>Uchwały: " + ", ".join(f"{n.lower()} {sum(v['g'][i] == c for v in said)}" for c, n in ANSWERS) + ".</p>" + years
                         + _ul(f"{_a(vote(t, v), v['t'])}: {dict(ANSWERS).get(v['g'][i], 'głos tajny').lower()}" for v in [v for v in mine if v["u"]][:LISTED]))
         t, i, r = terms_of[0]

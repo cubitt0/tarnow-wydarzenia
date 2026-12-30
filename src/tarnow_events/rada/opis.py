@@ -127,6 +127,24 @@ def latin(x):
     return [latin(y) for y in x] if isinstance(x, list) else x.translate(CYRILLIC) if isinstance(x, str) else x
 
 
+def no_consent(ai: dict | None) -> dict | None:
+    """A vote against an objection is no permission yet: "zgoda na budowę spopielarni" stood by two such votes (30.12.2026). Asked of
+    every summary at every build, so those already written are put right too."""
+    if ai and re.match("sprzeciw wobec ", ai.get("za") or "") and re.match("zgoda |poparcie ", ai.get("pr") or ""):
+        return {**ai, "pr": "brak sprzeciwu" + ai["za"][len("sprzeciw"):]}
+    return ai
+
+
+def babble(text: str) -> bool:
+    """An answer that broke down: the smaller open model once wrote "miasto" sixty times in a row (30.12.2026)."""
+    return bool(re.search(r"\b(\w+)(?:\W+\1\b){2,}", text, re.I)) or len(text.split()) > 60
+
+
+def english(text: str) -> bool:
+    """The open model slipped into English in the middle of a Polish answer (30.12.2026: "enlargement of the hospital's…")."""
+    return bool(re.search(r"\b(?:the|of)\b", text, re.I))
+
+
 def foreign(text: str) -> list[str]:
     """Words with letters of still another alphabet: nobody can read them."""
     return [w for w in text.split() if any(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in w)]
@@ -156,6 +174,9 @@ def checked(ans: dict, text: str, fallen: bool = False) -> tuple[dict | None, li
     if fallen:
         out["nie"] = 1
     za, pr = (tidy(ans.get(k)).rstrip(".") for k in ("za", "przeciw"))
+    if pr.lower().startswith("brak sprzeciwu") and not za.lower().startswith("sprzeciw"):  # a vote against the budget is no "lack of objection" to it (30.12.2026)
+        gone.append(f"przeciw turned round: {pr}")
+        pr = ""
     if za and pr and len(za) < 90 and len(pr) < 90 and holds(za) and holds(pr):
         out.update(za=za, pr=pr)
         q = tidy(ans.get("pytanie"))
