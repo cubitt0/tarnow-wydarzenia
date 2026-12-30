@@ -13,6 +13,7 @@ import httpx
 
 log = logging.getLogger(__name__)
 TEXT, PICTURES = "muse-1.5-30b", "gemma-4-26b"  # compared on the site's own questions, 30.12.2026
+BRIEF = {"rada": 1000}  # tokens of thinking for a part whose summaries come out as good with less (13 questions, 30.12.2026); the others: all
 WAIT = 1800  # s for one answer: the parts of the city ask side by side and are answered in turn
 PAUSE = 7  # between two looks for an answer
 TRIES, REST = 2, 600  # so many questions in a row nobody took: left alone for so many seconds

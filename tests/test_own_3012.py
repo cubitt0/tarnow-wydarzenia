@@ -56,6 +56,7 @@ def test_our_own_model_is_asked_first_and_is_not_counted_as_google_s(world):
     world["own"] = [202, 202, httpx.ConnectError("the line broke"), 502, '{"a": "own"}']
     assert ai.ask_info("p", SCHEMA) == {"a": "own"} and world["google"] == 0
     assert world["asked"][0]["model"] == own.TEXT and world["asked"][0]["generationConfig"]["responseSchema"] == SCHEMA
+    assert world["asked"][0]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": own.BRIEF["rada"]}
     assert ai._usage().get("info") is None and ai.report()["used"]["informacje_own"]["run"] == 1 and ai.report()["models"][own.TEXT] == {"asked": 1, "answered": 1}
     world["own"] = [202, '{"a": "page"}']
     assert ai.ask_info("p", SCHEMA, [("image/jpeg", b"x")]) == {"a": "page"} and world["asked"][1]["model"] == own.PICTURES

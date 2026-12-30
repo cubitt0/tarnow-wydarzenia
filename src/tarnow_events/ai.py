@@ -717,8 +717,9 @@ class Gemini:
             count = self.by_model.setdefault(model, {"asked": 0, "answered": 0})
             count["asked"] += 1
         self._add("info_own", 1)
+        brief = {"thinkingConfig": {"thinkingBudget": own.BRIEF[self.section]}} if self.section in own.BRIEF else {}
         resp = self.own.ask(model, {"contents": [{"parts": [{"text": prompt}, *parts]}],
-                                    "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": schema}})
+                                    "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": schema, **brief}})
         got = self._parse(model, resp) if resp is not None else None
         if isinstance(got, dict) and (odd := _ODD.search(json.dumps(got, ensure_ascii=False))):
             log.info("own model: a foreign letter in the answer (%s), asked elsewhere", odd[0])
