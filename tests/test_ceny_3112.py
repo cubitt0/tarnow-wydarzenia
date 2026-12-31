@@ -244,7 +244,8 @@ def test_a_register_that_does_not_answer_is_read_from_the_copies(made, monkeypat
 
 
 def test_a_run_that_never_read_a_sale_publishes_nothing(tmp_path, monkeypatch):
-    from tarnow_events import pipeline
+    from tarnow_events import ai, pipeline
+    monkeypatch.setattr(ai, "_instance", None)  # city() makes one of its own: not for the tests after this one
     settings = config.Settings.from_env()
     settings.cache_dir, settings.sources_file = tmp_path, tmp_path / "none.yaml"
     monkeypatch.setattr(pipeline, "build_ceny", lambda *a: {"sales": 0, "error": True})
