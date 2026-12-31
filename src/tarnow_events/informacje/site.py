@@ -131,11 +131,11 @@ def listing(r: dict) -> str:
         when += f" do {_date(r['to'])}"
     elif r.get("to_text"):
         when += f", koniec: {r['to_text']}"
-    changes = "".join(f"<li><b>{e(c.get('w', ''))}</b> {e(c.get('d', ''))}</li>" for c in r.get("changes", []))
-    bus = r.get("bus") or {}
-    bus_html = (f"<h2>Komunikacja miejska</h2><p>Zmiany na liniach {e(', '.join(bus.get('lines', [])))}."
-                + "".join(f" Nieczynny przystanek {e(s)}." for s in bus.get("closed_stops", []))
-                + "".join(f" {e(x.get('s', ''))}: {e(x.get('st', ''))}." for x in bus.get("rows", [])) + "</p>") if bus.get("lines") else ""
+    changes = "".join(f"<li><b>{e(c.get('w', ''))}</b> {e(c.get('d', ''))}</li>" for c in r.get("changes") or [])
+    bus = r.get("bus") or {}  # the AI may write null for any list in it
+    bus_html = (f"<h2>Komunikacja miejska</h2><p>Zmiany na liniach {e(', '.join(bus.get('lines') or []))}."
+                + "".join(f" Nieczynny przystanek {e(s)}." for s in bus.get("closed_stops") or [])
+                + "".join(f" {e(x.get('s') or '')}: {e(x.get('st') or '')}." for x in bus.get("rows") or []) + "</p>") if bus.get("lines") else ""
     kronika = "".join(f'<li>{e(t["d"])} · {e(t["s"])}: <a href="{e(t["u"], quote=True)}" target="_blank" rel="nofollow noopener">{e(t["title"])}</a></li>'
                       for t in r.get("timeline", []))
     return (f'<article><h1>{e(r["title"])}</h1><p>Utrudnienie w ruchu · {e(r.get("place", ""))} · {e(r.get("town", ""))}</p>'

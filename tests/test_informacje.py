@@ -275,6 +275,14 @@ def test_site_files_and_pages(tmp_path):
     assert "## Przebudowa \\<ronda\\>" in report
 
 
+def test_a_work_with_null_lists_does_not_take_the_other_pages_down():
+    """31.12.2026: "closed_stops": null in one work, and /informacje/syreny/ and the citizens' budget were not written."""
+    r = _data()["items"][0]
+    text = site.listing({**r, "changes": None, "timeline": [], "bus": {"lines": ["1", "9"], "closed_stops": None, "rows": None}})
+    assert "Zmiany na liniach 1, 9." in text and "Nieczynny" not in text
+    assert "Komunikacja miejska" not in site.listing({**r, "bus": {"lines": None, "closed_stops": None}})
+
+
 def test_one_notice_on_two_boards_is_one_text(run):
     ai = FakeAI()
     posts = _texts(("https://board.example/rondo", "2026-10-01", "Rondo – zmiana", "Wschodnia zamknięta"),
