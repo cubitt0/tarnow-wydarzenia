@@ -35,7 +35,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-tarnow_events = ["*.json", "informacje/*.json", "web/*.js", "web/*.css", "web/*.html", "web/*.svg", "web/*.ico", "web/*.png", "web/ikony/*.png", "web/miejsca/*.svg", "web/miejsca/rodzaj/*.svg", "web/mapy/*.svg", "web/koscioly/*.webp", "web/udostepnij/*.png", "web/kafle/*.png", "web/rada/*.json", "web/wybory/*.json", "web/wybory/adr/*.json"]
+tarnow_events = ["*.json", "informacje/*.json", "web/*.js", "web/*.css", "web/*.html", "web/*.svg", "web/*.ico", "web/*.png", "web/ikony/*.png", "web/miejsca/*.svg", "web/miejsca/rodzaj/*.svg", "web/miejsca/znak/*.svg", "web/sprawy/*", "web/mapy/*.svg", "web/koscioly/*.webp", "web/udostepnij/*.png", "web/kafle/*.png", "web/rada/*.json", "web/wybory/*.json", "web/wybory/adr/*.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
