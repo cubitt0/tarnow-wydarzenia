@@ -1146,11 +1146,11 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
   .fbtn b{position:absolute;top:-6px;right:-4px;display:grid;place-items:center;width:24px;height:24px;border-radius:12px;background:#ffd23f;color:#1c1b1a;font:750 12.5px/1 var(--font);box-shadow:0 0 0 3px var(--surface)}.fbtn b:empty{display:none}
   /* each as wide as its name; the number in the category's own shade; off = an outline, a grey number, the icon in colour */
   .kcs{display:flex;flex-wrap:wrap;gap:12px 12px;margin:12px 0 10px}
-  .kc{position:relative;display:flex;align-items:center;gap:7px;height:42px;padding:0 17px 0 11px;border:1.5px solid var(--ka);border-radius:14px;background:var(--ka);color:var(--koa);font:700 14.5px/1 var(--font);font-stretch:92%;white-space:nowrap;transition:background-color .2s,border-color .2s,color .2s}
-  .kc .ms{font-size:20px;font-variation-settings:"FILL" 1}.kc:hover{background:color-mix(in srgb,var(--ka) 88%,var(--on-surface))}
-  .kc small{position:absolute;top:-7px;left:calc(100% - 19px);display:grid;place-items:center;min-width:22px;height:20px;padding:0 5px;border-radius:10px;background:var(--k);color:var(--ko);font:750 11.5px/1 var(--font);font-variant-numeric:tabular-nums;box-shadow:0 0 0 2.5px var(--surface)}
+  .kc{position:relative;display:flex;align-items:center;gap:7px;height:36px;padding:0 17px 0 10px;border:1.5px solid var(--ka);border-radius:12px;background:var(--ka);color:var(--koa);font:700 13.5px/1 var(--font);font-stretch:92%;white-space:nowrap;transition:background-color .2s,border-color .2s,color .2s}
+  .kc .ms{font-size:18px;font-variation-settings:"FILL" 1}.kc:hover{background:color-mix(in srgb,var(--ka) 88%,var(--on-surface))}
+  .kc small{position:absolute;top:-9px;left:calc(100% - 19px);display:grid;place-items:center;min-width:22px;height:20px;padding:0 5px;border-radius:10px;background:var(--k);color:var(--ko);font:750 11.5px/1 var(--font);font-variant-numeric:tabular-nums;box-shadow:0 0 0 2.5px var(--surface)}
   .kc[aria-pressed="false"]{border-color:var(--outline-var);background:none;color:var(--on-surface-var)}.kc[aria-pressed="false"] .ms{color:var(--ka)}.kc[aria-pressed="false"] small{background:var(--surface-c-highest);color:var(--on-surface-var)}.kc[aria-pressed="false"]:hover{border-color:var(--ka);color:var(--on-surface)}
-  .kc:focus-visible{border-radius:14px}
+  .kc:focus-visible{border-radius:12px}
   .card:not(.txt) .lbl{background:var(--ka);color:var(--koa);font-weight:700}
 }
 @media (min-width:861px) and (max-width:1299px){.controls.wrap,main.wrap{padding-left:34px;padding-right:34px}.head h2{font-size:32px}.head .meta{display:none}.head h2{margin-right:auto}.head .search{flex-basis:300px}}
@@ -1574,9 +1574,9 @@ function prepare(list) {
     // a Facebook source is named by its Page alone ("Gold Angels"): "facebook" still finds it
     e.hay = [e.t, e.loc, e.d, ...e.src.map(s => s[0] + (/facebook\.com/.test(s[1]) ? " facebook" : ""))].join(" ").toLowerCase();
   }
-  list.sort((a, b) => a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : a.smin - b.smin || a.t.localeCompare(b.t, "pl"));
-  return list;
+  return list.sort(byStart);
 }
+function byStart(a, b) { return a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : a.smin - b.smin || a.t.localeCompare(b.t, "pl"); }
 function filmwebDay(u, k) {
   const n = Math.max(0, diffDays(todayKey(), k)), m = u.match(/^([^?#]*)(?:\?[^#]*)?(#.*)?$/);
   return m ? m[1] + (n ? "?day=" + n : "") + (m[2] || "") : u;
@@ -1712,7 +1712,7 @@ function relHTML(e) {
 }
 function isPast(e) { return Date.now() >= e.eMs; }
 function srcFoot(e) {
-  const n = e.src.length;
+  const n = e.sn || e.src.length;
   return `${favHTML(e.src[0][1], e.src[0][0], "fav", e.src[0][2])}<span class="sname">${esc(e.src[0][0])}</span>${n > 1 ? `<span class="nsrc" title="${n} źródła">+${n - 1}</span>` : ""}`;
 }
 
@@ -1929,7 +1929,7 @@ function dayView() {
     if (!list.length) continue;
     shownDays++;
     if (multiDay) h += `<button class="dayhead" data-day="${k}"><b>${DOW_LONG[dow(k)]} ${dayNum(k)}</b><span>${MONTHS_GEN[mon(k)]} · ${list.length} ${plural(list.length)}</span><span class="ms">arrow_forward</span></button>`;
-    else if (k !== T && !phone) h += `<div class="sec"><span class="ms">schedule</span>W programie<span class="cnt">${list.length}</span><span class="line"></span></div>`;
+    else if (k !== T && !phone) h += `<div class="sec"><span class="ms">${k < T ? "history" : "schedule"}</span>${k < T ? "Odbyło się" : "W programie"}<span class="cnt">${list.length}</span><span class="line"></span></div>`;
     if (k === T) {
       const past = list.filter(isPast), next = list.filter(e => !isPast(e));
       let over = "";
@@ -1948,7 +1948,8 @@ function dayView() {
     }
     if (searching && shownDays > 60) break;
   }
-  if (!total) {
+  if (!total && !searching && [...daysOf(a, b)].some(pastWaits)) h += `<div class="empty"><span class="ms">history</span><div>Wczytuję starsze wydarzenia…</div></div>`;
+  else if (!total) {
     const nextK = EVENTS.find(e => !inBox(e) && e.sk > b && visible(e))?.sk;
     h += `<div class="empty"><span class="ms">event_busy</span><div>${searching ? `Nic nie pasuje do „${esc(state.q)}”.` : "Brak wydarzeń dla wybranego miejsca i kategorii."}</div>
       ${nextK && !searching ? `<button class="btn tonal sl" data-day="${nextK}"><span class="ms">arrow_forward</span>Najbliższe: ${esc(longDate(nextK))}</button>` : ""}</div>`;
@@ -2046,6 +2047,7 @@ function titleFor(total) {
   } else {
     kicker = "Miesiąc"; main = `${MONTHS[mon(state.from)]} ${state.from.slice(0, 4)}`;
   }
+  if (!state.q && state.view !== "month" && state.to < T && state.to.slice(0, 4) !== T.slice(0, 4)) main += " " + state.to.slice(0, 4);  // a day of last year
   t.innerHTML = `<span class="k">${esc(kicker)}</span>${main}`;
   m.textContent = `${total} ${plural(total)}`;
   const hd = document.getElementById("head");  // phones: a picked day needs no title, its tile above says it
@@ -2064,9 +2066,43 @@ function weekendRange() {
 const STRIP_START = 14, STRIP_STEP = 7;
 const STRIP_LAST = (() => { let m = todayKey(); for (const e of EVENTS) if (e.sk > m) m = e.sk; return addDays(weekStart(m), 6); })();
 // Phones: swiped the other way it shows the days before today, as far back as the data has every day (the build keeps a week).
-const STRIP_FIRST = (() => { const had = new Set(EVENTS.filter(e => !e.multi).map(e => e.sk)); let k = todayKey(); while (had.has(addDays(k, -1))) k = addDays(k, -1); return k; })();
+// …or, with the older months' files (wantPast), as far back as those go.
+const PAST = CAL.past || null, PAST_GOT = new Map();  // dawne.py: {from, to, m: {month: version}}; month -> "asked" | "in"
+const STRIP_FIRST = PAST ? PAST.from : (() => { const had = new Set(EVENTS.filter(e => !e.multi).map(e => e.sk)); let k = todayKey(); while (had.has(addDays(k, -1))) k = addDays(k, -1); return k; })();
 const stripPhone = matchMedia("(max-width:860px)");
 let stripAnchor = null, stripLen = STRIP_START, stripGrowing = false;
+// The months before the data's own week are read when somebody goes back to them, and one more before those, so that the
+// next step back finds it here.
+const pastWaits = k => !!PAST && k >= PAST.from && k <= PAST.to && !!PAST.m[k.slice(0, 7)] && PAST_GOT.get(k.slice(0, 7)) !== "in";
+function wantPast(a, b) {
+  if (!PAST || state.q || a > PAST.to) return;
+  const end = (b < PAST.to ? b : PAST.to).slice(0, 7);
+  for (let m = addMonths(a, -1); m.slice(0, 7) <= end; m = addMonths(m, 1)) if (PAST.m[m.slice(0, 7)] && !PAST_GOT.has(m.slice(0, 7))) readPast(m.slice(0, 7));
+}
+async function readPast(m) {
+  PAST_GOT.set(m, "asked");
+  try {
+    const r = await fetch(new URL(`dawne/${m}.json?v=${PAST.m[m]}`, BASE));
+    if (!r.ok) throw new Error(r.status);
+    const more = (await r.json()).filter(e => !BY_ID.has(e.id));  // one that runs over two months is in both files
+    for (const e of prepare(more)) { e.old = true; EVENTS.push(e); BY_ID.set(e.id, e); }
+    EVENTS.sort(byStart);
+    PAST_GOT.set(m, "in");
+  } catch {
+    setTimeout(() => PAST_GOT.delete(m), 4000);  // asked again by the next step back, not by itself
+    toast("Nie udało się wczytać starszych wydarzeń");
+    return;
+  }
+  const [a, b] = daysOnScreen();
+  if (a.slice(0, 7) <= m && b.slice(0, 7) >= m && a <= PAST.to) render(null);
+  const box = document.getElementById("days");  // the tiles' numbers, the strip left where it is
+  box.querySelectorAll(".dchip").forEach(c => { if (c.dataset.day.slice(0, 7) === m) c.outerHTML = dayTile(c.dataset.day, c.classList.contains("month-start") ? 0 : 1, todayKey(), 0); });
+  paintStrip(box, stripSel());
+}
+function daysOnScreen() {  // the days on the screen: a month's page has the ends of its neighbours too
+  const [a, b] = periodRange();
+  return state.view === "month" && !state.q ? [weekStart(a), addDays(weekStart(a), 41)] : [a, b];
+}
 // Wide screens: the first day shown, moved by the arrows a week at a time; it stays there until a day out of sight is picked.
 const stripWide = [matchMedia("(min-width:1300px)"), matchMedia("(min-width:1024px)")];
 let stripWin = null, stripWas = "";
@@ -2097,6 +2133,7 @@ function moveStrip(by) {
   stripWin = to < STRIP_FIRST ? STRIP_FIRST : to > end ? (end > STRIP_FIRST ? end : STRIP_FIRST) : to;
   if (stripWin === was) return;
   renderStrip();
+  wantPast(stripWin, addDays(stripWin, stripFits()));
   if (!reduced()) document.getElementById("days").animate([{transform: `translateX(${by * 56}px)`, opacity: .2}, {transform: "none", opacity: 1}], {duration: 260, easing: "cubic-bezier(.2,.8,.2,1)"});
 }
 function dayTile(k, i, T, fresh) {
@@ -2105,7 +2142,7 @@ function dayTile(k, i, T, fresh) {
   const segs = CATS.filter(c => by[c]).map(c => `<i style="${catVars(c)};flex:${by[c]}"></i>`).join("");
   return `<button class="dchip sl${k === T ? " today" : k < T ? " gone" : ""}${dow(k) >= 5 ? " we" : ""}${dayNum(k) === 1 || i === 0 ? " month-start" : ""}${fresh ? " fresh" : ""}"${fresh ? ` style="--i:${fresh - 1}"` : ""} role="option" data-day="${k}" aria-label="${esc(longDate(k))}, ${evs.length} ${plural(evs.length)}">
         ${dayNum(k) === 1 && i > 0 ? `<span class="mo">${MON_SHORT[mon(k)]}</span>` : ""}
-        <span class="dw">${k === T ? "dziś" : DOW[dow(k)]}</span><span class="dn">${dayNum(k)}</span><span class="dc">${evs.length}</span><span class="mbar">${segs}</span></button>`;
+        <span class="dw">${k === T ? "dziś" : DOW[dow(k)]}</span><span class="dn">${dayNum(k)}</span><span class="dc">${pastWaits(k) ? "…" : evs.length}</span><span class="mbar">${segs}</span></button>`;
 }
 function stripGhosts(anchor) {
   return addDays(anchor, stripLen) > STRIP_LAST ? "" : '<div class="dghost" aria-hidden="true"><i></i><i></i><i></i></div>'.repeat(2);
@@ -2137,8 +2174,26 @@ function growStrip() {
   paintStrip(box, stripSel());
   setTimeout(() => { stripGrowing = false; stripNearEnd(); }, 400);
 }
+// Phones: further back than the week before today the days are added as the strip is swiped to its beginning.
+let stripBack = 0, stripBackOf = null;
+function growBack() {
+  const box = document.getElementById("days"), head = box.querySelector(".dchip");
+  if (!stripPhone.matches || stripAnchor === null || !head || box.scrollLeft > head.getBoundingClientRect().width * 1.5 || head.dataset.day <= STRIP_FIRST) return;
+  const T = todayKey(), n = Math.min(STRIP_STEP, diffDays(STRIP_FIRST, head.dataset.day)), wide = box.scrollWidth;
+  let h = "";
+  for (let i = n; i > 0; i--) h += dayTile(addDays(head.dataset.day, -i), 1, T, 0);
+  stripBack += n;
+  const at = box.scrollLeft;
+  box.style.scrollSnapType = "none";  // else the browser goes back to the tile it had snapped to
+  box.insertAdjacentHTML("afterbegin", h);
+  box.scrollLeft = at + box.scrollWidth - wide;
+  requestAnimationFrame(() => requestAnimationFrame(() => box.style.scrollSnapType = ""));
+  paintStrip(box, stripSel());
+  wantPast(box.querySelector(".dchip").dataset.day, head.dataset.day);
+}
 function stripNearEnd() {
   const box = document.getElementById("days");
+  growBack();
   if (!box.querySelector(".dghost")?.offsetParent) return;
   const tile = box.querySelector(".dchip")?.getBoundingClientRect().width || 58;
   if (box.scrollWidth - box.clientWidth - box.scrollLeft < tile * 1.2) growStrip();
@@ -2146,8 +2201,9 @@ function stripNearEnd() {
 function renderStrip() {
   const T = todayKey();
   const box = document.getElementById("days");
-  const first = stripPhone.matches ? STRIP_FIRST : T;
+  const first = !stripPhone.matches ? T : PAST && PAST.to < T ? addDays(PAST.to, 1) : STRIP_FIRST;
   let anchor = state.from >= first && state.from <= addDays(T, stripLen - 1) ? T : weekStart(state.from);
+  if (PAST && anchor < STRIP_FIRST && state.from >= STRIP_FIRST) anchor = STRIP_FIRST;
   if (!stripPhone.matches) {
     anchor = stripFirst(T);
     const by = {week: ["Poprzedni tydzień", "Następny tydzień"], month: ["Poprzedni miesiąc", "Następny miesiąc"]}[stripBy()] || ["Wcześniejsze dni", "Późniejsze dni"];
@@ -2164,7 +2220,8 @@ function renderStrip() {
     if (!stripPhone.matches) stripLen = stripFits();
     else if (anchor !== T) stripLen = STRIP_START;
     let h = "";
-    if (anchor === T) for (let k = first; k < T; k = addDays(k, 1)) h += dayTile(k, 1, T, 0);
+    if (stripBackOf !== anchor) { stripBackOf = anchor; stripBack = anchor === T ? diffDays(first, T) : 0; }
+    if (stripPhone.matches) for (let i = stripBack; i > 0; i--) h += dayTile(addDays(anchor, -i), 1, T, 0);
     for (let i = 0; i < stripLen; i++) h += dayTile(addDays(anchor, i), i, T, 0);
     box.innerHTML = h + stripGhosts(anchor);
     built = true;
@@ -2241,7 +2298,7 @@ function render(dir = "zoom") {
   const {node, total} = state.view === "month" ? monthView() : state.view === "week" ? weekView() : dayView();
   const old = current;
   current = node;
-  if (old && !reduced()) {
+  if (old && dir && !reduced()) {
     old.classList.add("leaving", "out-" + dir);
     node.classList.add("in-" + dir);
     host.appendChild(node);
@@ -2249,9 +2306,10 @@ function render(dir = "zoom") {
     old.addEventListener("animationend", done, {once: true});
     setTimeout(done, 400);
   } else { old?.remove(); host.appendChild(node); }
-  if (reduced() || old == null) node.querySelectorAll(".stag").forEach(n => n.classList.remove("stag"));
+  if (reduced() || old == null || !dir) node.querySelectorAll(".stag").forEach(n => n.classList.remove("stag"));
   titleFor(total);
   renderStrip();
+  wantPast(...daysOnScreen());
   renderChips(false);
   window.infoRefresh?.();  // Informacje (informacje.js): its chip and its tiles
   document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state.view)));
@@ -2303,7 +2361,7 @@ function goRange(a, b, view = "day") {
 }
 function step(n) {
   const T = todayKey();
-  if (state.q) return;
+  if (state.q || n < 0 && PAST && (state.view === "day" ? state.from <= STRIP_FIRST : !viewHas(-1))) return;
   if (state.view === "day") {
     const len = diffDays(state.from, state.to) + 1;
     const shift = isWeekend(state.from, state.to) ? 7 : len;
@@ -2423,7 +2481,9 @@ function linkify(text) {
 }
 
 function openEvent(id, fromHash) {
-  const e = BY_ID.get(id); if (!e) { if (fromHash) toast("Nie znaleziono wydarzenia"); return; }
+  const e = BY_ID.get(id);
+  if (e?.old && e.u && pretty()) { location.href = "/" + e.u; return; }  // a past month's event: its own page has what it was
+  if (!e) { if (fromHash) toast("Nie znaleziono wydarzenia"); return; }
   lastFocus = document.activeElement;
   const cats = CAL.categories || {};
   const pics = e.img ? [e.img, ...(e.im || [])] : [], many = pics.length > 1;  // the poster, then the description's pictures

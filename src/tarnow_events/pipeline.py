@@ -14,7 +14,7 @@ from html import escape
 
 from unidecode import unidecode
 
-from . import archive, call, churches, contest, fbpages, http, planer, promo, quality, snapshot, stages, submissions
+from . import archive, call, churches, contest, dawne, fbpages, http, planer, promo, quality, snapshot, stages, submissions
 from .address_names import name_address
 from .ai import gemini
 from .audience import display as audience_display, tag_audiences
@@ -1201,7 +1201,13 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
 
     (out / "events.json").write_text(json.dumps([ev_json(e) for e in events], ensure_ascii=False, indent=1))
     (out / "feeds.json").write_text(json.dumps(feeds, ensure_ascii=False, indent=1))
-    cal = json.dumps(calendar_json(events, feeds, pages, promos, settings.public_base_url), ensure_ascii=False,
+    try:  # the days before the calendar's own, a file a month; never a reason to stop the build
+        past = dawne.write(out, arch, {e.uid for e in events}, datetime.now(TZ) - timedelta(days=settings.days_back),
+                           lambda e, paths: calendar_row(e, paths, settings.public_base_url))
+    except Exception:  # noqa: BLE001
+        log.exception("dawne: older days left out of the calendar in this build")
+        past = None
+    cal = json.dumps(calendar_json(events, feeds, pages, promos, settings.public_base_url, past), ensure_ascii=False,
                      separators=(",", ":"))
     (out / "calendar.json").write_text(cal)
     # The page loads data as a script (works from file:// too, no fetch/CORS concerns).
@@ -1362,57 +1368,60 @@ SOURCE_GROUPS = {"miasto": "Miasto Tarnów", "kultura": "Kultura w Tarnowie", "k
                  "media": "Media", "region": "Gminy i miasta w okolicy", "facebook": "Facebook"}
 
 
-def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] | None = None,
-                  promos: list[promo.Promo] = (), base: str = "") -> dict:
-    """Compact payload for the web calendar (index.html). pages: uid -> the event's own page (seo.py).
-    promos: the owner's promotions (promo.py); the live ones become "promo", the banner's data."""
-    pages = pages or {}
-
-    def src_url(e: Event, url: str) -> str:
+def calendar_row(e: Event, pages: dict[str, str], base: str = "") -> dict:
+    """One event as the web calendar reads it: today's in data.js, the past ones in their months' files (dawne.py)."""
+    def src_url(url: str) -> str:
         # Our own events name our front page as their source (sources/private_sheet.py): link their own page.
         return f"{base}/{pages[e.uid]}" if base and url == f"{base}/" and e.uid in pages else url
 
-    rows = []
-    for e in events:
-        venue = BY_KEY.get(e.venue or "")
-        pn, pa, pk = place(e, venue)  # the "Miejsce" box (places.py)
-        pb = price_parts(e.price, e.tickets, can_buy=not e.cancelled)  # the "Bilety" box (prices.py)
-        rows.append({
-            "id": e.uid,
-            "t": ("[ODWOŁANE] " if e.cancelled else "") + e.title,
-            "s": e.start.isoformat(),
-            "e": json_end(e),
-            "ad": e.all_day,
-            "loc": e.location_line(),
-            "pn": pn, "pa": pa, "pk": pk,
-            "mu": holiday_note(e, venue),  # an exhibition at a museum, culture centre, library…: "may be closed" on holidays
-            "pb": pb.compact() if pb else None,
-            "geo": [round(e.lat, 5), round(e.lon, 5)] if e.lat is not None else None,
-            "c": e.categories,
-            "d": short_desc(e.description),
-            "dm": read_more(e),  # the page offers "Czytaj dalej" to the main source
-            "p": shown_price(e),
-            "fq": plainly_free(e) or None,  # free, and not worth saying: no "Bilety" box (prices.py)
-            "img": e.image,
-            "im": e.images or None,
-            "tk": e.tickets,
-            "u": pages.get(e.uid),
-            # [name, link] or, for a Facebook Page with a picture, [its bare name, link, key of ikony/fb/<key>.jpg]
-            "src": [[fbpages.label(r.source_name), src_url(e, r.url), *([k] if (k := fbpages.shown(r)) else [])]
-                    for r in e.all_sources()],
-            "main": e.in_main,
-            "long": is_long(e),
-            "x": e.cancelled,
-            # Where filter on the web page: Tarnów itself vs. the surroundings, and distance from the Rynek.
-            "tw": is_tarnow(e),
-            "km": round(distance_from_tarnow(e.lat, e.lon)) if e.lat is not None else None,
-            "town": e.town,
-            "v": e.venue,  # a drawn venue's key (venues.py): its building on the card and the map
-            "au": planner_audience(e),  # the line "Dla kogo" (audience.py), or None
-            "kn": e.contest,  # a contest's prize box and timeline (contest.py), or None
-            "td": e.destinations,  # where a trip goes (trips.py): the weather line's "Cel" rows, or None
-            "z": round(e.size or 0, 1),  # how big it is (size.py): the planner's "Duże czy kameralnie?"
-        })
+    venue = BY_KEY.get(e.venue or "")
+    pn, pa, pk = place(e, venue)  # the "Miejsce" box (places.py)
+    pb = price_parts(e.price, e.tickets, can_buy=not e.cancelled)  # the "Bilety" box (prices.py)
+    return {
+        "id": e.uid,
+        "t": ("[ODWOŁANE] " if e.cancelled else "") + e.title,
+        "s": e.start.isoformat(),
+        "e": json_end(e),
+        "ad": e.all_day,
+        "loc": e.location_line(),
+        "pn": pn, "pa": pa, "pk": pk,
+        "mu": holiday_note(e, venue),  # an exhibition at a museum, culture centre, library…: "may be closed" on holidays
+        "pb": pb.compact() if pb else None,
+        "geo": [round(e.lat, 5), round(e.lon, 5)] if e.lat is not None else None,
+        "c": e.categories,
+        "d": short_desc(e.description),
+        "dm": read_more(e),  # the page offers "Czytaj dalej" to the main source
+        "p": shown_price(e),
+        "fq": plainly_free(e) or None,  # free, and not worth saying: no "Bilety" box (prices.py)
+        "img": e.image,
+        "im": e.images or None,
+        "tk": e.tickets,
+        "u": pages.get(e.uid),
+        # [name, link] or, for a Facebook Page with a picture, [its bare name, link, key of ikony/fb/<key>.jpg]
+        "src": [[fbpages.label(r.source_name), src_url(r.url), *([k] if (k := fbpages.shown(r)) else [])]
+                for r in e.all_sources()],
+        "main": e.in_main,
+        "long": is_long(e),
+        "x": e.cancelled,
+        # Where filter on the web page: Tarnów itself vs. the surroundings, and distance from the Rynek.
+        "tw": is_tarnow(e),
+        "km": round(distance_from_tarnow(e.lat, e.lon)) if e.lat is not None else None,
+        "town": e.town,
+        "v": e.venue,  # a drawn venue's key (venues.py): its building on the card and the map
+        "au": planner_audience(e),  # the line "Dla kogo" (audience.py), or None
+        "kn": e.contest,  # a contest's prize box and timeline (contest.py), or None
+        "td": e.destinations,  # where a trip goes (trips.py): the weather line's "Cel" rows, or None
+        "z": round(e.size or 0, 1),  # how big it is (size.py): the planner's "Duże czy kameralnie?"
+    }
+
+
+def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] | None = None,
+                  promos: list[promo.Promo] = (), base: str = "", past: dict | None = None) -> dict:
+    """Compact payload for the web calendar (index.html). pages: uid -> the event's own page (seo.py).
+    promos: the owner's promotions (promo.py); the live ones become "promo", the banner's data.
+    past: what the days before these events are read from (dawne.write)."""
+    pages = pages or {}
+    rows = [calendar_row(e, pages, base) for e in events]
     return {
         "generated": datetime.now(TZ).isoformat(),
         "categories": CATEGORIES,
@@ -1425,6 +1434,7 @@ def calendar_json(events: list[Event], feeds: list[dict], pages: dict[str, str] 
         "apps": [{**a, "icon": app_icon(a["icon"])} for a in APPS],
         "venues": {v.key: {"n": v.name, "s": v.short, "a": v.address, "w": watermark(v.key)} for v in DRAWN_VENUES},
         "events": rows,
+        "past": past,
         "promo": [{"id": p.uid, "from": p.start.isoformat(), "to": p.end.isoformat(), "o": p.order,
                    "t": p.title, "d": p.banner} for p in promo.live(list(promos), datetime.now(TZ).date())],
     }
