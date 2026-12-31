@@ -1124,7 +1124,7 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
 @media (min-width:861px) and (prefers-color-scheme:dark){:root:not([data-theme="light"]) #fltDlg .sheet{background:var(--surface-c)}}
 .flt-f button{width:100%;height:52px;border:0;border-radius:16px;background:var(--primary);color:var(--on-primary);font:750 16px/1 var(--font)}
 .seg-row{display:none}
-.kcs,.darr,.ds,#findUp,.fbtn :is(svg,small){display:none}
+.kcs,.darr,.ds,#findUp,.kart-tip,.fbtn :is(svg,small){display:none}
 /* ---------- wide screens (owner, 31.12.2026): the days with arrows, the date with the search and "Filtry", every category in its colour ---------- */
 @media (min-width:861px){
   .bar .brand small{display:none}#findUp.on{display:grid}
@@ -1148,12 +1148,27 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
   .kcs{display:flex;flex-wrap:wrap;gap:12px 12px;margin:12px 0 10px}
   .kc{position:relative;display:flex;align-items:center;gap:7px;height:36px;padding:0 17px 0 10px;border:1.5px solid var(--ka);border-radius:12px;background:var(--ka);color:var(--koa);font:700 13.5px/1 var(--font);font-stretch:92%;white-space:nowrap;transition:background-color .2s,border-color .2s,color .2s}
   .kc .ms{font-size:18px;font-variation-settings:"FILL" 1}.kc:hover{background:color-mix(in srgb,var(--ka) 88%,var(--on-surface))}
-  .kc small{position:absolute;top:-9px;left:calc(100% - 19px);display:grid;place-items:center;min-width:22px;height:20px;padding:0 5px;border-radius:10px;background:var(--k);color:var(--ko);font:750 11.5px/1 var(--font);font-variant-numeric:tabular-nums;box-shadow:0 0 0 2.5px var(--surface)}
-  .kc[aria-pressed="false"]{border-color:var(--outline-var);background:none;color:var(--on-surface-var)}.kc[aria-pressed="false"] .ms{color:var(--ka)}.kc[aria-pressed="false"] small{background:var(--surface-c-highest);color:var(--on-surface-var)}.kc[aria-pressed="false"]:hover{border-color:var(--ka);color:var(--on-surface)}
+  .kc small{position:absolute;top:-9px;left:calc(100% - 19px);display:grid;place-items:center;min-width:22px;height:20px;padding:0 5px;border-radius:10px;background:#fff;color:#1b1a18;font:750 11.5px/1 var(--font);font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px var(--ka)}
+  /* light theme: black digits on white, the edge in the category's colour; dark theme: a deep shade (:where: the grey of a category that is off still wins) */
+  :where(:root[data-theme="dark"]) .kc small{background:var(--k);color:var(--ko);box-shadow:0 0 0 2.5px var(--surface)}
+  @media (prefers-color-scheme:dark){:where(:root:not([data-theme="light"])) .kc small{background:var(--k);color:var(--ko);box-shadow:0 0 0 2.5px var(--surface)}}
+  .kc[aria-pressed="false"]{border-color:var(--outline-var);background:none;color:var(--on-surface-var)}.kc[aria-pressed="false"] .ms{color:var(--ka)}.kc[aria-pressed="false"] small{background:var(--surface-c-highest);color:var(--on-surface-var);box-shadow:0 0 0 2.5px var(--surface)}.kc[aria-pressed="false"]:hover{border-color:var(--ka);color:var(--on-surface)}
   .kc:focus-visible{border-radius:12px}
   .card:not(.txt) .lbl{background:var(--ka);color:var(--koa);font-weight:700}
+  /* the day's card (owner, 31.12.2026: "Kartka dnia"): the date, the search and the categories on its beige top, the events under it */
+  :root{--kart:#fff;--kart-top:#ece6dc;--kart-line:#ddd6cb;--kart-tile:#f6f3ee;--kart-off:#f8f5f0;--kart-n:#d8d0c4;--kart-sh:0 14px 34px -18px rgb(60 45 20/.3)}
+  :root[data-theme="dark"]{--kart:#191817;--kart-top:#2a2725;--kart-line:#36322f;--kart-tile:#242221;--kart-off:#211f1e;--kart-n:#45403c;--kart-sh:0 0 #0000}
+  .kart,main .utr{--surface:var(--kart);border-radius:28px;background:var(--kart);box-shadow:0 0 0 1px var(--kart-line),var(--kart-sh)}
+  .kart{margin-top:18px}.kart-in{padding:8px 28px 28px}.kart .host{min-height:0;padding-bottom:0}.kart .host :is(.sec,.empty):first-child{margin-top:12px}
+  .kart-top{--surface:var(--kart-top);position:relative;padding:10px 28px 18px;border-bottom:1px solid var(--kart-line);border-radius:28px 28px 0 0;background:var(--kart-top)}
+  .kart-top .kcs{margin-bottom:0}.kart-top .head .search,.kart-top .head .search:is(:focus-within,.has),.kart-top .fbtn{background:var(--kart)}
+  .kart-top .kc[aria-pressed="false"]{background:var(--kart-off)}.kart-top .kc[aria-pressed="false"] small{background:var(--kart-n);color:var(--on-surface)}
+  .kart-tip{display:block;position:absolute;top:-10px;left:0;width:22px;height:11px;margin-left:-11px;background:var(--kart-top);clip-path:polygon(50% 0,100% 100%,0 100%);transition:left .3s var(--ease)}.kart-tip[hidden]{display:none}
+  .kart :is(.card:not(.txt),.mini){background:var(--kart-tile)}.kart :is(.card,.mini):not(:hover,:focus-visible){box-shadow:none}
+  main .utr{margin:20px 0 0;padding:6px 28px 28px}main .foot-page{margin-top:36px}
 }
-@media (min-width:861px) and (max-width:1299px){.controls.wrap,main.wrap{padding-left:34px;padding-right:34px}.head h2{font-size:32px}.head .meta{display:none}.head h2{margin-right:auto}.head .search{flex-basis:300px}}
+@media (min-width:861px) and (prefers-color-scheme:dark){:root:not([data-theme="light"]){--kart:#191817;--kart-top:#2a2725;--kart-line:#36322f;--kart-tile:#242221;--kart-off:#211f1e;--kart-n:#45403c;--kart-sh:0 0 #0000}}
+@media (min-width:861px) and (max-width:1299px){.controls.wrap,main.wrap{padding-left:34px;padding-right:34px}.head h2{font-size:32px}.head .meta{display:none}.head h2{margin-right:auto}.head .search{flex-basis:300px}.kart-top,.kart-in,main .utr{padding-left:22px;padding-right:22px}}
 @media (prefers-reduced-motion:reduce){
   /* iteration-count 1: a 1 ms infinite loop (the "teraz" pulse) would strobe instead of stopping */
   *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:1ms!important;scroll-behavior:auto!important}
@@ -1435,6 +1450,9 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
 </div>
 
 <main class="wrap">
+  <!-- wide screens: one card, the chosen day's tile points at it; on phones these boxes do nothing -->
+  <div class="kart">
+  <div class="kart-top" id="kartTop"><i class="kart-tip" id="kartTip" hidden></i>
   <div class="head" id="head">
     <h2 id="title"></h2>
     <div class="meta" id="meta"></div>
@@ -1446,8 +1464,12 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
   </div>
   <!-- wide screens: the categories, coloured = shown; the same switches as in "Filtry" (paintLine) -->
   <div class="kcs" id="kcs" role="group" aria-label="Kategorie"></div>
+  </div>
+  <div class="kart-in">
   <div class="host" id="host"></div>
   <!--STATIC-LIST-->
+  </div>
+  </div>
   <!--AD-SLOT-->
   <section class="utr" id="utr" hidden aria-label="Informacje"></section>
   <footer class="foot-page">
@@ -2242,7 +2264,17 @@ function renderStrip() {
     const [x, y] = qs[b.dataset.q];
     b.setAttribute("aria-pressed", String(state.view === "day" && !state.q && state.from === x && state.to === y));
   });
+  pointCard();
 }
+// Wide screens: the card's tip stands under the chosen day; none for several days, a search or a day the strip does not show.
+function pointCard() {
+  const tip = document.getElementById("kartTip"), day = document.querySelector("#days .dchip.on");
+  tip.hidden = stripPhone.matches || !!state.q || !day;
+  if (tip.hidden) return;
+  const d = day.getBoundingClientRect();
+  tip.style.left = d.left + d.width / 2 - document.getElementById("kartTop").getBoundingClientRect().left + "px";
+}
+new ResizeObserver(pointCard).observe(document.getElementById("days"));
 function refreshStripCounts() { stripAnchor = null; renderStrip(); }
 stripPhone.addEventListener("change", () => { placeControls(); stripLen = STRIP_START; refreshStripCounts(); render("zoom"); });
 for (const m of stripWide) m.addEventListener("change", refreshStripCounts);
