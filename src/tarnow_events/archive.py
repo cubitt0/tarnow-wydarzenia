@@ -103,8 +103,8 @@ def _merged_into(e: Event, by_url: dict[str, set[str]], current: dict[str, Event
     uid = next(iter(only))
     if current[uid].start.astimezone(TZ).date() != e.start.astimezone(TZ).date():
         return None
-    from .dedup import named_alike  # here: dedup is the heavier import
-    return uid if named_alike(e.title, current[uid].title) else None
+    from .dedup import named_alike, same_holiday_here  # here: dedup is the heavier import
+    return uid if named_alike(e.title, current[uid].title) or same_holiday_here(e, current[uid]) else None
 
 
 def _renamed(e: Event, by_url: dict[str, set[str]], current: dict[str, Event]) -> str | None:

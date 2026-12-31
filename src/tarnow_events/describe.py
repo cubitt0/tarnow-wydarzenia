@@ -58,6 +58,7 @@ from .images import ARTICLE
 from .mdtext import CONTACT, LINK, tags_only
 from .models import POST_SUMMARY, Event
 from .timeinfer import apply_time, eligible
+from .venues import addresses, norm as norm_place
 
 log = logging.getLogger(__name__)
 
@@ -341,6 +342,18 @@ def _lined(e: Event, texts: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return out
 
 
+def _own_branch(text: str, e: Event) -> str:
+    """A text without what it says of the organiser's other places. Indie Curry House's post has a paragraph for each
+    restaurant ("📍 KROSNO, ul. Jagiellońska 1 … Rezerwacje: 885 577 303", "📍 TARNÓW, ul. Nowy Świat 3 … Rezerwacje:
+    880 076 762"), and Krosno's number was put back under the Tarnów party (31.12.2026). Only when the event's own
+    paragraph, too, starts with its address and gives a contact; else the other address may be where one signs up."""
+    here = addresses(norm_place(e.address)) | addresses(norm_place(e.location_name))
+    parts = [(p, addresses(norm_place(p.strip().split("\n")[0]))) for p in re.split(r"\n\s*\n", text)]
+    if not here or not any(at & here and CONTACT.search(p) for p, at in parts):
+        return text
+    return "\n\n".join(p for p, at in parts if not at or at & here)
+
+
 def _facts(e: Event) -> dict[str, str]:
     """What the prompt knows besides the texts: where, and who lists it (an organiser, a Facebook page's name, or a
     portal). A one-line text says little without them."""
@@ -404,7 +417,7 @@ def improve_descriptions(events: list[Event], ai: Gemini, now: datetime,
         hosts = {_host(r.url) for r in e.all_sources() if r.source_id in secondhand and r.url}
         # Not from a whole article (images.ARTICLE): its phone numbers and links are the bigger event's.
         own = [(name, t) for name, t in texts if not name.endswith(ARTICLE)]
-        return with_contacts(answer, _lined(e, own), _own_links(e), bare, hosts)
+        return with_contacts(answer, [(name, _own_branch(t, e)) for name, t in _lined(e, own)], _own_links(e), bare, hosts)
 
     writers = set(getattr(ai, "desc_models", None) or [])
 

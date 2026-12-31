@@ -218,6 +218,8 @@ def same_event(a: Event, b: Event) -> bool:
     same_source = bool({r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()})
     if same_source and same_article_twice(a, b):
         return True
+    if same_holiday_here(a, b):
+        return True
     # Same URL alone proves nothing: AI-extracted events all point at their listing page.
     if not titles_match(a.title, b.title, inflected=not same_source):
         return False
@@ -660,6 +662,29 @@ def _elsewhere(a: Event, b: Event) -> bool:
     na, nb = ({w[:5] for w in _venue_key(e.location_name).split() if len(w) >= 3 and w not in _PLACE_KIND
                and not w.startswith("tarn") and not _town_stem(w[:6])} for e in (a, b))
     return bool(na and nb) and not na & nb
+
+
+def same_holiday_here(a: Event, b: Event) -> bool:
+    """One place's one party for a holiday, told twice: Indie Curry House's reel "Sylwester" (no hour) and its post, which
+    the AI titled "Sylwester w Tarnowie" one day and "Sylwester w Indie Curry House Tarnów" the next: the place's own name
+    in a title made it another party (31.12.2026). Nothing in either title but the holiday, the year, the town and the
+    place's name, so "Sylwester dla dzieci", "Sylwester klubowy" or "Sylwester 40+" there stays apart. At one written
+    address or drawn venue and under one name: two restaurants can share a house, and a portal lists both."""
+    if not (a.in_main and b.in_main) or is_contest(a) or is_contest(b):
+        return False
+    if not (a.all_day or b.all_day) and abs((a.start - b.start).total_seconds()) > SLOT_TOLERANCE_MIN * 60:
+        return False
+    if not (a.venue and a.venue == b.venue or same_street_number(a, b)):
+        return False
+    names = [{w for w in _venue_key(e.location_name).split() if len(w) >= 3 and not w.startswith("tarn") and not _town_stem(w[:6])}
+             for e in (a, b)]
+    if not (names[0] & names[1]) - _PLACE_KIND:
+        return False
+    here = names[0] | names[1]
+    rest = [{w for w in norm_title(e.title).split() if w not in here and not w.startswith("tarn")
+             and not _town_stem(w[:6])} for e in (a, b)]
+    return all(r and all(w[:6] in SEASONAL_STEMS for w in r) for r in rest) \
+        and bool({w[:6] for w in rest[0]} & {w[:6] for w in rest[1]} - {"party", "event"})
 
 
 def two_places(xs: list[Event], ys: list[Event]) -> bool:
