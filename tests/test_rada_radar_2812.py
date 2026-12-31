@@ -379,8 +379,31 @@ def test_a_sentence_about_a_person_stands_on_its_lines(text, named, holds):
 
 def test_a_text_fits_a_woman_and_a_man():
     known = {"F1": ("głosy nad uchwałami: 9", None)}
-    for text, holds in (("Poparł podatek.", False), ("Głosowała przeciw drodze.", False), ("Ta osoba poparła podatek.", True), ("Poparcie dla drogi.", True)):
+    for text, holds in (("W tym roku poparła podatek.", False), ("Ta osoba poparła podatek.", True), ("Poparcie dla drogi.", True), ("Poparł podatek.", True)):
         assert any("płeć" in g for g in osoba.checked({"zdania": [{"tekst": text, "dowody": ["F1"]}]}, known)[1]) is not holds, text
+    for text, want in (("Poparł dopłatę i głosował przeciw drodze.", "Ta osoba poparła dopłatę i głosowała przeciw drodze."), ("Wstrzymała się przy planie.", "Ta osoba wstrzymała się przy planie."),
+                       ("Głos przeciw podatkowi, a poparła szkołę.", "Głos przeciw podatkowi, a ta osoba poparła szkołę."), ("Klub poparł drogę.", "Klub poparł drogę.")):
+        assert osoba.nobody(text) == want
+
+
+def test_how_the_club_voted_is_not_taken_for_the_person_s_own_vote():
+    """"Za nowymi zasadami, gdy większość klubu wstrzymała się": the most telling sentences were left out (31.12.2026)."""
+    v = {"t": "Zasady", "full": "", "te": ["rada"], "g": "ZWWW"}
+    known = {"G1": ("głos: za | Zasady", {"n": 1, "g_me": "Z", "te": ["rada"], "vote": v}), "G2": ("głos: wstrzymanie się | Plan", {"n": 2, "g_me": "W", "te": ["plany"], "vote": {**v, "t": "Plan"}})}
+    out = lambda text, k: osoba.checked({"zdania": [{"tekst": text, "dowody": [k]}]}, known)[1]  # noqa: E731
+    assert not out("Ta osoba głosowała za zasadami, gdy większość klubu wstrzymała się od głosu.", "G1")
+    assert not out("Ta osoba wstrzymała się przy planie, podczas gdy większość klubu głosowała przeciw.", "G2")
+    assert out("Ta osoba wstrzymała się przy zasadach, gdy większość klubu głosowała za.", "G1") and out("Ta osoba głosowała przeciw planowi, gdy klub był za.", "G2")
+
+
+def test_what_nearly_everybody_voted_for_is_said_once_and_not_of_everyone():
+    """The seniors' free transport, passed with nobody against, stood in 15 of 20 texts (31.12.2026)."""
+    all_, split = [{"g": "Z" * 20 + "NN-", "te": ["pomoc"]}], [{"g": "Z" * 11 + "P" * 9, "te": ["drogi"]}]
+    assert osoba.agreed(all_, "Z") and not osoba.agreed(split, "Z") and not osoba.agreed([{"g": "NNB-"}], "Z")
+    of = lambda votes, n, common: {"te": votes[0]["te"], "ns": [n], "answer": "Z", "votes": [{**votes[0], "t": "", "full": ""}], "all": common}  # noqa: E731
+    known = {"T1": ("Pomoc: transport", of(all_, 1, True)), "T2": ("Pomoc: opieka", of(all_, 2, True)), "T3": ("Drogi: obwodnica", of(split, 3, False))}
+    out, gone = osoba.checked({"zdania": [{"tekst": "Poparcie dla transportu.", "dowody": ["T1"]}, {"tekst": "Poparcie dla opieki.", "dowody": ["T2"]}, {"tekst": "Poparcie dla obwodnicy.", "dowody": ["T3"]}]}, known)
+    assert out["v"] == [1, 3] and len(gone) == 1 and "prawie cała rada" in gone[0]
 
 
 def test_a_person_is_not_shown_by_charges_alone():
