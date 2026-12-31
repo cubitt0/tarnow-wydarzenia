@@ -406,7 +406,7 @@ def test_the_title_comes_from_the_minutes(tmp_path):
 def test_a_text_that_repeats_itself_is_sent_back_but_never_lost():
     good = ["Przy opłacie miejscowej wstrzymała się, choć klub był za.", "Razem z klubem poparła szkołę."]
     assert osoba.style(good) == []
-    for text, what in ((["Poparła szkołę.", "Poparła drogę."], "tak samo"), (["Głosowała inaczej niż klub 10 z 370 razy.", good[1]], "pierwsze zdanie"), (["Przeciw drodze, co oznaczało brak drogi.", good[1]], "puste"),
+    for text, what in ((["Poparła szkołę.", "Poparła drogę."], "tak samo"), (["Głosowała inaczej niż klub 10 z 370 razy.", good[1]], "pierwsze zdanie"), (["Był przeciw drodze, co oznaczało brak drogi.", good[1]], "puste"), (["Przeciw podatkowi była w maju.", good[1]], "szyk"),
                        (["Od klubu odeszła przy podatku.", good[1]], "odejście"), ([" ".join(["Droga"] * 40), good[1]], "za długie"), (["Radna poparła szkołę.", "Drogi radna nie poparła."], "podmiot")):
         assert any(what in x for x in osoba.style(text)), text
     assert osoba.style(["Nieobecna na 4 z 6 sesji.", good[1]]) == []
@@ -416,6 +416,13 @@ def test_the_first_sentence_does_not_go_on_from_one_that_was_left_out():
     known = {"F1": ("fakt", None)}
     out = osoba.checked({"zdania": [{"tekst": "Zgadł 5.", "dowody": ["F1"]}, {"tekst": "Wstrzymał się też od głosu.", "dowody": ["F1"]}, {"tekst": "Poparł też drogę.", "dowody": ["F1"]}]}, known, "radny")[0]
     assert out["o"] == "Wstrzymał się od głosu. Poparł też drogę."
+
+
+def test_the_verb_stands_before_against_and_for():
+    for text, want in (("Przeciw był dopłacie 5 mln zł, a przy opłacie wstrzymał się.", "Był przeciw dopłacie 5 mln zł, a przy opłacie wstrzymał się."), ("Nieobecny był na 3 sesjach.", "Był nieobecny na 3 sesjach."),
+                       ("Poparła szkołę, a przeciw była też podwyżce.", "Poparła szkołę, a była też przeciw podwyżce."), ("Wstrzymał się, choć klub był przeciw.", "Wstrzymał się, choć klub był przeciw."),
+                       ("Poparł drogę, a za był klub.", "Poparł drogę, a za był klub.")):
+        assert osoba.ordered(text) == want
 
 
 def test_against_the_new_is_not_against_the_old():

@@ -47,7 +47,7 @@ Jak pisać:
 - Skutek głosu podaj tylko wtedy, gdy nie wynika z samej sprawy. Nigdy „co oznaczało brak…”, „oznaczało odrzucenie…”, „oznaczało pozostawienie…”: kto głosował przeciw podwyżce, ten był przeciw podwyżce, i to wystarczy.
 - Co znaczył głos, stoi w wierszu po słowie „oznaczał”. Opieraj się na tym, nie na tytule. Kto głosował przeciw uchwale „Sprzeciw wobec budowy”, o tym napisz krótko „{unbacked} sprzeciwu wobec budowy”, nic więcej, i nigdy, że był przeciw budowie albo na nią się zgodził.
 - O głosie innym niż klub pisz „inaczej niż klub”, „choć klub był za”, nie „odejście od klubu” ani „odbieganie”.
-- Pisz „głosował przeciw podwyżce”, „przeciw podwyżce był też…”, nigdy „przeciw głosował nad podwyżką”. Jeśli głosy były zawsze takie jak klubu, wystarczy krótkie zdanie, bez wyjaśniania i bez pełnej nazwy klubu.
+- Naturalny szyk, najpierw czasownik: „był przeciw podwyżce”, „głosował za dopłatą”, „był nieobecny na…”. Nigdy „przeciw był podwyżce”, „przeciw głosował nad…”, „za głosował”, „nieobecny był”. Nie zaczynaj zdania od „Przeciw” ani „Za”. Jeśli głosy były zawsze takie jak klubu, wystarczy krótkie zdanie, bez wyjaśniania i bez pełnej nazwy klubu.
 - Nie podawaj, ile głosów za było w dziedzinie („za w 57 na 61”): nic to mieszkańcom nie mówi.
 - Prosty język, bez urzędowego i bez myślników. Tytuły spraw odmieniaj naturalnie i skracaj, nie przepisuj ich w cudzysłowie.
 
@@ -77,6 +77,15 @@ AGAINST_KEPT = re.compile(rf"przeciw\w*\s+(?:\w+\s+){{0,2}}(?:{KEPT})", re.I)  #
 def inverted(text: str, given: list[tuple[dict, str]]) -> bool:
     """"Against keeping the old rules" of a vote against the new ones (31.12.2026)."""
     return bool(AGAINST_KEPT.search(text)) and not any(a == "P" and re.search(KEPT, v["t"] + " " + ((v.get("ai") or {}).get("za") or ""), re.I) for v, a in given)
+
+
+TURNED = re.compile(r"(^|, (?:a|i|ale|oraz) |\b(?:oraz|i|a) )(przeciw|za|nieobecn[ya]) ((?:był|głosował)a?)((?: (?:też|także|również|natomiast|jednak))?)(?= (?!klub|większość|rada))", re.I)
+
+
+def ordered(text: str) -> str:
+    """"Przeciw był dopłacie" is "Był przeciw dopłacie" (owner, 31.12.2026)."""
+    out = TURNED.sub(lambda m: f"{m[1]}{m[3].lower()}{m[4]} {m[2].lower()}", text)
+    return out[:1].upper() + out[1:]
 
 
 TIMES = re.compile(r"\b(?:dwu|trzy|cztero|pięcio|sześcio|kilka|kilku|wielo)krotnie|\b(?:dwa|trzy|cztery|pięć|sześć|kilka|wiele) razy", re.I)  # counted by the model, and wrongly
@@ -142,6 +151,7 @@ def style(kept: list[str]) -> list[str]:
         bad.append("ciągle powtarza się podmiot: pomiń go albo zbuduj zdanie inaczej")
     if kept and COUNT.search(kept[0]) and not AWAY.search(kept[0]):
         bad.append("pierwsze zdanie mówi o liczbie głosów albo ogólnie o klubie: zacznij od konkretnej sprawy")
+    bad += [f"nienaturalny szyk, zacznij od czasownika („był przeciw…”, „głosował za…”): {x[:90]}" for x in kept if re.match(r"(?:przeciw|za)\b", x, re.I)]
     bad += [f"puste „co oznaczało”, usuń je: {x[:90]}" for x in kept if HOLLOW.search(x)]
     bad += [f"niezręcznie albo puste liczby, napisz prościej: {x[:90]}" for x in kept if CLUMSY.search(x)]
     bad += [f"brzmi jak odejście z klubu, napisz „inaczej niż klub”: {x[:90]}" for x in kept if LEFT.search(x)]
@@ -267,7 +277,7 @@ def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "
     kept, votes, gone, topics, common = [], [], [], set(), 0
     for x in ans.get("zdania") or []:
         text = re.sub(r"\s*[\[(](?:[AFPGSIT]\d+[,; ]*)+[\])]", "", opis.latin(re.sub(r"\s+", " ", str(x.get("tekst") or "")))).strip()
-        text = text if title else nobody(text)
+        text = ordered(text if title else nobody(text))
         mine = REST.sub("", text)
         named = [k for k in dict.fromkeys(re.findall(r"[AFPGSIT]\d+", " ".join(map(str, x.get("dowody") or [])))) if k in known]
         said, kinds = " ".join(known[k][0] for k in named), {k[0] for k in named}
