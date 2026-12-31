@@ -841,6 +841,8 @@ def city(settings: Settings, part: str) -> dict:
         return got
     got = stage.run(once, again=3 if part == "ceny" else 1)  # a company leads to its lists, a list to its newest file
     stages.save_turn(settings.cache_dir, part, got, now)
+    if got.get("sales") == 0:  # the header leads to a page that cannot be written yet: this run publishes nothing
+        raise SystemExit("ceny mieszkań: no sale was ever read")
     return got
 
 

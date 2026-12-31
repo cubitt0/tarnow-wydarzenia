@@ -449,6 +449,11 @@ def route_host(url: str) -> None:
         _proxy_hosts.add(name.lower().removeprefix("www."))
 
 
+def copies() -> bool:
+    """This build has the proxy's copies to turn to."""
+    return _bundle_mode()
+
+
 def copied_host(url: str) -> bool:
     return _bundle_mode() and _on_proxied_host(url)
 

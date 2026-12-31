@@ -5,6 +5,7 @@ import zipfile
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from tarnow_events import ceny, config, http, inwestor, stages
@@ -217,3 +218,37 @@ def test_pages_that_lead_one_to_another_come_in_one_build():
     assert len(runs) == 4
     stage.run(lambda: runs.append(1) or {})
     assert len(runs) == 6
+
+
+def test_a_register_that_does_not_answer_is_read_from_the_copies(made, monkeypatch):
+    """Its pages are asked for together, once; the sales are there when they came."""
+    tried, asked, copies = [], [], {}
+
+    def silent(n):
+        tried.append(n)
+        raise httpx.ConnectTimeout("timed out")
+    monkeypatch.setattr(ceny, "_silent", set())
+    monkeypatch.setattr(ceny, "_page_of", silent)
+    with pytest.raises(httpx.ConnectTimeout):
+        ceny.register()  # no copies to turn to
+    monkeypatch.setattr(http, "copies", lambda: True)
+    monkeypatch.setattr(http, "proxy_copy", lambda url, days: copies.get(url) or asked.append(url))
+    assert not made.read_register() and made.waiting == 1 and len(set(asked)) == ceny.TOGETHER
+    before = len(tried)
+    empty = '<?xml version="1.0"?><wfs:FeatureCollection>'
+    copies.update({ceny._address(n): httpx.Response(200, text=empty + (sale() if not n else "")) for n in range(ceny.TOGETHER)})
+    assert made.read_register() and len(made.state["sales"]) == 1 and len(tried) == before
+    copies[ceny._address(3)] = httpx.Response(502, text="no")
+    made.state["read"] = ""
+    assert not made.read_register() and len(made.state["sales"]) == 1
+
+
+def test_a_run_that_never_read_a_sale_publishes_nothing(tmp_path, monkeypatch):
+    from tarnow_events import pipeline
+    settings = config.Settings.from_env()
+    settings.cache_dir, settings.sources_file = tmp_path, tmp_path / "none.yaml"
+    monkeypatch.setattr(pipeline, "build_ceny", lambda *a: {"sales": 0, "error": True})
+    with pytest.raises(SystemExit, match="no sale"):
+        pipeline.city(settings, "ceny")
+    monkeypatch.setattr(pipeline, "build_ceny", lambda *a: {"sales": 9, "left": 0})
+    assert pipeline.city(settings, "ceny")["sales"] == 9

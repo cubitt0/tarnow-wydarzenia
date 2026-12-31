@@ -29,6 +29,8 @@ from datetime import date, datetime, timedelta
 from html import escape, unescape
 from pathlib import Path
 
+import httpx
+
 from . import http, inwestor, nawigacja, wybory
 from .inwestor import company, fold, same_street
 from .projekty import inside
@@ -45,7 +47,8 @@ REGISTER = "https://mapy.geoportal.gov.pl/wss/service/rcn"
 TERYT = "1263"  # the city
 BOX = "233000,634000,247000,650000,urn:ogc:def:crs:EPSG::2180"  # it and a little around it, northing first
 PAGE, PAGES, AT_ONCE = 1000, 40, 4
-SECONDS = 90  # one page of the register
+SECONDS = 30  # one page of the register, which takes one
+TOGETHER, COPY_DAYS = 10, 2  # pages asked for at once where it does not answer (the city has 9), and how old their copies may be
 LEAST = 0.9  # of the sales known before: a shorter answer is a broken one
 YEARS = 10  # of the graph
 
@@ -57,6 +60,9 @@ NEW_PER_BUILD = 6  # companies looked up in one build
 PATIENCE = 6  # days an answer on its way is counted as work left (stages.save_turn)
 MAX_UNPACKED = 40 * 1024 * 1024
 CITY_BOX = (20.88, 49.95, 21.07, 50.08)
+
+
+_silent: set[str] = set()  # did not answer in this build
 
 
 # ── the register of prices ───────────────────────────────────────────────────────────────────────
@@ -76,13 +82,26 @@ def to_wgs(north: float, east: float) -> list[float]:
     return [round(math.degrees(lon), 5), round(math.degrees(lat), 5)]
 
 
-def _page_of(n: int) -> str:
-    params = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": "ms:lokale", "COUNT": PAGE, "STARTINDEX": n * PAGE, "BBOX": BOX}
-    r = http.client().get(REGISTER, params=params, timeout=SECONDS)
-    r.raise_for_status()
-    if "FeatureCollection" not in r.text[:3000]:
-        raise ValueError(f"not a page of the register: {r.text[:120]!r}")
+def _address(n: int) -> str:
+    return str(httpx.URL(REGISTER, params={"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": "ms:lokale", "COUNT": PAGE, "STARTINDEX": n * PAGE, "BBOX": BOX}))
+
+
+def _checked(r: httpx.Response) -> str:
+    if r.status_code != 200 or "FeatureCollection" not in r.text[:3000]:
+        raise ValueError(f"not a page of the register: {r.status_code} {r.text[:120]!r}")
     return r.text
+
+
+def _page_of(n: int) -> str:
+    return _checked(http.client().get(_address(n), timeout=SECONDS))
+
+
+def _copies(first: int) -> list[str]:
+    """The next pages from the proxy's copy; those it has not are asked for together, and Waiting says so."""
+    got = [http.proxy_copy(_address(n), COPY_DAYS) for n in range(first, first + TOGETHER)]
+    if not all(got):
+        raise inwestor.Waiting("the register of prices")
+    return [_checked(r) for r in got]
 
 
 def rows_of(xml: str) -> list[dict]:
@@ -96,15 +115,24 @@ def rows_of(xml: str) -> list[dict]:
 
 def register() -> list[dict]:
     """Every sale of premises the register has in the city; raises when any part of it cannot be read."""
-    rows, n = {}, 0
+    rows, n, answers = {}, 0, not (_silent and http.copies())
     while n < PAGES:
-        with ThreadPoolExecutor(AT_ONCE) as pool:
-            got = list(pool.map(_page_of, range(n, n + AT_ONCE)))
+        try:
+            if answers:
+                with ThreadPoolExecutor(AT_ONCE) as pool:
+                    got = list(pool.map(_page_of, range(n, n + AT_ONCE)))
+        except httpx.TransportError:
+            if not http.copies():
+                raise
+            _silent.add(REGISTER)  # not waited for again when the stage is done once more
+            rows, n, answers = {}, 0, False  # from the start, so that all its pages are of one day
+        if not answers:
+            got = _copies(n)
         for xml in got:
             rows.update({r["gid"]: r for r in rows_of(xml)})
         if any(xml.count("<ms:lokale ") < PAGE for xml in got):
             return list(rows.values())
-        n += AT_ONCE
+        n += len(got)
     raise ValueError("the register has more pages than it can")
 
 
@@ -290,6 +318,10 @@ class Ceny:
             new = sales_of(register(), estates())
             if not new or len(new) < LEAST * len(self.state["sales"]):
                 raise ValueError(f"only {len(new)} sales, {len(self.state['sales'])} before")
+        except inwestor.Waiting:
+            self.late("rejestr")
+            log.info("ceny mieszkań: rejestr w drodze")
+            return False
         except Exception as e:  # noqa: BLE001
             log.warning("ceny mieszkań: rejestr nieodczytany, zostają sprzedaże z %s: %s", self.state["read"] or "–", str(e)[:200])
             return False
