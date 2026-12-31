@@ -1017,7 +1017,12 @@ class Informacje:
                 marker = {"at": p, "t": mk.get("t", ""), "from_place": True}
         # nothing is said of the traffic (a street under construction): the street itself, or the stretch the place names; also when the
         # answer's marker is only the street's middle ("Rady Europy" stayed a dot, 31.12.2026), not a junction of it
-        if (marker is None or marker.get("from_place") or not mk.get("at")) and not any(c["lines"] or c.get("points") for c in changes):
+        def vague() -> bool:
+            """Not a junction with another street: "at" is the street itself, or words the map does not know ("cała ulica"), which the
+            geocoder put somewhere along it."""
+            at, known = self._one(mk.get("at")), lambda x: Informacje._starts(re.findall(r"\w{4,}", x))
+            return not at or known(at) <= known(mk["street"]) or not res.knows(at)
+        if (marker is None or marker.get("from_place") or not mk.get("street") or vague()) and not any(c["lines"] or c.get("points") for c in changes):
             parts = [x for x in re.split(r"\s*/\s*|\s*,\s*", f.get("place") or w.get("place") or "") if x.strip()]
             try:
                 own_line = (res.whole(parts[0]) if len(parts) == 1 else res.stretch(parts[0], parts[1], parts[-1]) if len(parts) > 2 else None) if parts else None

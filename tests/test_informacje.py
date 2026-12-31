@@ -715,6 +715,9 @@ def test_a_work_that_says_nothing_of_the_traffic_draws_its_own_street(tmp_path):
     assert marker["at"] == [20.004, 50.0] and "line" not in marker  # a junction is a point
     _, marker, _ = _drawn_by(tmp_path, "Główna", [], {"street": "Główna", "at": None, "t": "Budowa drogi"})
     assert len(marker["line"]) == 5 and marker["t"] == "Budowa drogi"  # its marker was the street's middle: the street all the same
+    for at in ("ul. Główna", "Główna", "cała ulica"):  # "at" the street itself: no place on it (Rady Europy, once more, 31.12.2026)
+        _, marker, _ = _drawn_by(tmp_path, "Główna", [], {"street": "ul. Główna", "at": at, "t": "Budowa drogi"})
+        assert len(marker["line"]) == 5
     _, marker, _ = _drawn_by(tmp_path, "Główna", [], {"street": "Główna", "at": "Wschodnia"})
     assert marker["at"] == [20.004, 50.0] and "line" not in marker
 
