@@ -22,5 +22,8 @@ const pageTheme = (() => {
   const style = () => `https://tiles.openfreemap.org/styles/${dark() ? "fiord" : "liberty"}`;
   // The map in the page's theme: a new style drops the page's own layers, its "style.load" adds them again.
   function follow(map) { let was = style(); heard.push(() => { if (style() !== was) map.setStyle(was = style(), {diff: false}); }); }
-  return {dark, style, follow, changed: f => heard.push(f)};
+  // MapLibre's own hints, in Polish: a map with cooperativeGestures shows them
+  const words = {"CooperativeGesturesHandler.MobileHelpText": "Przesuń mapę dwoma palcami", "CooperativeGesturesHandler.WindowsHelpText": "Przytrzymaj Ctrl i przewiń, aby przybliżyć mapę",
+    "CooperativeGesturesHandler.MacHelpText": "Przytrzymaj ⌘ i przewiń, aby przybliżyć mapę"};
+  return {dark, style, follow, words, changed: f => heard.push(f)};
 })();

@@ -180,8 +180,7 @@ function shelters(box, D, H, longDate) {
   $(".uk-x").innerHTML = `Wykaz <a href="https://dane.gov.pl/pl/dataset/28058,punkty-schronienia-w-polsce" target="_blank" rel="noopener">Państwowej Straży Pożarnej</a>, stan na ${longDate(D.d)}. Nie mówi, które to wejście ani ile osób się zmieści. Odległości liczymy w linii prostej. Aplikacja <a href="https://gdziesieukryc.pl/" target="_blank" rel="noopener">Gdzie się ukryć</a> działa też bez internetu, jeśli pobierzesz ją wcześniej.`;
   draw();
   return () => {  // the map, once its library is here
-    map = window.ukMap = new maplibregl.Map({container: "ukMap", style: pageTheme.style(), center: [20.972, 50.014], zoom: 12, attributionControl: {compact: true}, cooperativeGestures: phone(),
-      locale: {"CooperativeGesturesHandler.MobileHelpText": "Przesuń mapę dwoma palcami", "CooperativeGesturesHandler.WindowsHelpText": "Przytrzymaj Ctrl i przewiń, aby przybliżyć mapę", "CooperativeGesturesHandler.MacHelpText": "Przytrzymaj ⌘ i przewiń, aby przybliżyć mapę"}});
+    map = window.ukMap = new maplibregl.Map({container: "ukMap", style: pageTheme.style(), center: [20.972, 50.014], zoom: 12, attributionControl: {compact: true}, cooperativeGestures: phone(), locale: pageTheme.words});
     map.addControl(new maplibregl.NavigationControl({showCompass: false}), "bottom-right"); pageTheme.follow(map);
     map.on("style.load", () => {  // again after each change of the theme
       const dark = pageTheme.dark(), css = getComputedStyle(box), col = ["match", ["get", "k"], 0, css.getPropertyValue("--g").trim(), 1, css.getPropertyValue("--h").trim(), css.getPropertyValue("--p").trim()];

@@ -55,7 +55,7 @@ function malujO(){const p=$("#rk-pan");if(p)p.innerHTML=panO();if(!mapaK?.getLay
 function zdejmij(){dymek=null;if(mapaK){try{mapaK.remove()}catch{}mapaK=null}}
 async function mapaO(){const el=$("#rk-mapa"),r=RT0?.r;if(!el)return;try{await Promise.all([mapaL(),okrB(),r.kv?plikJ(konU(r)).p:0])}catch{if(el.isConnected&&!okrP())el.closest(".rk-m").remove();}
 if(!el.isConnected||mapaK||!window.maplibregl||!okrP())return;const O=okrP().okr,N=Object.keys(O).map(Number),g=pinyR(),pin=$(".rk-pin");if(pin)pin.hidden=!Object.keys(g).length;if(poMapie&&g[poMapie])st.kn2=wOkr(g[poMapie].m)||st.kn2;malujO();
-const map=mapaK=new maplibregl.Map({container:el,style:pageTheme.style(),bounds:ramka(nrO()),fitBoundsOptions:{padding:innerWidth<760?22:46},attributionControl:{compact:true},cooperativeGestures:innerWidth<=800});map.addControl(new maplibregl.NavigationControl({showCompass:false}),"bottom-right");
+const map=mapaK=new maplibregl.Map({container:el,style:pageTheme.style(),bounds:ramka(nrO()),fitBoundsOptions:{padding:innerWidth<760?22:46},attributionControl:{compact:true},cooperativeGestures:innerWidth<=800,locale:pageTheme.words});map.addControl(new maplibregl.NavigationControl({showCompass:false}),"bottom-right");
 map.on("style.load",()=>{const K=pageTheme.dark(),ink=K?"#fff":"#1c1b1a",halo=K?"#1c1b1a":"#fff",F=(p,t,c)=>({type:"Feature",properties:p,geometry:{type:t,coordinates:c}}),fc=f=>({type:"geojson",data:{type:"FeatureCollection",features:f}});
 for(const l of map.getStyle().layers)if(/^poi/.test(l.id))map.setLayoutProperty(l.id,"visibility","none");
 if(!K)for(const[id,p]of Object.entries(SPRING))if(map.getLayer(id))for(const[k,v]of Object.entries(p))map.setPaintProperty(id,k,v);

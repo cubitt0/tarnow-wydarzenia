@@ -77,7 +77,7 @@ document.addEventListener("click",e=>{ const t=e.target,m=t.closest("[data-m]"),
 draw();
 // ---------- the map ----------
 if(!window.maplibregl)return;  // the search and the list work without the map
-map=new maplibregl.Map({container:"cpMap",style:pageTheme.style(),center:[20.95,49.98],zoom:9.4,attributionControl:{compact:true},cooperativeGestures:phone()}); window.cpMap=map; pageTheme.follow(map);
+map=new maplibregl.Map({container:"cpMap",style:pageTheme.style(),center:[20.95,49.98],zoom:9.4,attributionControl:{compact:true},cooperativeGestures:phone(),locale:pageTheme.words}); window.cpMap=map; pageTheme.follow(map);
 map.addControl(new maplibregl.NavigationControl({showCompass:false}),"bottom-right");
 const OL=["o-f","o-l","g-l","o-s","o-n","g-n","o-p"],RL=["r-f","r-l","r-n"];
 function paint(){ if(!map?.getLayer("r-n"))return; const o=mode==="obw",rd=mode==="rada";
