@@ -491,12 +491,15 @@ html:has(.mn:popover-open){overflow:hidden}html:has(.mn:popover-open) body{overf
 .nk{display:none}
 @media(min-width:861px){
   :root body :is(.bar,.cp-top){display:block;height:auto;padding:0;border:0;background:var(--primary);color:var(--on-primary);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
-  :root body .bar>.wrap,:root body .cp-top{display:flex;align-items:center;gap:8px;min-height:64px;max-width:none;margin:0;padding:0 max(24px,calc((100% - 1312px)/2))}
+  :root body .bar>.wrap,:root body .cp-top{display:flex;align-items:center;gap:8px;min-height:64px;max-width:none;margin:0;padding:0 max(24px,calc(50% - var(--nr,var(--nh,656px)))) 0 max(24px,calc(50% - var(--nl,var(--nh,656px))))}
+  /* from the page's middle to its edges: the header starts and ends where what is under it does, on maps at the screen's edges */
+  .cp{--nh:50vw}.jg{--nh:516px;--ns:6px;--nf:14px}.rs{--nl:645px;--nr:621px;--ns:initial;--nf:initial}.in{--nh:556px;--ns:8px;--nf:14.5px}
+  .cp-top .nk{margin-right:0}.cp-top #theme{margin-right:-10px}
   :is(.bar,.cp-top) .logo{background:var(--on-primary);color:var(--primary)}:is(.bar .brand,.cp-home){gap:12px;margin-right:auto;color:inherit}:is(.bar .brand b,.cp-home b){font-size:22px}.bar .brand small{display:none}
   :root :is(.bar,.cp-top) .icon-btn{color:inherit}.cp-top #theme{order:1}:root body :is(.bar .back,.bar .btn,.cp-back){display:none}
   :is(.bar,.cp-top) :focus-visible{outline-color:currentColor}
   .nk{display:flex;gap:2px;margin-right:10px}
-  .nk a{display:flex;align-items:center;gap:7px;height:42px;padding:0 12px 0 10px;border-radius:14px;color:inherit;font:700 15px/1 var(--font);font-stretch:92%;text-decoration:none;white-space:nowrap}
+  .nk a{display:flex;align-items:center;gap:7px;height:42px;padding:0 var(--ns,12px) 0 var(--ns,10px);border-radius:14px;color:inherit;font:700 var(--nf,15px)/1 var(--font);font-stretch:92%;text-decoration:none;white-space:nowrap}
   .nk a::before{content:"";flex:none;width:20px;height:20px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
   .nk a:hover{background:color-mix(in srgb,currentColor 14%,transparent)}.nk a[aria-current]{background:var(--on-primary);color:var(--primary)}.nk a:focus-visible{border-radius:14px}
 }

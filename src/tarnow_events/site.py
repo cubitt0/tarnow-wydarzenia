@@ -238,7 +238,8 @@ def render_index(settings, events, configs, stats, groups: dict[str, str] | None
 *{{box-sizing:border-box}}
 body{{margin:0;background:var(--bg);color:var(--fg);font:400 15px/1.5 var(--font);-webkit-font-smoothing:antialiased}}
 a{{color:inherit}}
-.wrap{{max-width:880px;margin:0 auto;padding:0 16px}}
+:root{{--nh:536px;--ns:8px;--nf:14.5px}}.nk{{margin-right:-8px!important}}
+.wrap{{max-width:1104px;margin:0 auto;padding:0 16px}}
 header{{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line)}}
 header .wrap{{display:flex;align-items:center;gap:12px;height:var(--bar-h)}}
 .logo{{width:40px;height:40px;border-radius:12px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}}.logo svg{{width:80%;height:80%;fill:currentColor}}

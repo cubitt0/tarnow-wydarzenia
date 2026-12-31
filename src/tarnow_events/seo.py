@@ -307,6 +307,8 @@ a{color:inherit}
   display:inline-block;white-space:nowrap;direction:ltr;font-feature-settings:"liga";font-variation-settings:"FILL" 0,"opsz" 20;user-select:none;flex:none}
 .ms.f{font-variation-settings:"FILL" 1,"opsz" 20}
 html:not(.icons) .ms{color:transparent!important;width:1em;overflow:hidden}
+/* the header as wide as the page (nawigacja): from the middle to its edges, its links a little closer */
+:root{--nh:536px;--ns:8px;--nf:14.5px}.nk{margin-right:-8px!important}
 .wrap{max-width:1120px;margin:0 auto;padding:0 var(--gutter)}
 .bar{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(14px) saturate(1.4);
   -webkit-backdrop-filter:blur(14px) saturate(1.4);box-shadow:0 1px 0 var(--outline-var)}
