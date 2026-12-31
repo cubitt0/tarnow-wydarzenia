@@ -692,10 +692,10 @@ def test_a_work_whose_fill_names_no_street_is_drawn_by_its_place(run, tmp_path):
     assert r["marker"].get("from_place") and not r["marker"].get("approx") and r["drawn"]
 
 
-def _drawn_by(tmp_path, place, changes):
+def _drawn_by(tmp_path, place, changes, marker=None):
     """What the map gets for a work with this place and these changes."""
     town = SimpleNamespace(streets=FakeStreets(), _town_point=lambda t: (50.0, 20.004), _one=informacje.Informacje._one, _place_point=lambda *a, **k: [20.5, 50.5])
-    return informacje.Informacje.geometry(town, {"town": "Miasto", "place": place, "fill": {"place": place, "changes": changes}})
+    return informacje.Informacje.geometry(town, {"town": "Miasto", "place": place, "fill": {"place": place, "changes": changes, "marker": marker}})
 
 
 def test_a_junction_no_marker_names_is_found_from_any_two_streets(tmp_path):
@@ -713,6 +713,10 @@ def test_a_work_that_says_nothing_of_the_traffic_draws_its_own_street(tmp_path):
     assert marker["line"] == [[20.002, 50.0], [20.004, 50.0]]
     _, marker, _ = _drawn_by(tmp_path, "Główna / Wschodnia", [])
     assert marker["at"] == [20.004, 50.0] and "line" not in marker  # a junction is a point
+    _, marker, _ = _drawn_by(tmp_path, "Główna", [], {"street": "Główna", "at": None, "t": "Budowa drogi"})
+    assert len(marker["line"]) == 5 and marker["t"] == "Budowa drogi"  # its marker was the street's middle: the street all the same
+    _, marker, _ = _drawn_by(tmp_path, "Główna", [], {"street": "Główna", "at": "Wschodnia"})
+    assert marker["at"] == [20.004, 50.0] and "line" not in marker
 
 
 def test_a_change_on_a_street_without_a_stretch_draws_the_whole_street():

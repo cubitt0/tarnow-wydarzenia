@@ -75,6 +75,8 @@
 .whd .cnt{margin-left:auto;font-weight:650;letter-spacing:.2px;text-transform:none;font-size:12px}
 .wg .plab{margin-bottom:8px}
 .ibody .wbox{margin:0;background:var(--t-box)}
+/* two dates in the narrow panel: the words go under them, as on phones ("11 grudni / a") */
+.ibody .wbox:has(.warr){flex-wrap:wrap}.ibody .wbox:has(.warr) .wrel{margin-left:auto;align-self:center}.ibody .wbox:has(.warr) .wtx{order:3;flex-basis:100%;padding:0 4px 4px}
 .wtile.q{background:var(--surface-c-highest);color:var(--on-surface-var)}
 .wrel.st-trwa{background:var(--kas);color:var(--koas)}
 .wrel.st-konczy{background:#2f9e57;color:#fff}

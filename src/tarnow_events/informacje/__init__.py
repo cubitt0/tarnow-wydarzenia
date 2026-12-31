@@ -988,14 +988,16 @@ class Informacje:
                     p = None
             if p:
                 marker = {"at": p, "t": mk.get("t", ""), "from_place": True}
-            # nothing is said of the traffic (a street under construction): the street itself, or the stretch the place names
-            if parts and not any(c["lines"] or c.get("points") for c in changes):
-                try:
-                    own_line = res.whole(parts[0]) if len(parts) == 1 else res.stretch(parts[0], parts[1], parts[-1]) if len(parts) > 2 else None
-                except Exception:  # noqa: BLE001
-                    own_line = None
-                if own_line:
-                    marker = {"at": own_line[len(own_line) // 2], "t": mk.get("t", ""), "from_place": True, "line": own_line}
+        # nothing is said of the traffic (a street under construction): the street itself, or the stretch the place names; also when the
+        # answer's marker is only the street's middle ("Rady Europy" stayed a dot, 31.12.2026), not a junction of it
+        if (marker is None or marker.get("from_place") or not mk.get("at")) and not any(c["lines"] or c.get("points") for c in changes):
+            parts = [x for x in re.split(r"\s*/\s*|\s*,\s*", f.get("place") or w.get("place") or "") if x.strip()]
+            try:
+                own_line = (res.whole(parts[0]) if len(parts) == 1 else res.stretch(parts[0], parts[1], parts[-1]) if len(parts) > 2 else None) if parts else None
+            except Exception:  # noqa: BLE001
+                own_line = None
+            if own_line:
+                marker = {"at": own_line[len(own_line) // 2], "t": mk.get("t", ""), "from_place": True, "line": own_line}
         if marker is None:
             marker = {"at": [pt[1], pt[0]], "t": mk.get("t", ""), "approx": True}
         return changes, marker, missing + [f"~{a}" for a in approx]
