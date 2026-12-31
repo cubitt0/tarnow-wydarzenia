@@ -474,7 +474,7 @@ class City:
                 p["sn"] = have[p["kod"]]
 
     def follow(self) -> None:
-        """Which tenders carry out the winners of each edition, and which articles are about them."""
+        """Which tenders carry out the winners of each edition."""
         if not self.own.get("budzet"):
             return
         self.tenders.read()
@@ -483,12 +483,19 @@ class City:
             if e.get("projects") and e["year"] >= self.today.year - 1:
                 self.works[str(e["year"])] = realizacja.match(e, units, self.ai, self.matched.setdefault(str(e["year"]), {}))
         self.save()
-        self.press.read(self.editions(), [t for t in self.texts.values() if realizacja.BUDGET.search(t["title"] + t["body"])], self.since)
+
+    def follow_articles(self) -> None:
+        """Which articles are about them: hundreds to judge after a new edition or a new prompt (articles, below)."""
+        if self.own.get("budzet"):
+            self.press.read(self.editions(), [t for t in self.texts.values() if realizacja.BUDGET.search(t["title"] + t["body"])], self.since)
 
     def run(self) -> dict:
         self.read()
         self.ask()
         self.follow()
+        return self.records()
+
+    def records(self) -> dict:
         data = {"syreny": self.sirens(), "budzet": self.editions()}
         self.save()
         return data
@@ -508,6 +515,18 @@ def build(settings, ai, now: datetime, cfg: dict) -> dict:
     except Exception:  # noqa: BLE001
         log.exception("informacje: syreny i budżet z ostatnich danych")
         return known(settings.cache_dir, now, cfg)
+
+
+def articles(settings, ai, now: datetime, cfg: dict, city: dict) -> dict:
+    """The records once more, with the articles about the budget's winners: after the road works, which waited a whole build while
+    these were judged (31.12.2026). city: the records without them, for any error."""
+    try:
+        c = City(settings.cache_dir, ai, now, cfg)
+        c.follow_articles()
+        return c.records()
+    except Exception:  # noqa: BLE001
+        log.exception("informacje: artykuły o budżecie obywatelskim pominięte")
+        return city
 
 
 def known(cache_dir: Path, now: datetime, cfg: dict | None = None) -> dict:

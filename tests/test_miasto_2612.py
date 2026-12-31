@@ -2,6 +2,7 @@
 import json
 import re
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -50,7 +51,8 @@ def run(tmp_path, monkeypatch):
         monkeypatch.setattr(przetargi.Bulletin, "_ask", lambda *a: [])
         monkeypatch.setattr(przetargi, "PAUSE", 0)
         ai = AI(answers, left)
-        return miasto.City(tmp_path, ai, now, cfg).run(), ai
+        first = miasto.City(tmp_path, ai, now, cfg).run()  # and the articles after the road works, as a build does
+        return miasto.articles(SimpleNamespace(cache_dir=tmp_path), ai, now, cfg, first), ai
     return go
 
 
@@ -251,3 +253,18 @@ def test_links_that_leave_the_site_open_in_a_new_tab():
     for p in [*realizacja.SEED.parents[1].rglob("*.py"), *(realizacja.SEED.parents[1] / "web").glob("*.html"), *(realizacja.SEED.parents[1] / "web").glob("*.js")]:
         bad = [m[0][:120] for m in re.finditer(r"<a\b[^>]*rel=.(?:noopener|nofollow)[^>]*>", p.read_text()) if "_blank" not in m[0]]
         assert not bad, (p.name, bad)
+
+
+def test_the_road_works_are_asked_about_before_the_articles_on_the_budget(monkeypatch, tmp_path):
+    """Hundreds of old articles about the budget's winners took a whole build, and the road works waited (31.12.2026)."""
+    from tarnow_events import informacje
+    order = []
+    monkeypatch.setattr(informacje, "load_config", lambda f: {"boards": [1], "miasto": {"budzet": "x"}})
+    for name in ("recover", "read", "ask", "follow", "follow_articles"):
+        monkeypatch.setattr(miasto.City, name, lambda self, *a, name=name: order.append(name))
+    monkeypatch.setattr(informacje, "Informacje", lambda *a: SimpleNamespace(run=lambda: order.append("roads") or {"items": []}))
+    settings, now = SimpleNamespace(cache_dir=tmp_path, sources_file=None), datetime(2026, 12, 31, 12, tzinfo=TZ)
+    out = informacje.build(settings, SimpleNamespace(section="", info_budget_left=lambda: False), None, now)
+    assert order == ["recover", "read", "ask", "follow", "roads", "follow_articles"] and set(out["miasto"]) == {"syreny", "budzet"}
+    monkeypatch.setattr(miasto.City, "follow_articles", lambda self: 1 / 0)
+    assert miasto.articles(settings, None, now, {}, {"budzet": "as before"}) == {"budzet": "as before"}

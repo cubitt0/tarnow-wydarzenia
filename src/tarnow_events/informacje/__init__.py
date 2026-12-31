@@ -1216,4 +1216,6 @@ def build(settings, ai, geo, now: datetime) -> dict | None:
     ai.section = "miasto"
     city = miasto.build(settings, ai, now, cfg)  # first: a few short questions, never left without the day's allowance
     ai.section = "drogi"
-    return {**Informacje(settings, ai, geo, now, cfg).run(), "miasto": city}
+    roads = Informacje(settings, ai, geo, now, cfg).run()
+    ai.section = "miasto"  # and with what is left of the build's time, the articles about the budget's winners
+    return {**roads, "miasto": miasto.articles(settings, ai, now, cfg, city)}
