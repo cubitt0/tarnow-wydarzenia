@@ -96,14 +96,19 @@ def _merged_into(e: Event, by_url: dict[str, set[str]], current: dict[str, Event
     """The one event listed today that every source page of `e` is part of, on e's day: e was merged into it. Each page
     must belong to that event alone: a listing several events point at (a theatre's repertoire) proves nothing; and the
     titles must name the same thing: one article's programme items ("Pokaz filatelistyczny" of "Przegląd jesienny")
-    are not each other's."""
+    are not each other's. A place's holiday party (dedup.same_holiday_here) is known by its place and hour as well, so
+    there a page no longer read does not count: Indie Curry House's "Sylwester w Tarnowie" had an older post beside the
+    reel, and said on the day that it may have been cancelled (31.12.2026)."""
+    from .dedup import named_alike, same_holiday_here  # here: dedup is the heavier import
     owners = {frozenset(by_url.get(r.url, ())) for r in e.all_sources()}
+    if len(owners) == 2 and frozenset() in owners:
+        listed = next(iter(owners - {frozenset()}))
+        return next((uid for uid in listed if len(listed) == 1 and same_holiday_here(e, current[uid])), None)
     if len(owners) != 1 or len(only := next(iter(owners))) != 1:
         return None
     uid = next(iter(only))
     if current[uid].start.astimezone(TZ).date() != e.start.astimezone(TZ).date():
         return None
-    from .dedup import named_alike, same_holiday_here  # here: dedup is the heavier import
     return uid if named_alike(e.title, current[uid].title) or same_holiday_here(e, current[uid]) else None
 
 

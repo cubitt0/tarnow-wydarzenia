@@ -73,3 +73,18 @@ def test_the_joined_partys_old_address_redirects():
         after, one.uid = copy.deepcopy(kept), uid
         archive.update(after, [one], {uid: path}, now)
         assert list(after) == [uid] and after[uid]["old"] == [old]
+
+
+@pytest.mark.parametrize("title, hour, redirects", [("Sylwester w Tarnowie", 11, True), ("Sylwester klubowy", 11, False), ("Sylwester", 18, False)])
+def test_an_older_post_no_longer_read_does_not_keep_the_old_page(title, hour, redirects):
+    now, kept = datetime(2026, 12, 31, 9, tzinfo=TZ), {}
+    old = ev(title, hour, url="https://indie.pl/older-post")
+    old.sources = [old.source, SourceRef("indie", "indie", "https://indie.pl/reel")]
+    old.uid = "a"
+    archive.update(kept, [old], {"a": "2026-12-31/old"}, now)
+    today = ev("Sylwester w Indie Curry House Tarnów", 11, url="https://indie.pl/post")
+    today.sources = [today.source, SourceRef("indie", "indie", "https://indie.pl/reel")]
+    today.uid = "b"
+    archive.update(kept, [today], {"b": "2026-12-31/new"}, now)
+    assert ("a" not in kept) == redirects
+    assert kept["b"]["old"] == (["2026-12-31/old"] if redirects else [])
