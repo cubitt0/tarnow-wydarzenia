@@ -150,6 +150,7 @@ def test_every_mode_ends_with_the_proxy_on(settings, monkeypatch, tmp_path, agai
 
 
 def test_calls_to_the_proxy_are_in_the_status(settings, monkeypatch, tmp_path):
+    from tarnow_events import stages
     monkeypatch.setattr(http, "PROXY_BUNDLE", str(tmp_path / "none"))
     monkeypatch.setattr(http, "_bundle_info", None)
 
@@ -166,7 +167,7 @@ def test_calls_to_the_proxy_are_in_the_status(settings, monkeypatch, tmp_path):
             return set()
 
     monkeypatch.setattr("tarnow_events.stages.call.Calls", Called)
-    assert run(settings, use_ai=False)["proxy_pages"]["called"] == {k: 8 * n for k, n in Called.stats.items()}  # each of its stages
+    assert run(settings, use_ai=False)["proxy_pages"]["called"] == {k: (4 + len(stages.CITY)) * n for k, n in Called.stats.items()}  # each of its stages: the events' four and the city's parts
 
 
 def test_the_stages_as_jobs_of_their_own_give_what_one_run_gives(settings, monkeypatch):
@@ -244,9 +245,9 @@ def test_a_run_put_together_from_its_stages(settings, monkeypatch, tmp_path):
         (folder / "last_run" / f"report-{name}.json").write_text(json.dumps(rec))
     left(settings.cache_dir, "sources", "5", 4, 0, {"pages": 2})
     left(settings.cache_dir, "texts", "4", 100, 0)  # an earlier run's
-    left(tmp_path / "city" / "informacje", "informacje", "5", 0, 3)
+    left(tmp_path / "city" / "utrudnienia", "utrudnienia", "5", 0, 3)
     left(tmp_path / "city" / "powstaje", "powstaje", "5", 0, 6)
     got = stages.status(settings, stages.Stage(settings, "site", save=False), {"mode": "full"})
-    assert got["mode"] == "full" and set(got["stages"]) == {"sources", "informacje", "powstaje", "site"} and got["ai_calls"] == 4
+    assert got["mode"] == "full" and set(got["stages"]) == {"sources", "utrudnienia", "powstaje", "site"} and got["ai_calls"] == 4
     assert got["ai"]["used"] == {"sources": {"run": 4, "today": 9, "limit": 320}, "informacje": {"run": 9, "today": 11, "limit": 80}}
     assert got["ai"]["sections"]["run"]["powstaje"] == {"info": 6} and got["ai"]["waiting"] == {"pages": 2}

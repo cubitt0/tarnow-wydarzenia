@@ -5,7 +5,9 @@ name: city
 on:
   workflow_call:
     inputs:
-      informacje: {type: boolean, default: false}
+      utrudnienia: {type: boolean, default: false}
+      budzet: {type: boolean, default: false}
+      syreny: {type: boolean, default: false}
       powstaje: {type: boolean, default: false}
       wybory: {type: boolean, default: false}
       rada: {type: boolean, default: false}
@@ -13,7 +15,9 @@ on:
       site: {type: string, required: true}
       config: {type: string, required: true}  # the version of the private configuration this run works with
     outputs:
-      informacje: {value: "${{ jobs.informacje.result }}"}
+      utrudnienia: {value: "${{ jobs.utrudnienia.result }}"}
+      budzet: {value: "${{ jobs.budzet.result }}"}
+      syreny: {value: "${{ jobs.syreny.result }}"}
       powstaje: {value: "${{ jobs.powstaje.result }}"}
       wybory: {value: "${{ jobs.wybory.result }}"}
       rada: {value: "${{ jobs.rada.result }}"}
@@ -23,12 +27,12 @@ permissions:
   id-token: write  # shows our own AI model that it is this build that asks (src/tarnow_events/own.py)
 
 jobs:
-  informacje:
-    name: Informacje
-    if: inputs.informacje
+  utrudnienia:
+    name: Utrudnienia
+    if: inputs.utrudnienia
     runs-on: ubuntu-latest
     timeout-minutes: 330  # the open fallback model is slow: a long run is better than work left (GitHub stops at 360)
-    concurrency: {group: city-informacje, queue: max}
+    concurrency: {group: city-utrudnienia, queue: max}
     steps: &part
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/prepare
@@ -69,6 +73,22 @@ jobs:
         with:
           lane: ${{ github.job }}
           stage: read
+
+  budzet:
+    name: Budżet obywatelski
+    if: inputs.budzet
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    concurrency: {group: city-budzet, queue: max}
+    steps: *part
+
+  syreny:
+    name: Syreny
+    if: inputs.syreny
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    concurrency: {group: city-syreny, queue: max}
+    steps: *part
 
   powstaje:
     name: Co tu powstaje

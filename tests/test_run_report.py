@@ -14,7 +14,7 @@ STATUS = {
     "generated_at": NOW.isoformat(), "raw_events": 4370, "published": 1811, "seconds": 1611.2,
     "dropped": {"window": 879, "junk": 20}, "descriptions_new": 70, "descriptions_waiting_new": 12,
     "descriptions_waiting_earlier": 0, "descriptions_to_redo": 174, "audiences_waiting": 0, "pictures_waiting": 5,
-    "informacje": {"ai_waiting": 3}, "ai_cache_hits": 14,
+    "utrudnienia": {"ai_waiting": 3}, "ai_cache_hits": 14,
     "ai": {"used": {"sources": {"run": 40, "today": 320, "limit": 320},
                     "descriptions": {"run": 23, "today": 30, "limit": 75},
                     "audiences": {"run": 1, "today": 2, "limit": 40},
@@ -144,4 +144,4 @@ def test_informacje_is_counted_by_section(tmp_path, monkeypatch):
     run = collected(tmp_path, monkeypatch, status={**STATUS, "ai": got, "powstaje": {"unchanged": 7}})
     md = "\n".join(run_report.markdown(run, {}))
     assert "| Road works | 1 | 1 | 0 | 2 | 1 | 0 |" in md and "| Co tu powstaje | 2 | 2 | 0 | 4 | 2 | 0 |" in md
-    assert "| Siren tests, citizens' budget | 0 | 0 | 0 | 0 |" in md and "| Wybory | no AI |" in md and "7 investors' sites" in md
+    assert "| Citizens' budget | 0 | 0 | 0 | 0 |" in md and "| Siren tests | 0 | 0 | 0 | 0 |" in md and "| Wybory | no AI |" in md and "7 investors' sites" in md

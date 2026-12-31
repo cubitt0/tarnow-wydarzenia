@@ -23,11 +23,11 @@ FAILED_CAP = 40
 MODES = {"full": "every source read", "sources": "only some sources read, the rest from the last build",
          "event": "one event read again, the rest from the last build", "city": "the city's pages read, no source",
          "site": "the site written again, no source read, no AI"}
-CITY = {"informacje": "Informacje", "powstaje": "Co tu powstaje", "wybory": "Wybory", "rada": "Jak kto głosował"}
+CITY = {"utrudnienia": "Utrudnienia", "budzet": "Budżet obywatelski", "syreny": "Syreny", "powstaje": "Co tu powstaje", "wybory": "Wybory", "rada": "Jak kto głosował"}
 AI_ROWS = (("sources", "Reading sources and posters"), ("descriptions", "Descriptions"),
            ("audiences", "Audiences, trips"), ("informacje", "The city's pages"),
            ("informacje_open", "the same, open model"), ("informacje_own", "the same, our own model"))
-SECTIONS = (("drogi", "Road works"), ("miasto", "Siren tests, citizens' budget"), ("powstaje", "Co tu powstaje"), ("rada", "Jak kto głosował"))
+SECTIONS = (("drogi", "Road works"), ("budzet", "Citizens' budget"), ("syreny", "Siren tests"), ("powstaje", "Co tu powstaje"), ("rada", "Jak kto głosował"))
 
 
 # --- collected after the build --------------------------------------------------------------------------------------
@@ -122,7 +122,8 @@ def waiting(status: dict) -> dict[str, list[tuple[int, str]]]:
                          (status.get("descriptions_waiting_earlier", 0), "to write again (an earlier one shown)"),
                          (status.get("descriptions_to_redo", 0), "by a weaker model, to improve")],
         "audiences": [(status.get("audiences_waiting", 0), "events"), (status.get("trips_waiting", 0), "trips")],
-        "informacje": [((status.get("informacje") or {}).get("ai_waiting", 0), "road works' texts")],
+        "informacje": [((status.get("utrudnienia") or {}).get("ai_waiting", 0), "road works' texts"), ((status.get("budzet") or {}).get("ai_waiting", 0), "budget's texts"),
+                       ((status.get("syreny") or {}).get("ai_waiting", 0), "sirens' texts")],
     }
     return {k: [(n, what) for n, what in v if n] for k, v in out.items()}
 

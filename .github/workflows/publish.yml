@@ -39,7 +39,7 @@ jobs:
           config_repo: ${{ secrets.TE_REPORT_REPO }}
           config_token: ${{ secrets.TE_REPORT_TOKEN }}
           config_version: ${{ inputs.config }}
-          lanes: ${{ !inputs.earlier && 'events pictures informacje powstaje wybory rada' || '' }}
+          lanes: ${{ !inputs.earlier && 'events pictures utrudnienia budzet syreny powstaje wybory rada' || '' }}
           site: ${{ inputs.site }}
           state_optional: ${{ inputs.earlier }}  # the way out when the live site has lost its state
 
@@ -141,7 +141,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          for lane in events:6 pictures:3 informacje:3 powstaje:3 wybory:2 rada:3 cache:1; do
+          for lane in events:6 pictures:3 utrudnienia:3 budzet:3 syreny:2 powstaje:3 wybory:2 rada:3 informacje:1 cache:0; do
             gh cache list --key "te-${lane%:*}-" --ref refs/heads/main --sort created_at --order desc -L 100 --json id --jq ".[${lane#*:}:][].id" | while read -r id; do
               gh cache delete "$id" || echo "::warning::cache $id not deleted"
             done

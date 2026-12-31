@@ -51,8 +51,10 @@ def run(tmp_path, monkeypatch):
         monkeypatch.setattr(przetargi.Bulletin, "_ask", lambda *a: [])
         monkeypatch.setattr(przetargi, "PAUSE", 0)
         ai = AI(answers, left)
-        first = miasto.City(tmp_path, ai, now, cfg).run()  # and the articles after the road works, as a build does
-        return miasto.articles(SimpleNamespace(cache_dir=tmp_path), ai, now, cfg, first), ai
+        for topic in ("syreny", "budzet"):  # each a part of its own (stages.CITY), here in one folder, as in a local build
+            go.stats[topic] = miasto.build(SimpleNamespace(cache_dir=tmp_path), ai, now, cfg, topic)
+        return {topic: miasto.known(tmp_path, now, cfg, topic) for topic in ("syreny", "budzet")}, ai
+    go.stats = {}
     return go
 
 
@@ -177,17 +179,17 @@ def test_past_editions_come_back_from_our_own_site(run, tmp_path, monkeypatch):
     monkeypatch.setattr(miasto.http, "get", get)
     day = datetime(2030, 10, 1, tzinfo=TZ)
     (tmp_path / "new").mkdir()
-    city = miasto.City(tmp_path / "new", AI({}, 0), day, CFG)
+    city = miasto.City(tmp_path / "new", AI({}, 0), day, CFG, "budzet")
     city.recover("https://x.pl/")
     assert asked == ["https://x.pl/informacje.json"] and city.editions() == before["budzet"]  # three years on, nothing is missing
     city.save()
-    again = miasto.City(tmp_path / "new", AI({}, 0), day, CFG)
+    again = miasto.City(tmp_path / "new", AI({}, 0), day, CFG, "budzet")
     again.recover("https://x.pl/")
     assert len(asked) == 1 and again.editions() == before["budzet"]  # once
 
 
 def test_articles_are_searched_three_years_back_but_never_before_2026(tmp_path):
-    since = lambda *a: miasto.City(tmp_path, AI({}, 0), datetime(*a, tzinfo=TZ), CFG).since.date().isoformat()  # noqa: E731
+    since = lambda *a: miasto.City(tmp_path, AI({}, 0), datetime(*a, tzinfo=TZ), CFG, "budzet").since.date().isoformat()  # noqa: E731
     assert since(2026, 12, 26) == since(2028, 6, 1) == "2026-01-01" and since(2030, 1, 5) == "2027-01-03"
 
 
@@ -255,16 +257,67 @@ def test_links_that_leave_the_site_open_in_a_new_tab():
         assert not bad, (p.name, bad)
 
 
-def test_the_road_works_are_asked_about_before_the_articles_on_the_budget(monkeypatch, tmp_path):
-    """Hundreds of old articles about the budget's winners took a whole build, and the road works waited (31.12.2026)."""
-    from tarnow_events import informacje
-    order = []
-    monkeypatch.setattr(informacje, "load_config", lambda f: {"boards": [1], "miasto": {"budzet": "x"}})
-    for name in ("recover", "read", "ask", "follow", "follow_articles"):
-        monkeypatch.setattr(miasto.City, name, lambda self, *a, name=name: order.append(name))
-    monkeypatch.setattr(informacje, "Informacje", lambda *a: SimpleNamespace(run=lambda: order.append("roads") or {"items": []}))
-    settings, now = SimpleNamespace(cache_dir=tmp_path, sources_file=None), datetime(2026, 12, 31, 12, tzinfo=TZ)
-    out = informacje.build(settings, SimpleNamespace(section="", info_budget_left=lambda: False), None, now)
-    assert order == ["recover", "read", "ask", "follow", "roads", "follow_articles"] and set(out["miasto"]) == {"syreny", "budzet"}
-    monkeypatch.setattr(miasto.City, "follow_articles", lambda self: 1 / 0)
-    assert miasto.articles(settings, None, now, {}, {"budzet": "as before"}) == {"budzet": "as before"}
+def test_each_part_reads_its_own_texts_and_says_what_is_left(run):
+    """The road works, the budget and the sirens are three parts of the city's pages (owner, 31.12.2026)."""
+    siren, vote = text("W środę zawyją syreny", "2027-01-18", "Tarnów. Test syren."), text("Budżet Obywatelski Tarnowa 2028", "2027-01-18")
+    _, ai = run([siren, vote], {}, datetime(2027, 1, 18, 12, tzinfo=TZ))
+    assert ai.asked == [siren.title, vote.title]  # each once, by its own part
+    assert run.stats["syreny"]["ai_waiting"] == 1 and run.stats["budzet"]["ai_waiting"] >= 1  # no answer came: they wait
+    ans = {siren.title: {"topic": "syreny", "why": "", "tests": []}, vote.title: {"topic": "inne", "why": ""}}
+    run([siren, vote], ans, datetime(2027, 1, 18, 12, tzinfo=TZ))
+    assert run.stats["syreny"]["ai_waiting"] == 0
+
+
+def test_the_sirens_never_ask_for_the_budget(monkeypatch, tmp_path):
+    monkeypatch.setattr(fetch, "news_search", lambda s, w, since: ([], w == ["syreny"] or 1 / 0))
+    monkeypatch.setattr(miasto, "city_texts", lambda url, since, known, about: [] if about is miasto.SIREN else 1 / 0)
+    for name in ("recover", "follow", "follow_articles"):
+        monkeypatch.setattr(miasto.City, name, lambda self, *a: 1 / 0)
+    monkeypatch.setattr(miasto, "budget_site", lambda url: 1 / 0)
+    ai = AI({}, 0)
+    assert miasto.build(SimpleNamespace(cache_dir=tmp_path), ai, NOW, CFG, "syreny")["ai_waiting"] == 0 and ai.section == "syreny"
+
+
+def test_a_part_that_fails_leaves_the_others_and_its_last_data(monkeypatch, tmp_path):
+    from tarnow_events import informacje, pipeline
+    monkeypatch.setattr(informacje, "load_config", lambda f: {**CFG, "boards": [1]})
+    monkeypatch.setattr(miasto.City, "read", lambda self: 1 / 0)
+    settings = SimpleNamespace(cache_dir=tmp_path, sources_file=None)
+    assert pipeline.build_miasto(settings, AI({}, 0), NOW, "budzet") == {"error": True}
+    assert [e["year"] for e in miasto.known(tmp_path, NOW, CFG, "budzet")] == [2027, 2026]
+
+
+def test_what_was_read_together_goes_to_the_three_parts(tmp_path):
+    import os
+    import subprocess
+    from pathlib import Path
+    city, was = tmp_path / "city", tmp_path / "city" / "informacje"
+    for f in ("informacje/state.json", "informacje/site.json", "informacje/miasto.json", "informacje/realizacja.json", "informacje/archiwum-a.json", "informacje/osm/x.json",
+              "geocode.sqlite", "last_run/turn-informacje.json", "last_run/wanted-informacje.json"):
+        (was / f).parent.mkdir(parents=True, exist_ok=True)
+        (was / f).write_text(f)
+    (city / "syreny").mkdir()  # read by itself already: left as it is
+    subprocess.run([Path(__file__).parents[1] / "scripts/ci/split_lane.sh", str(city)], check=True, env={**os.environ, "LANES": "events utrudnienia budzet syreny powstaje"})
+    files = lambda part: {str(f.relative_to(city / part)) for f in (city / part).rglob("*") if f.is_file()}  # noqa: E731
+    assert files("utrudnienia") == {"informacje/state.json", "informacje/site.json", "informacje/archiwum-a.json", "informacje/osm/x.json", "geocode.sqlite",
+                                    "last_run/turn-utrudnienia.json", "last_run/wanted-utrudnienia.json"}
+    assert files("budzet") == {"informacje/miasto.json", "informacje/realizacja.json", "informacje/archiwum-a.json", "geocode.sqlite"}
+    assert files("syreny") == set() and not was.exists()
+
+
+def test_the_workflow_knows_every_part():
+    import yaml
+    from pathlib import Path
+
+    from tarnow_events import run_report, stages
+    root = Path(__file__).parents[1]
+    flow = {n: yaml.safe_load((root / f".github/{n}.yml").read_text()) for n in ("workflows/city", "workflows/build", "workflows/publish", "actions/prepare/action")}
+    jobs = flow["workflows/city"]["jobs"]
+    assert list(jobs) == list(stages.CITY) == list(run_report.CITY) and [j["name"] for j in jobs.values()] == list(stages.CITY.values())
+    build = flow["workflows/build"]["jobs"]
+    lanes = str(flow["workflows/publish"]["jobs"]["site"]["steps"])
+    for part, job in jobs.items():
+        assert job["if"] == f"inputs.{part}" and job["concurrency"]["group"] == f"city-{part}"
+        assert part in build["plan"]["outputs"] and part in build["city"]["with"] and f"needs.city.outputs.{part}," in build["publish-city"]["if"].replace(")", ",")
+        assert f"needs.city.outputs.{part} == 'failure'" in build["publish-city"]["with"]["failed"] and f" {part}" in lanes
+        assert f"cache/city/{part}" in str(flow["actions/prepare/action"])

@@ -1,6 +1,6 @@
 # What every job that runs the build's code starts with: Python, the package, the source list and the caches it works on.
 # The caches are lanes: "events" (sources, AI answers, finished events), "pictures" (the site's copies of pictures, the page
-# archive), "informacje", "powstaje", "wybory", "rada" (each part of the city's pages, a folder of its own). A lane is saved only by
+# archive), "utrudnienia", "budzet", "syreny", "powstaje", "wybory", "rada" (each part of the city's pages, a folder of its own). A lane is saved only by
 # the jobs that own it (the action "caches"), and those never run side by side: nothing is lost to another job's copy.
 name: prepare
 description: Python, the package, the source configuration and the caches
@@ -59,13 +59,27 @@ runs:
           cache/archive.json.gz
         key: te-pictures-${{ github.run_id }}-
         restore-keys: te-pictures-
-    - id: informacje
-      if: contains(inputs.lanes, 'informacje')
+    - id: utrudnienia
+      if: contains(inputs.lanes, 'utrudnienia')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: cache/city/informacje
-        key: te-informacje-${{ github.run_id }}-
-        restore-keys: te-informacje-
+        path: cache/city/utrudnienia
+        key: te-utrudnienia-${{ github.run_id }}-
+        restore-keys: te-utrudnienia-
+    - id: budzet
+      if: contains(inputs.lanes, 'budzet')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: cache/city/budzet
+        key: te-budzet-${{ github.run_id }}-
+        restore-keys: te-budzet-
+    - id: syreny
+      if: contains(inputs.lanes, 'syreny')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: cache/city/syreny
+        key: te-syreny-${{ github.run_id }}-
+        restore-keys: te-syreny-
     - id: powstaje
       if: contains(inputs.lanes, 'powstaje')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -87,37 +101,23 @@ runs:
         key: te-rada-${{ github.run_id }}-
         restore-keys: te-rada-
 
-    # Until 28.12.2026 everything was in one cache: a lane not saved yet starts from it. Can go once every lane has been saved.
-    - id: before
+    # Until 31.12.2026 the road works, the citizens' budget and the sirens were one lane: one not saved yet starts from it.
+    # Can go once each has been saved.
+    - id: together
       if: >-
-        contains(inputs.lanes, 'events') && !steps.events.outputs.cache-matched-key
-        || contains(inputs.lanes, 'pictures') && !steps.pictures.outputs.cache-matched-key
-        || contains(inputs.lanes, 'informacje') && !steps.informacje.outputs.cache-matched-key
-        || contains(inputs.lanes, 'powstaje') && !steps.powstaje.outputs.cache-matched-key
-        || contains(inputs.lanes, 'wybory') && !steps.wybory.outputs.cache-matched-key
-      shell: bash
-      run: mv cache cache-lanes && echo "from=te-cache-" >> "$GITHUB_OUTPUT"
-    - if: steps.before.outputs.from
+        contains(inputs.lanes, 'utrudnienia') && !steps.utrudnienia.outputs.cache-matched-key
+        || contains(inputs.lanes, 'budzet') && !steps.budzet.outputs.cache-matched-key
+        || contains(inputs.lanes, 'syreny') && !steps.syreny.outputs.cache-matched-key
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: cache
-        key: te-cache-${{ github.run_id }}
-        restore-keys: te-cache-
-    - if: steps.before.outputs.from
+        path: cache/city/informacje
+        key: te-informacje-${{ github.run_id }}-
+        restore-keys: te-informacje-
+    - if: steps.together.outputs.cache-matched-key
       shell: bash
       env:
         LANES: ${{ inputs.lanes }}
-      run: |
-        mkdir -p cache
-        for part in informacje powstaje wybory; do  # a part's own folder: its data, the map points and pages it had
-          case " $LANES " in *" $part "*) ;; *) continue ;; esac
-          [ -d "cache-lanes/city/$part" ] && continue
-          mkdir -p "cache/city/$part"
-          for f in "$part" geocode.sqlite proxy short_links.json; do
-            if [ -e "cache/$f" ]; then cp -r "cache/$f" "cache/city/$part/"; fi
-          done
-        done
-        cp -r cache-lanes/. cache/ && rm -r cache-lanes
+      run: scripts/ci/split_lane.sh cache/city
 
     # The state that lives beside the feeds. Without it the build stops (scripts/ci/live_state.py).
     - if: inputs.site

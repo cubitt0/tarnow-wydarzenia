@@ -832,7 +832,8 @@ def city(settings: Settings, part: str) -> dict:
 
     def once() -> dict:
         ai, geo = gemini(settings), Geocoder(settings.cache_dir)
-        got = {"informacje": lambda: build_informacje(settings, ai, geo, now), "powstaje": lambda: build_powstaje(settings, ai, geo, now),
+        got = {"utrudnienia": lambda: build_informacje(settings, ai, geo, now), "budzet": lambda: build_miasto(settings, ai, now, "budzet"),
+               "syreny": lambda: build_miasto(settings, ai, now, "syreny"), "powstaje": lambda: build_powstaje(settings, ai, geo, now),
                "wybory": lambda: build_wybory(settings, now), "rada": lambda: build_rada(settings, ai, now)}[part]()
         stage.steps.done(stages.CITY[part])
         return got
@@ -930,6 +931,19 @@ def build_informacje(settings: Settings, ai, geo, now: datetime) -> dict:
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(data, ensure_ascii=False))
     return data.get("stats", {})
+
+
+def build_miasto(settings: Settings, ai, now: datetime, topic: str) -> dict:
+    """The citizens' budget or the siren tests (informacje/miasto.py): the site is written from what they keep in the cache."""
+    from .informacje import load_config, miasto
+    cfg = load_config(settings.sources_file)
+    if not cfg.get("boards"):
+        return {}
+    try:
+        return miasto.build(settings, ai, now, cfg, topic)
+    except Exception:  # noqa: BLE001
+        log.exception("%s: ostatnie dane", topic)
+        return {"error": True}
 
 
 def build_wybory(settings: Settings, now: datetime) -> dict:
@@ -1264,11 +1278,10 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     # Informacje (informacje/site.py): the chip's colours, its icons and the loader; its files and pages after.
     info, info_assets = None, None
     try:
-        info = json.loads((stages.city_dir(settings, "informacje") / INFO_FILE).read_text())
+        info = json.loads((stages.city_dir(settings, "utrudnienia") / INFO_FILE).read_text())
         from .informacje import load_config, miasto
         from .informacje import site as info_site
-        if not info.get("miasto"):  # data of a build from before them: what is known without fetching
-            info["miasto"] = miasto.known(stages.city_dir(settings, "informacje"), datetime.now(TZ), load_config(settings.sources_file))
+        info["miasto"] = {t: miasto.known(stages.city_dir(settings, t), datetime.now(TZ), load_config(settings.sources_file), t) for t in ("syreny", "budzet")}
         try:  # the tile of /co-tu-powstaje/ says how many places it has
             from . import powstaje
             info["budowy"] = sum(not r.get("hide") for r in powstaje.load(stages.city_dir(settings, "powstaje"), datetime.now(TZ))["items"])

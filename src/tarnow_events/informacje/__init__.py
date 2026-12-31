@@ -32,7 +32,7 @@ from unidecode import unidecode
 from ..models import with_weekday
 from ..own import side_by_side
 from ..progress import Progress
-from . import fetch, miasto, prompts
+from . import fetch, prompts
 from .streets import Resolver, Streets, is_junction_word, ref_of
 
 log = logging.getLogger(__name__)
@@ -1239,13 +1239,9 @@ class Informacje:
 
 
 def build(settings, ai, geo, now: datetime) -> dict | None:
-    """Everything for the section; None when sources.yaml has no informacje: boards."""
+    """The road works; None when sources.yaml has no informacje: boards. The section's other pages are parts of their own (miasto.py)."""
     cfg = load_config(settings.sources_file)
     if not cfg.get("boards"):
         return None
-    ai.section = "miasto"
-    city = miasto.build(settings, ai, now, cfg)  # first: a few short questions, never left without the day's allowance
     ai.section = "drogi"
-    roads = Informacje(settings, ai, geo, now, cfg).run()
-    ai.section = "miasto"  # and with what is left of the build's time, the articles about the budget's winners
-    return {**roads, "miasto": miasto.articles(settings, ai, now, cfg, city)}
+    return Informacje(settings, ai, geo, now, cfg).run()

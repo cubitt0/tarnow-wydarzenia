@@ -1,4 +1,5 @@
-"""Informacje beside the road works: the siren tests ("Dlaczego wyją syreny?") and Tarnów's citizens' budget.
+"""Informacje beside the road works: the siren tests ("Dlaczego wyją syreny?") and Tarnów's citizens' budget, two parts of
+the city's pages read apart from the road works and from each other (stages.CITY; owner, 31.12.2026).
 
 The citizens' budget is one record per edition, by the year its projects are carried out ("na 2027 rok"), each with a
 page of its own for good: /informacje/budzet-obywatelski/2027/. A text or an official page is always filed under the
@@ -36,7 +37,7 @@ AI_PER_BUILD = 12  # texts asked about in one build, newest first
 SHOW_RESULTS_DAYS = 30  # the results' card stays this long, then only the small link
 SOON_DAYS = 14  # a stage announced this close ahead already has its card
 SIREN_KEEP_DAYS = 400
-WORDS = ["syreny", "budżet obywatelski"]
+WORDS = {"syreny": ["syreny"], "budzet": ["budżet obywatelski"]}  # what each part searches the news for
 SIREN = re.compile(r"(?i)syren")
 SIREN_TITLE = re.compile(r"(?i)syren|alarm|ćwicz|trening|ostrzega")
 BUDGET = re.compile(r"(?i)budż\w+ obywatelsk")
@@ -114,7 +115,7 @@ _MONTH = {m: i for i, m in enumerate(("stycznia", "lutego", "marca", "kwietnia",
                                       "października", "listopada", "grudnia"), 1)}
 
 
-def city_texts(url: str, since: datetime, known: set[str]) -> list[fetch.Text]:
+def city_texts(url: str, since: datetime, known: set[str], about: re.Pattern) -> list[fetch.Text]:
     """The city's news (a list without a feed): the notices whose title names one of the two topics, each read whole."""
     from selectolax.lexbor import LexborHTMLParser
     out = []
@@ -127,7 +128,7 @@ def city_texts(url: str, since: datetime, known: set[str]) -> list[fetch.Text]:
     for a in tree.css("a[href]"):
         title = (a.attributes.get("title") or a.text(strip=True) or "").strip()
         href = urljoin(url, a.attributes["href"] or "").split("#")[0]
-        if href in seen or href in known or not href.startswith(url.rstrip("/") + "/") or not (SIREN.search(title) or BUDGET.search(title)):
+        if href in seen or href in known or not href.startswith(url.rstrip("/") + "/") or not about.search(title):
             continue
         seen.add(href)
         try:
@@ -306,8 +307,17 @@ def tiles(data: dict | None, today: str) -> int:
 
 
 # ── all of it ────────────────────────────────────────────────────────────────────────────────────
+def _about(topic: str, title: str, body: str) -> bool:
+    if topic == "syreny":
+        return bool(SIREN.search(title + body) and SIREN_TITLE.search(title))
+    return bool(BUDGET.search(title + "\n" + body) and re.search(r"Tarn[oó]w", title + body))
+
+
 class City:
-    def __init__(self, cache_dir: Path, ai, now: datetime, cfg: dict):
+    """One of the two parts, topic: "syreny" or "budzet" (stages.CITY). Each is read by itself, in a folder of its own in the workflow."""
+
+    def __init__(self, cache_dir: Path, ai, now: datetime, cfg: dict, topic: str):
+        self.topic, self.waiting = topic, 0  # waiting: what the AI did not get to
         self.path = cache_dir / "informacje" / "miasto.json"
         self.ai, self.cfg, self.own = ai, cfg, cfg.get("miasto") or {}
         self.now, self.today = now, now.date()
@@ -357,32 +367,31 @@ class City:
         for site in self.cfg.get("news", []):
             if site.get("type", "wordpress") != "wordpress":
                 continue
-            last = self.checked.get(site["id"])
+            last = self.checked.get(f"{self.topic} {site['id']}") or self.checked.get(site["id"])  # the second: from before the parts were read apart
             since = max(self.since, datetime.fromisoformat(last) - timedelta(days=3)) if last else self.since
             try:
-                texts, done = fetch.news_search(site, WORDS, since)
+                texts, done = fetch.news_search(site, WORDS[self.topic], since)
             except fetch.Busy:
                 continue
             found += texts
             if done:
-                self.checked[site["id"]] = self.today.isoformat()
+                self.checked[f"{self.topic} {site['id']}"] = self.today.isoformat()
         if self.own.get("aktualnosci"):
-            found += city_texts(self.own["aktualnosci"], self.since, known | set(self.texts))
+            found += city_texts(self.own["aktualnosci"], self.since, known | set(self.texts), SIREN if self.topic == "syreny" else BUDGET)
         for t in found:
-            about = (SIREN.search(t.title + t.body) and SIREN_TITLE.search(t.title)) or \
-                    (BUDGET.search(t.title + "\n" + t.body) and re.search(r"Tarn[oó]w", t.title + t.body))
-            old = t.date < (self.today - timedelta(days=SIREN_KEEP_DAYS)).isoformat() and not BUDGET.search(t.title + "\n" + t.body)
-            if about and not old and t.url not in known:
+            old = self.topic == "syreny" and t.date < (self.today - timedelta(days=SIREN_KEEP_DAYS)).isoformat()
+            if _about(self.topic, t.title, t.body) and not old and t.url not in known:
                 self.texts[t.url] = {**t.as_dict(), "h": hashlib.sha1((t.title + t.body).encode()).hexdigest()[:12]}
-        if self.own.get("budzet"):
+        if self.topic == "budzet" and self.own.get("budzet"):
             for year, fields in budget_site(self.own["budzet"]).items():
                 if abs(int(year) - self.today.year) <= 2:
                     self.official[year] = {**self.official.get(year, {}), **fields}
 
     def ask(self) -> None:
-        todo = sorted((t for t in self.texts.values() if (self.said.get(t["url"]) or {}).get("v") != VERSION
-                       or self.said[t["url"]].get("h") != t["h"]), key=lambda t: t["date"], reverse=True)
-        step = Progress(log, "informacje: teksty o mieście", len(todo[:AI_PER_BUILD]))
+        todo = sorted((t for t in self.texts.values() if _about(self.topic, t["title"], t["body"]) and ((self.said.get(t["url"]) or {}).get("v") != VERSION
+                       or self.said[t["url"]].get("h") != t["h"])), key=lambda t: t["date"], reverse=True)
+        self.waiting += len(todo)
+        step = Progress(log, f"{self.topic}: teksty", len(todo[:AI_PER_BUILD]))
         for t in todo[:AI_PER_BUILD]:
             if not self.ai.info_budget_left():
                 break
@@ -391,6 +400,7 @@ class City:
                 continue
             self.said[t["url"]] = {**{k: v for k, v in ans.items() if v not in (None, [])}, "v": VERSION, "h": t["h"]}
             self.save()
+            self.waiting -= 1
             step()
         step.end()
 
@@ -485,18 +495,23 @@ class City:
         self.save()
 
     def follow_articles(self) -> None:
-        """Which articles are about them: hundreds to judge after a new edition or a new prompt (articles, below)."""
+        """Which articles are about them: hundreds to judge after a new edition or a new prompt."""
         if self.own.get("budzet"):
-            self.press.read(self.editions(), [t for t in self.texts.values() if realizacja.BUDGET.search(t["title"] + t["body"])], self.since)
+            self.waiting += self.press.read(self.editions(), [t for t in self.texts.values() if realizacja.BUDGET.search(t["title"] + t["body"])], self.since)
 
     def run(self) -> dict:
         self.read()
+        self.save()
         self.ask()
-        self.follow()
-        return self.records()
+        if self.topic == "budzet":
+            self.follow()
+            self.follow_articles()
+        shown = self.records()
+        return {"texts": len(self.texts), "shown": len(shown["tests"] if self.topic == "syreny" else shown), "ai_waiting": self.waiting}
 
-    def records(self) -> dict:
-        data = {"syreny": self.sirens(), "budzet": self.editions()}
+    def records(self):
+        """What the site shows of the part: the sirens' record, or a record for every edition of the budget."""
+        data = self.sirens() if self.topic == "syreny" else self.editions()
         self.save()
         return data
 
@@ -506,30 +521,16 @@ class _NoAI:
         return False
 
 
-def build(settings, ai, now: datetime, cfg: dict) -> dict:
-    """Both records; never breaks the build: on any error what is known without the network."""
-    try:
-        city = City(settings.cache_dir, ai, now, cfg)
+def build(settings, ai, now: datetime, cfg: dict, topic: str) -> dict:
+    """Reads one part; what it could not get to is counted ("ai_waiting")."""
+    ai.section = topic
+    city = City(settings.cache_dir, ai, now, cfg, topic)
+    if topic == "budzet":
         city.recover(getattr(settings, "public_base_url", "") or "")
-        return city.run()
-    except Exception:  # noqa: BLE001
-        log.exception("informacje: syreny i budżet z ostatnich danych")
-        return known(settings.cache_dir, now, cfg)
+    return city.run()
 
 
-def articles(settings, ai, now: datetime, cfg: dict, city: dict) -> dict:
-    """The records once more, with the articles about the budget's winners: after the road works, which waited a whole build while
-    these were judged (31.12.2026). city: the records without them, for any error."""
-    try:
-        c = City(settings.cache_dir, ai, now, cfg)
-        c.follow_articles()
-        return c.records()
-    except Exception:  # noqa: BLE001
-        log.exception("informacje: artykuły o budżecie obywatelskim pominięte")
-        return city
-
-
-def known(cache_dir: Path, now: datetime, cfg: dict | None = None) -> dict:
-    """What the last builds read and miasto.json, without the network or the AI."""
-    city = City(cache_dir, _NoAI(), now, cfg or {})
-    return {"syreny": city.sirens(), "budzet": city.editions()}
+def known(cache_dir: Path, now: datetime, cfg: dict | None, topic: str):
+    """What the last builds read of a part and miasto.json, without the network or the AI: what the site is written from."""
+    city = City(cache_dir, _NoAI(), now, cfg or {}, topic)
+    return city.sirens() if topic == "syreny" else city.editions()

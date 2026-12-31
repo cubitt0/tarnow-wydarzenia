@@ -291,8 +291,8 @@ class Press:
             since = min(since, e.get("submit_from") or since)
         return since <= day <= f"{e['year'] + 1}-12-31"
 
-    def read(self, editions: list[dict], more: list[dict], since: datetime) -> None:
-        """more: the articles that speak of the citizens' budget, found already (miasto.City.texts)."""
+    def read(self, editions: list[dict], more: list[dict], since: datetime) -> int:
+        """more: the articles that speak of the citizens' budget, found already (miasto.City.texts). How many are left."""
         editions = [e for e in editions if e.get("projects") and e["year"] >= self.today.year - 1]
         words = list(dict.fromkeys(w for e in editions for w in self.queries(e)))
         found = {t["url"]: t for t in more}
@@ -313,6 +313,7 @@ class Press:
             self.judge(t, editions)
             step(self.ai.info_budget_left())
         step.end()
+        return sum((self.d["seen"].get(t["url"]) or {}).get("v") != PRESS_VERSION for t in todo)
 
     def _ours(self, t: dict, editions: list[dict]) -> list[tuple[dict, dict]]:
         """The winning projects an article may be about: only then the AI is asked."""

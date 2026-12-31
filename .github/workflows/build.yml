@@ -5,7 +5,7 @@
 #   plan ─┬─ test ────────────────────────────────────────┐
 #         ├─ live site's state: can it be read?           │
 #         ├─ events: read sources ─ join events ─ AI texts ─┴─ publish: write site ─ check ─ deploy
-#         └─ city: Informacje, Co tu powstaje, Wybory ─────── publish-city: the same, once they are read
+#         └─ city: Utrudnienia, Budżet, Syreny, Co tu… ────── publish-city: the same, once they are read
 #
 # The deploy also deletes the saved data no run needs any more.
 name: build-feeds
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "site · events · source=<id> · event=<page> · city · informacje · powstaje · wybory · rada · deploy · deploy=<run id> · tests · all; joined with commas"
+        description: "site · events · source=<id> · event=<page> · city · utrudnienia · budzet · syreny · powstaje · wybory · rada · deploy · deploy=<run id> · tests · all; joined with commas"
         type: string
         required: true
       forget:
@@ -62,7 +62,9 @@ jobs:
       deploy: ${{ steps.plan.outputs.deploy }}
       run_id: ${{ steps.plan.outputs.run_id }}
       city: ${{ steps.plan.outputs.city }}
-      informacje: ${{ steps.plan.outputs.informacje }}
+      utrudnienia: ${{ steps.plan.outputs.utrudnienia }}
+      budzet: ${{ steps.plan.outputs.budzet }}
+      syreny: ${{ steps.plan.outputs.syreny }}
       powstaje: ${{ steps.plan.outputs.powstaje }}
       wybory: ${{ steps.plan.outputs.wybory }}
       rada: ${{ steps.plan.outputs.rada }}
@@ -143,7 +145,9 @@ jobs:
     uses: ./.github/workflows/city.yml
     secrets: inherit
     with:
-      informacje: ${{ needs.plan.outputs.informacje == 'true' }}
+      utrudnienia: ${{ needs.plan.outputs.utrudnienia == 'true' }}
+      budzet: ${{ needs.plan.outputs.budzet == 'true' }}
+      syreny: ${{ needs.plan.outputs.syreny == 'true' }}
       powstaje: ${{ needs.plan.outputs.powstaje == 'true' }}
       wybory: ${{ needs.plan.outputs.wybory == 'true' }}
       rada: ${{ needs.plan.outputs.rada == 'true' }}
@@ -180,7 +184,7 @@ jobs:
     needs: [plan, test, city]
     if: >-
       !cancelled() && needs.test.result == 'success'
-      && contains(format('{0} {1} {2} {3}', needs.city.outputs.informacje, needs.city.outputs.powstaje, needs.city.outputs.wybory, needs.city.outputs.rada), 'success')
+      && contains(format('{0} {1} {2} {3} {4} {5}', needs.city.outputs.utrudnienia, needs.city.outputs.budzet, needs.city.outputs.syreny, needs.city.outputs.powstaje, needs.city.outputs.wybory, needs.city.outputs.rada), 'success')
     concurrency: {group: publish, queue: max}
     permissions: *publishing
     uses: ./.github/workflows/publish.yml
@@ -191,4 +195,4 @@ jobs:
       site: ${{ needs.plan.outputs.url }}
       config: ${{ needs.plan.outputs.config }}
       what: ${{ needs.plan.outputs.what }}
-      failed: ${{ needs.city.outputs.informacje == 'failure' && 'Informacje ' || '' }}${{ needs.city.outputs.powstaje == 'failure' && 'Co tu powstaje ' || '' }}${{ needs.city.outputs.wybory == 'failure' && 'Wybory ' || '' }}${{ needs.city.outputs.rada == 'failure' && 'Jak kto głosował' || '' }}
+      failed: ${{ needs.city.outputs.utrudnienia == 'failure' && 'Utrudnienia ' || '' }}${{ needs.city.outputs.budzet == 'failure' && 'Budżet obywatelski ' || '' }}${{ needs.city.outputs.syreny == 'failure' && 'Syreny ' || '' }}${{ needs.city.outputs.powstaje == 'failure' && 'Co tu powstaje ' || '' }}${{ needs.city.outputs.wybory == 'failure' && 'Wybory ' || '' }}${{ needs.city.outputs.rada == 'failure' && 'Jak kto głosował' || '' }}
