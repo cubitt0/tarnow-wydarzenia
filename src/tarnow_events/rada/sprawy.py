@@ -227,7 +227,7 @@ def _iso(m: re.Match) -> str:
 def _dated(text: str) -> str:
     """The day a letter is dated with in its heading: "Tarnów, dnia 29 października 2026 r.", "Wiadomość e-mail z 16.12.2026 r."."""
     m = re.search(r"(?i)(?:Tarn[oó]w,?|e-mail z)\s*(?:dnia|dn\.)?\s*" + _DATE.pattern, text[:1200])
-    return _iso(_DATE.search(m[0])) if m else ""
+    return _iso(_DATE.search(m[0].lower())) if m else ""  # "PAŹDZIERNIKA" too
 
 
 def asked_on(store, r: dict) -> str:

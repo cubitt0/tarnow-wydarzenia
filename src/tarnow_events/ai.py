@@ -702,11 +702,11 @@ class Gemini:
 
     def ask_info(self, prompt: str, schema: dict, pictures: list[tuple[str, bytes]] | None = None, unless=None) -> dict | None:
         """One request of the city's parts, with pictures (mime type, bytes) if there are any: our own model's answer (not one
-        that unless() finds beyond it), else one of the sources' models within the city's own allowance. unless(None): ours was asked
-        and gave no answer; it may raise, to put the question off."""
+        that unless() finds beyond it), else one of the sources' models within the city's own allowance. unless(None): ours gave
+        no answer, or is left alone just now; it may raise, to put the question off."""
         import base64
         parts = [{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}} for mime, data in pictures or []]
-        ours = self.own.on and self.info_budget_left()
+        ours = self.own.known and self.info_budget_left()
         if (got := self._ask_own(prompt, parts, schema)) is not None and not (unless and unless(got)):
             return got
         if ours and got is None and unless:
@@ -716,12 +716,14 @@ class Gemini:
     def ask_ours(self, prompt: str, schema: dict, brief: bool = False) -> dict | None:
         """A question only our own model may answer, thinking as long as it needs unless it is an easy one (brief): the pages of questions, whose texts from the others were
         too short to be of use (owner, 31.12.2026). None: no answer now, asked again in a later build."""
+        self.own.wait()  # nobody else may answer it
         return self._ask_own(prompt, [], schema, brief=brief)
 
     @property
     def at_once(self) -> int:
-        """How many of the city's questions are worth asking side by side: Google's models take one at a time."""
-        return own.AT_ONCE if self.own.on else 1
+        """How many of the city's questions are worth asking side by side (Google's models take one at a time, whoever asks). A step
+        reads it once: with our own model left alone for ten minutes just then, it went one by one for hours (31.12.2026)."""
+        return own.AT_ONCE if self.own.known else 1
 
     def _ask_own(self, prompt: str, parts: list[dict], schema: dict, brief: bool = True) -> dict | None:
         if not self.own.on or not self.info_budget_left():

@@ -297,3 +297,7 @@ def test_notes_on_ai_stand_in_one_place():
         assert not re.search(r"\bAI\b[^=]", (Path(site.WEB) / f).read_text().replace("AIT", "").replace("__AI__", "")) or f == "radastrona.js"
     assert set(re.findall(r"AIT\.(\w+)", "".join((Path(site.WEB) / f).read_text() for f in ("rada.js", "radny.js", "mapapytan.js")))) <= set(uwagi.NOTES)
     assert date.fromisoformat(TODAY)
+
+
+def test_a_month_in_capitals_is_a_date_too():
+    assert sprawy._dated("TARNÓW, DNIA 29 PAŹDZIERNIKA 2026 R.") == sprawy._dated("Tarnów, dnia 29 października 2026 r.") == "2026-10-29"

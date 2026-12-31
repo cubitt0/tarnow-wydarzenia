@@ -20,7 +20,11 @@ BRIEF = {"rada": 1000}  # tokens of thinking for a part whose summaries come out
 WAIT = 1800  # s for one answer: the parts of the city ask side by side and are answered in turn
 AT_ONCE = 3  # questions it answers side by side
 PAUSE = 4  # between two looks for an answer
-TRIES, REST = 2, 600  # so many questions in a row nobody took: left alone for so many seconds
+KNOCKS, KNOCK = 8, 15  # a question nobody takes is brought again so many times, so many seconds apart: a line broken for three
+# seconds put every page of the council's questions off to the next build (31.12.2026)
+TRIES, REST = 2, 600  # so many questions in a row nobody took even so: left alone for so many seconds
+WAITS = 4  # so many of those rests are waited out in a run by the questions nobody else may answer (Own.wait)
+FAILED = {"model", "failed", "request"}  # what the gate itself says of a question it gave up; any other error is the line's
 
 
 def side_by_side(n: int, jobs, call):
@@ -46,17 +50,36 @@ class Own:
     def __init__(self, url: str | None = None):
         self.url = (url or os.environ.get("TE_AI_HOME_URL") or "").rstrip("/")
         self.token_url, self.token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL"), os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
-        self.silent, self.until = 0, 0.0
+        self.silent, self.until, self.waited = 0, 0.0, set()
+
+    @property
+    def known(self) -> bool:
+        """There is such a model for this run, be it left alone just now."""
+        return bool(self.url and self.token_url and self.token)
 
     @property
     def on(self) -> bool:
-        return bool(self.url and self.token_url and self.token) and time.monotonic() >= self.until
+        return self.known and time.monotonic() >= self.until
+
+    def wait(self) -> None:
+        """Until it may be asked again, a few times in a run."""
+        until = self.until
+        if self.known and not self.on and (until in self.waited or len(self.waited) < WAITS):
+            self.waited.add(until)
+            time.sleep(max(0.0, until - time.monotonic()))
 
     def _nobody(self, why: str) -> None:
         log.info("own model: %s", why)
         self.silent += 1
         if self.silent >= TRIES:
             self.silent, self.until = 0, time.monotonic() + REST
+
+    @staticmethod
+    def _gave_up(r: httpx.Response) -> bool:
+        try:
+            return r.json().get("error") in FAILED
+        except (ValueError, AttributeError):
+            return False
 
     def _pass(self, body: bytes) -> str:
         """GitHub's signature under this very question (its SHA-256 is the audience)."""
@@ -71,12 +94,21 @@ class Own:
             return None
         body, lost = json.dumps({"model": model, **question}, ensure_ascii=False).encode(), 0
         try:
-            r = httpx.post(self.url + "/ask", content=body, headers={"Authorization": f"Bearer {self._pass(body)}", "Content-Type": "application/json"}, timeout=90)
+            for knock in range(KNOCKS):
+                if knock:
+                    time.sleep(KNOCK)
+                try:
+                    r = httpx.post(self.url + "/ask", content=body, headers={"Authorization": f"Bearer {self._pass(body)}", "Content-Type": "application/json"}, timeout=90)
+                    why = str(r.status_code)
+                except httpx.HTTPError as e:
+                    r, why = None, type(e).__name__
+                if r is not None and r.status_code in (202, 400):
+                    break
+            else:
+                return self._nobody(f"not now ({why})")
             if r.status_code == 400:
                 log.info("own model: a question it does not take")
                 return None
-            if r.status_code != 202:
-                return self._nobody(f"not now ({r.status_code})")
             at, end = f"{self.url}/ask/{r.json()['id']}", time.monotonic() + WAIT
             while time.monotonic() < end and lost < 20:
                 time.sleep(PAUSE)
@@ -90,7 +122,7 @@ class Own:
                     return r
                 if r.status_code == 202:
                     lost = 0
-                elif r.status_code in (400, 404) or r.status_code == 500 and '"error"' in r.text:
+                elif r.status_code in (400, 404) or r.status_code == 500 and self._gave_up(r):
                     log.info("own model: no answer (%d)", r.status_code)
                     return None
                 else:  # the line broke for a moment

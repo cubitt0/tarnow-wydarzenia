@@ -62,7 +62,7 @@ def test_our_own_model_is_asked_first_and_is_not_counted_as_google_s(world):
     assert ai.ask_info("p", SCHEMA, [("image/jpeg", b"x")]) == {"a": "page"} and world["asked"][1]["model"] == own.PICTURES
 
 
-@pytest.mark.parametrize("answers", [[503], [404], [400], [202, 500, *[500] * 30], [202, "no JSON"], [202, '{"a": "Rada 했습니다"}'], [202, 404]])
+@pytest.mark.parametrize("answers", [[503] * own.KNOCKS, [404] * own.KNOCKS, [400], [202, 500, *[500] * 30], [202, "no JSON"], [202, '{"a": "Rada 했습니다"}'], [202, 404]])
 def test_without_its_answer_google_is_asked(world, answers):
     world["own"] = answers
     assert world["ai"].ask_info("p", SCHEMA) == {"a": "google"} and world["google"] == 1
@@ -88,10 +88,47 @@ def test_no_answer_from_it_can_put_the_question_off(world):
 
 def test_nobody_there_is_not_asked_again_and_again(world):
     ai = world["ai"]
-    world["own"] = [503, 503, 202, '{"a": "own"}']
-    assert [ai.ask_info("p", SCHEMA)["a"] for _ in range(4)] == ["google"] * 4 and len(world["asked"]) == 2
+    world["own"] = [*[503] * 2 * own.KNOCKS, 202, '{"a": "own"}']
+    assert [ai.ask_info("p", SCHEMA)["a"] for _ in range(4)] == ["google"] * 4 and len(world["asked"]) == 2 * own.KNOCKS
+    assert ai.at_once == own.AT_ONCE and not ai.own.on  # a step that starts now still goes side by side
     world["now"] += own.REST
     assert ai.ask_info("p", SCHEMA)["a"] == "own"
+
+
+def test_a_short_break_of_the_line_costs_nothing(world):
+    """31.12.2026: three seconds without the line, and every page of the council's questions waited for the next build."""
+    ai = world["ai"]
+    world["own"] = [503, httpx.ConnectError("no line"), 404, 202, 500, 503, 202, '{"a": "own"}']
+    assert ai.ask_ours("p", SCHEMA) == {"a": "own"} and ai.own.on and ai.own.silent == 0 and world["google"] == 0
+
+
+def test_what_nobody_else_may_answer_waits_until_it_is_back(world, monkeypatch):
+    ai, slept = world["ai"], []
+
+    def sleep(s):
+        slept.append(s)
+        world["now"] += s
+    monkeypatch.setattr(own.time, "sleep", sleep)
+    world["own"] = [*[503] * 2 * own.KNOCKS, 202, '{"a": "own"}']
+    assert ai.ask_ours("p", SCHEMA) is None and ai.ask_ours("p", SCHEMA) is None and not ai.own.on
+    assert ai.ask_ours("p", SCHEMA) == {"a": "own"} and max(slept) == pytest.approx(own.REST)
+    world["own"] = [503] * 999  # gone for good: a few rests, then no more waiting
+    for _ in range(30):
+        ai.ask_ours("p", SCHEMA)
+    assert sum(s > own.KNOCK for s in slept) <= own.WAITS
+
+
+def test_a_page_is_put_off_also_while_our_own_model_is_left_alone(world):
+    class Later(Exception):
+        pass
+
+    def off(a):
+        if a is None:
+            raise Later
+    world["ai"].own.until = world["now"] + 60
+    with pytest.raises(Later):
+        world["ai"].ask_info("p", SCHEMA, [("image/jpeg", b"x")], off)
+    assert world["google"] == 0 and not world["asked"]
 
 
 def test_the_day_of_google_used_up_it_still_answers_and_outside_github_it_is_off(world, monkeypatch):
