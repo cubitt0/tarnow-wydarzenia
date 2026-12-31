@@ -157,10 +157,10 @@ def test_seed_and_pages(tmp_path):
     assert all(p["inw"] == P.investor(p["inw"]) for p in seed["permits"])
 
 
-def test_the_link_is_in_the_menu_and_the_footer_only():
+def test_the_link_is_in_the_header_the_menu_and_the_footer_only():
     page = (P.WEB / "kalendarz.html").read_text()
     menu, foot = nawigacja.menu(), nawigacja.footer()
-    assert page.count("/co-tu-powstaje/") == 2 and menu.count("/co-tu-powstaje/") == foot.count("/co-tu-powstaje/") == 1
+    assert page.count("/co-tu-powstaje/") == 3 and nawigacja.sections().count("/co-tu-powstaje/") == menu.count("/co-tu-powstaje/") == foot.count("/co-tu-powstaje/") == 1
 
 
 def test_a_build_without_informacje_asks_nobody(tmp_path, monkeypatch):

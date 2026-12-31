@@ -88,6 +88,7 @@ function chip(n) {
   b.setAttribute("aria-pressed", String(isOn()));
   b.querySelector(".n").textContent = n;
   b.classList.toggle("zero", !n);
+  paintLine();  // its twin under the date on wide screens (kalendarz.html)
 }
 // How much there is behind the tiles: a tile of a list counts what is on it (n), the others are one each. As count() in site.py.
 const total = all => all.reduce((sum, x) => sum + (x.n ?? 1), 0);

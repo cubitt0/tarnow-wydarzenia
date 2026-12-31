@@ -286,7 +286,7 @@ details[open] .chev{{transform:rotate(180deg)}}
 .why{{margin:4px 0 0;font-size:13.5px;color:var(--fg)}}
 {nawigacja.css()}
 </style></head><body>
-<header><div class="wrap"><a class="brand" href="{escape(base)}/"><span class="logo" aria-hidden="true">{LOGO_SVG}</span>Tarnów – wydarzenia</a><a class="back" href="{escape(base)}/"><i class="mi-kal"></i>Kalendarz</a>{nawigacja.BUTTON}</div></header>
+<header class="bar"><div class="wrap"><a class="brand" href="{escape(base)}/"><span class="logo" aria-hidden="true">{LOGO_SVG}</span><b>Tarnów – wydarzenia</b></a><a class="back" href="{escape(base)}/"><i class="mi-kal"></i>Kalendarz</a>{nawigacja.sections()}</div></header>
 {nawigacja.menu()}
 <main class="wrap">
 <section class="hero">

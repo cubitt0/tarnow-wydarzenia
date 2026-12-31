@@ -16,6 +16,12 @@ def test_the_menu_and_the_footer_have_the_same_sections():
     assert 'id="gen"' not in nawigacja.footer() and 'id="gen"' in nawigacja._page() and "<kbd>" not in nawigacja.footer()
 
 
+def test_the_header_names_sections_of_the_menu():
+    header = links(nawigacja.sections())
+    assert header[0] == "/" and len(header) == 7 and set(header[1:]) <= set(links(nawigacja.menu()))
+    assert nawigacja.sections().endswith(nawigacja.BUTTON)
+
+
 def test_every_kind_of_page_has_them(tmp_path):
     powstaje.write_pages(tmp_path, "https://x.pl", {"read": "2026-12-28", "items": []})
     wybory.write_pages(tmp_path, "https://x.pl", [])
@@ -23,6 +29,7 @@ def test_every_kind_of_page_has_them(tmp_path):
     pages += [nawigacja.fill((nawigacja.PAGE.parent / "rada.html").read_text()), seo._page("https://x.pl", "404.html", "t", "d", "b", noindex=True)]
     for page in pages:
         assert page.count('<footer class="foot-page">') == page.count('id="menu"') == page.count('popovertarget="menu" aria-label="Menu"') == 1
+        assert page.count('<nav class="nk"') == 1  # the sections in the header on wide screens (31.12.2026)
         assert not re.search(r"__(MENU|MENUBTN|FOOTER)__", page)
 
 

@@ -687,7 +687,7 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
 <header class="bar"><div class="wrap">
 <a class="brand" href="/"><span class="logo" aria-hidden="true">{LOGO_SVG}</span><span><b>Tarnów – wydarzenia</b><small>Tarnów i 50 km dookoła</small></span></a>
 <a class="btn tonal" href="/" aria-label="Kalendarz"><span class="ms">calendar_month</span><span class="bt">Kalendarz</span></a>
-{nawigacja.BUTTON}
+{nawigacja.sections()}
 </div></header>
 {nawigacja.menu()}
 <main class="wrap">

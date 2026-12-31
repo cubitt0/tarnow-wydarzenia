@@ -15,10 +15,10 @@ def test_one_search_box_and_one_set_of_filters():
 
 
 def test_every_choice_is_in_the_panel():
-    move = PAGE[PAGE.index("function placeControls()"):PAGE.index("function paintFilters()")]
-    for slot, control in (("fltWhere", "where"), ("fltView", "seg"), ("fltCats", "cats")):
-        assert f'id="{slot}"' in PAGE and f'at("{slot}")' in move and f'at("{control}")' in move
-    assert 'data-flt="all"' in PAGE and 'data-flt="none"' in PAGE
+    panel = PAGE[PAGE.index('id="fltDlg"'):PAGE.index("</dialog>", PAGE.index('id="fltDlg"'))]
+    for control in ("where", "seg", "cats"):
+        assert PAGE.count(f'id="{control}"') == panel.count(f'id="{control}"') == 1
+    assert 'data-flt="all"' in panel and 'data-flt="none"' in panel
 
 
 def test_what_is_over_goes_under_the_list_on_phones():

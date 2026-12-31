@@ -188,8 +188,6 @@ kbd{font:500 11px/1 var(--font);padding:3px 6px;border-radius:6px;border:1px sol
   color:var(--on-surface);transition:background-color .25s var(--ease),color .25s}
 .seg button+button{border-left:1px solid var(--outline)}
 .seg button[aria-pressed="true"]{background:var(--sec-c);color:var(--on-sec-c)}
-.seg .chk{font-size:18px;width:0;opacity:0;margin-right:-6px;transition:width .25s var(--ease),opacity .2s,margin .25s var(--ease)}
-.seg button[aria-pressed="true"] .chk{width:18px;opacity:1;margin-right:0}
 
 /* ---------- date strip ---------- */
 .strip{display:flex;align-items:stretch;gap:12px;padding:8px 0 4px}
@@ -211,13 +209,8 @@ html{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--on-surface) 28
 ::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--on-surface) 40%,transparent);border:2px solid transparent;background-clip:padding-box}
 ::-webkit-scrollbar-corner{background:transparent}
 
-/* ---- controls: WHERE + VIEW / WHEN / WHAT, one left edge, one rhythm (12px) ---- */
+/* ---- controls: the days; on phones also the row with the search and "Filtry" ---- */
 .controls{display:grid;gap:12px;padding-top:12px;padding-bottom:4px}
-.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.toolbar .where{margin:0;height:40px;border-color:var(--outline);border-radius:20px}
-.toolbar .where button{height:38px;padding:0 16px;font-size:14px;font-weight:550;color:var(--on-surface)}
-.toolbar .where button+button{border-left-color:var(--outline)}
-.toolbar .where button[aria-pressed="true"]{background:var(--sec-c);color:var(--on-sec-c)}
 .when{display:flex;align-items:stretch;min-width:0;background:var(--surface-c-low);border-radius:24px;padding:8px}
 .when .quick{display:flex;flex-direction:column;justify-content:center;gap:4px;flex:none;padding:0 8px 0 2px;margin-right:8px;
   border-right:1px solid var(--outline-var)}
@@ -265,7 +258,7 @@ html{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--on-surface) 28
 @keyframes dfresh{from{opacity:0;filter:blur(4px)}to{opacity:1;filter:none}}
 .dchip.fresh{animation:dfresh .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 60ms)}
 @media (prefers-reduced-motion:reduce){.dchip.fresh,.dghost::after{animation:none}}
-@media (min-width:861px){.dghost{display:none}}  /* wide screens: two weeks fit, the arrows and keys go further */
+@media (min-width:861px){.dghost{display:none}}  /* wide screens: the arrows beside the days go further */
 .dchip .mo{position:absolute;top:-1px;left:50%;transform:translateX(-50%);font-size:9px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--on-surface-var)}
 
 /* ---------- category chips ---------- */
@@ -493,6 +486,22 @@ html:has(.mn:popover-open){overflow:hidden}html:has(.mn:popover-open) body{overf
 .mn :focus-visible,.mn-b:focus-visible,.foot-page a:focus-visible{outline:3px solid var(--on-surface);outline-offset:2px;border-radius:8px}
 @media(max-width:860px){.mn-b{display:block}}@media(min-width:861px){.mn{display:none!important}}
 @media(prefers-reduced-motion:reduce){.mn,.mn *{transition:none!important}}
+/* Wide screens: the sections in the header, which wears the page's colours the other way round (white on the dark page, black
+   on the light one), edge to edge and at the same place on every page. */
+.nk{display:none}
+@media(min-width:861px){
+  :root body :is(.bar,.cp-top){display:block;height:auto;padding:0;border:0;background:var(--primary);color:var(--on-primary);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
+  :root body .bar>.wrap,:root body .cp-top{display:flex;align-items:center;gap:8px;min-height:64px;max-width:none;margin:0;padding:0 max(24px,calc((100% - 1312px)/2))}
+  :is(.bar,.cp-top) .logo{background:var(--on-primary);color:var(--primary)}:is(.bar .brand,.cp-home){gap:12px;margin-right:auto;color:inherit}:is(.bar .brand b,.cp-home b){font-size:22px}.bar .brand small{display:none}
+  :root :is(.bar,.cp-top) .icon-btn{color:inherit}.cp-top #theme{order:1}:root body :is(.bar .back,.bar .btn,.cp-back){display:none}
+  :is(.bar,.cp-top) :focus-visible{outline-color:currentColor}
+  .nk{display:flex;gap:2px;margin-right:10px}
+  .nk a{display:flex;align-items:center;gap:7px;height:42px;padding:0 12px 0 10px;border-radius:14px;color:inherit;font:700 15px/1 var(--font);font-stretch:92%;text-decoration:none;white-space:nowrap}
+  .nk a::before{content:"";flex:none;width:20px;height:20px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+  .nk a:hover{background:color-mix(in srgb,currentColor 14%,transparent)}.nk a[aria-current]{background:var(--on-primary);color:var(--primary)}.nk a:focus-visible{border-radius:14px}
+}
+@media(min-width:861px) and (max-width:1299px){:is(.bar .brand,.cp-home) :is(h1,b){display:none}.nk{margin-right:0}.nk a{gap:5px;padding:0 8px;font-size:14px}.nk a::before{width:18px;height:18px}}
+@media(min-width:861px) and (max-width:1023px){.nk a:not([aria-current]){gap:0;padding:0 11px;font-size:0}.nk a:not([aria-current])::before{width:22px;height:22px}}
 .mi-kal{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M200-80q-33 0-56.5-23.5T120-160v-560q0-33 23.5-56.5T200-800h40v-40q0-17 11.5-28.5T280-880q17 0 28.5 11.5T320-840v40h320v-40q0-17 11.5-28.5T680-880q17 0 28.5 11.5T720-840v40h40q33 0 56.5 23.5T840-720v560q0 33-23.5 56.5T760-80H200Zm0-80h560v-400H200v400Zm0-480h560v-80H200v80Zm0 0v-80 80Zm280 240q-17 0-28.5-11.5T440-440q0-17 11.5-28.5T480-480q17 0 28.5 11.5T520-440q0 17-11.5 28.5T480-400Zm-188.5-11.5Q280-423 280-440t11.5-28.5Q303-480 320-480t28.5 11.5Q360-457 360-440t-11.5 28.5Q337-400 320-400t-28.5-11.5ZM640-400q-17 0-28.5-11.5T600-440q0-17 11.5-28.5T640-480q17 0 28.5 11.5T680-440q0 17-11.5 28.5T640-400ZM480-240q-17 0-28.5-11.5T440-280q0-17 11.5-28.5T480-320q17 0 28.5 11.5T520-280q0 17-11.5 28.5T480-240Zm-188.5-11.5Q280-263 280-280t11.5-28.5Q303-320 320-320t28.5 11.5Q360-297 360-280t-11.5 28.5Q337-240 320-240t-28.5-11.5ZM640-240q-17 0-28.5-11.5T600-280q0-17 11.5-28.5T640-320q17 0 28.5 11.5T680-280q0 17-11.5 28.5T640-240Z'/%3E%3C/svg%3E")}.mi-map{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m574-129-214-75-186 72q-10 4-19.5 2.5T137-136q-8-5-12.5-13.5T120-169v-561q0-13 7.5-23t20.5-15l186-63q6-2 12.5-3t13.5-1q7 0 13.5 1t12.5 3l214 75 186-72q10-4 19.5-2.5T823-824q8 5 12.5 13.5T840-791v561q0 13-7.5 23T812-192l-186 63q-6 2-12.5 3t-13.5 1q-7 0-13.5-1t-12.5-3Zm-14-89v-468l-160-56v468l160 56Zm80 0 120-40v-474l-120 46v468Zm-440-10 120-46v-468l-120 40v474Zm440-458v468-468Zm-320-56v468-468Z'/%3E%3C/svg%3E")}.mi-sub{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M680-200h-80q-17 0-28.5-11.5T560-240q0-17 11.5-28.5T600-280h80v-80q0-17 11.5-28.5T720-400q17 0 28.5 11.5T760-360v80h80q17 0 28.5 11.5T880-240q0 17-11.5 28.5T840-200h-80v80q0 17-11.5 28.5T720-80q-17 0-28.5-11.5T680-120v-80Zm-480 40q-33 0-56.5-23.5T120-240v-480q0-33 23.5-56.5T200-800h40v-40q0-17 11.5-28.5T280-880q17 0 28.5 11.5T320-840v40h240v-40q0-17 11.5-28.5T600-880q17 0 28.5 11.5T640-840v40h40q33 0 56.5 23.5T760-720v200q0 17-11.5 28.5T720-480q-17 0-28.5-11.5T680-520v-40H200v320h240q17 0 28.5 11.5T480-200q0 17-11.5 28.5T440-160H200Zm0-480h480v-80H200v80Zm0 0v-80 80Z'/%3E%3C/svg%3E")}.mi-inf{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M508.5-291.5Q520-303 520-320v-160q0-17-11.5-28.5T480-520q-17 0-28.5 11.5T440-480v160q0 17 11.5 28.5T480-280q17 0 28.5-11.5Zm0-320Q520-623 520-640t-11.5-28.5Q497-680 480-680t-28.5 11.5Q440-657 440-640t11.5 28.5Q463-600 480-600t28.5-11.5ZM480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z'/%3E%3C/svg%3E")}.mi-bud{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M714-162 537-339l84-84 177 177q17 17 17 42t-17 42q-17 17-42 17t-42-17Zm-569-42q0-25 17-42l234-234-68-68q-11 11-28 11t-28-11l-23-23v90q0 14-12 19t-22-5L106-576q-10-10-5-22t19-12h90l-22-22q-12-12-12-28t12-28l114-114q20-20 43-29t47-9q20 0 37.5 6t34.5 18q8 5 8.5 14t-6.5 16l-76 76 22 22q11 11 11 28t-11 28l68 68 90-90q-4-11-6.5-23t-2.5-24q0-59 40.5-99.5T701-841q8 0 15 .5t14 2.5q9 3 11.5 12.5T737-809l-65 65q-6 6-6 14t6 14l44 44q6 6 14 6t14-6l65-65q7-7 16.5-5t12.5 12q2 7 2.5 14t.5 15q0 59-40.5 99.5T701-561q-12 0-24-2t-23-7L246-162q-17 17-42 17t-42-17q-17-17-17-42Z'/%3E%3C/svg%3E")}.mi-wyb{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M200-80q-33 0-56.5-23.5T120-160v-152q0-14 5-28t15-25l62-70q11-13 28.5-13.5T260-437q11 11 12 27t-10 28l-55 62h546l-53-60q-11-12-10-28t12-27q12-12 29.5-11.5T760-433l60 68q10 11 15 25t5 28v152q0 33-23.5 56.5T760-80H200Zm0-80h560v-80H200v80Zm225-225L284-526q-23-23-22.5-56.5T285-639l196-196q23-23 57-24t57 22l141 141q23 23 24 56t-22 56L538-384q-23 23-56.5 22.5T425-385Zm255-254L539-780 341-582l141 141 198-198ZM200-160v-80 80Z'/%3E%3C/svg%3E")}.mi-rad{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M40-240q-17 0-28.5-11.5T0-280v-23q0-43 44-70t116-27q13 0 25 .5t23 2.5q-14 21-21 44t-7 48v65H40Zm240 0q-17 0-28.5-11.5T240-280v-25q0-32 17.5-58.5T307-410q32-20 76.5-30t96.5-10q53 0 97.5 10t76.5 30q32 20 49 46.5t17 58.5v25q0 17-11.5 28.5T680-240H280Zm500 0v-65q0-26-6.5-49T754-397q11-2 22.5-2.5t23.5-.5q72 0 116 26.5t44 70.5v23q0 17-11.5 28.5T920-240H780Zm-455-80h311q-10-20-55.5-35T480-370q-55 0-100.5 15T325-320ZM160-440q-33 0-56.5-23.5T80-520q0-34 23.5-57t56.5-23q34 0 57 23t23 57q0 33-23 56.5T160-440Zm640 0q-33 0-56.5-23.5T720-520q0-34 23.5-57t56.5-23q34 0 57 23t23 57q0 33-23 56.5T800-440Zm-320-40q-50 0-85-35t-35-85q0-51 35-85.5t85-34.5q51 0 85.5 34.5T600-600q0 50-34.5 85T480-480Zm0-80q17 0 28.5-11.5T520-600q0-17-11.5-28.5T480-640q-17 0-28.5 11.5T440-600q0 17 11.5 28.5T480-560Zm1 240Zm-1-280Z'/%3E%3C/svg%3E")}.mi-zro{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M400-160q-33 0-56.5-23.5T320-240q0-33 23.5-56.5T400-320h400q33 0 56.5 23.5T880-240q0 33-23.5 56.5T800-160H400Zm0-240q-33 0-56.5-23.5T320-480q0-33 23.5-56.5T400-560h400q33 0 56.5 23.5T880-480q0 33-23.5 56.5T800-400H400Zm0-240q-33 0-56.5-23.5T320-720q0-33 23.5-56.5T400-800h400q33 0 56.5 23.5T880-720q0 33-23.5 56.5T800-640H400Zm-296.5-23.5Q80-687 80-720t23.5-56.5Q127-800 160-800t56.5 23.5Q240-753 240-720t-23.5 56.5Q193-640 160-640t-56.5-23.5ZM160-400q-33 0-56.5-23.5T80-480q0-33 23.5-56.5T160-560q33 0 56.5 23.5T240-480q0 33-23.5 56.5T160-400Zm0 240q-33 0-56.5-23.5T80-240q0-33 23.5-56.5T160-320q33 0 56.5 23.5T240-240q0 33-23.5 56.5T160-160Z'/%3E%3C/svg%3E")}.mi-kon{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm640-480L501-453q-5 3-10.5 4.5T480-447q-5 0-10.5-1.5T459-453L160-640v400h640v-400ZM480-520l320-200H160l320 200ZM160-640v10-59 1-32 32-.5 58.5-10 400-400Z'/%3E%3C/svg%3E")}.mi-mot{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M324-111.5Q251-143 197-197t-85.5-127Q80-397 80-480t31.5-156Q143-709 197-763t127-85.5Q397-880 480-880t156 31.5Q709-817 763-763t85.5 127Q880-563 880-480t-31.5 156Q817-251 763-197t-127 85.5Q563-80 480-80t-156-31.5ZM520-163q119-15 199.5-104.5T800-480q0-123-80.5-212.5T520-797v634Z'/%3E%3C/svg%3E")}.mi-bob{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M237-120q-23 0-44.5-16T164-175q-25-84-41-145.5t-25.5-108Q88-475 84-511t-4-69q0-92 64-156t156-64h200q27-36 68.5-58t91.5-22q25 0 42.5 17.5T720-820q0 6-1.5 12t-3.5 11q-4 11-7.5 22t-5.5 24l91 91h47q17 0 28.5 11.5T880-620v210q0 13-7.5 23T852-372l-85 28-50 167q-8 26-29 41.5T640-120h-80q-33 0-56.5-23.5T480-200h-80q0 33-23.5 56.5T320-120h-83Zm3-80h80v-80h240v80h80l62-206 98-33v-141h-40L620-720q0-20 2.5-39t7.5-37q-29 8-51 27.5T547-720H300q-58 0-99 41t-41 99q0 41 21 140.5T240-200Zm428.5-331.5Q680-543 680-560t-11.5-28.5Q657-600 640-600t-28.5 11.5Q600-577 600-560t11.5 28.5Q623-520 640-520t28.5-11.5ZM480-600q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680H360q-17 0-28.5 11.5T320-640q0 17 11.5 28.5T360-600h120Zm0 102Z'/%3E%3C/svg%3E")}.mi-syr{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M840-440h-80q-17 0-28.5-11.5T720-480q0-17 11.5-28.5T760-520h80q17 0 28.5 11.5T880-480q0 17-11.5 28.5T840-440ZM664-288q10-14 26-16t30 8l64 48q14 10 16 26t-8 30q-10 14-26 16t-30-8l-64-48q-14-10-16-26t8-30Zm120-424-64 48q-14 10-30 8t-26-16q-10-14-8-30t16-26l64-48q14-10 30-8t26 16q10 14 8 30t-16 26ZM200-360h-40q-33 0-56.5-23.5T80-440v-80q0-33 23.5-56.5T160-600h160l139-84q20-12 40.5 0t20.5 35v338q0 23-20.5 35t-40.5 0l-139-84h-40v120q0 17-11.5 28.5T240-200q-17 0-28.5-11.5T200-240v-120Zm240-22v-196l-98 58H160v80h182l98 58Zm120 36v-268q27 24 43.5 58.5T620-480q0 41-16.5 75.5T560-346ZM300-480Z'/%3E%3C/svg%3E")}.mi-co{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2.2v1.6'/%3E%3Cpath d='M6.2 8.2c0-2.6 2.6-4.3 5.8-4.3s5.8 1.7 5.8 4.3z'/%3E%3Cpath d='M7.6 8.2v12.6M16.4 8.2v12.6'/%3E%3Cpath d='M5.4 21h13.2'/%3E%3Crect x='10' y='11.2' width='4' height='5.2' rx='.6' stroke-width='1.7'/%3E%3C/svg%3E")}
 .foot-page{container-type:inline-size;margin-top:32px;border-top:1px solid var(--outline-var);color:var(--on-surface);font:400 13px/1.5 var(--font)}
 .ft-cta{display:flex;flex-direction:column;align-items:center;gap:18px;margin-top:24px;padding:24px 20px 26px;border-radius:24px;background:var(--surface-c-low);text-align:center}
@@ -977,12 +986,10 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
 }
 @media (max-width:860px){
   :root{--gutter:16px;--bar-h:56px}
-  .bar .search{display:none}
   .bar-act{align-items:center;gap:6px!important}.bar-act .icon-btn{display:none}  /* they are in the menu */
   .seg-row{display:flex!important;padding:0 0 4px}
   .seg-row .seg{flex:1}
   .seg-row .seg button{flex:1;padding:0 6px}
-  .bar .seg{display:none}
   .sub-txt{display:none}
   .brand h1{font-size:20px}
   .logo{width:36px;height:36px;border-radius:10px}
@@ -1052,7 +1059,7 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
    in the panel it opens (placeControls moves the page's own controls there). The picked day's tile is its title. */
 .frow{display:none}
 @media (max-width:860px){
-  .controls{display:contents}.toolbar{display:none}
+  .controls{display:contents}
   .when{margin:8px 0 0;padding:0;border-radius:0;background:none}
   .when .days{margin:0!important;padding:2px var(--gutter)!important;scroll-padding:0 var(--gutter)}
   .when .dchip:not(.on,.inrange,.gone),.when .dghost{background:var(--surface-c-low)}
@@ -1082,17 +1089,68 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
 .flt-in{overflow:auto;overscroll-behavior:contain;padding:0 20px 14px}
 .flt h4{display:flex;align-items:center;gap:8px;min-height:36px;margin:10px 0 4px;font:700 12.5px/1 var(--font);letter-spacing:1.2px;text-transform:uppercase;color:var(--on-surface-var)}
 .flt h4 small{font:600 13px/1 var(--font);letter-spacing:0;text-transform:none}
-.flt .sets button[data-flt]{height:48px;background:none;font-size:13.5px}.flt .sets button[data-flt] .ms{font-size:19px}.flt #fltCats{margin-top:12px}
+.flt .sets button[data-flt]{height:48px;background:none;font-size:13.5px}.flt .sets button[data-flt] .ms{font-size:19px}
 .flt :is(.where,.seg,.sets){display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;height:auto;margin:0;border:0;border-radius:0;overflow:visible}
-.seg .vi{display:none}
 .flt :is(.where,.seg,.sets) button{flex-direction:column;justify-content:center;gap:5px;height:66px;padding:0 4px;border:1px solid var(--outline-var);border-radius:14px;color:var(--on-surface);font:650 14px/1.1 var(--font)}
-.flt :is(.where,.seg,.sets) button .ms{display:block;font-size:24px}.flt .seg button .chk{display:none}.flt :is(.where,.seg,.sets) button[aria-pressed="true"]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.flt :is(.where,.seg,.sets) button .ms{display:block;font-size:24px}.flt :is(.where,.seg,.sets) button[aria-pressed="true"]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 .flt .cats{display:grid;grid-template-columns:1fr 1fr;gap:8px!important;padding:0!important;margin:0!important;overflow:visible}
 .flt .chip{width:100%;height:50px;padding:0 10px 0 12px;gap:8px;border-radius:14px;font-size:14.5px}.flt .chip .lbl{flex:1;text-align:left;white-space:normal;line-height:1.1;opacity:1!important}
 .flt .chip[aria-pressed="false"]{border:1px dashed var(--outline);opacity:1}
 .flt-f{padding:10px 20px max(16px,env(safe-area-inset-bottom,0px));border-top:1px solid var(--outline-var)}
+@media (max-width:860px){.flt .sets{margin-bottom:12px!important}}
+@media (min-width:861px){  /* a panel under the button: every choice with a word on what it is */
+  #fltDlg::backdrop{background:rgb(0 0 0/.25)}#fltDlg[open]{inset:auto;margin:0}
+  #fltDlg .sheet{width:min(1040px,calc(100vw - 48px));border-radius:24px;background:var(--surface-c-lowest);box-shadow:0 16px 48px rgb(0 0 0/.35)}
+  :root[data-theme="dark"] #fltDlg .sheet{background:var(--surface-c)}
+  .flt-t,.flt-f{display:none}.flt-in{display:grid;grid-template-columns:250px 1fr;gap:24px;padding:20px 22px 22px}
+  .flt h4{min-height:28px;margin:0 0 6px}.flt .fl h4:nth-of-type(2){margin-top:14px}
+  .flt .ds{display:block;font:450 13px/1.15 var(--font);opacity:.78}
+  .flt :is(.where,.seg){grid-auto-flow:row;grid-auto-columns:auto;gap:4px}
+  .flt :is(.where,.seg) button{display:grid;grid-template:auto auto/28px 1fr;align-content:center;justify-content:start;justify-items:start;gap:3px 10px;height:58px;padding:0 14px 0 12px;border:0;font:700 15px/1.1 var(--font);text-align:left}
+  .flt :is(.where,.seg) button .ms{grid-row:1/3;align-self:center}
+  .flt .sets{margin-bottom:8px}.flt .sets button[data-flt]{flex-direction:row;gap:7px;height:40px;border-radius:12px;display:flex;align-items:center}
+  .flt .cats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .flt .chip,.flt .chip[aria-pressed="false"]{position:relative;display:grid;grid-template:auto auto/26px minmax(0,1fr);align-content:center;justify-items:start;gap:3px 10px;height:64px;padding:0 12px;border:1.5px solid var(--outline-var);border-radius:16px;color:var(--on-surface)}
+  .flt .chip[aria-pressed="true"]{border-color:var(--ka);color:var(--koa)}
+  .flt .chip .ci{grid-row:1/3;align-self:center;margin:0;font-size:25px;opacity:1;font-variation-settings:"FILL" 1}.flt .chip .lbl{font:700 15px/1.15 var(--font)}
+  .flt .chip .ds{grid-column:2;font-size:12.5px;white-space:nowrap}.flt .chip .n,.flt .chip[aria-pressed="true"] .n{position:absolute;right:12px;top:13px;min-width:0;height:auto;padding:0;background:none;color:inherit;font:650 13.5px/1 var(--font)}
+}
+@media (min-width:861px) and (max-width:1099px){.flt-in{grid-template-columns:220px 1fr;gap:18px}.flt .chip .ds{font-size:11.5px;letter-spacing:-.1px}.flt .chip,.flt .chip[aria-pressed="false"]{padding:0 9px;column-gap:7px}}
+@media (min-width:861px) and (max-width:999px){.flt .chip .ds{display:none}.flt .chip .lbl{grid-row:1/3;align-self:center}}
+@media (min-width:861px) and (max-height:820px){.flt-in{padding:14px 20px 16px}.flt .chip,.flt .chip[aria-pressed="false"]{height:56px}.flt :is(.where,.seg) button{height:52px}}
+@media (min-width:861px) and (prefers-color-scheme:dark){:root:not([data-theme="light"]) #fltDlg .sheet{background:var(--surface-c)}}
 .flt-f button{width:100%;height:52px;border:0;border-radius:16px;background:var(--primary);color:var(--on-primary);font:750 16px/1 var(--font)}
 .seg-row{display:none}
+.kcs,.darr,.ds,#findUp,.fbtn :is(svg,small){display:none}
+/* ---------- wide screens (owner, 31.12.2026): the days with arrows, the date with the search and "Filtry", every category in its colour ---------- */
+@media (min-width:861px){
+  .bar .brand small{display:none}#findUp.on{display:grid}
+  .controls{gap:0;padding-top:20px;padding-bottom:0}
+  .when{position:relative;padding:8px 26px}.when .days{-webkit-mask-image:none;mask-image:none}
+  .darr{position:absolute;z-index:3;top:50%;display:grid;place-items:center;width:44px;height:44px;margin-top:-22px;padding:0;border:0;border-radius:22px;background:var(--primary);color:var(--on-primary);box-shadow:0 0 0 5px var(--surface);transition:background-color .2s}
+  .darr .ms{font-size:26px}#dPrev{left:-22px}#dNext{right:-22px}.darr:hover:enabled{background:color-mix(in srgb,var(--primary) 82%,var(--surface))}.darr:disabled{background:var(--surface-c-highest);color:var(--outline);cursor:default}
+  .darr:focus-visible{outline-offset:5px;border-radius:22px}
+  .head{flex-wrap:nowrap;align-items:center;padding:18px 0 8px}.head h2{flex:none}.head .meta{align-self:flex-end;margin-right:auto;white-space:nowrap}
+  .head :is(.nav,.fbadd){flex:none;margin:0}.head:is(.d,.s) .nav{display:none}
+  .head .search{flex:0 1 400px;width:auto;min-width:0;height:60px;gap:14px;padding:0 8px;border-radius:30px;box-shadow:inset 0 0 0 1.5px var(--outline-var);cursor:text}
+  .head .search:hover{box-shadow:inset 0 0 0 1.5px var(--outline)}.head .search:is(:focus-within,.has){background:var(--surface-c-high);box-shadow:inset 0 0 0 2.5px var(--primary)}
+  .head .search>.ms{display:grid;place-items:center;width:44px;height:44px;border-radius:22px;background:var(--primary);color:var(--on-primary);font-size:24px}
+  .head .search input{height:100%;font-size:18px;font-weight:600;text-overflow:ellipsis}.head .search input::placeholder{font-weight:500;transition:opacity .2s}.head .search input.off::placeholder{opacity:0}
+  .fbtn{position:relative;overflow:visible;flex:none;display:grid;grid-template-columns:44px auto;align-content:center;justify-content:start;gap:3px 12px;min-width:176px;height:60px;padding:0 24px 0 8px;border:0;border-radius:30px;background:var(--surface-c-high);color:var(--on-surface);box-shadow:inset 0 0 0 1.5px var(--outline-var);font:750 16px/1 var(--font);text-align:left;transition:box-shadow .2s}
+  .fbtn:hover{box-shadow:inset 0 0 0 1.5px var(--outline)}.fbtn::after{border-radius:inherit}.fbtn i{display:none}.fbtn:focus-visible{border-radius:30px}
+  .fbtn svg{display:block;grid-row:1/3;box-sizing:border-box;width:44px;height:44px;padding:10px;border-radius:22px;background:var(--primary);color:var(--on-primary)}
+  .fbtn>span{align-self:end}.fbtn small{display:block;align-self:start;font:500 12.5px/1.1 var(--font);color:var(--on-surface-var);white-space:nowrap}
+  .fbtn b{position:absolute;top:-6px;right:-4px;display:grid;place-items:center;width:24px;height:24px;border-radius:12px;background:#ffd23f;color:#1c1b1a;font:750 12.5px/1 var(--font);box-shadow:0 0 0 3px var(--surface)}.fbtn b:empty{display:none}
+  /* each as wide as its name; the number in the category's own shade; off = an outline, a grey number, the icon in colour */
+  .kcs{display:flex;flex-wrap:wrap;gap:12px 9px;margin:12px 0 10px}
+  .kc{position:relative;display:flex;align-items:center;gap:7px;height:42px;padding:0 17px 0 11px;border:1.5px solid var(--ka);border-radius:14px;background:var(--ka);color:var(--koa);font:700 14.5px/1 var(--font);font-stretch:92%;white-space:nowrap;transition:background-color .2s,border-color .2s,color .2s}
+  .kc .ms{font-size:20px;font-variation-settings:"FILL" 1}.kc:hover{background:color-mix(in srgb,var(--ka) 88%,var(--on-surface))}
+  .kc small{position:absolute;top:-7px;right:-4px;display:grid;place-items:center;min-width:22px;height:20px;padding:0 5px;border-radius:10px;background:var(--k);color:var(--ko);font:750 11.5px/1 var(--font);font-variant-numeric:tabular-nums;box-shadow:0 0 0 2.5px var(--surface)}
+  .kc[aria-pressed="false"]{border-color:var(--outline-var);background:none;color:var(--on-surface-var)}.kc[aria-pressed="false"] .ms{color:var(--ka)}.kc[aria-pressed="false"] small{background:var(--surface-c-highest);color:var(--on-surface-var)}.kc[aria-pressed="false"]:hover{border-color:var(--ka);color:var(--on-surface)}
+  .kc:focus-visible{border-radius:14px}
+  .card:not(.txt) .lbl{background:var(--ka);color:var(--koa);font-weight:700}
+}
+@media (min-width:861px) and (max-width:1299px){.controls.wrap,main.wrap{padding-left:34px;padding-right:34px}.head h2{font-size:32px}.head .meta{display:none}.head h2{margin-right:auto}.head .search{flex-basis:300px}}
 @media (prefers-reduced-motion:reduce){
   /* iteration-count 1: a 1 ms infinite loop (the "teraz" pulse) would strobe instead of stopping */
   *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:1ms!important;scroll-behavior:auto!important}
@@ -1291,11 +1349,9 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
       <div class="logo" aria-hidden="true"><svg viewBox="0 0 48 48"><path fill-rule="evenodd" d="M41.9 14.3 41.5 13.6 40.9 13 40.2 12.5 39.4 12.3 8.9 12.3 8.3 12.4 7.5 12.6 7.1 13 6.5 13.6 6.2 14.1 6.1 14.6 6 15.2 6 20.4 6.7 20.5 7.4 20.7 8.1 21.1 8.6 21.5 9 22.1 9.4 22.7 9.6 23.5 9.6 24.2 9.5 24.8 9.3 25.5 8.9 26.1 8.5 26.6 7.9 27 7.3 27.4 6.6 27.5 6 27.6 6 33.1 6.1 33.7 6.3 34.2 6.8 34.9 7.3 35.2 8 35.6 8.9 35.7 39.1 35.7 39.7 35.6 40.5 35.4 40.9 35 41.3 34.6 41.8 33.9 41.9 33.4 42 32.8 42 27.6 41.2 27.5 40.5 27.3 39.9 26.9 39.3 26.4 38.9 25.9 38.6 25.2 38.4 24.4 38.4 23.7 38.5 23.1 38.7 22.5 39.1 21.9 39.6 21.3 40.1 20.9 40.7 20.6 41.3 20.5 42 20.4 42 15.2ZM21.6 19.8 20.1 17.8 20 17.6 20.1 17.5 20.2 17.4 20.3 17.4 22.8 17.7 23.8 15.4 23.9 15.2 24.1 15.2 24.3 15.4 25.2 17.7 27.7 17.4 27.8 17.4 27.9 17.5 28 17.6 27.9 17.8 26.4 19.8 27.9 21.7 28 22 27.9 22.1 27.7 22.2 25.2 21.9 24.2 24.2 24.1 24.3 23.9 24.3 23.7 24.1 22.8 21.9 20.3 22.2 20.2 22.1 20.1 22 20 21.9 20.1 21.8ZM16.3 23.3 16.7 24.6 17.3 25.6 18 26.5 18.8 27.4 19.7 28.1 20.8 28.6 21.9 29 23 29.2 24.4 29.3 25.2 29.2 25.9 29.1 27.2 28.6 27.9 28.3 28.6 27.9 29.6 27 30.5 25.9 30.9 25.3 31.3 24.6 31.7 23.2 31.8 23.1 32 23 32.2 23.1 32.4 23.3 32.4 24.3 32.4 25.4 32.2 26.2 32 27 31.7 27.8 31.3 28.5 30.9 29.2 30.4 29.9 29.8 30.5 29.2 31 28.5 31.5 27.8 31.9 27 32.2 26.2 32.5 25.4 32.7 24.6 32.8 23.8 32.8 23 32.7 22.1 32.6 21.2 32.3 20.4 32 19.7 31.6 19 31.1 18.2 30.5 17.6 29.9 17.1 29.2 16.7 28.5 16.2 27.6 15.9 26.6 15.6 25.6 15.6 24.3 15.6 23.3 15.8 23.1 16 23 16.2 23.1Z"/></svg></div>
       <div><h1>Tarnów – wydarzenia</h1><small id="sub">Tarnów i 50 km dookoła</small></div>
     </div>
-    <label class="search" id="searchBox"><span class="ms">search</span>
-      <input id="q" type="search" placeholder="Szukaj: jazz, Dębica, teatr…" aria-label="Szukaj wydarzeń" autocomplete="off">
-      <button class="icon-btn clr sl" id="qclr" aria-label="Wyczyść wyszukiwanie" type="button"><span class="ms">close</span></button>
-    </label>
+    <!-- NAVBAR-START --><nav class="nk" aria-label="Działy"><a class="mi-kal" href="/">Wydarzenia</a><a class="mi-inf" href="/informacje/utrudnienia/">Utrudnienia</a><a class="mi-bud" href="/co-tu-powstaje/">Nowe budowy</a><a class="mi-rad" href="/jak-kto-glosowal/">Radni</a><a class="mi-bob" href="/informacje/budzet-obywatelski/">Budżet</a><a class="mi-wyb" href="/wybory/">Wybory</a><a class="mi-syr" href="/informacje/syreny/">Syreny</a></nav><!-- NAVBAR-END -->
     <div class="bar-act" style="display:flex;gap:2px">
+      <button class="icon-btn sl" id="findUp" aria-label="Szukaj" title="Szukaj (/)"><span class="ms">search</span></button>
       <button class="icon-btn sl" id="plOpen" aria-label="Co robić? Planer" title="Co robić? (c)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.2v1.6"/><path d="M6.2 8.2c0-2.6 2.6-4.3 5.8-4.3s5.8 1.7 5.8 4.3z"/><path d="M7.6 8.2v12.6M16.4 8.2v12.6"/><path d="M5.4 21h13.2"/><rect x="10" y="11.2" width="4" height="5.2" rx=".6" stroke-width="1.7"/></svg></button>
       <button class="icon-btn sl" id="theme" aria-label="Zmień motyw" title="Motyw: systemowy"><span class="ms" id="themeIcon">brightness_auto</span></button>
       <button class="icon-btn sl" id="mapBtn" aria-label="Mapa wydarzeń" title="Mapa wydarzeń (p)"><span class="ms">map</span></button>
@@ -1334,11 +1390,16 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
   const m = document.getElementById("menu"), at = id => document.getElementById(id), th = m.querySelector('[data-for="theme"]');
   for (const b of m.querySelectorAll("button[data-for]")) if (!at(b.dataset.for)) b.parentElement.remove();
   const say = () => { if (at("theme")) th.lastChild.textContent = at("theme").title.replace("Motyw: ", ""); };
-  m.addEventListener("beforetoggle", () => {  // each time: the calendar changes its address as things open
-    const path = location.pathname.replace(/^\/informacje\/\d.*/, "/informacje/utrudnienia/"), own = a => a.getAttribute("href"), all = [...m.querySelectorAll("a")];
+  function mark(all, at, as) {
+    const path = at.replace(/^\/informacje\/\d.*/, "/informacje/utrudnienia/"), own = a => a.getAttribute("href");
     const here = all.filter(a => own(a) === "/" ? path === "/" : path.startsWith(own(a))).sort((a, b) => own(b).length - own(a).length)[0];  // /informacje/syreny/ before /informacje/
-    for (const a of all) a === here ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+    for (const a of all) a === here ? a.setAttribute("aria-current", as) : a.removeAttribute("aria-current");
+  }
+  m.addEventListener("beforetoggle", () => {  // each time: the calendar changes its address as things open
+    mark([...m.querySelectorAll("a")], location.pathname, "page");
   });
+  // the header's sections on wide screens: an event's, a place's and a contest's page belong to the events
+  mark([...document.querySelectorAll(".nk a")], location.pathname.replace(/^\/(wydarzenie|miejsce|konkurs|co-robic)\/.*|^\/index\.html$/, "/"), "true");
   addEventListener("pagehide", () => { if (m.matches(":popover-open")) m.hidePopover(); });  // closed when one comes back to this page
   m.addEventListener("beforetoggle", say);
   m.addEventListener("click", e => {
@@ -1349,19 +1410,6 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
 <!-- MENU-END -->
 
 <div class="wrap controls">
-  <!-- WHERE + VIEW: one 40px row -->
-  <div class="toolbar">
-    <div class="where" id="where" role="group" aria-label="Gdzie">
-      <button class="sl" data-w="all"><span class="ms">radar</span>Tarnów + 50 km</button>
-      <button class="sl" data-w="tarnow"><span class="ms">location_city</span>Tarnów</button>
-      <button class="sl" data-w="okolice"><span class="ms">forest</span>Okolice</button>
-    </div>
-    <div class="seg" role="group" aria-label="Widok" id="seg">
-      <button data-v="day" class="sl"><span class="ms vi">calendar_view_day</span><span class="ms chk">check</span>Dzień</button>
-      <button data-v="week" class="sl"><span class="ms vi">calendar_view_week</span><span class="ms chk">check</span>Tydzień</button>
-      <button data-v="month" class="sl"><span class="ms vi">calendar_view_month</span><span class="ms chk">check</span>Miesiąc</button>
-    </div>
-  </div>
   <!-- WHEN: quick ranges + day scroller in one card -->
   <div class="when">
     <div class="quick" role="group" aria-label="Szybki wybór">
@@ -1369,12 +1417,18 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
       <button class="qchip sl" data-q="tomorrow"><span class="ms">event_upcoming</span>Jutro</button>
       <button class="qchip sl" data-q="weekend"><span class="ms">weekend</span>Weekend</button>
     </div>
+    <button class="darr" id="dPrev" type="button" aria-label="Wcześniejsze dni" title="Wcześniejsze dni"><span class="ms">chevron_left</span></button>
     <div class="days" id="days" role="listbox" aria-label="Wybierz dzień"></div>
+    <button class="darr" id="dNext" type="button" aria-label="Późniejsze dni" title="Późniejsze dni"><span class="ms">chevron_right</span></button>
   </div>
-  <!-- WHAT: categories, one scrolling row -->
-  <div class="cats" id="cats" role="group" aria-label="Kategorie"></div>
-  <!-- phones: the search box comes here from the header -->
-  <div class="frow" id="frow"><button class="fbtn sl" id="fltOpen" type="button" aria-haspopup="dialog"><i></i>Filtry<b id="fltN"></b></button></div>
+  <!-- the search and "Filtry": in this row on phones, beside the date on wide screens (placeControls) -->
+  <div class="frow" id="frow">
+    <label class="search" id="searchBox"><span class="ms">search</span>
+      <input id="q" type="search" placeholder="Szukaj: jazz, Dębica, teatr…" aria-label="Szukaj wydarzeń" autocomplete="off">
+      <button class="icon-btn clr sl" id="qclr" aria-label="Wyczyść wyszukiwanie" type="button"><span class="ms">close</span></button>
+    </label>
+    <button class="fbtn sl" id="fltOpen" type="button" aria-haspopup="dialog"><i></i><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/></svg><span>Filtry</span><small id="fltSum"></small><b id="fltN"></b></button>
+  </div>
 </div>
 
 <main class="wrap">
@@ -1387,6 +1441,8 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
       <button class="icon-btn sl" id="next" aria-label="Następny" title="Następny (→)"><span class="ms">chevron_right</span></button>
     </div><!--/NAV-->
   </div>
+  <!-- wide screens: the categories, coloured = shown; the same switches as in "Filtry" (paintLine) -->
+  <div class="kcs" id="kcs" role="group" aria-label="Kategorie"></div>
   <div class="host" id="host"></div>
   <!--STATIC-LIST-->
   <!--AD-SLOT-->
@@ -1405,8 +1461,23 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
 <dialog id="dlg" aria-label="Szczegóły"><div class="sheet" id="sheet"></div></dialog>
 <dialog id="fltDlg" aria-labelledby="fltT"><div class="sheet flt">
   <div class="flt-t"><h3 id="fltT">Filtry</h3><button class="icon-btn sl" data-flt="close" aria-label="Zamknij filtry"><span class="ms">close</span></button></div>
-  <div class="flt-in"><h4>Gdzie</h4><div id="fltWhere"></div><h4>Widok</h4><div id="fltView"></div>
-    <h4>Kategorie <small id="fltOn"></small></h4><div class="sets" role="group" aria-label="Które kategorie"><button type="button" data-flt="own"><span class="ms">restart_alt</span>Domyślne</button><button type="button" data-flt="all"><span class="ms">done_all</span>Wszystkie</button><button type="button" data-flt="none"><span class="ms">remove_done</span>Żadne</button></div><div id="fltCats"></div></div>
+  <div class="flt-in">
+    <div class="fl"><h4>Gdzie</h4>
+      <div class="where" id="where" role="group" aria-label="Gdzie">
+        <button class="sl" data-w="all"><span class="ms">radar</span><span>Tarnów + 50 km</span><small class="ds">miasto i okolica do 50 km</small></button>
+        <button class="sl" data-w="tarnow"><span class="ms">location_city</span><span>Tarnów</span><small class="ds">tylko w granicach miasta</small></button>
+        <button class="sl" data-w="okolice"><span class="ms">forest</span><span>Okolice</span><small class="ds">wszystko poza Tarnowem</small></button>
+      </div>
+      <h4>Widok</h4>
+      <div class="seg" role="group" aria-label="Widok" id="seg">
+        <button data-v="day" class="sl"><span class="ms">calendar_view_day</span><span>Dzień</span><small class="ds">karty z jednego dnia</small></button>
+        <button data-v="week" class="sl"><span class="ms">calendar_view_week</span><span>Tydzień</span><small class="ds">siedem dni obok siebie</small></button>
+        <button data-v="month" class="sl"><span class="ms">calendar_view_month</span><span>Miesiąc</span><small class="ds">cały miesiąc w kalendarzu</small></button>
+      </div></div>
+    <div class="fr"><h4>Kategorie <small id="fltOn"></small></h4>
+      <div class="sets" role="group" aria-label="Które kategorie"><button type="button" data-flt="own"><span class="ms">restart_alt</span>Domyślne</button><button type="button" data-flt="all"><span class="ms">done_all</span>Wszystkie</button><button type="button" data-flt="none"><span class="ms">remove_done</span>Żadne</button></div>
+      <div class="cats" id="cats" role="group" aria-label="Kategorie"></div></div>
+  </div>
   <div class="flt-f"><button class="sl" data-flt="close" id="fltShow"></button></div>
 </div></dialog>
 <dialog id="mapDlg" aria-label="Mapa wydarzeń"><div class="sheet msheet">
@@ -1433,6 +1504,11 @@ const ICONS = {koncerty: "music_note", teatr: "theater_comedy", kino: "movie", s
   spotkania: "forum", imprezy: "nightlife", festiwale: "festival", uroczystosci: "church", wycieczki: "hiking", kursy: "school", konkursy: "emoji_events", inne: "event", dlugie: "museum"};
 const SHORT = {koncerty: "Koncerty", teatr: "Teatr i stand-up", kino: "Kino", sport: "Sport", wystawy: "Wystawy", dzieci: "Dzieci",
   spotkania: "Spotkania", imprezy: "Imprezy", festiwale: "Festiwale", uroczystosci: "Uroczystości", wycieczki: "Wycieczki", kursy: "Kursy", konkursy: "Konkursy", inne: "Inne"};
+
+// what each one means, said in "Filtry" on wide screens
+const ABOUT = {koncerty: "od jazzu po kolędy", teatr: "spektakle, kabarety, stand-up", kino: "seanse w kinach", sport: "mecze, biegi, turnieje", wystawy: "galerie i muzea",
+  dzieci: "zajęcia i przedstawienia", spotkania: "wykłady, kluby, rozmowy", imprezy: "bale, kluby, puby", festiwale: "jarmarki i plenery", uroczystosci: "msze, rocznice, święta",
+  wycieczki: "rajdy, spacery, wyjazdy", kursy: "kursy i szkolenia", konkursy: "można coś wygrać", inne: "czego nie da się przypisać", informacje: "utrudnienia i sprawy miasta"};
 
 const fmtParts = new Intl.DateTimeFormat("sv-SE", {timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false});
 function local(d) { const s = fmtParts.format(d); return {key: s.slice(0, 10), min: (+s.slice(11, 13) % 24) * 60 + +s.slice(14, 16)}; }
@@ -1988,6 +2064,23 @@ const STRIP_LAST = (() => { let m = todayKey(); for (const e of EVENTS) if (e.sk
 const STRIP_FIRST = (() => { const had = new Set(EVENTS.filter(e => !e.multi).map(e => e.sk)); let k = todayKey(); while (had.has(addDays(k, -1))) k = addDays(k, -1); return k; })();
 const stripPhone = matchMedia("(max-width:860px)");
 let stripAnchor = null, stripLen = STRIP_START, stripGrowing = false;
+// Wide screens: the first day shown, moved by the arrows a week at a time; it stays there until a day out of sight is picked.
+const stripWide = [matchMedia("(min-width:1300px)"), matchMedia("(min-width:1024px)")];
+let stripWin = null, stripWas = "";
+const stripFits = () => stripWide[0].matches ? STRIP_START : stripWide[1].matches ? 11 : 9;
+function stripFirst(T) {
+  const n = stripFits(), last = addDays(stripWin || T, n - 1), sel = state.from + "_" + state.to + "_" + n;
+  if (!stripWin || sel !== stripWas && (state.from < stripWin || state.from > last)) stripWin = state.from >= T && state.from <= addDays(T, n - 1) ? T : weekStart(state.from);
+  stripWas = sel;
+  return stripWin;
+}
+function moveStrip(by) {
+  const end = addDays(STRIP_LAST, 1 - stripFits()), to = addDays(stripWin, 7 * by), was = stripWin;
+  stripWin = to < STRIP_FIRST ? STRIP_FIRST : to > end ? (end > STRIP_FIRST ? end : STRIP_FIRST) : to;
+  if (stripWin === was) return;
+  renderStrip();
+  if (!reduced()) document.getElementById("days").animate([{transform: `translateX(${by * 56}px)`, opacity: .2}, {transform: "none", opacity: 1}], {duration: 260, easing: "cubic-bezier(.2,.8,.2,1)"});
+}
 function dayTile(k, i, T, fresh) {
   const evs = dayItems(k);
   const by = {}; evs.forEach(e => by[e.cat] = (by[e.cat] || 0) + 1);
@@ -2037,11 +2130,17 @@ function renderStrip() {
   const box = document.getElementById("days");
   const first = stripPhone.matches ? STRIP_FIRST : T;
   let anchor = state.from >= first && state.from <= addDays(T, stripLen - 1) ? T : weekStart(state.from);
+  if (!stripPhone.matches) {
+    anchor = stripFirst(T);
+    document.getElementById("dPrev").disabled = anchor <= STRIP_FIRST;
+    document.getElementById("dNext").disabled = addDays(anchor, stripFits() - 1) >= STRIP_LAST;
+  }
   const sel = stripSel();
   let built = false;
   if (anchor !== stripAnchor) {
     stripAnchor = anchor;
-    if (anchor !== T) stripLen = STRIP_START;
+    if (!stripPhone.matches) stripLen = stripFits();
+    else if (anchor !== T) stripLen = STRIP_START;
     let h = "";
     if (anchor === T) for (let k = first; k < T; k = addDays(k, 1)) h += dayTile(k, 1, T, 0);
     for (let i = 0; i < stripLen; i++) h += dayTile(addDays(anchor, i), i, T, 0);
@@ -2066,7 +2165,10 @@ function renderStrip() {
   });
 }
 function refreshStripCounts() { stripAnchor = null; renderStrip(); }
-stripPhone.addEventListener("change", () => { placeControls(); refreshStripCounts(); render("zoom"); });
+stripPhone.addEventListener("change", () => { placeControls(); stripLen = STRIP_START; refreshStripCounts(); render("zoom"); });
+for (const m of stripWide) m.addEventListener("change", refreshStripCounts);
+document.getElementById("dPrev").onclick = () => moveStrip(-1);
+document.getElementById("dNext").onclick = () => moveStrip(1);
 document.getElementById("days").addEventListener("scroll", stripNearEnd, {passive: true});
 
 function periodRange() {
@@ -2085,11 +2187,11 @@ function renderChips(first) {
   const list = CATS.map(c => [c, SHORT[c] || c, counts[c] || 0, c]);
   if (first) {
     box.innerHTML = list.map(([c, n, , col]) => `<button class="chip sl" data-c="${c}" style="${catVars(col)}" title="${esc(c === "wystawy" ? "Wystawy oraz wydarzenia trwające ponad tydzień" : CAL.categories[c] || n)}">
-      <span class="ms ci" aria-hidden="true">${ICONS[c] || "event"}</span><span class="lbl">${esc(n)}</span><span class="n"></span></button>`).join("");
+      <span class="ms ci" aria-hidden="true">${ICONS[c] || "event"}</span><span class="lbl">${esc(n)}</span><span class="n"></span><small class="ds">${ABOUT[c] || ""}</small></button>`).join("");
     // Informacje: its chip from the first paint
     if (window.INFO) box.insertAdjacentHTML("beforeend", `<button class="chip sl uchip" data-c="informacje" style="${catVars("informacje")}"
       title="Informacje o mieście (pod kalendarzem)" aria-pressed="${!state.off.has("informacje")}"><span class="ms ci" aria-hidden="true">info</span>
-      <span class="lbl">Informacje</span><span class="n">${INFO.n}</span></button>`);
+      <span class="lbl">Informacje</span><span class="n">${INFO.n}</span><small class="ds">${ABOUT.informacje}</small></button>`);
   }
   for (const [c, , n] of list) {
     const btn = box.querySelector(`[data-c="${c}"]`);
@@ -2098,6 +2200,17 @@ function renderChips(first) {
     btn.classList.toggle("zero", !n);
     btn.setAttribute("aria-label", `${btn.querySelector(".lbl").textContent}: ${n}, ${state.off.has(c) ? "wyłączone" : "włączone"}`);
   }
+}
+
+// Wide screens: every category under the date, a switch each. They follow the ones in "Filtry", which hold the numbers.
+function paintLine() {
+  const line = document.getElementById("kcs"), chips = [...document.querySelectorAll("#cats .chip")];
+  if (line.children.length !== chips.length) line.innerHTML = chips.map(c => `<button class="kc" type="button" data-c="${c.dataset.c}" style="${c.getAttribute("style")}"><span class="ms" aria-hidden="true">${c.querySelector(".ci").textContent}</span>${esc(c.querySelector(".lbl").textContent)}<small></small></button>`).join("");
+  chips.forEach((c, i) => {
+    const b = line.children[i], on = c.getAttribute("aria-pressed"), name = c.querySelector(".lbl").textContent, n = c.querySelector(".n").textContent;
+    b.setAttribute("aria-pressed", on); b.lastChild.textContent = n;
+    b.setAttribute("aria-label", `${name}: ${n}`); b.title = on === "true" ? `Ukryj: ${name}` : `Pokaż: ${name}`;
+  });
 }
 
 // ================= render with transitions =================
@@ -2182,7 +2295,7 @@ function step(n) {
   }
   render(n > 0 ? "next" : "prev");
 }
-function goToday() { const T = todayKey(); goRange(T, T, state.view); }
+function goToday() { const T = todayKey(); stripWin = null; goRange(T, T, state.view); }
 
 // ================= event detail =================
 const dlg = document.getElementById("dlg"), sheet = document.getElementById("sheet");
@@ -3099,15 +3212,26 @@ document.getElementById("qclr").onclick = () => { clearSearch(); if (stripPhone.
 document.getElementById("qclr").onmousedown = e => e.preventDefault();  // the box stays until the click
 q.addEventListener("keydown", ev => { if (ev.key === "Escape") { clearSearch(); q.blur(); } else if (ev.key === "Enter" && stripPhone.matches) q.blur(); });
 
-// ================= filters on phones =================
-// The page's own controls, moved: into the panel (and the search box into the row that opens it), and back on a wide screen.
-const fltDlg = document.getElementById("fltDlg");
+// ================= the search and "Filtry" =================
+// Phones: a row of their own that stays under the header. Wide screens: beside the date.
+const fltDlg = document.getElementById("fltDlg"), fltOpen = document.getElementById("fltOpen");
+const Q_IDEAS = ["jazz", "Dębica", "teatr", "kabaret", "Mościce", "dla dzieci"];
+let qIdea = 0;
+const hint = () => { q.placeholder = stripPhone.matches ? "Szukaj wydarzeń" : "Szukaj: " + Q_IDEAS[qIdea]; };
 function placeControls() {
-  const phone = stripPhone.matches, at = id => document.getElementById(id), tools = document.querySelector(".toolbar");
-  (phone ? at("fltWhere") : tools).append(at("where")); (phone ? at("fltView") : tools).append(at("seg"));
-  if (phone) { at("fltCats").append(at("cats")); at("frow").prepend(sBox); q.placeholder = "Szukaj wydarzeń"; }
-  else { at("frow").before(at("cats")); bar.querySelector(".bar-act").before(sBox); q.placeholder = "Szukaj: jazz, Dębica, teatr…"; fltDlg.close(); }
+  document.getElementById(stripPhone.matches ? "frow" : "head").append(sBox, fltOpen);
+  hint(); if (fltDlg.open) fltDlg.close();
 }
+// Wide screens: the example in the empty box changes by itself, never while one is typing.
+if (!reduced()) setInterval(() => {
+  if (stripPhone.matches || document.hidden || q.value || document.activeElement === q) return;
+  qIdea = (qIdea + 1) % Q_IDEAS.length; q.classList.add("off");
+  setTimeout(() => { hint(); q.classList.remove("off"); }, 220);
+}, 3500);
+// ... and once the box has scrolled away, the header has a way back to it
+const findUp = document.getElementById("findUp");
+new IntersectionObserver(([en]) => findUp.classList.toggle("on", !en.isIntersecting), {rootMargin: "-64px 0px 0px"}).observe(sBox);
+findUp.onclick = () => { scrollTo({top: 0, behavior: reduced() ? "auto" : "smooth"}); q.focus({preventScroll: true}); };
 function paintFilters() {
   const chips = [...document.querySelectorAll("#cats .chip")], on = chips.filter(c => !state.off.has(c.dataset.c)).length;
   const own = chips.some(c => state.off.has(c.dataset.c) !== OFF_AT_START.includes(c.dataset.c));  // other than what everyone starts with
@@ -3116,14 +3240,24 @@ function paintFilters() {
   document.getElementById("fltShow").textContent = `Pokaż: ${document.getElementById("meta").textContent}`;
   const n = (state.where !== "all") + own;
   document.getElementById("fltN").textContent = n || "";
-  document.getElementById("fltOpen").setAttribute("aria-label", n ? `Filtry, zmienione: ${n}` : "Filtry");
+  document.getElementById("fltSum").textContent = document.querySelector(`#where [data-w="${state.where}"] span:nth-child(2)`)?.textContent || "";
+  paintLine();
+  fltOpen.setAttribute("aria-label", n ? `Filtry, zmienione: ${n}` : "Filtry");
 }
 let fltWas = "";
 const fltNow = () => [state.where, state.view, ...[...state.off].sort()].join();
-document.getElementById("fltOpen").onclick = () => { fltWas = fltNow(); fltDlg.classList.remove("closing"); fltDlg.showModal(); fltDlg.querySelector(".flt-in").scrollTop = 0; };
+// Wide screens: a panel under the button, inside the page's column.
+function placePanel() {
+  const st = fltDlg.style, sheet = fltDlg.firstElementChild.style;
+  if (stripPhone.matches) { st.top = st.right = sheet.maxHeight = ""; return; }
+  const top = Math.max(72, fltOpen.getBoundingClientRect().bottom + 10);
+  st.top = top + "px"; st.right = document.documentElement.clientWidth - fltOpen.getBoundingClientRect().right + "px"; sheet.maxHeight = innerHeight - top - 16 + "px";
+}
+fltOpen.onclick = () => { fltWas = fltNow(); fltDlg.classList.remove("closing"); placePanel(); fltDlg.showModal(); fltDlg.querySelector(".flt-in").scrollTop = 0; };
+addEventListener("resize", () => { if (fltDlg.open) placePanel(); });
 function closeFilters() {
   if (!fltDlg.open || fltDlg.classList.contains("closing")) return;
-  const fin = () => { fltDlg.classList.remove("closing"); fltDlg.close(); if (fltNow() !== fltWas) scrollToContent(); };
+  const fin = () => { fltDlg.classList.remove("closing"); fltDlg.close(); if (stripPhone.matches && fltNow() !== fltWas) scrollToContent(); };
   if (reduced()) fin(); else { fltDlg.classList.add("closing"); setTimeout(fin, 210); }
 }
 fltDlg.addEventListener("cancel", ev => { ev.preventDefault(); closeFilters(); });
@@ -3146,7 +3280,7 @@ for (const [id, fn] of [["prev", () => step(-1)], ["next", () => step(1)], ["tod
   if (b) b.onclick = fn;
 }
 document.querySelectorAll(".qchip").forEach(b => b.onclick = () => {
-  const T = todayKey();
+  const T = todayKey(); stripWin = null;
   if (b.dataset.q === "today") goRange(T, T);
   else if (b.dataset.q === "tomorrow") goRange(addDays(T, 1), addDays(T, 1));
   else { const [a, c] = weekendRange(); goRange(a, c); }
@@ -3164,7 +3298,7 @@ function wheelSideways(el) {
   const edge = () => el.classList.toggle("at-end", el.scrollLeft >= el.scrollWidth - el.clientWidth - 2);
   el.addEventListener("scroll", edge, {passive: true}); addEventListener("resize", edge); setTimeout(edge, 300);
 }
-["days", "cats"].forEach(id => wheelSideways(document.getElementById(id)));
+wheelSideways(document.getElementById("days"));
 document.querySelectorAll(".rail").forEach(wheelSideways);
 new MutationObserver(() => document.querySelectorAll(".rail:not([data-wheel])").forEach(r => { r.dataset.wheel = 1; wheelSideways(r); }))
   .observe(document.getElementById("main") || document.body, {childList: true, subtree: true});
@@ -3178,8 +3312,8 @@ document.getElementById("where").addEventListener("click", ev => {
   render("zoom");
 });
 paintWhere();
-document.getElementById("cats").addEventListener("click", ev => {
-  const b = ev.target.closest(".chip"); if (!b) return;
+for (const id of ["cats", "kcs"]) document.getElementById(id).addEventListener("click", ev => {
+  const b = ev.target.closest("[data-c]"); if (!b) return;
   const c = b.dataset.c;
   state.off.has(c) ? state.off.delete(c) : state.off.add(c);
   store.set("off", [...state.off]);
