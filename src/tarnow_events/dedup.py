@@ -629,6 +629,74 @@ SLOT_GENERIC = {"progra", "stand", "koncer", "spekta", "kabare", "premie", "test
 CHURCH_GENERIC = {"swieta", "swiete", "swiety", "naboze", "kosciol", "koscio", "parafi", "modlit", "uroczy"}
 
 
+# Words of a place's name that say what kind of place it is, not which one.
+_PLACE_KIND = {"kosciol", "kosciele", "parafia", "parafialny", "bazylika", "sanktuarium", "kaplica", "restauracja", "restauracji", "klub",
+               "sala", "hala", "dom", "domu", "centrum", "swietego", "swietej", "ulica", "przy", "miejski", "miejska", "gminny", "polska"}
+
+
+_CHURCH_NAME = re.compile(r"(kosciol|bazylika|katedra|sanktuarium|parafia|kaplica)\b")
+
+
+def _occasion_only(title: str) -> bool:
+    """A title that names the occasion and nothing else, but for the year and the town: "Sylwester 2026", "Sylwester w
+    Tarnowie", "Kolędowanie przy żłóbku". Many places have one the same day."""
+    words = [w for w in norm_title(title).split() if len(w) >= 4 and not w.isdigit() and not _town_stem(w[:6]) and w != "przy"]
+    return bool(words) and all(w[:6] in _OCCASION for w in words)
+
+
+def _elsewhere(a: Event, b: Event) -> bool:
+    """Two events whose sources name two different places: two drawn venues, two street numbers, or two names with no
+    word in common. Not where a side names none, or two names of one church."""
+    if a.venue and b.venue:
+        return a.venue != b.venue
+    if same_venue_text(a, b):
+        return False
+    # Facebook writes the address where the venue's name goes: "Jarosława Dąbrowskiego 7 , 33-100 Tarnów"
+    aa, ab = (addresses(norm_place(e.address)) | addresses(norm_place(e.location_name)) for e in (a, b))
+    if aa and ab:
+        return not aa & ab
+    if all(_CHURCH_NAME.match(_venue_key(e.location_name)) for e in (a, b)) and _one_building(a, b):
+        return False  # one church under two names; two restaurants 30 m apart are two
+    na, nb = ({w[:5] for w in _venue_key(e.location_name).split() if len(w) >= 3 and w not in _PLACE_KIND
+               and not w.startswith("tarn") and not _town_stem(w[:6])} for e in (a, b))
+    return bool(na and nb) and not na & nb
+
+
+def two_places(xs: list[Event], ys: list[Event]) -> bool:
+    """Would joining these put two places' own parties in one event? Leprikon's "Sylwester 2026" and Indie Curry House's
+    "Sylwester w Tarnowie" are, without the year and the town, the title of a paper's "Sylwester 2026 w Tarnowie" on the
+    Rynek, some hundred metres away: both were in the town's New Year's Eve, their phone numbers in its text. A
+    portal's "Kolędowanie przy żłóbku" (cathedral, 3-24.01) took in two other churches' (31.12.2026). A title that names
+    only the occasion proves nothing where the places differ; one that names the show does ("Kłamstwo", plac Targowy 8
+    and 10)."""
+    return any((_occasion_only(x.title) or _occasion_only(y.title)) and _elsewhere(x, y) for x in xs for y in ys)
+
+
+_QUOTED = re.compile(r"[„“\"«]([^„”“\"»]+)[”“\"»]")
+
+
+def _show_name(title: str) -> set[str]:
+    """The words of an exhibition's own name: what the title has in quotes, else before its dash or colon, of it the part
+    before a dash. Empty when it has neither."""
+    m = _QUOTED.search(title)
+    parts = re.split(r"\s[–—-]\s|:\s", m[1] if m else title)
+    return {w for w in norm_title(parts[0]).split() if len(w) >= 4 and w[:6] not in SEASONAL_STEMS} if m or len(parts) > 1 else set()
+
+
+def two_shows(xs: list[Event], ys: list[Event]) -> bool:
+    """Would joining these put two exhibitions in one? "Przeszłość wypalona ogniem – gliniane zabytki archeologiczne ze
+    zbiorów Muzeum Ziemi Tarnowskiej" and "Zamek na Górze św. Marcina – zabytki archeologiczne ze zbiorów Muzeum Ziemi
+    Tarnowskiej" share all but their names (31.12.2026). Only when one source lists both: two sources may word one
+    name differently, one source does not name one exhibition twice."""
+    for x in xs:
+        for y in ys:
+            if x.source.source_id == y.source.source_id and norm_url(x.source.url) != norm_url(y.source.url) \
+                    and (nx := _show_name(x.title)) and (ny := _show_name(y.title)) \
+                    and not any(fuzz.ratio(v, w) >= 75 for v in nx for w in ny):
+                return True
+    return False
+
+
 def _inflected_roots(a: str, b: str) -> bool:
     """A five-letter word of one title begins a longer word of the other: "Koncert kolęd Świerczkowiaków" and
     "Kolędowanie na Starówce" at the katedra at 19:00 (twoje-miasto / it.tarnow, 18.12.2026). Stems are six
@@ -676,6 +744,10 @@ SEASONAL_STEMS = {"mikola", "andrze", "sylwes", "wigili", "walent", "hallow", "k
                   # Christmas and generic party words: three clubs' nights ("1. DZIEŃ ŚWIĄT", "Drugi Dzień Świąt",
                   # "XMAS PARTY", "CHRISTMAS PARTY") shared nothing else and became one event (21.12.2026)
                   "swiat", "christ", "santa", "noworo", "party", "event"}
+
+# Christmas carols and what goes with them: every church and culture centre has its own in the same weeks.
+CAROL_STEMS = {"koled", "koleda", "koledy", "koledo", "zlobku", "zlobek", "zlobka", "pastor", "jaselk", "bozona", "szopka", "oplate"}
+_OCCASION = SEASONAL_STEMS | SLOT_GENERIC | CHURCH_GENERIC | CAROL_STEMS
 
 # The town's name and its adjective ("Gorlice", "Gorlicki", "w Brzesku", "Dębickie"): the place, not the event.
 # A word's first letters, as many as the name and its inflections share. Tarnów has its own rule in _stems;
@@ -761,7 +833,8 @@ def merge_spans(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
     for i in range(len(spans)):
         for j in range(i + 1, len(spans)):
             ri, rj = find(i), find(j)
-            if ri != rj and same_span(spans[i], spans[j]) and not two_homes(members_of[ri], members_of[rj], homes):
+            if ri != rj and same_span(spans[i], spans[j]) and not two_homes(members_of[ri], members_of[rj], homes) \
+                    and not two_places(members_of[ri], members_of[rj]) and not two_shows(members_of[ri], members_of[rj]):
                 parent[rj] = ri
                 members_of[ri] += members_of.pop(rj)
     clusters: dict[int, list[Event]] = defaultdict(list)
@@ -849,7 +922,8 @@ def absorb_days(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
     in_series: set[int] = set()
 
     def within(e: Event, s: Event) -> bool:
-        return all(e is not x for x in spans) and _day_within(e, s) and not two_homes([e], [s], homes)
+        return all(e is not x for x in spans) and _day_within(e, s) and not two_homes([e], [s], homes) \
+            and not two_places([e], [s])
 
     # Numbered parts of a series are events of their own: the winter academy's "I Koncert Finałowy…" to "VI Koncert
     # Finałowy…", weekly from 22.01 to 26.02, each with its own page, became one five-week "Koncerty Finałowe…" of
@@ -1255,7 +1329,8 @@ def deduplicate(events: list[Event], uid_state: dict[str, str], secondhand: Set[
                     and not any(frozenset((id(x), id(y))) in apart for x in members_of[ri] for y in members_of[rj]) \
                     and (same_event(day_events[i], day_events[j])
                          or same_notice_event(day_events[i], day_events[j])) \
-                    and not two_homes(members_of[ri], members_of[rj], homes):
+                    and not two_homes(members_of[ri], members_of[rj], homes) \
+                    and not two_places(members_of[ri], members_of[rj]):
                 parent[rj] = ri
                 members_of[ri] += members_of.pop(rj)
 

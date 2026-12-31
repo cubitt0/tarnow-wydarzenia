@@ -29,7 +29,9 @@ import time
 import unicodedata
 from datetime import date, datetime, timedelta
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit, urlunsplit
+
+from unidecode import unidecode
 
 from .. import contest, http
 from ..categorize import is_contest
@@ -785,6 +787,27 @@ def _article_link(p: dict) -> str | None:
     return link
 
 
+def only_mentioned(item: dict, post: dict) -> bool:
+    """The post shares an article about something else, which names this event on the way: RDN's "Fajerwerki pod lupą
+    policji. Za sprzedaż petard dzieciom grozi nawet więzienie" gave the town's New Year's Eve the picture and the link of
+    a report on fireworks (31.12.2026). Told by the headline in the article's address, when it has one: none of its words
+    is in the event's title or place, or a name in its description (a band's). An address of numbers, or of a venue's own
+    section, says nothing."""
+    if item.get("category") == contest.CONTESTS or not (link := _article_link(post)):
+        return False
+    headline = max((_plain_words(part) for part in urlsplit(link).path.split("/")), key=len, default=set())
+    names = " ".join(re.findall(r"(?<=[\w,„] )[A-ZĄĆĘŁŃÓŚŹŻ]\w+|(?<=„)\w+", item.get("description") or ""))  # not a sentence's first word
+    return len(headline) >= HEADLINE_WORDS and not headline & _plain_words(f"{item.get('title')} {item.get('location_name')} {names}")
+
+
+HEADLINE_WORDS = 5  # of an article's address, for it to be a headline: "co-sie-dzieje" is a venue's list of events
+
+
+def _plain_words(text: str) -> set[str]:
+    """Words of four letters and more by their first five, no Polish letters; the town's name tells no event from another."""
+    return {w[:5] for w in re.findall(r"[a-z]{4,}", unidecode(unquote(text)).lower()) if not w.startswith("tarn")}
+
+
 def _undated_contest(rec: dict | None) -> bool:
     """Answered with a contest that has no last day, the page its post links not read with it (before 29.12.2026)."""
     return bool(rec) and not rec.get("art") and any(e.get("category") == contest.CONTESTS and not e.get("end") for e in rec.get("ev") or [])
@@ -1008,9 +1031,12 @@ def wall_events(src: FacebookPagesSource, url: str, seen_events: set[str]):
     # Newest post first: a Page that posts its programme again (each post naming the same nights) gives each night
     # once, as its latest post tells it. Two events of one Page at the same minute are one event.
     answered.sort(key=lambda pi: -(pi[0]["t"] or 0))
-    for p, items in answered:
-        p = for_its_events(p, items)
+    for told, items in answered:
+        told = for_its_events(told, items)
         for item in items:
+            # An article about something else lends the event it mentions none of its link, its text or its picture
+            # (but for one the AI was shown and named for this event).
+            p = {**told, "text": "", "link": None, "link_img": None, "photos": []} if only_mentioned(item, told) else told
             if only and item.get("category") not in only:
                 continue
             when = str(item.get("start") or "")[:16]
