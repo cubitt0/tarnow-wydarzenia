@@ -10,5 +10,7 @@
   {"inst": 6837, "n": "Bandrowskiego Residence", "u": "Bandrowskiego", "at": [20.97939, 50.00751], "w": "https://bandrowskiego.pl/"},
   {"inst": 3214, "n": "Bloki przy Sportowej", "u": "Sportowa", "at": [20.95849, 50.0044], "w": "/co-tu-powstaje/trzy-bloki-przy-wierzbowej/"},
   {"inst": 4687, "n": "Domy przy Swojskiej", "u": "Swojska", "at": [20.98446, 50.03079], "w": "/co-tu-powstaje/10-domow-ul-swojska/"},
-  {"inst": 4687, "n": "Domy przy Czapskiego", "u": "Czapskiego", "at": [20.98526, 50.03013], "w": "/co-tu-powstaje/domy-ul-czapskiego/"}
+  {"inst": 4687, "n": "Domy przy Czapskiego", "u": "Czapskiego", "at": [20.98526, 50.03013], "w": "/co-tu-powstaje/domy-ul-czapskiego/"},
+  {"inst": 6434, "n": "Tarnowskie Tarasy", "u": "Ablewicza", "file": "Plac Ojca Świętego JP II", "at": [21.020639, 50.023774], "w": "https://tarnowskietarasy.pl/"},
+  {"inst": 4540, "n": "Pienińska Residence", "u": "Pienińska", "w": "https://pieninska.com.pl/"}
  ]}

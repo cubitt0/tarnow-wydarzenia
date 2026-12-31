@@ -454,10 +454,10 @@ def shown_lists(state: dict, today: date) -> list[dict]:
     """The price lists young enough; of two that give the same street of one company, the newer."""
     old, out, taken = (today - timedelta(days=LIST_DAYS)).isoformat(), [], set()
     for x in sorted(state["lists"].values(), key=lambda x: x["day"], reverse=True):
-        mine = [f for f in x["flats"] if (x["inst"], f["i"], inwestor.street(f["u"])) not in taken]
+        mine = [f for f in x["flats"] if (x["inst"], f["i"], road_of(f["u"])) not in taken]
         if x["day"] >= old and mine:
             out.append({**x, "flats": mine})
-            taken |= {(x["inst"], f["i"], inwestor.street(f["u"])) for f in mine}
+            taken |= {(x["inst"], f["i"], road_of(f["u"])) for f in mine}
     return out
 
 
@@ -534,9 +534,19 @@ def _far(a: list, b: list) -> float:
     return math.hypot((a[0] - b[0]) * 71600, (a[1] - b[1]) * 111200)
 
 
+def road_of(u: str) -> str:
+    """inwestor.street, but a name that ends in something short keeps it: "Plac Ojca Świętego JP II" is not "Ducha Świętego"."""
+    words = re.findall(r"[^\W\d_]+", fold(re.sub(r"\d.*", "", u or "")))
+    return " ".join(words[-2:]) if len(words) > 1 and len(words[-1]) <= 3 else inwestor.street(u)
+
+
 def _title(u: str) -> str:
     """ "Józefa Szujskiego 47A" -> "Szujskiego": how the city calls the street."""
     u = re.sub(r"\s+\d.*$", "", u.strip())
+    if u.isupper() and len(u) > 3:
+        u = u.title()
+    if re.search(r" [IVX]+$", u):
+        return u
     return u if re.match(r"(?i)św\.|gen\.|ks\.", u) or len(u.split()) < 2 else u.split()[-1]
 
 
@@ -549,9 +559,9 @@ def projects(state: dict, today: date, sites: list[dict]) -> tuple[list[dict], l
 
     def is_sold(x: dict) -> bool:
         """Each sale takes one flat of its street, size and price off."""
-        u = inwestor.street(x["u"])
+        u = road_of(x["u"])
         for i, s in enumerate(sold):
-            if i not in used and x["a"] and same_street(u, inwestor.street(s["ul"])) and abs(s["a"] - x["a"]) <= .02 * x["a"] and abs(s["p"] - x["p"]) <= .04 * x["p"]:
+            if i not in used and x["a"] and same_street(u, road_of(s["ul"])) and abs(s["a"] - x["a"]) <= .02 * x["a"] and abs(s["p"] - x["p"]) <= .04 * x["p"]:
                 used.add(i)
                 return True
         return False
@@ -561,18 +571,21 @@ def projects(state: dict, today: date, sites: list[dict]) -> tuple[list[dict], l
     for x in shown_lists(state, today):
         for f in x["flats"]:
             if not is_sold(f):
-                k = (x["inst"], f["i"], inwestor.street(f["u"]))
+                k = (x["inst"], f["i"], road_of(f["u"]))
                 groups.setdefault(k, {"inst": x["inst"], "day": x["day"], "flats": []})["flats"].append(f)
     out, flats = [], []
     for (inst, name, road), g in groups.items():
         first = g["flats"][0]
-        site = next((r for r in sites if r.get("t") == "m" and road and same_street(road, inwestor.street(r.get("ul", ""))) and state["companies"].get(company(r.get("inw", "")), {}).get("id") == inst), {})
-        mine = next((p for p in known if str(p["inst"]) == inst and same_street(road, inwestor.street(p["u"]))), {})
+        site = next((r for r in sites if r.get("t") == "m" and road and same_street(road, road_of(r.get("ul", ""))) and state["companies"].get(company(r.get("inw", "")), {}).get("id") == inst), {})
+        mine = next((p for p in known if str(p["inst"]) == inst and same_street(road, road_of(p.get("file", p["u"])))), {})  # file: what its price list calls the street
         offer = site.get("offer") or {}
-        houses = next((v for u, v in adr.items() if same_street(road, inwestor.street(u))), {})
+        houses = next((v for u, v in adr.items() if same_street(road, road_of(u))), {})
         at = mine.get("at") or site.get("at")
-        if not at and houses:
-            at, own = _middle(list(houses.values())), next((f["at"] for f in g["flats"] if f["at"]), None)
+        own = next((f["at"] for f in g["flats"] if f["at"]), None)
+        if not at and not houses:  # a street the city's list calls something else
+            at = own
+        elif not at:
+            at = _middle(list(houses.values()))
             if own and _far(own, at) < 1500:  # a list had the coordinates of another city's block
                 at = own
             at = houses.get(first["nr"].upper(), at)

@@ -253,3 +253,16 @@ def test_a_run_that_never_read_a_sale_publishes_nothing(tmp_path, monkeypatch):
         pipeline.city(settings, "ceny")
     monkeypatch.setattr(pipeline, "build_ceny", lambda *a: {"sales": 9, "left": 0})
     assert pipeline.city(settings, "ceny")["sales"] == 9
+
+
+def test_a_street_the_list_calls_its_own_way_is_no_other_street(tmp_path):
+    """Live on 31.12.2026: "Plac Ojca Świętego JP II" was taken for Ducha Świętego, and named "II"."""
+    assert not inwestor.same_street(ceny.road_of("Plac Ojca Świętego JP II"), ceny.road_of("Ducha Świętego"))
+    assert ceny.road_of("ul. Józefa Szujskiego 47A") == "szujskiego" and inwestor.same_street(ceny.road_of("Jana Pawła II 3"), ceny.road_of("Jana Pawła II"))
+    assert ceny._title("PIENIŃSKA") == "Pienińska" and ceny._title("Jana Pawła II") == "Jana Pawła II" and ceny._title("Józefa Szujskiego 47A") == "Szujskiego"
+    state, at = full(tmp_path), [21.020687, 50.02378]
+    def of(inst, u, at=None):
+        return {"inst": inst, "day": "2026-12-30", "title": "", "flats": [{**flat(street=u), "at": at}]}
+    state["lists"] = {"a": of("9", "Plac Ojca Świętego JP II", at), "b": of("6434", "Plac Ojca Świętego JP II", at), "c": of("4540", "PIENIŃSKA")}
+    a, b, c = ceny.projects(state, NOW.date(), [])[0]
+    assert (a["at"], a["u"]) == (at, "Plac Ojca Świętego JP II") and (b["n"], b["u"]) == ("Tarnowskie Tarasy", "Ablewicza") and c["n"] == "Pienińska Residence" and c["at"]
