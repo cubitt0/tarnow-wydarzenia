@@ -185,8 +185,11 @@ SHORT = {"koncerty": "Koncerty", "teatr": "Teatr i stand-up", "kino": "Kino", "s
          "inne": "Inne"}
 DAYS_SHORT = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"]
 # Google Fonts wants the icon names sorted.
+# the line above an event's sources, the same as in the calendar's window (kalendarz.html .czyt)
+READ_EVENT = "Przeczytaj w\u00a0oryginale, aby uzyskać pełne informacje."
+READ_CONTEST = "Aby uzyskać pełne informacje, zajrzyj do\u00a0źródła."
 _ICON_NAMES = ",".join(sorted({*ICONS.values(), *AUD_ICONS, "calendar_month", "call", "confirmation_number", "chevron_left", "chevron_right", "close", "content_copy", "download", "event_available", "event_busy", "location_off",
-                               "arrow_forward", "history", "location_city", "location_on", "mail", "museum",
+                               "arrow_forward", "history", "location_city", "menu_book", "location_on", "mail", "museum",
                                "zoom_in", "zoom_out", "open_in_new", "redeem", "schedule",
                                "share", "featured_seasonal_and_gifts", "edit_note", "sms", "chat", "thumb_up",
                                "photo_camera", "storefront", "radio", "link", "assignment", "description", "savings",
@@ -458,6 +461,7 @@ dialog.sh[open]{position:fixed;inset:0;margin:auto}
 .appi.ms{display:grid;place-items:center;font-size:22px;color:var(--on-surface-var)}
 .nf{padding:48px 0 8px;max-width:640px}
 .nf p{color:var(--on-surface-var);font-size:17px;margin:12px 0 24px}
+.czyt{display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;font:400 14.5px/1.45 var(--font);color:var(--on-surface-var)}.czyt .ms{flex:none;font-size:20px}
 body>.wrap>.foot-page{margin-top:56px}
 @media (max-width:860px){
   :root{--gutter:16px;--bar-h:56px}
@@ -1148,6 +1152,7 @@ def event_page(base: str, e: Event, path: str, siblings: list[tuple[Event, str]]
 {note}{desc_html}
 {actions}
 <h2 class="sec">Źródła<span class="cnt">{len(src)}</span><span class="line"></span></h2>
+<p class="czyt"><span class="ms" aria-hidden="true">menu_book</span>{READ_CONTEST if is_contest(e) else READ_EVENT}</p>
 <div class="srcs">{sources}</div>
 {churches.credit_html(e.image)}</div>
 </article>

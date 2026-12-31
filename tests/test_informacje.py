@@ -1177,3 +1177,13 @@ def test_the_names_a_work_goes_by():
     assert names("Remont ronda w Tarnowie", "Rondo", "remont", "Tarnów organizacja ruchu") == set()  # nothing to go by: every article is asked about
     got = names("Przebudowa ulicy Lwowskiej w Tarnowie", "Lwowska / Orkana")
     assert got and all(any(f"ul. {x}".lower().find(n) > 0 for n in got) for x in ("Lwowska", "Lwowskiej", "Orkana")) and not any(n in "tarnowie" for n in got)
+
+
+def test_the_line_that_sends_readers_to_the_source():
+    """Owner, 31.12.2026: events, contests, every Kronika and the footer; not the pages of public registers."""
+    from tarnow_events import nawigacja, seo
+    page = (Path(site.__file__).parent.parent / "web/kalendarz.html").read_text(encoding="utf-8")
+    assert seo.READ_EVENT in page and seo.READ_CONTEST in page  # the calendar's window says the same as the event's page
+    js = (Path(site.__file__).parent.parent / "web/informacje.js").read_text(encoding="utf-8")
+    assert js.count("Po pełne informacje zajrzyj") == 1 and "menu_book" in site.icons(js)
+    assert "zachęcamy do czytania ich" in nawigacja.footer()

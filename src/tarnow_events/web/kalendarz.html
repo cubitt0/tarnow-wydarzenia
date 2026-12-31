@@ -34,7 +34,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=accessible,account_balance,add,air,all_inclusive,arrow_forward,assignment,assignment_ind,bedtime,bloodtype,brightness_auto,cake,calendar_add_on,calendar_month,calendar_view_day,calendar_view_month,calendar_view_week,call,campaign,card_membership,category,chat,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,description,diamond,done_all,download,east,edit_note,elderly,emoji_events,escalator_warning,event,event_available,event_busy,event_upcoming,expand_more,family_restroom,favorite,featured_seasonal_and_gifts,festival,forest,forum,groups,handshake,hiking,history,home_pin,hourglass_bottom,how_to_vote,inventory_2,light_mode,link,local_fire_department,local_hospital,location_city,location_on,mail,man,map,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,pause,person,person_heart,photo_camera,play_arrow,public,radar,radio,redeem,remove_done,restart_alt,rule,savings,schedule,school,search,skateboarding,sms,sports,sports_soccer,storefront,stroller,theater_comedy,thermostat,thumb_up,today,toys,visibility,volunteer_activism,water_drop,weekend,west,woman,work,zoom_in,zoom_out&amp;display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&amp;icon_names=accessible,account_balance,add,air,all_inclusive,arrow_forward,assignment,assignment_ind,bedtime,bloodtype,brightness_auto,cake,calendar_add_on,calendar_month,calendar_view_day,calendar_view_month,calendar_view_week,call,campaign,card_membership,category,chat,check,chevron_left,chevron_right,child_care,church,close,confirmation_number,content_copy,dark_mode,date_range,description,diamond,done_all,download,east,edit_note,elderly,emoji_events,escalator_warning,event,event_available,event_busy,event_upcoming,expand_more,family_restroom,favorite,featured_seasonal_and_gifts,festival,forest,forum,groups,handshake,hiking,history,home_pin,hourglass_bottom,how_to_vote,inventory_2,light_mode,link,local_fire_department,local_hospital,location_city,location_on,mail,man,map,menu_book,movie,museum,music_note,new_releases,nightlife,open_in_new,palette,pause,person,person_heart,photo_camera,play_arrow,public,radar,radio,redeem,remove_done,restart_alt,rule,savings,schedule,school,search,skateboarding,sms,sports,sports_soccer,storefront,stroller,theater_comedy,thermostat,thumb_up,today,toys,visibility,volunteer_activism,water_drop,weekend,west,woman,work,zoom_in,zoom_out&amp;display=block">
 <link rel="stylesheet" href="planer.css">
 <style>
 /* ============================================================
@@ -515,11 +515,12 @@ html:has(.mn:popover-open){overflow:hidden}html:has(.mn:popover-open) body{overf
 .foot-page li a{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:4px;font:450 16px/1.2 var(--font);color:var(--on-surface-var);text-decoration:none}.foot-page li a:hover{color:var(--on-surface);text-decoration:underline;text-underline-offset:4px}
 .ft-in nav{width:100%}/* a category: big and heavy on a yellow bar; its links: plain, smaller lines under it */
 .ft-in .nv-h{display:grid;justify-items:center;gap:7px;margin-bottom:4px;font:850 21px/1.1 var(--font);font-stretch:85%;letter-spacing:0;text-transform:none;color:var(--on-surface)}.ft-in .nv-h::after{content:"";width:28px;height:4px;border-radius:2px;background:#f0b400}
+.ft-src{margin:0 0 12px;font-size:14px;text-align:center;color:var(--on-surface-var)}
 .ft-x{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;margin:0;padding:0 0 32px;color:var(--on-surface-var)}.ft-x kbd{margin:0 2px}.ft-x a{color:inherit;text-underline-offset:3px}
 @media(max-width:860px){.ft-x .kb{display:none}}
 /* „13 Leliwa 30 / TARNÓW” (rok praw miejskich 1330, design/logo/make.py → herb-1330.svg), maska w kolorze tekstu */
 .herb{width:128px;height:64px;flex:none;background:currentColor;opacity:.85;-webkit-mask:url(/herb-1330.svg) center/contain no-repeat;mask:url(/herb-1330.svg) center/contain no-repeat}
-@container(min-width:640px){.ft-cta b{white-space:nowrap}.ft-cta{flex-direction:row;justify-content:space-between;gap:32px;padding:24px 32px;text-align:left}.ft-in{flex-direction:row;align-items:flex-start;justify-content:space-between;gap:32px;text-align:left}.ft-in nav{width:auto}.ft-in .nv-h{justify-items:start}.foot-page li a{min-height:30px;padding:0;font-size:15px}.ft-x{justify-content:flex-start}}
+@container(min-width:640px){.ft-cta b{white-space:nowrap}.ft-cta{flex-direction:row;justify-content:space-between;gap:32px;padding:24px 32px;text-align:left}.ft-in{flex-direction:row;align-items:flex-start;justify-content:space-between;gap:32px;text-align:left}.ft-in nav{width:auto}.ft-in .nv-h{justify-items:start}.foot-page li a{min-height:30px;padding:0;font-size:15px}.ft-src{text-align:left}.ft-x{justify-content:flex-start}}
 /* NAV-CSS-END */
 
 /* ---------- dialog / bottom sheet ---------- */
@@ -839,6 +840,7 @@ summary.aud-sum::-webkit-details-marker{display:none}
 .srcs a small{display:block;color:var(--on-surface-var);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
 .srcs a .pri{font-size:10.5px;font-weight:750;padding:2px 7px;border-radius:8px;background:var(--sec-c);color:var(--on-sec-c);flex:none}
 .h4{font:750 12px/1.2 var(--font);letter-spacing:1.2px;text-transform:uppercase;color:var(--on-surface-var);margin:18px 0 8px}
+.czyt{display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;font:400 14.5px/1.45 var(--font);color:var(--on-surface-var)}.czyt .ms{flex:none;font-size:20px}  /* read it at the source; also seo.py STYLE */
 .actions{position:sticky;bottom:0;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding:14px 28px 20px;
   background:var(--surface-c-low);box-shadow:0 -1px 0 var(--outline-var);z-index:4}
 /* The event's buttons as keys: a thick outline and a hard shadow to the side; pressed, they go in. The main one in the
@@ -1479,6 +1481,7 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
     <nav aria-label="Miasto"><p class="nv-h">Miasto</p><ul><li><a href="/informacje/utrudnienia/">Utrudnienia w ruchu</a></li><li><a href="/co-tu-powstaje/">Nowe budowy</a></li><li><a href="/informacje/budzet-obywatelski/">Budżet obywatelski</a></li><li><a href="/jak-kto-glosowal/">Jak głosują radni</a></li><li><a href="/wybory/">Lokale wyborcze</a></li><li><a href="/informacje/syreny/">Syreny alarmowe</a></li></ul></nav>
     <nav aria-label="O stronie"><p class="nv-h">O stronie</p><ul><li><a href="/zrodla.html">Źródła wydarzeń</a></li></ul></nav>
     </div>
+    <p class="ft-src">Nasza strona gromadzi informacje z wielu źródeł, <b>zachęcamy do czytania ich w oryginale w podanych źródłach</b>.</p>
     <p class="ft-x"><span>Pogoda: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></span><!--CAL--><span id="gen"></span><span class="kb">Skróty: <kbd>←</kbd><kbd>→</kbd> przewijanie · <kbd>t</kbd> dziś · <kbd>d</kbd><kbd>w</kbd><kbd>m</kbd> widok · <kbd>/</kbd> szukaj · <kbd>p</kbd> mapa</span><!--/CAL--></p>
   </footer>
 </main>
@@ -2536,6 +2539,7 @@ function openEvent(id, fromHash) {
       ${audHTML(e)}
       ${e.d ? descHTML(e) : ""}
       <div class="h4">Źródła · ${e.src.length}</div>
+      <p class="czyt"><span class="ms">menu_book</span>${isContest(e) ? "Aby uzyskać pełne informacje, zajrzyj do źródła." : "Przeczytaj w oryginale, aby uzyskać pełne informacje."}</p>
       <div class="srcs">${e.src.map(([n, u, pg], i) => { let hn = ""; try { hn = new URL(u).hostname.replace(/^www\./, ""); } catch {}
         return `<a href="${esc(u)}" target="_blank" rel="noopener" class="sl">${favHTML(u, n, "fav", pg)}<div><b>${esc(n)}</b><small>${esc(hn)}</small></div>${i === 0 ? `<span class="pri">główne</span>` : ""}<span class="ms" style="color:var(--on-surface-var)">open_in_new</span></a>`; }).join("")}</div>
     </div>

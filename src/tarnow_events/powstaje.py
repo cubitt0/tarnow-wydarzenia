@@ -1082,7 +1082,7 @@ def write_pages(out: Path, base: str, data: dict, icons: Path | None = None) -> 
         (out / "informacje.js").write_text(widgets, encoding="utf-8")
     page = nawigacja.fill((WEB / "powstaje.html").read_text(encoding="utf-8"))
     logo = re.search(r'class="logo"[^>]*>\s*(<svg.*?</svg>)', calendar, re.S)[1]
-    icons = ",".join(sorted(info_site.icons(widgets) & {"timeline", "newspaper", "verified", "open_in_new", "flag", "fork_right", "construction", "hourglass_bottom", "event_upcoming",
+    icons = ",".join(sorted(info_site.icons(widgets) & {"timeline", "newspaper", "menu_book", "verified", "open_in_new", "flag", "fork_right", "construction", "hourglass_bottom", "event_upcoming",
                                                         "sports_score", "directions_bus"} | {"photo_library", "grid_view", "inventory_2", "handshake"} | info_site.icons(js) | info_site.icons(page)))
     for key, value in {"LOGO": logo, "ICONS": icons, "CSS": f"/{ROOT}/strona.css?v={ver(css)}", "JS": f"/{ROOT}/strona.js?v={ver(js)}", "WIDGETS": f"/informacje.js?v={ver(widgets)}",
                        "DATA": f"/{ROOT}/dane.json?v={ver(payload)}"}.items():

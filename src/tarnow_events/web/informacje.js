@@ -249,7 +249,7 @@ W.kronika = it => {
   const DOW = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
   const mast = `<header class="kmast"><div class="kmt"><span class="kear">${H(it.town || "Tarnów")}<br>i okolice</span><b>Kronika</b><span class="kear">${artykuly(tl.length)}</span></div>
     <div class="kml"><span>${DOW[TODAY.getDay()]}, ${fd(todayKey(), true)}</span><span>${H(it.krl || "Utrudnienia w ruchu")}</span><span>od ${fd(first, true)}</span></div></header>`;
-  return `<section class="wg wbx wkr kr-a">${mast}<div><ol class="ktl">
+  return `<section class="wg wbx wkr kr-a">${mast}<p class="kczyt"><span class="ms">menu_book</span>Po pełne informacje zajrzyj na stronę autora.</p><div><ol class="ktl">
     ${ms.map(m => `<li class="kmh"><span>${MONN[+m.slice(5) - 1]} ${m.slice(0, 4)}</span></li>${byM[m].map(t => `<li class="k-${H(t.ty)}"><a class="kr" href="${H(t.u)}" target="_blank" rel="noopener"
       title="Otwórz u autora: ${H(host(t.u))}"><span class="kd"><span class="ms">${(TL[t.ty] || TL.ogolne).ic}</span></span><span class="kx"><span class="km1">${fd(t.d)} · <b>${H(t.s)}</b>${t.ty === "oficjalne" ? " · komunikat" : ""}</span>
       <span class="kt">${H(t.title)}</span></span><span class="ko">${favHTML(t.u, t.s, "fav kof")}<span class="kh">${H(host(t.u))}</span><span class="ms">open_in_new</span></span></a></li>`).join("")}`).join("")}

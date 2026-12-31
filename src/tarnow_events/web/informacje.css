@@ -199,6 +199,7 @@
 .kr-a .kmt{display:flex;align-items:center;justify-content:center;gap:16px;padding:4px 0 10px;border-top:3px double var(--ink);border-bottom:1px solid var(--ink)}
 .kr-a .kmt b{font:var(--kf,400 60px "Manufacturing Consent");line-height:1;letter-spacing:.5px}
 .kr-a .kear{flex:1;max-width:120px;font:italic 11px/1.3 Georgia,"Times New Roman",serif;color:var(--on-surface-var);text-align:center}
+.kr-a .kczyt{display:flex;justify-content:center;align-items:flex-start;gap:8px;margin:0 0 14px;font:italic 15px/1.4 Georgia,"Times New Roman",serif}.kr-a .kczyt .ms{flex:none;font-size:20px;font-style:normal}
 .kr-a .kml{display:flex;justify-content:space-between;gap:10px;padding:4px 2px;border-bottom:3px double var(--ink);
   font:italic 600 11.5px/1.2 Georgia,"Times New Roman",serif;color:var(--on-surface-var)}
 .kr-a .kt{font:700 16px/1.25 Georgia,"Times New Roman",serif;letter-spacing:-.1px}

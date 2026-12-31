@@ -152,7 +152,7 @@ def test_seed_and_pages(tmp_path):
     assert "SPRING = {" in (out / "co-tu-powstaje/strona.js").read_text()
     # the calendar's theme button, its three icons in the font
     assert 'id="theme"' in hotel and 'id="toast"' in hotel and "const pageTheme = " in (out / "co-tu-powstaje/strona.js").read_text()
-    assert {"brightness_auto", "light_mode", "dark_mode"} <= set(hotel.split("icon_names=")[1].split('"')[0].split(","))
+    assert {"brightness_auto", "light_mode", "dark_mode", "menu_book"} <= set(hotel.split("icon_names=")[1].split('"')[0].split(","))
     seed = json.loads(P.SEED.read_text())
     assert all(p["inw"] == P.investor(p["inw"]) for p in seed["permits"])
 
