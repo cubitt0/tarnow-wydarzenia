@@ -36,6 +36,27 @@
 .dz-za b{display:block;font:850 46px/52px var(--font);font-stretch:70%}.in-b .wbx{border-radius:24px;padding:18px 20px}.sy-n{grid-column:1/-1;margin:-4px 6px 0;font-size:13px;line-height:1.5;color:var(--on-surface-var)}.sy-n a{color:inherit}
 .sy-do{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px}.sy-do li{display:flex;align-items:center;gap:16px}.sy-do .pic{--c:var(--hero);width:76px;height:76px;padding:11px;border-radius:20px;background:var(--hero)}
 .sy-do b{display:block;font:750 16px/1.25 var(--font)}.sy-do span{display:block;margin-top:3px;font-size:14px;line-height:1.35;color:var(--on-surface-var)}
+/* "Gdzie się ukryć?": the nearest shelter point of each kind, and the map */
+.uk{--g:#0b7a43;--h:#a85500;--p:#2a5bc7;border-radius:24px;overflow:hidden;background:var(--t-box);scroll-margin-top:80px}.dk .uk{--g:#1b8450;--h:#ad611a;--p:#3f6dcc}
+.uk-t{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:center;padding:24px 28px;background:var(--hero);color:#fff}.uk-t svg{display:block;width:92px;height:92px}
+.uk-t h2{margin:0;font:900 34px/1 var(--font);font-stretch:76%;text-wrap:balance}.uk-t p{margin:8px 0 0;font-size:16px;line-height:1.42;max-width:46em}
+.uk-b{padding:20px}.uk-q{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin-bottom:16px}.uk-f{position:relative}.uk-f>.ms{position:absolute;left:16px;top:16px;color:var(--on-surface-var)}
+.uk-f input{box-sizing:border-box;width:100%;height:56px;padding:0 52px 0 50px;border:2px solid var(--on-surface);border-radius:18px;background:var(--surface);color:inherit;font:600 17px/1 var(--font)}.uk-f input::placeholder{color:var(--on-surface-var);opacity:1}
+.uk-f input:focus{outline:3px solid color-mix(in srgb,var(--hero) 45%,transparent);border-color:var(--hero)}.uk-f>button{position:absolute;right:6px;top:6px;width:44px;height:44px;border:0;border-radius:12px;background:none;color:inherit;cursor:pointer}
+.uk-me{display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px;padding:0 20px;border:0;border-radius:18px;background:var(--primary);color:var(--on-primary);font:700 15.5px/1 var(--font);cursor:pointer}
+#ukS{position:absolute;z-index:5;left:0;right:0;top:62px;margin:0;padding:6px;list-style:none;background:var(--surface);border:1px solid var(--outline-var);border-radius:18px;box-shadow:0 12px 34px rgb(0 0 0/.22);max-height:330px;overflow:auto}
+#ukS li{display:flex;justify-content:space-between;gap:12px;padding:11px 12px;border-radius:12px;cursor:pointer}#ukS li.on,#ukS li:hover{background:var(--surface-c)}#ukS small{color:var(--on-surface-var)}
+.uk-h{margin:0 2px 8px;font:700 13.5px/1.3 var(--font);color:var(--on-surface-var)}
+.uk-l{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 16px;padding:0;list-style:none}.uk-l li{display:flex;flex-direction:column;padding:16px;border-radius:18px;background:var(--surface)}.uk-l li[data-i]{cursor:pointer}.uk-l li[data-i]:hover{background:var(--surface-c-low)}.uk-l li.on{outline:2px solid var(--on-surface)}.uk-m{scroll-margin:80px 0 16px}
+.uk .k0{--k:var(--g)}.uk .k1{--k:var(--h)}.uk .k2{--k:var(--p)}.uk-d{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:11px;background:var(--k);color:#fff}.uk-d .ms{font-size:21px}
+.uk-kd{display:flex;gap:12px;flex:1}.uk-kd h3{margin:0;font:750 16px/1.2 var(--font)}.uk-l small{display:block;margin-top:3px;font:500 13.5px/1.35 var(--font);color:var(--on-surface-var)}
+.uk-l button{display:block;margin:14px 0 0;padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer}.uk-l b{display:block;font:700 15.5px/1.25 var(--font)}.uk-l .km{margin:14px 0 0;font:900 38px/1 var(--font);font-stretch:75%}.uk-l button .km{margin:0 0 4px}
+.uk-l a{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;margin-top:14px;border-radius:13px;background:var(--k);color:#fff;font:700 15px/1 var(--font);text-decoration:none}
+.uk :is(.uk-l a,.uk-l button,.uk-me,.uk-f>button):focus-visible{outline:3px solid var(--on-surface);outline-offset:3px}
+.uk-m{height:460px;border-radius:18px;overflow:hidden;background:var(--surface-c-highest)}#ukMap{height:100%}.uk .maplibregl-ctrl-attrib{color:#1c1b1a}
+.uk .maplibregl-popup-content{padding:12px 16px;border-radius:14px;background:var(--surface);color:var(--on-surface);font:500 14.5px/1.5 var(--font);box-shadow:0 6px 22px rgb(0 0 0/.35)}.uk .maplibregl-popup-content b{font-weight:750}.uk .maplibregl-popup-content a{color:inherit}
+.uk .maplibregl-popup-anchor-bottom .maplibregl-popup-tip{border-top-color:var(--surface)}.uk .maplibregl-popup-anchor-top .maplibregl-popup-tip{border-bottom-color:var(--surface)}.uk .maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:var(--surface)}.uk .maplibregl-popup-anchor-right .maplibregl-popup-tip{border-left-color:var(--surface)}
+.uk-x{margin:16px 4px 0;font-size:13.5px;line-height:1.5;color:var(--on-surface-var)}.uk-x a{color:inherit}
 .bo-t{display:none}
 @media(max-width:900px){.in-g{grid-template-columns:minmax(0,1fr);gap:16px}.in-g>div{gap:16px}
   /* one column: the sounds, then what to do, then the timeline */
@@ -52,5 +73,7 @@
   .in-g .wbox{position:relative}.in-g .wterm .wrel{position:absolute;top:12px;right:12px}.in-g .wterm:not(:has(.warr)) .plab{display:block;margin-bottom:10px}
   .bo-t{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:16px;padding:4px;border-radius:14px;background:var(--surface-c-highest)}
   .bo-t button{height:44px;border:0;border-radius:11px;background:none;color:inherit;font:700 14.5px/1 var(--font)}.bo-t button[aria-pressed="true"]{background:var(--primary);color:var(--on-primary)}
+  .uk{scroll-margin-top:68px}.uk-t{gap:14px;padding:18px 16px}.uk-t>div{display:contents}.uk-t svg{width:64px;height:64px}.uk-t h2{font-size:27px}.uk-t p{grid-column:1/-1;margin:0;font-size:15px}
+  .uk-b{padding:14px}.uk-q,.uk-l{grid-template-columns:minmax(0,1fr)}.uk-f input{font-size:16px}.uk-me{min-height:50px}.uk-l li{padding:14px}.uk-m{height:min(56svh,400px)}
   .bo-t~.bow h3,.bow>.off{display:none}
 }

@@ -25,7 +25,7 @@ import httpx
 
 from .. import http
 from ..progress import Progress
-from . import fetch, realizacja
+from . import fetch, realizacja, schronienie
 
 log = logging.getLogger(__name__)
 
@@ -525,6 +525,8 @@ class _NoAI:
 def build(settings, ai, now: datetime, cfg: dict, topic: str) -> dict:
     """Reads one part; what it could not get to is counted ("ai_waiting")."""
     ai.section = topic
+    if topic == "syreny":
+        schronienie.read(settings.cache_dir, now)  # the map at the bottom of the sirens' page
     city = City(settings.cache_dir, ai, now, cfg, topic)
     if topic == "budzet":
         city.recover(getattr(settings, "public_base_url", "") or "")

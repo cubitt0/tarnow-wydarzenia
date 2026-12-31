@@ -1279,9 +1279,10 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     info, info_assets = None, None
     try:
         info = json.loads((stages.city_dir(settings, "utrudnienia") / INFO_FILE).read_text())
-        from .informacje import load_config, miasto
+        from .informacje import load_config, miasto, schronienie
         from .informacje import site as info_site
         info["miasto"] = {t: miasto.known(stages.city_dir(settings, t), datetime.now(TZ), load_config(settings.sources_file), t) for t in ("syreny", "budzet")}
+        info["miasto"]["schronienie"] = schronienie.known(stages.city_dir(settings, "syreny"))
         try:  # the tile of /co-tu-powstaje/ says how many places it has
             from . import powstaje
             info["budowy"] = sum(not r.get("hide") for r in powstaje.load(stages.city_dir(settings, "powstaje"), datetime.now(TZ))["items"])

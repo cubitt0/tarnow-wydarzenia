@@ -18,7 +18,7 @@ from html import escape
 from pathlib import Path
 
 from .. import nawigacja, wybory
-from . import miasto
+from . import miasto, schronienie
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 ROOT = "informacje"
@@ -206,13 +206,19 @@ def _votes(n: int) -> str:
     return f"{n} {'głos' if n == 1 else 'głosy' if few else 'głosów'}"
 
 
-def sirens_text(r: dict) -> str:
+def shelters_text(d: dict) -> str:
+    rows = "".join(f"<li>{escape(p[2])}: {schronienie.SAID[p[3]]}</li>" for p in d["points"])
+    return (f"<h2>Gdzie się ukryć? Punkty schronienia w Tarnowie i powiecie tarnowskim</h2><p>Wykaz Państwowej Straży Pożarnej, stan na {_date(d['d'])}. "
+            f"To zwykłe budynki lub ich części, nie schrony.</p><ul>{rows}</ul>")
+
+
+def sirens_text(r: dict, shelters: dict) -> str:
     def when(t):
         hours = f", od {t['from']} do {t['to']}" if t.get("from") and t.get("to") else ""
         return f"<li>{_date(t['d'])}{hours} · {escape(miasto.WHERE.get(t['where'], ''))}. {escape(t.get('what') or '')}</li>"
     return ("<article><h1>Dlaczego wyją syreny w Tarnowie?</h1><h2>Co oznacza dźwięk syreny</h2><ul>"
             + "".join(f"<li><b>{n}</b>: {d}</li>" for n, d in SOUNDS) + "</ul><h2>Zapowiedziane testy syren</h2><ul>"
-            + "".join(when(t) for t in r["tests"]) + f"</ul><h2>Kronika</h2><ul>{_links(r['timeline'])}</ul></article>")
+            + "".join(when(t) for t in r["tests"]) + f"</ul><h2>Kronika</h2><ul>{_links(r['timeline'])}</ul>{shelters_text(shelters)}</article>")
 
 
 def budget_text(e: dict, others: list[dict]) -> str:
@@ -234,11 +240,15 @@ def write_city_pages(out: Path, base: str, data: dict, assets: dict, calendar: s
     city, root = data.get("miasto") or {}, f"{base.rstrip('/')}/{ROOT}"
     today, urls = data["updated"][:10], []
     template = _Template(out, assets, "informacja", (), assets["json"])
+    shelters = city.get("schronienie") or schronienie.known(out)  # data of a build from before them: the package's list
+    payload = json.dumps(schronienie.page_data(shelters), ensure_ascii=False, separators=(",", ":"))
+    (out / ROOT / "schronienie.json").write_text(payload, encoding="utf-8")
+    template.page = template.page.replace("__SHELTERS__", f"/{ROOT}/schronienie.json?v={_version(payload)}", 1)
     links = [(f"/{ROOT}/{WORKS}/", "Utrudnienia w ruchu"), ("/wybory/", "Gdzie głosuję? Obwody i lokale wyborcze"), ("/co-tu-powstaje/", "Co tu powstaje?")]
     links += [("/jak-kto-glosowal/", "Jak kto głosował? Rada Miejska w Tarnowie")] if data.get("rada") else []
     if r := city.get("syreny"):
-        template.put("syreny", f"{root}/syreny/", "Dlaczego wyją syreny w Tarnowie? Co oznacza dźwięk i kiedy są testy",
-                     "Czy to test czy alarm: zapowiedziane testy syren w Tarnowie i okolicy, co znaczy każdy dźwięk, ile trwa i co zrobić.", sirens_text(r), "syreny", "syreny")
+        template.put("syreny", f"{root}/syreny/", "Dlaczego wyją syreny w Tarnowie? Co oznacza dźwięk i gdzie się ukryć",
+                     "Czy to test czy alarm: zapowiedziane testy syren w Tarnowie i okolicy, co znaczy każdy dźwięk i co zrobić. Mapa punktów schronienia.", sirens_text(r, shelters), "syreny", "syreny")
         urls.append((f"{root}/syreny/", today, "daily", "0.7"))
         links.insert(1, (f"/{ROOT}/syreny/", "Dlaczego wyją syreny?"))
     editions = city.get("budzet") or []
