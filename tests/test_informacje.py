@@ -728,6 +728,10 @@ def test_a_work_that_says_nothing_of_the_traffic_draws_its_own_street(tmp_path):
         assert len(marker["line"]) == 5
     _, marker, _ = _drawn_by(tmp_path, "Główna", [], {"street": "Główna", "at": "Wschodnia"})
     assert marker["at"] == [20.004, 50.0] and "line" not in marker
+    _, marker, _ = _drawn_by(tmp_path, "Główna", [], {"street": "Główna", "at": "Wschodnia", "t": "Budowa drogi"})
+    assert len(marker["line"]) == 5  # the street itself is built: whole, wherever the marker was put (live, 31.12.2026)
+    _, marker, _ = _drawn_by(tmp_path, "Główna", [], {"street": "Główna", "at": "Wschodnia", "t": "Przebudowa sygnalizacji na ulicy"})
+    assert "line" not in marker
 
 
 def test_a_change_on_a_street_without_a_stretch_draws_the_whole_street():

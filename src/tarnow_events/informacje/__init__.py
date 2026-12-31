@@ -250,6 +250,9 @@ def _date_words(text: str | None) -> str | None:
     return first if first and len(first) <= DATE_WORDS else None
 
 
+STREET_MADE = re.compile(r"\b(?:(?:prze|roz)?budow|remont)\w*\s+(?:drog|ulic|ul\.)", re.I)  # the street itself, not lights or a pipe on it
+
+
 def _title_key(title: str) -> str:
     return re.sub(r"[^a-z0-9]", "", unidecode(title or "").lower())
 
@@ -1022,8 +1025,10 @@ class Informacje:
             geocoder put somewhere along it."""
             at, known = self._one(mk.get("at")), lambda x: Informacje._starts(re.findall(r"\w{4,}", x))
             return not at or known(at) <= known(mk["street"]) or not res.knows(at)
-        if (marker is None or marker.get("from_place") or not mk.get("street") or vague()) and not any(c["lines"] or c.get("points") for c in changes):
-            parts = [x for x in re.split(r"\s*/\s*|\s*,\s*", f.get("place") or w.get("place") or "") if x.strip()]
+        parts = [x for x in re.split(r"\s*/\s*|\s*,\s*", f.get("place") or w.get("place") or "") if x.strip()]
+        # a street being built is the whole of it, though the answer put the marker at one end, where it meets another
+        made = len(parts) == 1 and bool(STREET_MADE.search(f"{f.get('title') or ''}; {mk.get('t') or ''}"))
+        if (marker is None or marker.get("from_place") or not mk.get("street") or made or vague()) and not any(c["lines"] or c.get("points") for c in changes):
             try:
                 own_line = (res.whole(parts[0]) if len(parts) == 1 else res.stretch(parts[0], parts[1], parts[-1]) if len(parts) > 2 else None) if parts else None
             except Exception:  # noqa: BLE001
