@@ -1134,7 +1134,7 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
   .darr .ms{font-size:26px}#dPrev{left:-22px}#dNext{right:-22px}.darr:hover:enabled{background:color-mix(in srgb,var(--primary) 82%,var(--surface))}.darr:disabled{background:var(--surface-c-highest);color:var(--outline);cursor:default}
   .darr:focus-visible{outline-offset:5px;border-radius:22px}
   .head{flex-wrap:nowrap;align-items:center;padding:18px 0 8px}.head h2{flex:none}.head .meta{align-self:flex-end;margin-right:auto;white-space:nowrap}
-  .head :is(.nav,.fbadd){flex:none;margin:0}.head:is(.d,.s) .nav{display:none}
+  .head :is(.nav,.fbadd){flex:none;margin:0}.head .nav{display:none}
   .head .search{flex:0 1 400px;width:auto;min-width:0;height:60px;gap:14px;padding:0 8px;border-radius:30px;box-shadow:inset 0 0 0 1.5px var(--outline-var);cursor:text}
   .head .search:hover{box-shadow:inset 0 0 0 1.5px var(--outline)}.head .search:is(:focus-within,.has){background:var(--surface-c-high);box-shadow:inset 0 0 0 2.5px var(--primary)}
   .head .search>.ms{display:grid;place-items:center;width:44px;height:44px;border-radius:22px;background:var(--primary);color:var(--on-primary);font-size:24px}
@@ -1145,10 +1145,10 @@ dialog.lb.wait::after{opacity:1;transition:opacity .1s .15s;animation:lbTurn .8s
   .fbtn>span{align-self:end}.fbtn small{display:block;align-self:start;font:500 12.5px/1.1 var(--font);color:var(--on-surface-var);white-space:nowrap}
   .fbtn b{position:absolute;top:-6px;right:-4px;display:grid;place-items:center;width:24px;height:24px;border-radius:12px;background:#ffd23f;color:#1c1b1a;font:750 12.5px/1 var(--font);box-shadow:0 0 0 3px var(--surface)}.fbtn b:empty{display:none}
   /* each as wide as its name; the number in the category's own shade; off = an outline, a grey number, the icon in colour */
-  .kcs{display:flex;flex-wrap:wrap;gap:12px 9px;margin:12px 0 10px}
+  .kcs{display:flex;flex-wrap:wrap;gap:12px 12px;margin:12px 0 10px}
   .kc{position:relative;display:flex;align-items:center;gap:7px;height:42px;padding:0 17px 0 11px;border:1.5px solid var(--ka);border-radius:14px;background:var(--ka);color:var(--koa);font:700 14.5px/1 var(--font);font-stretch:92%;white-space:nowrap;transition:background-color .2s,border-color .2s,color .2s}
   .kc .ms{font-size:20px;font-variation-settings:"FILL" 1}.kc:hover{background:color-mix(in srgb,var(--ka) 88%,var(--on-surface))}
-  .kc small{position:absolute;top:-7px;right:-4px;display:grid;place-items:center;min-width:22px;height:20px;padding:0 5px;border-radius:10px;background:var(--k);color:var(--ko);font:750 11.5px/1 var(--font);font-variant-numeric:tabular-nums;box-shadow:0 0 0 2.5px var(--surface)}
+  .kc small{position:absolute;top:-7px;left:calc(100% - 19px);display:grid;place-items:center;min-width:22px;height:20px;padding:0 5px;border-radius:10px;background:var(--k);color:var(--ko);font:750 11.5px/1 var(--font);font-variant-numeric:tabular-nums;box-shadow:0 0 0 2.5px var(--surface)}
   .kc[aria-pressed="false"]{border-color:var(--outline-var);background:none;color:var(--on-surface-var)}.kc[aria-pressed="false"] .ms{color:var(--ka)}.kc[aria-pressed="false"] small{background:var(--surface-c-highest);color:var(--on-surface-var)}.kc[aria-pressed="false"]:hover{border-color:var(--ka);color:var(--on-surface)}
   .kc:focus-visible{border-radius:14px}
   .card:not(.txt) .lbl{background:var(--ka);color:var(--koa);font-weight:700}
@@ -2077,6 +2077,21 @@ function stripFirst(T) {
   stripWas = sel;
   return stripWin;
 }
+// The arrows by the days: in the week and month views they turn that week or month, and the days follow.
+const stripBy = () => state.q ? "day" : state.view;
+function viewHas(n) {  // is there a day we list in the week or month before (-1) or after (1)?
+  if (state.view === "week") return n > 0 ? addDays(weekStart(state.from), 7) <= STRIP_LAST : addDays(weekStart(state.from), -1) >= STRIP_FIRST;
+  const first = state.from.slice(0, 8) + "01";
+  return n > 0 ? addMonths(first, 1) <= STRIP_LAST : addDays(first, -1) >= STRIP_FIRST;
+}
+function stripArrow(n) {
+  if (stripBy() === "day") return moveStrip(n);
+  const end = addDays(STRIP_LAST, 1 - stripFits());
+  step(n);
+  const at = state.from === todayKey() ? state.from : weekStart(state.from);
+  stripWin = at < STRIP_FIRST ? STRIP_FIRST : at > end ? end : at;
+  renderStrip();
+}
 function moveStrip(by) {
   const end = addDays(STRIP_LAST, 1 - stripFits()), to = addDays(stripWin, 7 * by), was = stripWin;
   stripWin = to < STRIP_FIRST ? STRIP_FIRST : to > end ? (end > STRIP_FIRST ? end : STRIP_FIRST) : to;
@@ -2135,8 +2150,12 @@ function renderStrip() {
   let anchor = state.from >= first && state.from <= addDays(T, stripLen - 1) ? T : weekStart(state.from);
   if (!stripPhone.matches) {
     anchor = stripFirst(T);
-    document.getElementById("dPrev").disabled = anchor <= STRIP_FIRST;
-    document.getElementById("dNext").disabled = addDays(anchor, stripFits() - 1) >= STRIP_LAST;
+    const by = {week: ["Poprzedni tydzień", "Następny tydzień"], month: ["Poprzedni miesiąc", "Następny miesiąc"]}[stripBy()] || ["Wcześniejsze dni", "Późniejsze dni"];
+    for (const [i, id] of ["dPrev", "dNext"].entries()) {
+      const b = document.getElementById(id);
+      b.title = by[i]; b.setAttribute("aria-label", by[i]);
+      b.disabled = stripBy() === "day" ? (i ? addDays(anchor, stripFits() - 1) >= STRIP_LAST : anchor <= STRIP_FIRST) : !viewHas(i ? 1 : -1);
+    }
   }
   const sel = stripSel();
   let built = false;
@@ -2170,8 +2189,8 @@ function renderStrip() {
 function refreshStripCounts() { stripAnchor = null; renderStrip(); }
 stripPhone.addEventListener("change", () => { placeControls(); stripLen = STRIP_START; refreshStripCounts(); render("zoom"); });
 for (const m of stripWide) m.addEventListener("change", refreshStripCounts);
-document.getElementById("dPrev").onclick = () => moveStrip(-1);
-document.getElementById("dNext").onclick = () => moveStrip(1);
+document.getElementById("dPrev").onclick = () => stripArrow(-1);
+document.getElementById("dNext").onclick = () => stripArrow(1);
 document.getElementById("days").addEventListener("scroll", stripNearEnd, {passive: true});
 
 function periodRange() {
