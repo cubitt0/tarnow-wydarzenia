@@ -356,7 +356,7 @@ def test_a_long_absence_reaches_the_model_and_it_decides(tmp_path):
     t = rada.payload(away(tmp_path), ["2029-2034"])["terms"][0]
     assert osoba.attendance(t, 0) == {"was": 16, "of": 48, "missed": 4, "sessions": 6, "row": 4, "since": "2030-03-10"}
     said = {k: x for k, (x, _) in osoba.lines(t, 0).items()}
-    assert "nieobecność na 4 ostatnich sesjach z rzędu, od 10 marca 2030" in said["A3"] and "4 z 6; u połowy rady najwyżej 0" in said["A2"]
+    assert "nieobecność na 4 ostatnich sesjach z rzędu, od 10 marca 2030" in said["A3"] and "4 z 6; co najmniej połowa rady nie opuściła ani jednej" in said["A2"]
     said = {k: x for k, (x, _) in osoba.lines(t, 1).items()}
     assert "A3" not in said and "głos: PRZECIW, większość klubu: ZA" in said["G1"] and "(głos przeciw oznaczał: nie)" in said["G1"]
     assert "większość rady" in " ".join(x for x, _ in osoba.lines(t, 2).values())  # nobody's club
