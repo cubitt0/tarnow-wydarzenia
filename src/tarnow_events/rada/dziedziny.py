@@ -114,7 +114,7 @@ def only(t: dict, ns: list[int]) -> str:
     """Said in place of a point's own sentence to one who missed a part of its votes: it may be about just those (free buses in the
     summer, of one who was away then and had voted for free buses on election days, 30.12.2026)."""
     more = f"; i {len(ns) - TOLD} podobnych" if len(ns) > TOLD else ""
-    return f"Ta osoba głosowała tu tylko nad: {'; '.join(t['V'][n]['t'].rstrip('.') for n in ns[:TOLD])}{more}"
+    return f"Głos oddany tu tylko nad: {'; '.join(t['V'][n]['t'].rstrip('.') for n in ns[:TOLD])}{more}"
 
 
 def of_person(t: dict, i: int, notes: dict[str, list[dict]]) -> list[tuple[str, str, list[dict]]]:

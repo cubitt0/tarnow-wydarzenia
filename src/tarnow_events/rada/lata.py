@@ -186,6 +186,10 @@ def turned(text: str, given: list[tuple[dict, str]]) -> bool:
         return False
     if CONSENT.search(text):  # not to object is not yet to allow
         return True
+    rest = re.sub(r"(?i)nie poparł\w*\s+(?:\w+\s+){0,3}sprzeciw\w*", "", text)  # "nie poparła sprzeciwu wobec budowy" is just what the vote was
+    if rest != text and any(a == "P" and not REFUSAL.search(v["t"]) for v, a in given):  # the other "against" of the sentence is another vote's
+        return False
+    text = rest
     return bool(re.search(r"przeciw", text, re.I)) and not AGAINST_IT.search(text)
 
 

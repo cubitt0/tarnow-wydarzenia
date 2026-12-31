@@ -386,6 +386,51 @@ def test_a_text_fits_a_woman_and_a_man():
         assert osoba.nobody(text) == want
 
 
+def test_a_member_is_told_of_as_the_minutes_title_them():
+    known = {"F1": ("głosy nad uchwałami: 9", None)}
+    bad = lambda text, title: any("zła forma" in g for g in osoba.checked({"zdania": [{"tekst": text, "dowody": ["F1"]}]}, known, title)[1])  # noqa: E731
+    assert not bad("Poparła podatek.", "radna") and bad("Poparł podatek.", "radna") and bad("Poparła podatek.", "radny") and bad("Ta osoba poparła podatek.", "radna")
+    assert not bad("Poparł podatek, choć większość klubu głosowała przeciw.", "radny") and not bad("Opłata to 9 od osoby, a klub ją poparł.", "radna") and bad("Radny poparł drogę.", "radna")
+
+
+def test_the_title_comes_from_the_minutes(tmp_path):
+    store = rada.Store(tmp_path)
+    store.d["terms"]["2029-2034"] = {"people": {n: {} for n in ("Anna Lis", "Jan Kot", "Ewa Sowa")}, "S": [{"bip": "l", "rom": "I"}]}
+    store.d["articles"]["1"] = {"link": "l", "files": [["5", "p", "pdf", 1]]}
+    (tmp_path / "protokoly").mkdir(exist_ok=True)
+    (tmp_path / "protokoly" / "5.txt").write_text("Radna Anna Lis: tak. Przewodnicząca Rady Miejskiej Anna Lis: nie. Radnej Anna Lis. " + "Radny Jan\nKot pyta. " * 4 + "Radna Ewa Sowa: raz. Anna Lis i Ewa Sowa były.")
+    rada.titles(store, "2029-2034")
+    assert {n: p.get("ty") for n, p in store.d["terms"]["2029-2034"]["people"].items()} == {"Anna Lis": "radna", "Jan Kot": "radny", "Ewa Sowa": None}
+
+
+def test_a_text_that_repeats_itself_is_sent_back_but_never_lost():
+    good = ["Przy opłacie miejscowej wstrzymała się, choć klub był za.", "Razem z klubem poparła szkołę."]
+    assert osoba.style(good) == []
+    for text, what in ((["Poparła szkołę.", "Poparła drogę."], "tak samo"), (["Głosowała inaczej niż klub 10 z 370 razy.", good[1]], "pierwsze zdanie"), (["Przeciw drodze, co oznaczało brak drogi.", good[1]], "puste"),
+                       (["Od klubu odeszła przy podatku.", good[1]], "odejście"), ([" ".join(["Droga"] * 40), good[1]], "za długie"), (["Radna poparła szkołę.", "Drogi radna nie poparła."], "podmiot")):
+        assert any(what in x for x in osoba.style(text)), text
+    assert osoba.style(["Nieobecna na 4 z 6 sesji.", good[1]]) == []
+
+
+def test_the_first_sentence_does_not_go_on_from_one_that_was_left_out():
+    known = {"F1": ("fakt", None)}
+    out = osoba.checked({"zdania": [{"tekst": "Zgadł 5.", "dowody": ["F1"]}, {"tekst": "Wstrzymał się też od głosu.", "dowody": ["F1"]}, {"tekst": "Poparł też drogę.", "dowody": ["F1"]}]}, known, "radny")[0]
+    assert out["o"] == "Wstrzymał się od głosu. Poparł też drogę."
+
+
+def test_against_the_new_is_not_against_the_old():
+    v = {"t": "Zmiany w statutach osiedli", "ai": {"za": "nowe zasady", "pr": "pozostawienie dotychczasowych zasad"}}
+    assert osoba.inverted("Głosował przeciw pozostawieniu dotychczasowych zasad.", [(v, "P")]) and not osoba.inverted("Głosował przeciw nowym zasadom.", [(v, "P")])
+    assert not osoba.inverted("Był przeciw pozostawieniu pieniędzy.", [({"t": "x", "ai": {"za": "pozostawienie pieniędzy"}}, "P")])
+
+
+def test_a_groundless_complaint_is_not_called_right_and_votes_are_not_counted_by_the_model():
+    v = {"t": "Skarga na hałas", "ai": {"za": "uznanie skargi za bezzasadną", "pr": "uznanie skargi za zasadną"}}
+    assert osoba.complaint("Był przeciw, choć klub był za, uznając skargę za zasadną.", [(v, "P")]) and osoba.complaint("Uznał skargę za zasadną.", [(v, "W")])
+    assert not osoba.complaint("Uznał skargę za zasadną, choć klub był przeciwnego zdania.", [(v, "P")]) and not osoba.complaint("Był przeciw, choć klub uznał ją za bezzasadną.", [(v, "P")])
+    assert "nie licz" in osoba.checked({"zdania": [{"tekst": "Trzykrotnie głosował przeciw.", "dowody": ["F1"]}]}, {"F1": ("przeciw 3", None)}, "radny")[1][0]
+
+
 def test_how_the_club_voted_is_not_taken_for_the_person_s_own_vote():
     """"Za nowymi zasadami, gdy większość klubu wstrzymała się": the most telling sentences were left out (31.12.2026)."""
     v = {"t": "Zasady", "full": "", "te": ["rada"], "g": "ZWWW"}
@@ -491,7 +536,7 @@ def test_one_who_missed_a_part_of_a_matter_is_told_only_their_own_votes():
     notes = {"drogi": [{"t": "Darmowe autobusy", "d": "Bez biletu latem i w dniu wyborów.", "a": "Z", "v": [0, 1, 2]}]}
     of = lambda i: dziedziny.of_person(t, i, notes)[0][2][0]  # noqa: E731
     assert of(0)["d"] == "Bez biletu latem i w dniu wyborów." and of(1)["v"] == [1, 2]
-    assert of(1)["d"] == "Ta osoba głosowała tu tylko nad: Darmowe autobusy w dniu wyborów; Darmowe autobusy w drugiej turze"
+    assert of(1)["d"] == "Głos oddany tu tylko nad: Darmowe autobusy w dniu wyborów; Darmowe autobusy w drugiej turze"
     assert dziedziny.only({"V": [{"t": f"Sprawa {n}"} for n in range(9)]}, list(range(9))).endswith("Sprawa 5; i 3 podobnych")
 
 

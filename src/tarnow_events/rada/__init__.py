@@ -631,10 +631,31 @@ def notes_of(store: Store, t: dict, i: int) -> dict[str, list[dict]] | None:
     return out
 
 
+TITLE = r"\b(?:(radna|radnej|radną)|(radny|radnego|radnemu|radnym))\s+(?:miejsk\w+\s+)?|\b(?:wice)?(?:(przewodnicząca)|(przewodniczący))\s+(?:rady\s+(?:miejskiej\s+)?(?:w\s+tarnowie\s+)?|obrad\s+)?"
+
+
+def titles(store: Store, name: str) -> None:
+    """What the city's own minutes call each member, "radna" or "radny" (never guessed from a name): people[n]["ty"]. One they have not
+    named clearly yet has none."""
+    t = store.d["terms"][name]
+    if all(p.get("ty") for p in t["people"].values()):
+        return
+    by_link = {a["link"]: a for a in store.d["articles"].values()}
+    files = [f for s in t["S"] if (f := bip.text_file(by_link.get(s["bip"], {}).get("files") or []))]
+    text = "\n".join(store.attempt(f"titles in {f[0]}", lambda f=f: store.text(f[0], f[2]), "") for f in files)
+    for n, p in t["people"].items():
+        if not p.get("ty"):
+            c = Counter("radna" if m[1] or m[3] else "radny" for m in re.finditer(f"(?i:{TITLE})" + r"\s+".join(map(re.escape, n.split())) + r"\b", text))
+            if c and (best := c.most_common(1)[0])[1] >= 3 and best[1] >= .9 * c.total():
+                p["ty"] = best[0]
+
+
 def persons(store: Store, ai, names: list[str]) -> int:
     """The few sentences about every member (osoba.py), anew after each session whose minutes came out. Until then, and when
     the model gives none that hold, the last text stays, with the day it speaks of. How many are left."""
     left, jobs = 0, []
+    for name in names:
+        store.attempt(f"titles of {name}", lambda n=name: titles(store, n))
     for t in payload(store, names)["terms"]:
         for i, r in enumerate(t["R"]):
             k, src = f"{t['n']} {r['s']}", osoba.due(t, i)
@@ -700,7 +721,7 @@ def payload(store: Store, names: list[str]) -> dict:
         order = t.get("order") or list(t["people"])
         leads = {c["sz"] for c in clubs}
         people_ = [{"n": n, "s": slug(n), "k": at.get(p.get("klub") or "bez-klubu", len(clubs) - 1), "f": t.get("posts", {}).get(n, "") if not p.get("do") else "",
-                    "sz": n in leads, "foto": p.get("foto") or "", **({"www": p["www"]} if p.get("www") else {}), **({"do": p["do"]} if p.get("do") else {})} for n, p in ((n, t["people"][n]) for n in order)]
+                    "sz": n in leads, "foto": p.get("foto") or "", **({"www": p["www"]} if p.get("www") else {}), **({"ty": p["ty"]} if p.get("ty") else {}), **({"do": p["do"]} if p.get("do") else {})} for n, p in ((n, t["people"][n]) for n in order)]
         index = {s["rom"]: k for k, s in enumerate(t["S"])}
         used, votes = set(), []
         for v in t["V"]:
