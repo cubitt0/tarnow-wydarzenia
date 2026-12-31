@@ -13,7 +13,7 @@ from html import escape
 from pathlib import Path
 
 from .. import nawigacja
-from . import DIR, load, okregi
+from . import DIR, load, okregi, uwagi
 from .protokol import MONTHS
 from .tematy import TOPICS
 
@@ -33,6 +33,11 @@ def _day(d: str) -> str:
 
 def _a(url: str, text: str) -> str:
     return f'<a href="{escape(url, quote=True)}">{escape(text)}</a>'
+
+
+def _told(q: dict) -> str:
+    """Where a letter can be read: on the page of its matter, else in the bulletin."""
+    return f"/sprawy/{q['s']}/" if q.get("s") else q["l"]
 
 
 def _ul(rows) -> str:
@@ -59,7 +64,7 @@ def icons(js: str, page: str) -> str:
     names = set(re.findall(r'\bms\("([a-z_]+)"', js)) | set(re.findall(r'class="ms[^"]*"[^>]*>([a-z_]+)<', js + page))
     for call in re.findall(r"\bms\(([^()]*?)\)", js):
         names |= set(re.findall(r'[?:]\s*"([a-z_]+)"', call))
-    names |= {w for w in re.findall(r'"([a-z]+(?:_[a-z]+)+|add|check|close|pause|remove|group|person|balance|category|block|gavel|description|draft|info|lock|lightbulb|groups|leaderboard|radar|forum|schedule|search|home)"', js)}
+    names |= {w for w in re.findall(r'"([a-z]+(?:_[a-z]+)+|add|check|close|pause|remove|group|person|balance|category|block|gavel|description|draft|info|lock|lightbulb|groups|handshake|leaderboard|radar|forum|schedule|search|home)"', js)}
     names |= {"brightness_auto", "light_mode", "dark_mode"} | {i for _, _, i, _ in TOPICS}
     return ",".join(sorted(names))
 
@@ -118,7 +123,7 @@ def pages(data: dict, more=lambda slug: "", asked_city=()):
     if asked_city:
         yield (f"{base}mapa-pytan/", "Mapa pytań radnych: o co pytali w Twojej okolicy? | Tarnów", "Wpisz adres i sprawdź, o co radni Tarnowa pytali miasto w Twojej okolicy: dziury, chodniki, oświetlenie, parkowanie i odpowiedzi urzędu.",
                "<h1>O co radni pytali w Twojej okolicy?</h1><p>Radni wysyłają do miasta pytania i prośby na piśmie, a miasto musi odpowiedzieć.</p>"
-               + _ul(f"{_a(q['l'], q['t'])} ({escape(', '.join(m[2] for m in q['m']))}, {_day(q['d'])})" + escape(f": {q['q']} {q['a']}" if q["q"] else "") for q in asked_city[:MAP_TEXT]), last, "0.7")
+               + _ul(f"{_a(_told(q), q['t'])} ({escape(', '.join(m[2] for m in q['m']))}, {_day(q['d'])})" + escape(f": {q['q']} {q['a']}" if q["q"] else "") for q in asked_city[:MAP_TEXT]), last, "0.7")
 
     people: dict[str, list] = {}
     clubs: dict[str, list] = {}
@@ -193,7 +198,7 @@ def beside(folder: Path, data: dict):
             return out
         letters, said = [q for t in terms for q in t["p"]], [(s, x) for t in terms for s in t["m"] for x in s["x"] if x.get("o")]
         if letters:
-            out += "<h2>Pytania do miasta</h2>" + _ul(f"{_a(q['l'], q['t'])} ({_day(q['d'])})" + escape(f": {q['q']} {q['a']}" if q["q"] else "") for q in letters[:LISTED])
+            out += "<h2>Pytania do miasta</h2>" + _ul(f"{_a(_told(q), q['t'])} ({_day(q['d'])})" + escape(f": {q['q']} {q['a']}" if q["q"] else "") for q in letters[:LISTED])
         if said:
             out += "<h2>Wypowiedzi na sesjach</h2>" + _ul(f"{_day(s['d'])}, {escape(x['t'])}: {escape(x['o'])}" for s, x in said[:LISTED])
         return out
@@ -209,10 +214,22 @@ def questions_map(folder: Path, data: dict) -> list[dict]:
         except (OSError, ValueError):
             continue
         for q in (q for t in terms.values() for q in t["p"] if q["m"]):
-            one = out.setdefault(q["l"], {k: q[k] for k in ("t", "typ", "d", "l", "q", "a", "w", "m", "k")} | {"w": q["w"] or ("i" if q["fa"] else "b"), "r": []})
+            one = out.setdefault(f"{q['l']}#{q.get('cz', '')}", {k: q[k] for k in ("t", "typ", "d", "l", "q", "a", "w", "m", "k", "s") if k in q} | {"w": q["w"] or ("i" if q["fa"] else "b"), "r": []})
             one["r"] += [s for s in (slug, *q["r"]) if s not in one["r"]]
     rows = sorted(out.values(), key=lambda q: (q["d"], q["l"]), reverse=True)
     return rows if len(rows) >= MAP_FROM else []
+
+
+def answered(folder: Path) -> dict | None:
+    """The city's newest answer that has a page of its own (strony_spraw.py), for the front page: {a: address, t: what came of it, d: day,
+    r: its drawing, c: its colour}."""
+    from .strony_spraw import BLUE, COLOURS, drawing
+    try:
+        rows = json.loads((folder / DIR / "sprawy.json").read_text())
+    except (OSError, ValueError):
+        return None
+    x = max(((o["od"], x["a"], x) for x in rows for o in x["l"] if o["od"]), default=(None, None, None), key=lambda p: p[:2])[2]
+    return {"a": x["a"], "t": x["g"], "d": max(o["od"] for o in x["l"]), "r": drawing(x), "c": COLOURS.get(x["r"], BLUE)} if x else None
 
 
 # ── the files ────────────────────────────────────────────────────────────────────────────────────
@@ -238,10 +255,12 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
     if not data or not any(t["S"] for t in data["terms"]):
         data = None
     calendar = (WEB / "kalendarz.html").read_text(encoding="utf-8")
-    css = re.search(r"<style>\n?(.*?)</style>", calendar, re.S)[1] + "".join((WEB / f).read_text(encoding="utf-8") for f in ("powstaje.css", "rada.css", "radny.css", "mapapytan.css"))
+    css = re.search(r"<style>\n?(.*?)</style>", calendar, re.S)[1] + "".join((WEB / f).read_text(encoding="utf-8") for f in ("powstaje.css", "rada.css", "radny.css", "mapapytan.css", "radastrona.css"))
     js = (WEB / "rada.js").read_text(encoding="utf-8").replace("/*__MOTYW__*/", (WEB / "motyw.js").read_text(encoding="utf-8"), 1)
     js += (WEB / "radny.js").read_text(encoding="utf-8").replace("/*__SPRING__*/", re.search(r"const SPRING = \{.*?\n\};", calendar, re.S)[0], 1)
     js += (WEB / "mapapytan.js").read_text(encoding="utf-8")
+    js += (WEB / "radastrona.js").read_text(encoding="utf-8")
+    js = js.replace("/*__AI__*/{}", json.dumps(uwagi.NOTES, ensure_ascii=False), 1)
     districts = okregi.public(data) if data else {"kad": {}}
     outlines = json.dumps(districts, ensure_ascii=False, separators=(",", ":"))
     if districts["kad"]:
@@ -250,6 +269,8 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
     points = json.dumps(asked, ensure_ascii=False, separators=(",", ":"))
     if asked:
         data["mp"] = {"n": len(asked), "v": hashlib.sha1(points.encode()).hexdigest()[:8]}
+    if data and (newest := answered(folder)):
+        data["odp"] = newest
     payload = json.dumps(data or {"terms": []}, ensure_ascii=False, separators=(",", ":"))
     root = out / ROOT
     shutil.rmtree(root, ignore_errors=True)
@@ -261,7 +282,7 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
         (root / "index.html").write_text(_page(shell.replace("</title>", '</title>\n<meta name="robots" content="noindex">', 1).replace('classList.add("js")', 'classList.remove("js")', 1), "Jak kto głosował? Rada Miejska w Tarnowie",
                                                "Głosowania radnych Tarnowa.", f"{base.rstrip('/')}/{ROOT}/", "<h1>Jak kto głosował?</h1><p>Zbieramy wyniki głosowań. Zajrzyj tu jutro.</p>"), encoding="utf-8")
         return []
-    pictures = {x["foto"] for t in data["terms"] for x in [*t["R"], *t["I"]] if x.get("foto")} | {n["m"] for t in data["terms"] for s in [*t["S"], *t["next"]] for n in s["nag"] if n.get("m")} | {data.get("ik", "")}
+    pictures = {k["lg"] for t in data["terms"] for k in t["K"] if k.get("lg")} | {x["foto"] for t in data["terms"] for x in [*t["R"], *t["I"]] if x.get("foto")} | {n["m"] for t in data["terms"] for s in [*t["S"], *t["next"]] for n in s["nag"] if n.get("m")} | {data.get("ik", "")}
     (root / "foto").mkdir()
     for name in sorted(pictures - {""}):
         if (f := folder / DIR / "foto" / name).exists():

@@ -709,12 +709,17 @@ class Gemini:
             return got
         return self._generate(prompt, parts or None, schema=schema, kind="info")
 
+    def ask_ours(self, prompt: str, schema: dict, brief: bool = False) -> dict | None:
+        """A question only our own model may answer, thinking as long as it needs unless it is an easy one (brief): the pages of questions, whose texts from the others were
+        too short to be of use (owner, 31.12.2026). None: no answer now, asked again in a later build."""
+        return self._ask_own(prompt, [], schema, brief=brief)
+
     @property
     def at_once(self) -> int:
         """How many of the city's questions are worth asking side by side: Google's models take one at a time."""
         return own.AT_ONCE if self.own.on else 1
 
-    def _ask_own(self, prompt: str, parts: list[dict], schema: dict) -> dict | None:
+    def _ask_own(self, prompt: str, parts: list[dict], schema: dict, brief: bool = True) -> dict | None:
         if not self.own.on or not self.info_budget_left():
             return None
         model = own.PICTURES if parts else own.TEXT
@@ -722,10 +727,10 @@ class Gemini:
             count = self.by_model.setdefault(model, {"asked": 0, "answered": 0})
             count["asked"] += 1
         self._add("info_own", 1)
-        think = own.PAGE if parts else own.BRIEF.get(self.section)
-        brief = {"thinkingConfig": {"thinkingBudget": think}} if think else {}
+        think = own.PAGE if parts else own.BRIEF.get(self.section) if brief else None
+        short = {"thinkingConfig": {"thinkingBudget": think}} if think else {}
         resp = self.own.ask(model, {"contents": [{"parts": [{"text": prompt}, *parts]}],
-                                    "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": schema, **brief}})
+                                    "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": schema, **short}})
         got = self._parse(model, resp) if resp is not None else None
         if isinstance(got, dict) and (odd := _ODD.search(json.dumps(got, ensure_ascii=False))):
             log.info("own model: a foreign letter in the answer (%s), asked elsewhere", odd[0])

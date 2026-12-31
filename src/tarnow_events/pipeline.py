@@ -1317,6 +1317,14 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         planer.add_to_sitemap(out, rada_site.write_pages(out, settings.public_base_url, stages.city_dir(settings, "rada")))
     except Exception:  # noqa: BLE001
         log.exception("rada: strona pominięta w tej aktualizacji")
+    try:  # the matters the councillors asked about, each with what is near it
+        from . import powstaje
+        from .rada import strony_spraw
+        sites = powstaje.load(stages.city_dir(settings, "powstaje"), datetime.now(TZ))["items"]
+        around = strony_spraw.surroundings(events, pages, sites, info["items"] if info and info_assets else [], datetime.now(TZ))
+        planer.add_to_sitemap(out, strony_spraw.write_pages(out, settings.public_base_url, stages.city_dir(settings, "rada"), around, datetime.now(TZ)))
+    except Exception:  # noqa: BLE001
+        log.exception("sprawy: strony pominięte w tej aktualizacji")
     return pic_stats
 
 

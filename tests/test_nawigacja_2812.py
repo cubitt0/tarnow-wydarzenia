@@ -27,10 +27,10 @@ def test_every_kind_of_page_has_them(tmp_path):
 
 
 def test_every_template_of_a_whole_page_takes_them():
-    """A new page writer has to use them too; the only exception is the instant redirect of a moved event."""
+    """A new page writer has to use them too; the only exceptions are the instant redirects, of a moved event and of /sprawy/."""
     src = nawigacja.PAGE.parent.parent
-    writers = {str(f.relative_to(src)): f.read_text() for f in [*src.rglob("*.py"), *src.glob("web/*.html")] if "<!doctype html" in f.read_text().lower()}
-    assert set(writers) == {"seo.py", "site.py", "web/kalendarz.html", "web/powstaje.html", "web/wybory.html", "web/rada.html",
+    writers = {str(f.relative_to(src)): f.read_text() for f in [*src.rglob("*.py"), *src.glob("web/*.html"), *src.glob("web/sprawy/*.html")] if "<!doctype html" in f.read_text().lower()}
+    assert set(writers) == {"seo.py", "site.py", "web/kalendarz.html", "web/powstaje.html", "web/wybory.html", "web/rada.html", "web/sprawy/strona.html", "rada/strony_spraw.py",
                             "web/utrudnienia.html", "web/informacja.html"}
     for name, text in writers.items():
-        assert ("nawigacja.footer()" in text and "nawigacja.menu()" in text) or ("__FOOTER__" in text and "__MENU__" in text) or name == "web/kalendarz.html", name
+        assert ("nawigacja.footer()" in text and "nawigacja.menu()" in text) or ("__FOOTER__" in text and "__MENU__" in text) or name in ("web/kalendarz.html", "rada/strony_spraw.py"), name

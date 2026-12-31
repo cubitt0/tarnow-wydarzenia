@@ -142,6 +142,16 @@ NOT_BEGUN = re.compile(r"(?i)przygotow|przetarg|planowan|planuj|zamierza|rozpocz
 _PL = str.maketrans("ąćęłńóśźż", "acelnoszz")
 
 
+def written(title: str, street: str) -> str:
+    """A title the model gave in small letters alone ("park handlowy przy lwowskiej", 31.12.2026), with its first letter and the names of
+    its street put right."""
+    if title != title.lower():
+        return title
+    roads = [w.lower().translate(_PL) for w in re.findall(r"\w{4,}", street)]
+    out = re.sub(r"\w{4,}", lambda m: m[0].capitalize() if any(m[0].translate(_PL)[:n] == w[:n] for w in roads for n in [min(5, max(3, len(w) - 2))]) else m[0], title)
+    return out[:1].upper() + out[1:]
+
+
 def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower().translate(_PL).replace("’", "")).strip("-")[:70].strip("-")
 
@@ -794,7 +804,7 @@ class Powstaje:
             extra["bzp"] = tender
         if offer.get("u"):
             extra["offer"] = {**offer, **({"pt": plan_text(offer["plan"])} if offer.get("plan") else {})}
-        return {"id": slug, "title": title, "t": name["t"] if name else KINDS[p["kat"]], "at": at, "g": rings if whole else [], "d": p["d"], "first": first["d"],
+        return {"id": slug, "title": written(title, p["ul"]), "t": name["t"] if name else KINDS[p["kat"]], "at": at, "g": rings if whole else [], "d": p["d"], "first": first["d"],
                 "ul": p["ul"], "inw": investor(p["inw"]), "of": p["of"], "m3": round(p["m3"]) if p["m3"] < (1e6 if p["kat"] == "XVIII" or re.search(r"(?i)budynków|zespo[łl]", p["of"]) else ONE_MAX_M3) and not inside and p["kat"] != "I" else 0, "nr": p["nr"], "org": p["org"],
                 "dz": p["dz"], "milestones": steps, **{k: v for k, v in extra.items() if v},
                 "timeline": sorted(({"d": t["d"], "s": t["s"], "title": t["title"], "u": u, "ty": t.get("ty", "ogolne")} for u, t in texts.items() if t.get("o")),

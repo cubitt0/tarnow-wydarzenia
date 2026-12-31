@@ -29,7 +29,7 @@ import httpx
 from .. import http, strony
 from ..own import side_by_side
 from ..progress import Progress
-from . import bip, dziedziny, lata, opis, osoba, protokol, radar, sklad, tematy, uchwaly
+from . import bip, dziedziny, lata, logo, opis, osoba, protokol, radar, sklad, sprawy, tematy, uchwaly
 from . import kontakt  # noqa: I001 - a line of its own
 from .protokol import MONTH, MONTHS, roman, slug
 
@@ -126,6 +126,7 @@ def build(settings, ai, now: datetime) -> dict:
     for name in names:
         term(store, name, newest=name == names[0], today=today, minutes=minutes.get(name), page=pages.get(name),
              drafts=store.attempt(f"drafts of {name}", lambda n=name: bip.articles(drafts[n]), []) if name in drafts else [], by_number=by_number)
+    store.attempt("logos of the clubs", lambda: logo.refresh(store, {c["s"]: c["n"] for c in store.d["terms"][names[0]].get("clubs", [])}, today))
     store.save()
     store.attempt("the next session", lambda: ahead(store, names[0], today, store.attempt("drafts", lambda: bip.articles(drafts[names[0]]), []) if names[0] in drafts else []))
     store.attempt("files read again", lambda: again(store))
@@ -136,8 +137,9 @@ def build(settings, ai, now: datetime) -> dict:
     store.save()
     kontakt.read(store, names, today)
     waiting += kontakt.summaries(store, ai, names, scan)
+    waiting += store.attempt("pages of matters", lambda: sprawy.run(store, ai, names, scan, today), 0)
     data = payload(store, names)
-    kontakt.public(store, data)
+    kontakt.public(store, data, today)
     (store.dir / "dane.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     t = data["terms"][0]
     return {"terms": len(names), "sessions": len(t["S"]), "votes": len(t["V"]), "summaries": sum("ai" in v for x in data["terms"] for v in x["V"]),
@@ -724,7 +726,7 @@ def payload(store: Store, names: list[str]) -> dict:
         for v in votes:
             if "wn" in v:
                 v["wn"] = motion(store, v["wn"], t["S"][v["s"]]["d"], people_, clubs, {a["s"] for a in authors})
-        out.append({"n": name, "od": first, "I": authors, "Q": radar.asked(votes), "R": people_, "K": [{k: c[k] for k in ("s", "n", "sk", "typ")} for c in clubs],
+        out.append({"n": name, "od": first, "I": authors, "Q": radar.asked(votes), "R": people_, "K": [{**{k: c[k] for k in ("s", "n", "sk", "typ")}, **({"lg": f} if (f := logo.of(store, c["s"])) else {})} for c in clubs],
                     "S": [{**s, **came(k, s, votes), "nag": rec(s["rom"])} for k, s in enumerate(t["S"])], "V": votes, "lag": [min(lag), round(statistics.median(lag)), max(lag)],
                     "next": [coming(store, name, n, rec(n["rom"])) for n in t.get("next", [])] if not i else [], "plan": sorted(d for y in t.get("plan", {}).values() for d in y) if not i else []})
     return {"live": LIVE, "v": opis.VERSION, **({"ik": CITY_ICON} if (store.dir / "foto" / CITY_ICON).exists() else {}), "te": [[k, n, i] for k, n, i, _ in tematy.TOPICS], "terms": out}

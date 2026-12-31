@@ -136,24 +136,27 @@ def papers(files: list[list]) -> tuple[list[list], list[list]]:
 
 
 # ── the summary ──────────────────────────────────────────────────────────────────────────────────
-PROMPT = """Radny albo radna Tarnowa wysłali do miasta pismo, a miasto odpowiedziało. Streść to mieszkańcom prostym językiem, tak żeby zrozumiał je uczeń i senior.
-
-Wypełnij pola:
-- tytul: o czym jest sprawa, do 60 znaków, bez słów „interpelacja”, „wniosek”, „zapytanie”, „w sprawie”. Z miejscem, jeśli dotyczy konkretnego miejsca. Na przykład „Dziury w ogrodzeniu szkoły przy Warzywnej”. Nazwy ulic odmieniaj: „Latarnie na ulicy Warzywnej”, nie „na ulicy Warzywna”.
+FIELDS = """- tytul: o czym jest sprawa, do 60 znaków, bez słów „interpelacja”, „wniosek”, „zapytanie”, „w sprawie”. Z miejscem, jeśli dotyczy konkretnego miejsca. Na przykład „Dziury w ogrodzeniu szkoły przy Warzywnej”. Nazwy ulic odmieniaj: „Latarnie na ulicy Warzywnej”, nie „na ulicy Warzywna”.
 - temat: jeden z: {topics}.
 - pytanie: o co radny pyta albo o co prosi, jedno zdanie zakończone znakiem zapytania, do 150 znaków. Na przykład „Kiedy zostanie naprawione ogrodzenie?”.
 - odpowiedz: co konkretnie odpowiedziało miasto, jedno albo dwa krótkie zdania, do 220 znaków. Najpierw to, co najważniejsze dla mieszkańca: czy to będzie, kiedy, za ile, a jeśli nie, dlaczego. {none}
 - wynik: jedna litera:
 {results}
-- miejsca: do 3 konkretnych miejsc w Tarnowie, których dotyczy sprawa: nazwa (krótka, na przykład „Szkoła przy ul. Warzywnej 3”) i adres w mianowniku: „Warzywna 3”, skrzyżowanie „Hodowlana i Wyszyńskiego” albo sama ulica „Widok”. Gdy pismo nie podaje ulicy, w adresie wpisz nazwę miejsca. Pusta lista, gdy sprawa dotyczy całego miasta.
+- miejsca: do 3 konkretnych miejsc w Tarnowie, których dotyczy sprawa: nazwa (krótka, na przykład „Szkoła przy ul. Warzywnej 3”) i adres w mianowniku: „Warzywna 3”, skrzyżowanie „Hodowlana i Wyszyńskiego” albo sama ulica „Widok”. Gdy pismo nie podaje ulicy, w adresie wpisz nazwę miejsca. Pusta lista, gdy sprawa dotyczy całego miasta."""
+RULES = """- Pisz tylko to, co jest w pismach. Nic nie zgaduj. Liczby, kwoty i daty dokładnie takie jak w piśmie.
+- Nie oceniaj ani radnego, ani miasta. Bez urzędowych zwrotów i skrótów, których nikt nie zna.
+- Daty podawaj z rokiem („do lipca 2026”), bo ktoś przeczyta to później."""
+PRIVATE = "- Nie podawaj nazwisk mieszkańców ani innych osób prywatnych, ani ich adresów."
+PROMPT = """Radny albo radna Tarnowa wysłali do miasta pismo, a miasto odpowiedziało. Streść to mieszkańcom prostym językiem, tak żeby zrozumiał je uczeń i senior.
+
+Wypełnij pola:
+""" + FIELDS + """
 
 Zasady:
-- Pisz tylko to, co jest w pismach. Nic nie zgaduj. Liczby, kwoty i daty dokładnie takie jak w piśmie.
-- Nie oceniaj ani radnego, ani miasta. Bez urzędowych zwrotów i skrótów, których nikt nie zna.
-- Daty podawaj z rokiem („do lipca 2026”), bo ktoś przeczyta to później.
+""" + RULES + """
 - Gdy pismo ma wiele spraw, w tytule nazwij dwie albo trzy najważniejsze, a w pytaniu i odpowiedzi opisz najważniejszą i dodaj, ile jest pozostałych tylko wtedy, gdy są policzone w piśmie.
 - Gdy pism jest kilka, liczy się ostatnia odpowiedź.
-- Nie podawaj nazwisk mieszkańców ani innych osób prywatnych, ani ich adresów.
+""" + PRIVATE + """
 
 Tytuł w Biuletynie: „{title}”
 
@@ -199,6 +202,12 @@ def checked(ans: dict, text: str, answered: bool) -> tuple[dict | None, list[str
             bad.append(f"miejsca „{name[:50]}” nie ma w pismach")
     title = say["tytul"].rstrip(".")
     return {"t": title[:1].upper() + title[1:], "k": topic, "q": say["pytanie"], "a": say["odpowiedz"], "w": result, "m": places}, bad
+
+
+def places(store, geo, ai: dict) -> None:
+    """Puts the points of its places into a summary checked() let through; a place not found is left out."""
+    found = [[*at, name] for name, where in ai["m"] if (at := store.attempt(f"place {where}", lambda where=where, name=name: settled(point(where, name, geo), name, geo)))]
+    ai["m"] = [p for i, p in enumerate(found) if p[:2] not in [o[:2] for o in found[:i]]]
 
 
 def told(where: str, text: str) -> bool:

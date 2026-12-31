@@ -15,7 +15,7 @@ from .. import http
 from ..geo import Geocoder
 from ..own import side_by_side
 from ..progress import Progress
-from . import bip, mowy, okregi, pytania
+from . import bip, mowy, okregi, pytania, sprawy
 from .protokol import slug
 
 log = logging.getLogger(__name__)
@@ -82,8 +82,7 @@ def keep_letter(store, geo, k: str, q: dict, src: str, out: tuple | None) -> boo
     was = store.d["pisma"].get(k) or {}
     tries = was.get("n", 0) + 1 if was.get("src") == src else 1
     if out[0]:
-        places = [[*at, name] for name, where in out[0]["m"] if (at := store.attempt(f"place {where}", lambda where=where, name=name: pytania.settled(pytania.point(where, name, geo), name, geo)))]
-        out[0]["m"] = [p for i, p in enumerate(places) if p[:2] not in [o[:2] for o in places[:i]]]
+        pytania.places(store, geo, out[0])
     store.d["pisma"][k] = {"src": src, "n": tries, "ai": out[0]}
     return bool(out[0]) or tries >= TRIES
 
@@ -91,17 +90,17 @@ def keep_letter(store, geo, k: str, q: dict, src: str, out: tuple | None) -> boo
 def settle(store, geo) -> None:
     """Every place of every letter looked at again with its own name: an estate once stood on the street of the same name, 8 km away
     (30.12.2026). The answers are kept, so a build asks only about new names."""
-    for p in store.d.get("pisma", {}).values():
-        if not (p.get("ai") or {}).get("m"):
+    for ai in [p.get("ai") or {} for p in store.d.get("pisma", {}).values()] + [x for p in store.d.get("czesci", {}).values() for x in p["ai"]]:
+        if not ai.get("m"):
             continue
         new = []
-        for lon, lat, name in p["ai"]["m"]:
+        for lon, lat, name in ai["m"]:
             at = pytania.settled([lon, lat], name, geo)
             if at != [lon, lat]:
                 log.info("rada: place %s: %s, not %s", name, at, [lon, lat])
             if at and at not in [o[:2] for o in new]:
                 new.append([*at, name])
-        p["ai"]["m"] = new
+        ai["m"] = new
 
 
 def silent(store, k: str, p: dict) -> list[tuple[str, list[str]]]:
@@ -195,7 +194,12 @@ def recover(store, base: str, data: dict) -> None:
             continue
         for term, x in d.items():
             for q in x["p"]:
-                if q.get("q"):
+                if q.get("cz"):  # one matter of a letter that holds several
+                    parts = store.d.setdefault("czesci", {}).setdefault(f"{term} {pytania.key(q['n'], q['full'])}", {"src": PAGE, "n": 1, "got": bool(q["fa"]), "ai": []})["ai"]
+                    if q["cz"] not in [p["cz"] for p in parts]:
+                        parts.append({k: q[k] for k in ("cz", "t", "k", "q", "a", "w", "m")})
+                        parts.sort(key=lambda p: p["cz"])
+                elif q.get("q"):
                     pisma.setdefault(f"{term} {pytania.key(q['n'], q['full'])}", {"src": PAGE, "n": 1, "ai": {k: q[k] for k in ("t", "k", "q", "a", "w", "m")}})
             for ses in x["m"]:
                 for p in ses["x"]:
@@ -203,12 +207,18 @@ def recover(store, base: str, data: dict) -> None:
                         was = said.setdefault(f"{term} {ses['rom']} {p['ad']}", {"src": {}, "ai": {}, "n": {}})
                         was["src"].setdefault(s, PAGE)
                         was["ai"].setdefault(s, p["o"])
+    try:
+        sprawy.recover(store, http.get(f"{base.rstrip('/')}/sprawy/sprawy.json").json())
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+        log.warning("rada: the pages of matters: not taken back: %s", str(e)[:100])
     log.info("rada: %d letters and %d points of sessions taken back from the live page", len(pisma), len(said))
 
 
 # ── the page's data ──────────────────────────────────────────────────────────────────────────────
-def questions(store, name: str, people: dict[str, str]) -> dict[str, list[dict]]:
-    """{address of a councillor's page: their letters, the newest first}. people: {name: address}."""
+def questions(store, name: str, people: dict[str, str], pages: dict[str, str] | None = None) -> dict[str, list[dict]]:
+    """{address of a councillor's page: their letters, the newest first}. people: {name: address}. pages: {a letter: the address of its
+    matter's page (sprawy.py)}. A letter cut into its matters is one row for each, numbered (cz)."""
+    pages = pages or {}
     out: dict[str, list[dict]] = {}
     for k, q in store.d.get("pytania", {}).get(name, {}).items():
         x = store.d["articles"].get(q["a"])
@@ -220,24 +230,30 @@ def questions(store, name: str, people: dict[str, str]) -> dict[str, list[dict]]
         sent, got = pytania.papers(x["files"])
         if ai and got and not ai["w"]:  # the answer has come, the summary not yet
             ai = None
-        one = {"n": n, "typ": pytania.kind(title), "d": x["pub"] or q["d"], "full": title, "l": x["link"], "fq": [f[0] for f in sent], "fa": [f[0] for f in got],
+        day = next((d for f in sent if (d := store.d.get("odp_dni", {}).get(f"p{f[0]}"))), "")  # the letter's own, as on its matter's page
+        one = {"n": n, "typ": pytania.kind(title), "d": day or x["pub"] or q["d"], "full": title, "l": x["link"], "fq": [f[0] for f in sent], "fa": [f[0] for f in got],
                **(ai or {"t": pytania.plain(title), "k": (pytania.tematy.of(title, "") or [""])[0], "q": "", "a": "", "w": "", "m": []})}
+        parts = (store.d.get("czesci", {}).get(f"{name} {k}") or {}).get("ai") if sprawy.BUNDLE.search(title) else None
+        rows = [{**one, **p, "w": p["w"] if got else "", "a": p["a"] if got else "", "cz": i, **({"s": s} if (s := pages.get(f"{name} {k}#{i}")) else {})} for i, p in enumerate(parts, 1)] if parts else [{**one, **({"s": s} if (s := pages.get(f"{name} {k}")) else {})}]
         for s in who:
-            out.setdefault(s, []).append({**one, "r": [o for o in who if o != s]})
+            out.setdefault(s, []).extend({**r, "r": [o for o in who if o != s]} for r in rows)
     for rows in out.values():
         rows.sort(key=lambda q: (q["d"], int(q["n"] or 0)), reverse=True)
     return out
 
 
-def public(store, data: dict) -> None:
-    """Writes kontakt/ and mowy/, and adds to every councillor in data: np, nm (how many letters, points of sessions), kv (the
+def public(store, data: dict, today: str = "9999-12-31") -> None:
+    """Writes kontakt/, mowy/ and sprawy.json (the matters with a page of their own), and adds to every councillor in data: np, nm (how many letters, points of sessions), kv (the
     version of their file), okr, kom."""
     files: dict[str, dict] = {}
     whole: dict[str, dict] = {}
+    pages = store.attempt("pages of matters", lambda: sprawy.public(store, [t["n"] for t in data["terms"]], {t["n"]: {r["n"]: r["s"] for r in t["R"]} for t in data["terms"]}, today), [])
+    (store.dir / "sprawy.json").write_text(json.dumps(pages, ensure_ascii=False, separators=(",", ":")))
+    links = sprawy.addresses(pages)
     for t in data["terms"]:
         raw = store.d["terms"][t["n"]]
         people = {r["n"]: r["s"] for r in t["R"]}
-        asked = questions(store, t["n"], people)
+        asked = questions(store, t["n"], people, links)
         votes = {v["nr"]: i for i, v in enumerate(t["V"]) if v["nr"]}
         spoken: dict[str, list[dict]] = {}
         for s in speeches(store, t["n"]):
@@ -259,7 +275,7 @@ def public(store, data: dict) -> None:
             p, m = asked.get(r["s"], []), spoken.get(r["s"], [])
             if p or m:
                 files.setdefault(r["s"], {})[t["n"]] = {"p": p, "m": m}
-                r.update(np=len(p), nm=sum(len(s["x"]) for s in m))
+                r.update(np=sum(q.get("cz", 1) == 1 for q in p), nm=sum(len(s["x"]) for s in m))
             if x := prof.get(r["n"]):
                 r.update({"okr": x["okr"]} if x["okr"] else {}, **({"kom": [[longer.get(k, k), f] for k, f in x["kom"]]} if x["kom"] else {}))
     for folder, rows in (("kontakt", files), ("mowy", whole)):
