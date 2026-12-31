@@ -11,6 +11,7 @@ on:
       powstaje: {type: boolean, default: false}
       wybory: {type: boolean, default: false}
       rada: {type: boolean, default: false}
+      ceny: {type: boolean, default: false}
       limit: {type: string, default: ""}  # Gemini requests for this run's parts instead of the daily allowance
       site: {type: string, required: true}
       config: {type: string, required: true}  # the version of the private configuration this run works with
@@ -21,6 +22,7 @@ on:
       powstaje: {value: "${{ jobs.powstaje.result }}"}
       wybory: {value: "${{ jobs.wybory.result }}"}
       rada: {value: "${{ jobs.rada.result }}"}
+      ceny: {value: "${{ jobs.ceny.result }}"}
 
 permissions:
   contents: read
@@ -40,7 +42,7 @@ jobs:
           config_repo: ${{ secrets.TE_REPORT_REPO }}
           config_token: ${{ secrets.TE_REPORT_TOKEN }}
           config_version: ${{ inputs.config }}
-          lanes: ${{ github.job }}
+          lanes: ${{ github.job == 'ceny' && 'ceny powstaje' || github.job }}  # the prices take the companies from Co tu powstaje's data, and leave them as they are
       - name: Pages from the proxy
         env:
           GH_TOKEN: ${{ secrets.TE_PROXY_CACHE_TOKEN }}
@@ -112,4 +114,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 330  # a summary of every resolution, by the open model alone: its first reading takes a few runs
     concurrency: {group: city-rada, queue: max}
+    steps: *part
+
+  ceny:
+    name: Ceny mieszkań
+    if: inputs.ceny
+    runs-on: ubuntu-latest
+    timeout-minutes: 60  # no AI: the register of prices and the developers' lists
+    concurrency: {group: city-ceny, queue: max}
     steps: *part

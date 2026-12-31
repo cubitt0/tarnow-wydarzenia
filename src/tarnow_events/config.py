@@ -143,6 +143,17 @@ def load_sources(path: Path) -> list[SourceConfig]:
                 days = int(cfg.options.get("posts_days") or POSTS_DAYS) if wall_kind(cfg.url) == "page" else POSTS_DAYS
                 http.route_via_proxy(wall_url(cfg.url), render=True, host=False, login=True, wall=days)
         out.append(cfg)
-    for u in (raw.get("informacje") or {}).get("proxy_hosts", []):  # services that are no source, read from the proxy's copy
-        http.route_host(u)
+    route_services(raw)
     return out
+
+
+def route_services(raw: dict | Path) -> None:
+    """The services that are no source and are read from the proxy's copy. raw: the settings, or their file: the city's parts
+    need these without the sources, whose own pages are not theirs to ask for (pipeline.city)."""
+    if isinstance(raw, Path):
+        try:
+            raw = yaml.safe_load(raw.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            return
+    for u in (raw.get("informacje") or {}).get("proxy_hosts", []):
+        http.route_host(u)

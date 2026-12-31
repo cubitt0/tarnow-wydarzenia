@@ -25,7 +25,7 @@ from .masses import is_masses, one_a_day, set_mass_hours
 from .mdtext import unstyle
 from .categorize import (COURSES, TRIPS, categorize, contest_out_of_area, is_contest, is_holiday_marker, is_junk,
                          recategorize_unknown)
-from .config import Settings, SourceConfig, load_sources
+from .config import Settings, SourceConfig, load_sources, route_services
 from .dedup import OWN_PRIORITY, deduplicate, join_placed, share_productions
 from .howto import APPS, app_icon, howto_html
 from .images import enrich_images, forget_pages, parse_place, price_in_text, tidy_gallery
@@ -827,6 +827,7 @@ def city(settings: Settings, part: str) -> dict:
     """One part of the city's pages (stages.CITY), read on its own, in a folder of its own when TE_CACHE_DIR gives one.
     What it could not get to is counted, so that the next day's build goes on with it. Raises nothing: on an error the
     last data stays, and "error" says so."""
+    route_services(settings.sources_file)
     stage = stages.Stage(settings, part)
     now = datetime.now(TZ)
 
@@ -834,10 +835,11 @@ def city(settings: Settings, part: str) -> dict:
         ai, geo = gemini(settings), Geocoder(settings.cache_dir)
         got = {"utrudnienia": lambda: build_informacje(settings, ai, geo, now), "budzet": lambda: build_miasto(settings, ai, now, "budzet"),
                "syreny": lambda: build_miasto(settings, ai, now, "syreny"), "powstaje": lambda: build_powstaje(settings, ai, geo, now),
-               "wybory": lambda: build_wybory(settings, now), "rada": lambda: build_rada(settings, ai, now)}[part]()
+               "wybory": lambda: build_wybory(settings, now), "rada": lambda: build_rada(settings, ai, now),
+               "ceny": lambda: build_ceny(settings, now)}[part]()
         stage.steps.done(stages.CITY[part])
         return got
-    got = stage.run(once)
+    got = stage.run(once, again=3 if part == "ceny" else 1)  # a company leads to its lists, a list to its newest file
     stages.save_turn(settings.cache_dir, part, got, now)
     return got
 
@@ -969,6 +971,21 @@ def build_rada(settings: Settings, ai, now: datetime) -> dict:
         return rada.build(settings, ai, now)
     except Exception:  # noqa: BLE001
         log.exception("rada: ostatnie dane")
+        return {"error": True}
+
+
+def build_ceny(settings: Settings, now: datetime) -> dict:
+    """/ceny-mieszkan/ (ceny.py): the register of prices and the developers' price lists. The companies with a permit for flats
+    are Co tu powstaje's: its data as they were last saved, beside this part's folder or in the one cache of a local build."""
+    from . import ceny
+    from .informacje import load_config
+    if not load_config(settings.sources_file).get("boards"):
+        return {}
+    beside = settings.cache_dir.parent / "powstaje"
+    try:
+        return ceny.build(settings, now, beside if beside.is_dir() else settings.cache_dir)
+    except Exception:  # noqa: BLE001
+        log.exception("ceny mieszkań: ostatnie dane")
         return {"error": True}
 
 
@@ -1337,6 +1354,12 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         planer.add_to_sitemap(out, rada_site.write_pages(out, settings.public_base_url, stages.city_dir(settings, "rada")))
     except Exception:  # noqa: BLE001
         log.exception("rada: strona pominięta w tej aktualizacji")
+    try:
+        from . import ceny, powstaje
+        sites = powstaje.load(stages.city_dir(settings, "powstaje"), datetime.now(TZ))["items"]
+        planer.add_to_sitemap(out, ceny.write_pages(out, settings.public_base_url, ceny.load(stages.city_dir(settings, "ceny")), datetime.now(TZ).date(), sites))
+    except Exception:  # noqa: BLE001
+        log.exception("ceny mieszkań: strona pominięta w tej aktualizacji")
     try:  # the matters the councillors asked about, each with what is near it
         from . import powstaje
         from .rada import strony_spraw

@@ -23,7 +23,7 @@ from .models import Event
 
 log = logging.getLogger(__name__)
 
-CITY = {"utrudnienia": "Utrudnienia", "budzet": "Budżet obywatelski", "syreny": "Syreny", "powstaje": "Co tu powstaje", "wybory": "Wybory", "rada": "Jak kto głosował"}  # part: its step in the report
+CITY = {"utrudnienia": "Utrudnienia", "budzet": "Budżet obywatelski", "syreny": "Syreny", "powstaje": "Co tu powstaje", "wybory": "Wybory", "rada": "Jak kto głosował", "ceny": "Ceny mieszkań"}  # part: its step in the report
 _AI_COUNTS = {"ai_calls": "calls", "ai_cache_hits": "cache_hits", "ai_stale_reuses": "stale_reuses", "ai_desc_calls": "desc_calls",
               "ai_aud_calls": "aud_calls", "ai_info_calls": "info_calls", "ai_info_open_calls": "info_open_calls", "ai_info_own_calls": "own_calls"}
 # Counted by one pass of a stage; a stage run once more (Stage.run) did both passes' work.
@@ -85,19 +85,23 @@ class Stage:
         if name in ("merge", "texts"):  # the pages the stage before asked for stay on the list
             _want(snapshot.load_wanted(settings.cache_dir))
 
-    def run(self, once):
+    def run(self, once, again: int = 1):
         """once(): the stage's work. Pages of the proxy it missed are asked for at once, and when some came it is done again
-        from where it began: what was read and answered before is cached."""
+        from where it began: what was read and answered before is cached. again: how many times at most, for a stage whose
+        pages lead one to another."""
         out = once()
-        if self.calls.send():
+        for _ in range(again):
+            if not self.calls.send():
+                break
             self.steps.done("pages the proxy was called for")
             came = self.calls.collect(wait=True)
             self.steps.done("pages the proxy was called for")
-            if came:
-                log.info("%s: once more, with %d pages that came", self.name, len(came))
-                first, out = out, once()
-                was, now = first.get("summary") or {}, out.get("summary") or {}
-                now.update({k: now[k] + was[k] for k in _PER_PASS if k in was and k in now})
+            if not came:
+                break
+            log.info("%s: once more, with %d pages that came", self.name, len(came))
+            first, out = out, once()
+            was, now = first.get("summary") or {}, out.get("summary") or {}
+            now.update({k: now[k] + was[k] for k in _PER_PASS if k in was and k in now})
         if self.keep:
             self.save()
         return out

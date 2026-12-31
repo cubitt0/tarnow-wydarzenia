@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "site · events · source=<id> · event=<page> · city · utrudnienia · budzet · syreny · powstaje · wybory · rada · deploy · deploy=<run id> · tests · all; joined with commas"
+        description: "site · events · source=<id> · event=<page> · city · utrudnienia · budzet · syreny · powstaje · wybory · rada · ceny · deploy · deploy=<run id> · tests · all; joined with commas"
         type: string
         required: true
       forget:
@@ -68,6 +68,7 @@ jobs:
       powstaje: ${{ steps.plan.outputs.powstaje }}
       wybory: ${{ steps.plan.outputs.wybory }}
       rada: ${{ steps.plan.outputs.rada }}
+      ceny: ${{ steps.plan.outputs.ceny }}
       url: ${{ steps.pages.outputs.base_url }}
       config: ${{ steps.config.outputs.version }}
     steps:
@@ -151,6 +152,7 @@ jobs:
       powstaje: ${{ needs.plan.outputs.powstaje == 'true' }}
       wybory: ${{ needs.plan.outputs.wybory == 'true' }}
       rada: ${{ needs.plan.outputs.rada == 'true' }}
+      ceny: ${{ needs.plan.outputs.ceny == 'true' }}
       limit: ${{ inputs.city_limit || '' }}
       site: ${{ needs.plan.outputs.url }}
       config: ${{ needs.plan.outputs.config }}
@@ -184,7 +186,7 @@ jobs:
     needs: [plan, test, city]
     if: >-
       !cancelled() && needs.test.result == 'success'
-      && contains(format('{0} {1} {2} {3} {4} {5}', needs.city.outputs.utrudnienia, needs.city.outputs.budzet, needs.city.outputs.syreny, needs.city.outputs.powstaje, needs.city.outputs.wybory, needs.city.outputs.rada), 'success')
+      && contains(format('{0} {1} {2} {3} {4} {5} {6}', needs.city.outputs.utrudnienia, needs.city.outputs.budzet, needs.city.outputs.syreny, needs.city.outputs.powstaje, needs.city.outputs.wybory, needs.city.outputs.rada, needs.city.outputs.ceny), 'success')
     concurrency: {group: publish, queue: max}
     permissions: *publishing
     uses: ./.github/workflows/publish.yml
@@ -195,4 +197,4 @@ jobs:
       site: ${{ needs.plan.outputs.url }}
       config: ${{ needs.plan.outputs.config }}
       what: ${{ needs.plan.outputs.what }}
-      failed: ${{ needs.city.outputs.utrudnienia == 'failure' && 'Utrudnienia ' || '' }}${{ needs.city.outputs.budzet == 'failure' && 'Budżet obywatelski ' || '' }}${{ needs.city.outputs.syreny == 'failure' && 'Syreny ' || '' }}${{ needs.city.outputs.powstaje == 'failure' && 'Co tu powstaje ' || '' }}${{ needs.city.outputs.wybory == 'failure' && 'Wybory ' || '' }}${{ needs.city.outputs.rada == 'failure' && 'Jak kto głosował' || '' }}
+      failed: ${{ needs.city.outputs.utrudnienia == 'failure' && 'Utrudnienia ' || '' }}${{ needs.city.outputs.budzet == 'failure' && 'Budżet obywatelski ' || '' }}${{ needs.city.outputs.syreny == 'failure' && 'Syreny ' || '' }}${{ needs.city.outputs.powstaje == 'failure' && 'Co tu powstaje ' || '' }}${{ needs.city.outputs.wybory == 'failure' && 'Wybory ' || '' }}${{ needs.city.outputs.rada == 'failure' && 'Jak kto głosował ' || '' }}${{ needs.city.outputs.ceny == 'failure' && 'Ceny mieszkań' || '' }}

@@ -23,7 +23,7 @@ FAILED_CAP = 40
 MODES = {"full": "every source read", "sources": "only some sources read, the rest from the last build",
          "event": "one event read again, the rest from the last build", "city": "the city's pages read, no source",
          "site": "the site written again, no source read, no AI"}
-CITY = {"utrudnienia": "Utrudnienia", "budzet": "Budżet obywatelski", "syreny": "Syreny", "powstaje": "Co tu powstaje", "wybory": "Wybory", "rada": "Jak kto głosował"}
+CITY = {"utrudnienia": "Utrudnienia", "budzet": "Budżet obywatelski", "syreny": "Syreny", "powstaje": "Co tu powstaje", "wybory": "Wybory", "rada": "Jak kto głosował", "ceny": "Ceny mieszkań"}
 AI_ROWS = (("sources", "Reading sources and posters"), ("descriptions", "Descriptions"),
            ("audiences", "Audiences, trips"), ("informacje", "The city's pages"),
            ("informacje_open", "the same, open model"), ("informacje_own", "the same, our own model"))
@@ -209,7 +209,7 @@ def markdown(run: dict, previous: dict) -> list[str]:
             out += ["Informacje by section:", "", *_table(
                 ["Section", "Requests", "of them open model", "our own", "Today", "of them open model", "our own"],
                 [[name, *(x for when in ("run", "today") for x in (n(when, key, "info") + n(when, key, "info_open") + n(when, key, "info_own"), n(when, key, "info_open"), n(when, key, "info_own")))]
-                 for key, name in SECTIONS] + [["Wybory", "no AI", "–", "–", "no AI", "–", "–"]], right=6)]
+                 for key, name in SECTIONS] + [[name, "no AI", "–", "–", "no AI", "–", "–"] for name in ("Wybory", "Ceny mieszkań")], right=6)]
             if same := (status.get("powstaje") or {}).get("unchanged"):
                 out += [f"Co tu powstaje: {same} investors' sites are as they were at the last reading, the AI was not asked about them.", ""]
         if mode in ("sources", "event"):

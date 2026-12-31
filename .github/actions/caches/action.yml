@@ -3,7 +3,7 @@
 name: caches
 description: Save a lane of the build's caches
 inputs:
-  lane: {description: "events, pictures, utrudnienia, budzet, syreny, powstaje, wybory or rada", required: true}
+  lane: {description: "events, pictures, utrudnienia, budzet, syreny, powstaje, wybory, rada or ceny", required: true}
   stage: {description: "the stage that saves it", required: true}
 runs:
   using: composite

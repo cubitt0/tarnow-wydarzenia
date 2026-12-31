@@ -1,0 +1,14 @@
+{"institutions": [4787, 7353, 1653, 3881, 8027, 735, 6837, 6434, 3214, 4687, 4540, 8075],
+ "projects": [
+  {"inst": 4787, "n": "Browary Tarnowskie", "u": "Narutowicza", "at": [20.97809, 50.0079], "w": "https://browarytarnowskie.pl/"},
+  {"inst": 7353, "n": "Aura Tarnów", "u": "Ochronek", "at": [20.99899, 50.0152], "w": "https://auratarnow.pl/"},
+  {"inst": 1653, "n": "Osiedle Brzozowe 3", "u": "św. Katarzyny", "at": [20.95321, 50.00258], "w": "https://awd-jortis.pl/"},
+  {"inst": 1653, "n": "Osiedle Słoneczne 2", "u": "Słoneczna", "at": [21.00563, 50.0179], "w": "https://awd-jortis.pl/"},
+  {"inst": 1653, "n": "Osiedle Jesionowe 2", "u": "Jesionowa", "at": [20.99613, 50.03914], "w": "https://awd-jortis.pl/"},
+  {"inst": 3881, "n": "Tarnowskie Sady", "u": "Szujskiego", "at": [20.96741, 50.01504], "w": "https://tarnowskiesady.pl/"},
+  {"inst": 8027, "n": "Osiedle Środkowa", "u": "Środkowa", "at": [21.02786, 50.01862], "w": "https://srodkowa.pl/"},
+  {"inst": 6837, "n": "Bandrowskiego Residence", "u": "Bandrowskiego", "at": [20.97939, 50.00751], "w": "https://bandrowskiego.pl/"},
+  {"inst": 3214, "n": "Bloki przy Sportowej", "u": "Sportowa", "at": [20.95849, 50.0044], "w": "/co-tu-powstaje/trzy-bloki-przy-wierzbowej/"},
+  {"inst": 4687, "n": "Domy przy Swojskiej", "u": "Swojska", "at": [20.98446, 50.03079], "w": "/co-tu-powstaje/10-domow-ul-swojska/"},
+  {"inst": 4687, "n": "Domy przy Czapskiego", "u": "Czapskiego", "at": [20.98526, 50.03013], "w": "/co-tu-powstaje/domy-ul-czapskiego/"}
+ ]}
