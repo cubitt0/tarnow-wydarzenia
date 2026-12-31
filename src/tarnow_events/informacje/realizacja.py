@@ -236,6 +236,20 @@ def fill(e: dict, all_: dict[str, dict], hits: dict[str, list[str]], today: date
         e["chosen"] = won
 
 
+def headlines(e: dict, timeline: list[dict]) -> None:
+    """An article on the vote's results is no project's, unless its headline names one ("Wrócą parasolki nad Piekarską"; owner,
+    31.12.2026): every word of the project's name that says something, and its number ("SP 18")."""
+    for p in e.get("projects") or []:
+        words, numbers = przetargi.stems(p["n"]) - przetargi.GENERIC - NOISE, set(re.findall(r"\b\d{1,3}\b", p["n"]))
+        if not p.get("s") or len(words) < 2:
+            continue
+        have = p.get("a") or []
+        more = [{"u": t["u"], "d": t["d"], "s": t["s"], "t": t["title"]} for t in {t["u"]: t for t in timeline}.values() if t["u"] not in {a["u"] for a in have}
+                and words <= przetargi.stems(t["title"]) and numbers <= set(re.findall(r"\b\d{1,3}\b", t["title"]))]
+        if more:
+            p["a"] = sorted([*have, *more], key=lambda a: a["d"], reverse=True)[:SHOWN]
+
+
 # ── articles about them ──────────────────────────────────────────────────────────────────────────
 PRESS_VERSION = 1  # bump when ABOUT changes: every article is judged again
 SEARCH_DAYS = 6  # a site is searched for the winners' names once in so many days

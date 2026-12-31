@@ -268,6 +268,18 @@ def test_each_part_reads_its_own_texts_and_says_what_is_left(run):
     assert run.stats["syreny"]["ai_waiting"] == 0
 
 
+def test_an_article_on_the_results_goes_to_the_project_its_headline_names(run):
+    data, _ = run()
+    of = lambda e: {p["kod"]: [a["u"] for a in p.get("a") or []] for p in e["projects"]}  # noqa: E731
+    e27 = next(e for e in data["budzet"] if e["year"] == 2027)
+    umbrellas = next(p for p in e27["projects"] if p["n"] == "Parasolki nad Piekarską")
+    assert any("wroca-parasolki-nad-piekarska" in u for u in of(e27)[umbrellas["kod"]]) and len(of(e27)[umbrellas["kod"]]) == len(set(of(e27)[umbrellas["kod"]]))
+    e = {"projects": [{"kod": "30", "n": "Plac zabaw przy SP 18", "s": "tak"}, {"kod": "2", "n": "Parasolki nad Piekarską"}]}
+    line = lambda n, t: {"u": f"https://x.pl/{n}", "d": f"2026-10-0{n}", "s": "X", "title": t}  # noqa: E731
+    realizacja.headlines(e, [line(1, "Nowy plac zabaw w Tarnowie"), line(2, "Plac zabaw przy SP 18 wybrany"), line(3, "Wrócą parasolki nad Piekarską")])
+    assert of(e) == {"30": ["https://x.pl/2"], "2": []}  # another playground's is not its own; one that lost has none
+
+
 def test_the_sirens_never_ask_for_the_budget(monkeypatch, tmp_path):
     monkeypatch.setattr(fetch, "news_search", lambda s, w, since: ([], w == ["syreny"] or 1 / 0))
     monkeypatch.setattr(miasto, "city_texts", lambda url, since, known, about: [] if about is miasto.SIREN else 1 / 0)

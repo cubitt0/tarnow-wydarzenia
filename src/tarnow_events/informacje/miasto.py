@@ -466,6 +466,7 @@ class City:
             e["year"] = int(year)
             mark_winners(e)
             realizacja.fill(e, units, self.works.get(year, {}), self.today, {p["kod"]: p for p in self.kept.get(year, {}).get("projects") or []}, self.press)
+            realizacja.headlines(e, lines.get(year, []))
             self._short_names(year, e)
             recs.append({**e, "id": f"budzet-{year}", "slug": f"budzet-obywatelski/{year}", "year": int(year),
                          "timeline": self._timeline(lines.get(year, []))})
