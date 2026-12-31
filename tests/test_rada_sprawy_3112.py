@@ -239,6 +239,34 @@ def test_a_logo_is_taken_only_from_a_site_with_the_club_s_own_name(monkeypatch):
     assert logo.find("Zielona Lista") == (svg, "svg") and logo.find("Czerwona Lista") is None
 
 
+def test_a_club_without_a_site_has_the_logo_from_the_city_s_page_but_not_a_photograph(monkeypatch):
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw
+    def picture(paint):
+        im = Image.new("RGB", (600, 600), "white")
+        paint(ImageDraw.Draw(im))
+        out = BytesIO()
+        im.save(out, "PNG")
+        return out.getvalue()
+    ring, people = picture(lambda d: d.ellipse((20, 20, 580, 580), fill="#e8641b")), picture(lambda d: d.rectangle((0, 0, 600, 600), fill="#557799"))
+    town, of = "https://tarnow.pl", "/Miasto/Samorzad/Rada-Miejska/Kluby-i-Kola-Radnych-"
+    club = lambda n: f'<img src="/storage/images/menu.png"><h1 class="title">Koło Radnych {n}</h1><img src="{town}/storage/images/{n[:4]}.png" alt="">'  # noqa: E731
+    pages = {logo.COUNCIL: f'<a href="{of}2018-2023">x</a><a href="{town}{of}2024-2029">y</a><a href="{of}2024-2029">y</a>',
+             f"{town}{of}2024-2029": f'<a href="{of}2024-2029/Kolo-Radnych-Niebieska-Grupa">a</a><a href="{of}2024-2029/Kolo-Radnych-Zielona-Lista">b</a>',
+             f"{town}{of}2024-2029/Kolo-Radnych-Zielona-Lista": club("Zielona Lista"), f"{town}{of}2024-2029/Kolo-Radnych-Niebieska-Grupa": club("Niebieska Grupa")}
+
+    def get(url, **_):
+        if url not in pages and "/storage/" not in url:
+            raise OSError(url)
+        return SimpleNamespace(text=pages.get(url, ""), url=url, content=ring if "Ziel" in url else people)
+    monkeypatch.setattr(logo.http, "get", get)
+    monkeypatch.setattr(logo, "party_site", lambda n: "")
+    got = logo.find("Zielona Lista")
+    assert got and got[1] == "webp" and got[0][8:12] == b"WEBP"
+    assert logo.city_pictures("Niebieska Grupa") and logo.find("Niebieska Grupa") is None and logo.city_pictures("Czerwona Lista") == []
+
+
 def test_a_logo_all_in_white_cannot_be_seen():
     assert logo.drawn(b'<svg><path fill="#fff"/></svg>') is None and logo.drawn(b'<svg><path fill="#e30613"/></svg>') and logo.drawn(b"<html>") is None
 

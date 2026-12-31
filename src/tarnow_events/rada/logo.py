@@ -1,6 +1,7 @@
 """The logo of a club of the council, found by the club's name alone: a party's own site (the address Wikidata has for it), or the
-site of a local group named like the group itself. Only a site that calls itself by the club's name is believed, and only a picture
-that says it is a logo, or its share picture on a plain ground. No logo is better than somebody else's: the page then sets the
+site of a local group named like the group itself, or else the club's page on the city's own site (a group with no site of its own;
+the owner's find, 31.12.2026). Only a site that calls itself by the club's name is believed, and only a picture that says it is a
+logo, or one on a plain ground. No logo is better than somebody else's: the page then sets the
 club's name in its place. Looked for anew every few months, as parties change theirs."""
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from urllib.parse import urljoin
 
 from .. import http
 from .protokol import fold
+from .sklad import CITY
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +25,7 @@ AGAIN, RETRY = 90, 14  # days after which a logo found, or not found, is looked 
 WIDE, HEAVY = 480, 400_000  # the width of our copy; the most bytes of a drawing (SVG)
 WIKI = "https://www.wikidata.org/w/api.php"
 POLAND = "Q36"
+COUNCIL = f"{CITY}/Miasto/Samorzad/Rada-Miejska"  # links the clubs of each term
 _NOT = re.compile(r"(?i)white|bial[eya]|negatyw|partner|footer|stopk|facebook|instagram|youtube|mailerlite|powered|created|ue[-_ ]|unia|epp|sponsor")
 
 
@@ -67,6 +70,23 @@ def named(page: str, name: str) -> bool:
     return bool(stems := _stems(name)) and all(s in said for s in stems)
 
 
+def city_pictures(name: str) -> list[str]:
+    """The picture on the club's page of the city's site, in the newest term that has clubs."""
+    links = lambda page, of: {urljoin(CITY, html.unescape(h)) for h in re.findall(r'(?i)href="([^"]+)"', page) if re.search(of, h)}  # noqa: E731
+    terms = links(http.get(COUNCIL).text, r"(?i)/Kluby-i-Kola-Radnych-\d{4}-\d{4}/?$")
+    if not terms:
+        return []
+    term = max(terms).rstrip("/")
+    for club in sorted(links(http.get(term).text, re.escape(term.removeprefix(CITY)) + "/[^/]+$")):
+        if not all(w in fold(club.rsplit("/", 1)[1]) for w in _stems(name)):
+            continue
+        page = http.get(club).text
+        heading = re.search(r"(?is)<h1[^>]*>(.*?)</h1>", page)
+        if heading and all(w in fold(html.unescape(heading[1])) for w in _stems(name)):
+            return [urljoin(CITY, html.unescape(u)) for u in re.findall(r'(?i)<img[^>]*\bsrc="([^"]*/storage/images/[^"]+)"', page[heading.end():])[:1]]
+    return []
+
+
 def drawn(raw: bytes) -> bytes | None:
     """An SVG that can be seen on a white floor."""
     text = raw.decode("utf-8", "replace")
@@ -77,8 +97,9 @@ def drawn(raw: bytes) -> bytes | None:
     return raw if not inks or inks - white else None
 
 
-def photographed(raw: bytes, share: bool) -> bytes | None:
-    """A picture on white with its empty margins cut away. share: a page's share picture, a logo only when its ground is plain."""
+def photographed(raw: bytes, share: bool, city: bool = False) -> bytes | None:
+    """A picture on white with its empty margins cut away. share: a page's share picture, a logo only when its ground is plain.
+    city: the picture of a club on the city's page, which could as well be a photograph of its people: a logo only on white."""
     from PIL import Image, ImageChops
     im = Image.open(io.BytesIO(raw)).convert("RGBA")
     flat = Image.new("RGBA", im.size, "white")
@@ -86,7 +107,7 @@ def photographed(raw: bytes, share: bool) -> bytes | None:
     flat = flat.convert("RGB")
     corners = {flat.getpixel(p) for p in ((0, 0), (flat.width - 1, 0), (0, flat.height - 1), (flat.width - 1, flat.height - 1))}
     ground = flat.getpixel((0, 0))
-    if share and (any(max(abs(a - b) for a, b in zip(c, ground, strict=True)) > 8 for c in corners) or min(ground) < 235):
+    if (share or city) and (any(max(abs(a - b) for a, b in zip(c, ground, strict=True)) > 8 for c in corners) or min(ground) < 235):
         return None
     box = ImageChops.difference(flat, Image.new("RGB", flat.size, ground)).convert("L").point(lambda v: 255 if v > 24 else 0).getbbox()
     if not box or box[2] - box[0] < 90 or box[3] - box[1] < 24:
@@ -94,6 +115,8 @@ def photographed(raw: bytes, share: bool) -> bytes | None:
     if share and (box[2] - box[0]) * (box[3] - box[1]) > .8 * flat.width * flat.height:  # a photograph fills its frame
         return None
     flat = flat.crop(box)
+    if city and sum(flat.convert("L").histogram()[245:]) < .15 * flat.width * flat.height:
+        return None
     if flat.width > WIDE:
         flat = flat.resize((WIDE, round(flat.height * WIDE / flat.width)))
     out = io.BytesIO()
@@ -126,6 +149,12 @@ def find(name: str) -> tuple[bytes, str] | None:
                         return got, "svg" if svg else "webp"
                 except Exception as e:  # noqa: BLE001
                     log.info("rada: logo of %s: a picture: %s", name, type(e).__name__)
+    try:
+        for url in city_pictures(name):
+            if got := photographed(http.get(url).content, False, city=True):
+                return got, "webp"
+    except Exception as e:  # noqa: BLE001
+        log.info("rada: logo of %s: the city's page: %s", name, type(e).__name__)
     return None
 
 
