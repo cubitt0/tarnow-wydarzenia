@@ -30,6 +30,7 @@ import yaml
 from unidecode import unidecode
 
 from ..models import with_weekday
+from ..own import side_by_side
 from ..progress import Progress
 from . import fetch, miasto, prompts
 from .streets import Resolver, Streets, is_junction_word, ref_of
@@ -74,6 +75,10 @@ def _h(text: str) -> str:
 def _stem(word: str) -> str:
     w = unidecode(word).lower()
     return w[:-2] if len(w) > 6 else w[:-1] if len(w) > 4 else w
+
+
+GENERAL = {_stem(x) for x in ("Plac", "Placu", "Rondo", "Ronda", "Rondzie", "Ulica", "Ulicy", "Ulic", "Ulice", "Aleja", "Alei", "Aleje", "Droga", "Drogi", "Most", "Mostu", "Kładka", "Kładki", "Wiadukt",
+                                   "Ścieżka", "Ścieżki", "Chodnik", "Chodnika", "Modernizacja", "Prace", "Roboty", "Nowa", "Nowe", "Nowy", "Miasto", "Miasta", "Centrum", "Etap", "Osiedle", "Osiedla")}
 
 
 _MONTHS = {"stycz": 1, "luty": 2, "lute": 2, "lut ": 2, "marz": 3, "marc": 3, "kwie": 4, "maj": 5, "czerw": 6, "lip": 7,
@@ -758,15 +763,35 @@ class Informacje:
         self.state.save()
         return True
 
-    def _unjudged(self, w: dict) -> list[str]:
+    def _said_names(self, w: dict) -> set[str]:
+        """The beginnings of every proper name a work goes by (its name, place and search words), without the town's: an article
+        with none of them is hardly ever about it. Words of road works in general ("Remont", "Rondo") are no names."""
+        town = [_stem(x)[:-1] for x in (w.get("town") or "").split()]
+        words = re.findall(r"\b[A-ZĄĆĘŁŃÓŚŹŻ]\w{3,}", " / ".join([w["name"][1:], w.get("place") or "", *(w.get("keywords") or [])]))
+        plain = [unidecode(x).lower() for x in words if not DISCOVER_TITLE.search(x) and _stem(x) not in GENERAL]
+        return {x if len(x) == 4 else x[:min(6, len(x) - 2)] for x in plain if not any(x.startswith(t) and len(x) <= len(t) + 4 for t in town)}
+
+    def _unread(self, w: dict) -> list[str]:
         return [u for u, r in self.state.rel.get(w["id"], {}).items() if r.get("v") != prompts.RELEVANT_VERSION and u in self.state.texts
                 and not (r.get("v") in prompts.RELEVANT_NO_KEPT and r.get("about") is False)]
+
+    def _unjudged(self, w: dict) -> list[str]:
+        """The articles still to be put to the AI. A search word like "remont" or "organizacja ruchu" brings a work every article
+        with it, thousands for all the works (31.12.2026): those that say none of its names, under a title that is not about road works,
+        are not asked about, nor on its page. ("Zamiast ronda skrzyżowanie ze światłami?" names no street and is the work's own.)"""
+        names = self._said_names(w)
+
+        def said(u: str) -> bool:
+            t = self.state.texts[u]
+            return not names or bool(DISCOVER_TITLE.search(t["title"])) or any(n in unidecode(t["title"] + "\n" + t["body"]).lower() for n in names)
+        return [u for u in self._unread(w) if said(u)]
 
     def judge_news(self, works: list[dict] | None = None) -> None:
         for w in works if works is not None else self._live():
             rel = self.state.rel.get(w["id"], {})
             todo = self._unjudged(w)
-            self.judging.more(len(todo) - self.counted.pop(w["id"], 0))
+            self.judging.more(len(todo) - self.counted.get(w["id"], 0))
+            self.counted[w["id"]] = len(todo)
             todo.sort(key=lambda u: self.state.texts[u]["date"])
             if not todo:
                 continue
@@ -774,24 +799,25 @@ class Informacje:
                 self.stats["ai_waiting"] += len(todo)
                 continue
             summary = "\n".join(f"{t['date']} · {t['name']}: {t['title']}\n{t['body'][:900]}" for t in self._own_texts(w))
-            for i in range(0, len(todo), RELEVANT_BATCH):
-                batch = todo[i:i + RELEVANT_BATCH]
+
+            def ask(batch: list[str], w=w, summary=summary) -> dict | None:
                 if not self._ai_ok():
-                    self.stats["ai_waiting"] += len(batch)
-                    break
+                    return None
                 arts = "\n\n".join(f"[A{n}] {self.state.texts[u]['date']} · {self.state.texts[u]['name']}: "
                                    f"{self.state.texts[u]['title']}\n{self.state.texts[u]['body'][:RELEVANT_CHARS]}"
                                    for n, u in enumerate(batch, 1))
-                ans = self.ai.ask_info(prompts.RELEVANT_PROMPT.format(
+                return self.ai.ask_info(prompts.RELEVANT_PROMPT.format(
                     # what the authority's post (or, for a work from the news, the article that started it) says it is:
                     # never the fill's title, which an article judged wrongly once could have turned into another work's
                     name=w["name"] + (f", odcinek: {w['stretch']}" if w.get("stretch") else ""),
                     place=w.get("place", ""), town=w.get("town", ""), stretch=w.get("stretch") or "nieznany",
                     aka=", ".join(w.get("keywords") or []) or "brak", summary=summary or "brak",
                     others=self._others(w), articles=arts), prompts.RELEVANT_SCHEMA)
+            batches = [todo[i:i + RELEVANT_BATCH] for i in range(0, len(todo), RELEVANT_BATCH)]
+            for batch, ans in side_by_side(getattr(self.ai, "at_once", 1), batches, ask):
                 if ans is None:
                     self.stats["ai_waiting"] += len(batch)
-                    break
+                    continue
                 for item in ans.get("items", []):
                     m = re.fullmatch(r"A?(\d+)", str(item.get("id", "")).strip())
                     if m and 1 <= int(m.group(1)) <= len(batch):
@@ -800,6 +826,7 @@ class Informacje:
                         self.stats["judged"] += 1
                 self.state.save()
                 self.judging(len(batch))
+                self.counted[w["id"]] -= len(batch)
 
     # ── 4. everything a work's page shows ────────────────────────────────────────────────────
     def _names_work(self, w: dict, t: dict) -> bool:
@@ -1167,6 +1194,7 @@ class Informacje:
                                                         if u in self.state.texts), default="")), reverse=True)
         self.counted = {w["id"]: len(self._unjudged(w)) for w in order}
         self.judging = Progress(log, "informacje: artykuły do oceny", sum(self.counted.values()))
+        self.stats["not_named"] = sum(len(self._unread(w)) for w in order) - self.judging.total
         step = Progress(log, "informacje: prace drogowe", len(order))
         for w in order:
             self.search_news([w])

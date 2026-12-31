@@ -1135,3 +1135,34 @@ def test_street_view_stands_where_the_owner_wants_it():
 ])
 def test_a_date_said_in_words_carries_no_notes_of_the_ai(said, shown):
     assert informacje._date_words(said) == shown
+
+
+@pytest.mark.parametrize("at_once", [1, 3])
+def test_an_article_that_names_nothing_of_the_work_is_not_asked_about(run, monkeypatch, at_once):
+    """A search word like "organizacja ruchu" brings every article with it: thousands for all the works (31.12.2026)."""
+    posts = _texts(LWOWSKA_POST)
+    more = [fetch.Text("https://news.example/kolej", "2026-08-04", "Koniec lata", "Tarnów: pod szpitalem festyn, organizacja ruchu zmieniona.", "news", "Gazeta", "news"),
+            fetch.Text("https://news.example/bez-nazwy", "2026-08-05", "Zamiast ronda skrzyżowanie ze światłami?", "Tarnów, przy szpitalu.", "news", "Gazeta", "news"),
+            *(fetch.Text(f"https://news.example/{n}", "2026-08-06", "Zmiana organizacji ruchu", f"Tarnów, Lwowska pod szpitalem, dzień {n}.", "news", "Gazeta", "news") for n in range(25))]
+    monkeypatch.setattr(fetch, "news_search", lambda src, words, since: ([*LWOWSKA_NEWS, *more], True))
+    monkeypatch.setattr(informacje, "mentions", lambda text, phrase: True)
+    shown = []
+
+    class Ai(LwowskaAI):
+        def ask_info(self, prompt, schema):
+            if schema is prompts.RELEVANT_SCHEMA:
+                shown.append(prompt.split("Artykuły:")[1])
+            return super().ask_info(prompt, schema)
+    monkeypatch.setattr(Ai, "at_once", at_once, raising=False)
+    out = run(Ai(budget=999), posts, today="2026-12-26")
+    asked = "".join(shown)
+    assert "Koniec lata" not in asked and "Zamiast ronda" in asked and out["stats"]["ai_waiting"] == 0
+    east = next(r for r in out["all"] if r["id"] == EAST)
+    assert {f"https://news.example/{n}" for n in range(25)} <= {t["u"] for t in east["timeline"]}
+
+
+def test_the_names_a_work_goes_by():
+    names = lambda name, place, *keywords: Informacje._said_names(None, {"name": name, "place": place, "town": "Tarnów", "keywords": keywords})  # noqa: E731
+    assert names("Remont ronda w Tarnowie", "Rondo", "remont", "Tarnów organizacja ruchu") == set()  # nothing to go by: every article is asked about
+    got = names("Przebudowa ulicy Lwowskiej w Tarnowie", "Lwowska / Orkana")
+    assert got and all(any(f"ul. {x}".lower().find(n) > 0 for n in got) for x in ("Lwowska", "Lwowskiej", "Orkana")) and not any(n in "tarnowie" for n in got)

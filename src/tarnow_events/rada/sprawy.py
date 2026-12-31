@@ -551,11 +551,17 @@ def split(store, ai, names: list[str], n: int, scan) -> int:
     return left
 
 
+def ready(store, ai, names: list[str], scan, today: str) -> int:
+    """The matters of the plain letters read so far. How many questions are left."""
+    n = getattr(ai, "at_once", 1)
+    rows = letters(store, names)
+    return link(store, ai, rows, n) + texts(store, ai, rows, n, today, scan)
+
+
 def run(store, ai, names: list[str], scan, today: str) -> int:
     """The matters of the plain letters first, then those of the letters that hold several. How many questions are left."""
     n = getattr(ai, "at_once", 1)
-    rows = letters(store, names)
-    left = link(store, ai, rows, n) + texts(store, ai, rows, n, today, scan)
+    left = ready(store, ai, names, scan, today)
     left += split(store, ai, names, n, scan)
     rows = letters(store, names)
     return left + link(store, ai, rows, n) + texts(store, ai, rows, n, today, scan)

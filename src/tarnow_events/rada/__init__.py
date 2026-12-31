@@ -136,6 +136,8 @@ def build(settings, ai, now: datetime) -> dict:
     waiting += persons(store, ai, names)
     store.save()
     kontakt.read(store, names, today)
+    # first the pages of what is already read: hundreds of letters took the whole of a build's time and no page came out (31.12.2026)
+    store.attempt("pages of matters, first", lambda: sprawy.ready(store, ai, names, scan, today), 0)
     waiting += kontakt.summaries(store, ai, names, scan)
     waiting += store.attempt("pages of matters", lambda: sprawy.run(store, ai, names, scan, today), 0)
     data = payload(store, names)
@@ -423,7 +425,7 @@ def scanned(store: Store, ai, v: dict) -> bool | None:
 
 
 class Later(Exception):
-    """A page our own model finds written by hand, while others still wait for it (Store.hold)."""
+    """A page our own model finds written by hand, or cannot read, while others still wait for it (Store.hold)."""
 
 
 def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
@@ -441,10 +443,11 @@ def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
         return False
     was = store.d.setdefault("pages", {}).setdefault(str(f[0]), {"n": 0, "p": {}})  # the pages read so far
 
-    def by_hand(a: dict) -> bool:
-        if a.get("akapity") == "reka" and store.hold:
+    def by_hand(a: dict | None) -> bool:
+        hard = a is None or a.get("akapity") == "reka"  # None: no answer; three such pages held up the rest for two hours (31.12.2026)
+        if hard and store.hold:
             raise Later
-        return a.get("akapity") == "reka"
+        return hard
     for n, shot in enumerate(shots, 1):
         try:
             if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(shots)), opis.SCAN_SCHEMA, [("image/jpeg", shot)], by_hand)):

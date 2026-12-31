@@ -202,6 +202,28 @@ def test_a_handwritten_letter_is_read_last(store, monkeypatch):
     assert order == ["own model", "letter", "letter", "own model", "the bigger one", "letter"]  # a letter, a point of a session, then the handwritten one
 
 
+def test_a_page_our_own_model_gives_no_answer_for_is_read_last_too(store, monkeypatch):
+    """Three pages it could not read went to the slow ones at once, and the rest waited two hours (31.12.2026)."""
+    kontakt.read(store, ["2024-2029"], "2024-07-12")
+    ai, order = Ai(store.world), []
+    monkeypatch.setattr(kontakt, "WAVE", 1)
+    monkeypatch.setattr(rada.bip, "download", lambda n: n)
+    monkeypatch.setattr(rada.uchwaly, "pages_of", lambda n: [("", b"1")] if n == 81 else [("Pismo", None)])
+
+    def ask(prompt, schema, pictures=None, unless=None):
+        if not pictures:
+            order.append("letter")
+            return Ai.ask_info(ai, prompt, schema)
+        order.append("own model")
+        unless(None)
+        order.append("the slow one")
+        return {"tekst": "46 przęseł ogrodzenia do naprawy. " * 9, "akapity": "druk"}
+    ai.ask_info = ask
+    (store.dir / "protokoly").mkdir(exist_ok=True)
+    assert kontakt.summaries(store, ai, ["2024-2029"], rada.scan) == 0 and len(store.d["pisma"]) == 2 and not store.failed
+    assert order == ["own model", "letter", "letter", "own model", "the slow one", "letter"]
+
+
 def test_an_answer_that_comes_later_is_read(store):
     ai, w = Ai(store.world), store.world
     kontakt.read(store, ["2024-2029"], "2024-07-12")

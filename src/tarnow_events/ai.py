@@ -702,11 +702,15 @@ class Gemini:
 
     def ask_info(self, prompt: str, schema: dict, pictures: list[tuple[str, bytes]] | None = None, unless=None) -> dict | None:
         """One request of the city's parts, with pictures (mime type, bytes) if there are any: our own model's answer (not one
-        that unless() finds beyond it), else one of the sources' models within the city's own allowance."""
+        that unless() finds beyond it), else one of the sources' models within the city's own allowance. unless(None): ours was asked
+        and gave no answer; it may raise, to put the question off."""
         import base64
         parts = [{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}} for mime, data in pictures or []]
+        ours = self.own.on and self.info_budget_left()
         if (got := self._ask_own(prompt, parts, schema)) is not None and not (unless and unless(got)):
             return got
+        if ours and got is None and unless:
+            unless(None)
         return self._generate(prompt, parts or None, schema=schema, kind="info")
 
     def ask_ours(self, prompt: str, schema: dict, brief: bool = False) -> dict | None:

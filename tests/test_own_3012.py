@@ -73,6 +73,19 @@ def test_an_answer_beyond_it_is_google_s_to_give(world):
     assert world["ai"].ask_info("p", SCHEMA, None, lambda a: a["a"] == "x") == {"a": "google"} and world["ai"].ask_info("p", SCHEMA, None, lambda a: a["a"] == "x") == {"a": "y"}
 
 
+def test_no_answer_from_it_can_put_the_question_off(world):
+    class Later(Exception):
+        pass
+
+    def off(a):
+        if a is None:
+            raise Later
+    world["own"] = [202, "no JSON"]
+    with pytest.raises(Later):
+        world["ai"].ask_info("p", SCHEMA, None, off)
+    assert world["google"] == 0
+
+
 def test_nobody_there_is_not_asked_again_and_again(world):
     ai = world["ai"]
     world["own"] = [503, 503, 202, '{"a": "own"}']
