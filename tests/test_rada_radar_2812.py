@@ -442,6 +442,27 @@ def test_the_texts_begin_in_different_ways():
     assert any("po czasowniku" in x for x in osoba.style(["Dotację na remont poparł, a drogę odrzucił."]))
 
 
+def test_one_who_refused_nothing_is_not_told_to_begin_with_it():
+    """"Nie poparł niczego w żadnej dziedzinie, bo wszystkie głosy oddał za" stood on the page (1.1.2027)."""
+    assert osoba.first({}, osoba.AGAINST_FIRST, True) == osoba.AGAINST_FIRST and osoba.first({}, osoba.AGAINST_FIRST, False) == 0
+    for text in ("Nie poparł niczego w żadnej dziedzinie, bo wszystkie głosy oddał za.", "Wstrzymuje się przy niczym."):
+        assert osoba.sound(text, []) == "", text
+    assert osoba.sound("Wstrzymuje się przy niczym, a popiera inwestycje drogowe.", []) == "Popiera inwestycje drogowe."
+
+
+def test_what_the_votes_do_not_bear_out_goes_and_the_rest_stays():
+    given = [{"n": n, "t": x, "a": a} for n, (x, a) in enumerate([
+        *((f"Połączenie szkoły i przedszkola w Zespół Nr {n}", "P") for n in range(5)), *((f"Nowa sieć przedszkoli i szkół nr {n}", "Z") for n in range(3)),
+        ("Podatek od nieruchomości: wyższe stawki od 2025 roku", "Z"), ("Podatek od nieruchomości: wyższe stawki", "P"), ("Podatek od nieruchomości od 1 stycznia 2026 r", "P"),
+        ("Dopłata do śmieci: 1,9 mln zł", "Z"), ("Dopłata 5 mln zł do wywozu śmieci", "W"), ("Dopłata 3 mln zł do wywozu śmieci", "P")])]
+    assert osoba.sound("Jest przeciw łączeniu szkół i przedszkoli, a przy nowej sieci szkół wstrzymuje się.", given) == "Jest przeciw łączeniu szkół i przedszkoli."
+    assert osoba.sound("Popierał podwyżki podatku od nieruchomości, a był przeciw rzadszym kursom.", given) == "Był przeciw rzadszym kursom."
+    assert osoba.sound("Poparł dopłaty do śmieci.", given) == "Poparł niektóre dopłaty do śmieci."
+    assert osoba.sound("Nie poparł budowy spalarni śmieci.", given) == "Nie poparł budowy spalarni śmieci."
+    t = {"V": [{"t": x["t"], "g": x["a"], "u": True} for x in given]}
+    assert osoba.honest("Popierał podwyżki podatku od nieruchomości. Jest przeciw łączeniu szkół.", t, 0) == "Jest przeciw łączeniu szkół."
+
+
 def test_a_text_tells_of_directions_not_of_single_resolutions():
     """"Głosowała za nad statutem i nad zmianą zasad Raportu": too narrow for anybody (owner, 1.1.2027)."""
     for text in ("Poparła statut Młodzieżowej Rady.", "Poparła zmianę Raportu o stanie miasta.", "Popiera opłatę 35 zł.", "Jest przeciw planom przy ul. Komunalnej."):

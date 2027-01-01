@@ -762,6 +762,11 @@ def payload(store: Store, names: list[str]) -> dict:
             if (said := store.d["osoby"].get(f"{name} {r['s']}") or {}).get("ai"):
                 x = _votes(said["ai"], place.get)
                 r["o"] = {"o": x["o"], "v": x["g"]["v"], "d": said["d"]}
+        for k, r in enumerate(people_):
+            if "o" in r and not (said := osoba.honest(r["o"]["o"], {"V": votes}, k)):
+                del r["o"]
+            elif "o" in r:
+                r["o"]["o"] = said
         authors = initiators(store, t, votes, people_, clubs)
         for v in votes:
             if "wn" in v:
