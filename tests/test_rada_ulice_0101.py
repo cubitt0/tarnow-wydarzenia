@@ -34,3 +34,11 @@ def test_the_same_question_and_the_same_answer_are_told_once():
 def test_a_long_amount_is_written_in_smaller_letters():
     assert strony_spraw.longest("38 492 516,57 zł") == 16  # its spaces do not break
     assert strony_spraw.longest("41") == 2
+
+
+def test_who_asks_is_called_as_the_city_calls_them():
+    person = lambda s, ty: {"n": s, "s": s, **({"ty": ty} if ty else {})}  # noqa: E731
+    who = strony_spraw.People({"terms": [{"n": "k", "K": [], "R": [person("a", "radna"), person("b", "radna"), person("c", "radny"), person("d", "")]}]})
+    assert [who.title([("k", s) for s in x]) for x in ("a", "c", "ab", "ac", "d")] == ["Radna", "Radny", "Radne", "Radni", "Radny"]
+    o = {"d": "2030-01-02", "q": "Czy?", "o": ["Tak."], "od": "2030-01-09", "fq": [], "fa": [], "kad": "k"}
+    assert "/radna.svg" in strony_spraw.talk({**o, "kto": ["a"]}, who) and "/radny.svg" in strony_spraw.talk({**o, "kto": ["a", "c"]}, who)

@@ -91,6 +91,12 @@ class People:
 
     def __init__(self, data: dict):
         self.of = {(t["n"], r["s"]): (r["n"], r.get("f") or (t["K"][r["k"]]["n"] if r.get("k") is not None else ""), r.get("foto") or "") for t in data["terms"] for r in t["R"]}
+        self.women = {(t["n"], r["s"]) for t in data["terms"] for r in t["R"] if r.get("ty") == "radna"}  # as the city's minutes title them
+
+    def title(self, asking: list[tuple[str, str]]) -> str:
+        """"Radna", "Radny", "Radne" or "Radni": only what the city calls each of them, never guessed from a name (owner, 1.1.2027)."""
+        women = bool(asking) and all(a in self.women for a in asking)
+        return ("Radne" if women else "Radni") if len({s for _, s in asking}) > 1 else "Radna" if women else "Radny"
 
     def __call__(self, term: str, slug: str) -> tuple[str, str, str]:
         return self.of.get((term, slug)) or next((v for (_, s), v in self.of.items() if s == slug), ("", "", ""))
@@ -161,11 +167,11 @@ def longest(text: str) -> int:
     return max(map(len, unescape(_h(text)).split(" ")))
 
 
-def talk(o: dict) -> str:
+def talk(o: dict, who: People | None = None) -> str:
     """The question and the answer in short. Whose question it was stands beside the talk: these are not that person's own words."""
     paper = lambda f, text: f'<a class="sp-pd" href="https://bip.malopolska.pl/e,pobierz,get.html?id={f[0]}" {OUT}>{_ms("description")}{text}{_ms("open_in_new")}</a>' if f else ""  # noqa: E731
     answer = "".join(f"<p>{_h(p)}</p>" for p in o["o"]) + paper(o["fa"], "Przeczytaj odpowiedź") if o["o"] else f"<p>Miasto odpowiedziało tak samo jak na pismo z {_h(_day(o['oz']))}.</p>{paper(o['fa'], 'Przeczytaj odpowiedź')}" if o.get("oz") else f"<p>Miasto dołączyło do tego pisma tę samą odpowiedź co do pisma z {_h(_day(o['z']))}.</p>{paper(o['fa'], 'Przeczytaj odpowiedź')}" if o.get("z") else f'<p class="sp-cz">{_ms("schedule")}Miasto jeszcze nie odpowiedziało</p>'
-    return (f'<div class="sp-tu sp-py"><div class="sp-dy"><div class="sp-kt"><b>Pytanie w skrócie</b><span>{_day(o["d"])}</span></div><p>{f"Kolejne pismo z tą samą prośbą co {_h(_day(o['qz']))}." if o.get("qz") else _h(o["q"])}</p>{paper(o["fq"], "Przeczytaj pismo")}</div><img class="sp-os-r" src="/{ROOT}/radny.svg" alt=""></div>'
+    return (f'<div class="sp-tu sp-py"><div class="sp-dy"><div class="sp-kt"><b>Pytanie w skrócie</b><span>{_day(o["d"])}</span></div><p>{f"Kolejne pismo z tą samą prośbą co {_h(_day(o['qz']))}." if o.get("qz") else _h(o["q"])}</p>{paper(o["fq"], "Przeczytaj pismo")}</div><img class="sp-os-r" src="/{ROOT}/{"radna" if who and who.title([(o["kad"], s) for s in o["kto"]]) in ("Radna", "Radne") else "radny"}.svg" alt=""></div>'
             f'<div class="sp-tu sp-od"><img class="sp-hb" src="/sprawy/herb.svg" alt=""><div class="sp-dy"><div class="sp-kt"><b>Miasto Tarnów</b><span>{_day(o["od"]) if o["od"] else ""}</span></div>{answer}</div></div>')
 
 
@@ -179,7 +185,7 @@ def asked(x: dict, who: People) -> str:
         return ""
     out = "".join(f'<a href="/{COUNCIL}/radni/{s}/">{who.face(kad, s)}<span><b>{escape(who(kad, s)[0])}</b><small>{escape(who(kad, s)[1])}</small>' + (f"<small>{', '.join(dict.fromkeys(days))}</small>" if len(x["l"]) > 1 else "") + f'</span>{_ms("arrow_forward")}</a>'
                   for s, (kad, days) in rows.items())
-    return f'<section class="sp-rd"><h2>{"Radni" if len(rows) > 1 else "Radny"}</h2>{out}</section>'
+    return f'<section class="sp-rd"><h2>{who.title([(kad, s) for s, (kad, _) in rows.items()])}</h2>{out}</section>'
 
 
 def street(x: dict) -> list | None:
@@ -236,7 +242,7 @@ def body(x: dict, pages: list[dict], who: People, around: dict, today: date) -> 
     return (f'<div style="--h:{colour}"><nav class="sp-wr" aria-label="Okruszki"><a href="/{COUNCIL}/">Jak kto głosował</a>{_ms("chevron_right")}<a href="/{COUNCIL}/pytania/">Pytania</a><span class="sp-tz">{_ms("chevron_right")}<b aria-current="page">{_h(x["t"])}</b></span></nav>'
             f'<article class="sp-ka"><header class="sp-he"><span class="sp-he-r"><img src="/miejsca/{drawing(x)}" alt=""></span><div class="sp-he-x"><h1>{_h(x["t"])}</h1></div></header>'
             f'<section class="sp-sk"><p>{_h(x["s"])}</p></section>{course(x, who, today)}'
-            f'<div class="sp-ci"><div class="sp-ro"><div class="sp-ai"><button class="ai" aria-label="{note}">{_ms("auto_awesome")}</button><p aria-hidden="true">{note}</p></div>{"".join(map(talk, once(x["l"])))}</div><aside class="sp-bk">{asked(x, who)}{number}{spot}{media}</aside></div></article>'
+            f'<div class="sp-ci"><div class="sp-ro"><div class="sp-ai"><button class="ai" aria-label="{note}">{_ms("auto_awesome")}</button><p aria-hidden="true">{note}</p></div>{"".join(talk(o, who) for o in once(x["l"]))}</div><aside class="sp-bk">{asked(x, who)}{number}{spot}{media}</aside></div></article>'
             f"{near(x, pages, who, around)}</div>")
 
 
@@ -280,7 +286,8 @@ def write_pages(out: Path, base: str, folder: Path, around: dict, now: datetime)
     js = (WEB / "sprawy" / "strona.js").read_text(encoding="utf-8").replace("/*__MOTYW__*/", (WEB / "motyw.js").read_text(encoding="utf-8"), 1).replace("/*__SPRING__*/", re.search(r"const SPRING = \{.*?\n\};", calendar, re.S)[0], 1)
     for name, text in (("strona.css", css), ("strona.js", js), ("sprawy.json", json.dumps(pages, ensure_ascii=False, separators=(",", ":")))):
         (root / name).write_text(text, encoding="utf-8")
-    shutil.copyfile(WEB / "sprawy" / "radny.svg", root / "radny.svg")
+    for figure in ("radny.svg", "radna.svg"):
+        shutil.copyfile(WEB / "sprawy" / figure, root / figure)
     shutil.copyfile(WEB / "herb-tarnow.svg", root / "herb.svg")
     ver = lambda t: hashlib.sha1(t.encode()).hexdigest()[:10]  # noqa: E731
     who, council, urls, shell = People(data), out / COUNCIL / "strona.css", [], nawigacja.fill((WEB / "sprawy" / "strona.html").read_text(encoding="utf-8"))
