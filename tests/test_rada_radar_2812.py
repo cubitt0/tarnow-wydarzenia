@@ -450,7 +450,7 @@ def test_one_who_refused_nothing_is_not_told_to_begin_with_it():
     assert osoba.sound("Wstrzymuje się przy niczym, a popiera inwestycje drogowe.", []) == "Popiera inwestycje drogowe."
 
 
-def test_what_the_votes_do_not_bear_out_goes_and_the_rest_stays():
+def test_what_the_votes_do_not_bear_out_goes_and_the_rest_stays(tmp_path):
     given = [{"n": n, "t": x, "a": a} for n, (x, a) in enumerate([
         *((f"Połączenie szkoły i przedszkola w Zespół Nr {n}", "P") for n in range(5)), *((f"Nowa sieć przedszkoli i szkół nr {n}", "Z") for n in range(3)),
         ("Podatek od nieruchomości: wyższe stawki od 2025 roku", "Z"), ("Podatek od nieruchomości: wyższe stawki", "P"), ("Podatek od nieruchomości od 1 stycznia 2026 r", "P"),
@@ -461,6 +461,11 @@ def test_what_the_votes_do_not_bear_out_goes_and_the_rest_stays():
     assert osoba.sound("Nie poparł budowy spalarni śmieci.", given) == "Nie poparł budowy spalarni śmieci."
     t = {"V": [{"t": x["t"], "g": x["a"], "u": True} for x in given]}
     assert osoba.honest("Popierał podwyżki podatku od nieruchomości. Jest przeciw łączeniu szkół.", t, 0) == "Jest przeciw łączeniu szkół."
+    # a build of the site alone has only the saved file (1.1.2027: the wrong text stood on the page after it)
+    (tmp_path / rada.DIR).mkdir()
+    (tmp_path / rada.DIR / "dane.json").write_text(json.dumps({"terms": [{**t, "R": [{"n": "A", "o": {"o": "Popierał podwyżki podatku od nieruchomości. Jest przeciw łączeniu szkół.", "v": []}}]}, {**t, "R": [{"n": "B", "o": {"o": "Wstrzymuje się przy niczym.", "v": []}}, {"n": "C"}]}]}))
+    one, two = rada.load(tmp_path)["terms"]
+    assert one["R"][0]["o"]["o"] == "Jest przeciw łączeniu szkół." and not any("o" in r for r in two["R"])
 
 
 def test_a_text_tells_of_directions_not_of_single_resolutions():

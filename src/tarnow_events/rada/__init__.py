@@ -762,11 +762,6 @@ def payload(store: Store, names: list[str]) -> dict:
             if (said := store.d["osoby"].get(f"{name} {r['s']}") or {}).get("ai"):
                 x = _votes(said["ai"], place.get)
                 r["o"] = {"o": x["o"], "v": x["g"]["v"], "d": said["d"]}
-        for k, r in enumerate(people_):
-            if "o" in r and not (said := osoba.honest(r["o"]["o"], {"V": votes}, k)):
-                del r["o"]
-            elif "o" in r:
-                r["o"]["o"] = said
         authors = initiators(store, t, votes, people_, clubs)
         for v in votes:
             if "wn" in v:
@@ -856,6 +851,13 @@ def address(title: str) -> str:
 def load(folder: Path) -> dict | None:
     """The page's data as the last build left it."""
     try:
-        return json.loads((folder / DIR / "dane.json").read_text())
+        data = json.loads((folder / DIR / "dane.json").read_text())
     except (OSError, ValueError):
         return None
+    for t in data["terms"]:  # here and not where it is saved: a build of the site alone takes what the votes do not bear out off too
+        for i, r in enumerate(t["R"]):
+            if "o" in r and (said := osoba.honest(r["o"]["o"], t, i)):
+                r["o"]["o"] = said
+            else:
+                r.pop("o", None)
+    return data
