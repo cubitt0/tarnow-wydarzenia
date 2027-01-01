@@ -240,7 +240,7 @@ def write_pages(out: Path, base: str, folder: Path, around: dict, now: datetime)
     who, council, urls, shell = People(data), out / COUNCIL / "strona.css", [], nawigacja.fill((WEB / "sprawy" / "strona.html").read_text(encoding="utf-8"))
     bodies = [body(x, pages, who, around, now.date()) for x in pages]
     icons = {"brightness_auto", "light_mode", "dark_mode"} | set(re.findall(r'class="ms"[^>]*>([a-z_0-9]+)<', shell + "".join(bodies)))
-    for key, value in {"LOGO": re.search(r'class="logo"[^>]*>\s*(<svg.*?</svg>)', calendar, re.S)[1], "ICONS": ",".join(sorted(icons)), "CSS": ver(css), "JS": ver(js), "BASE": ver(council.read_text(encoding="utf-8")) if council.exists() else "0"}.items():
+    for key, value in {"ICONS": ",".join(sorted(icons)), "CSS": ver(css), "JS": ver(js), "BASE": ver(council.read_text(encoding="utf-8")) if council.exists() else "0"}.items():
         shell = shell.replace(f"__{key}__", value)
     for x, text in zip(pages, bodies, strict=True):
         url = f"{base}/{ROOT}/{x['a']}/"

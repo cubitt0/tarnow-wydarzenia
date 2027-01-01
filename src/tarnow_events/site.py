@@ -136,7 +136,6 @@ def render_index(settings, events, configs, stats, groups: dict[str, str] | None
     "Dodaj wydarzenie" section and the pages whose events it accepts (submissions.py)."""
     # `hidden: true` sources (the owner's private forms) are not listed anywhere here.
     configs = [c for c in configs if not c.options.get("hidden")]
-    from .seo import LOGO_SVG
     base = settings.public_base_url
     now = datetime.now(TZ)
     groups = groups or {}
@@ -243,9 +242,9 @@ a{{color:inherit}}
 header{{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line)}}
 header .wrap{{display:flex;align-items:center;gap:12px;height:var(--bar-h)}}
 .logo{{width:40px;height:40px;border-radius:12px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}}.logo svg{{width:80%;height:80%;fill:currentColor}}
-header .brand{{display:flex;align-items:center;gap:12px;margin-right:auto;font:800 22px/1.1 var(--font);font-stretch:85%;letter-spacing:-.2px;text-decoration:none;white-space:nowrap}}
+header .brand{{display:flex;align-items:center;gap:12px;margin-right:auto;text-decoration:none}}
 header .back{{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px 0 12px;border-radius:20px;background:var(--line);font-weight:550;text-decoration:none}}header .back i{{width:20px;height:20px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}}
-@media(max-width:860px){{:root{{--bar-h:56px}}header .back{{display:none}}header .brand{{gap:10px;font-size:min(20px,calc((100vw - 134px)/10.2))}}.logo{{width:36px;height:36px;border-radius:10px}}}}
+@media(max-width:860px){{:root{{--bar-h:56px}}header .back{{display:none}}header .brand{{gap:10px}}.logo{{width:36px;height:36px;border-radius:10px}}}}
 .hero{{padding:36px 0 20px}}
 h1{{font:800 clamp(30px,6vw,46px)/1.04 var(--font);font-stretch:80%;letter-spacing:-.5px;margin:0 0 12px}}
 .lead{{color:var(--mut);font-size:17px;max-width:640px;margin:0}}
@@ -287,7 +286,7 @@ details[open] .chev{{transform:rotate(180deg)}}
 .why{{margin:4px 0 0;font-size:13.5px;color:var(--fg)}}
 {nawigacja.css()}
 </style></head><body>
-<header class="bar"><div class="wrap"><a class="brand" href="{escape(base)}/"><span class="logo" aria-hidden="true">{LOGO_SVG}</span><b>Tarnów – wydarzenia</b></a><a class="back" href="{escape(base)}/"><i class="mi-kal"></i>Kalendarz</a>{nawigacja.sections()}</div></header>
+<header class="bar"><div class="wrap"><a class="brand nz" href="{escape(base)}/">{nawigacja.name()}</a><a class="back" href="{escape(base)}/"><i class="mi-kal"></i>Kalendarz</a>{nawigacja.sections()}</div></header>
 {nawigacja.menu()}
 <main class="wrap">
 <section class="hero">

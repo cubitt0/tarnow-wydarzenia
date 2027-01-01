@@ -14,7 +14,7 @@ from html import escape
 
 from unidecode import unidecode
 
-from . import archive, call, churches, contest, dawne, fbpages, http, planer, promo, quality, snapshot, stages, submissions
+from . import archive, call, churches, contest, dawne, fbpages, http, nawigacja, nazwa, planer, promo, quality, snapshot, stages, submissions
 from .address_names import name_address
 from .ai import gemini
 from .audience import display as audience_display, tag_audiences
@@ -1279,9 +1279,17 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
     for name in ("miejsca", "mapy", churches.FOLDER, "udostepnij", "kafle"):
         shutil.rmtree(out / name, ignore_errors=True)
         shutil.copytree(web / name, out / name)
+    # The name in the header on special days: its script also gets the days of announced elections.
+    try:
+        from . import wybory
+        votes = [e["d"] for e in wybory.announced(stages.city_dir(settings, "wybory"))]
+    except Exception:  # noqa: BLE001
+        log.exception("nazwa: bez dni wyborów")
+        votes = []
+    nazwa.write(out, votes, events, datetime.now(TZ).date())
     # The web calendar is a static page that reads calendar.json.
     page = (web / "kalendarz.html").read_text(encoding="utf-8")
-    page = page.replace("<!--STATIC-LIST-->", home_list(events, pages, datetime.now(TZ)))
+    page = nawigacja.filled(page).replace("<!--STATIC-LIST-->", home_list(events, pages, datetime.now(TZ)))
     # The page asks for this build's data.js: Cloudflare lets browsers keep .js for 4 hours but the page only
     # 10 minutes, so a fixed name gave a new page with yesterday's data (no "Miejsce" box, fields missing).
     page = page.replace('<script src="data.js"></script>',

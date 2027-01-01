@@ -678,7 +678,7 @@ def write_pages(out: Path, base: str, state: dict, today: date, sites: list[dict
     at = {n: f"/{ROOT}/{n}?v={hashlib.sha1(b.encode()).hexdigest()[:10]}" for n, b in files.items()}
     page = nawigacja.fill((WEB / "ceny.html").read_text(encoding="utf-8"))
     url = f"{base.rstrip('/')}/{ROOT}/"
-    for key, value in {"LOGO": re.search(r'class="logo"[^>]*>\s*(<svg.*?</svg>)', calendar, re.S)[1], "ICONS": ",".join(sorted(info_site.icons(js) | info_site.icons(page))),
+    for key, value in {"ICONS": ",".join(sorted(info_site.icons(js) | info_site.icons(page))),
                        "CSS": at["strona.css"], "JS": at["strona.js"], "DATA": at["dane.json"], "ADR": at["adresy.json"], "URL": url,
                        "TITLE": "Ile kosztują mieszkania w Tarnowie? Ceny na osiedlach",
                        "DESC": "Prawdziwe ceny mieszkań w Tarnowie z aktów notarialnych: cena za metr na każdym osiedlu i jej zmiany. Wpisz kwotę i zobacz, co za nią kupisz."}.items():

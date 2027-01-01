@@ -195,8 +195,6 @@ _ICON_NAMES = ",".join(sorted({*ICONS.values(), *AUD_ICONS, "calendar_month", "c
                                "photo_camera", "storefront", "radio", "link", "assignment", "description", "savings",
                                "inventory_2", "how_to_vote", "category", "rule", "handshake",
                                "air", "thermostat", "water_drop"}))  # the weather line (kalendarz.html WX)
-# Logo: bilet z Leliwą (herb Tarnowa), znak z favicon.svg bez kafelka; kafelek to .logo (design/logo/make.py).
-LOGO_SVG = '<svg viewBox="0 0 48 48"><path fill-rule="evenodd" d="M42 27.6A3.6 3.6 0 0 1 42 20.4L42 15.18A2.88 2.88 0 0 0 39.12 12.3L8.88 12.3A2.88 2.88 0 0 0 6 15.18L6 20.4A3.6 3.6 0 1 1 6 27.6L6 32.82A2.88 2.88 0 0 0 8.88 35.7L39.12 35.7A2.88 2.88 0 0 0 42 32.82ZM25.22 21.87L24.25 24.14A.27 .27 0 0 1 23.75 24.14L22.78 21.87L20.34 22.17A.27 .27 0 0 1 20.09 21.74L21.56 19.76L20.09 17.8A.27 .27 0 0 1 20.34 17.36L22.79 17.65L23.75 15.39A.27 .27 0 0 1 24.25 15.39L25.22 17.66L27.66 17.36A.27 .27 0 0 1 27.91 17.8L26.44 19.77L27.91 21.74A.27 .27 0 0 1 27.66 22.17ZM32.38 23.32A8.44 8.44 0 1 1 15.63 23.29A.35 .35 0 0 1 16.3 23.3A7.95 7.95 0 0 0 31.73 23.24A.35 .35 0 0 1 32.38 23.32Z"/></svg>'
 FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
          '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
          '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&amp;display=swap">'
@@ -319,9 +317,6 @@ html:not(.icons) .ms{color:transparent!important;width:1em;overflow:hidden}
 .brand{display:flex;align-items:center;gap:12px;min-width:0;margin-right:auto;text-decoration:none}
 .logo{width:40px;height:40px;border-radius:12px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}
 .logo svg{width:80%;height:80%;fill:currentColor}  /* bilet z Leliwą: favicon.svg bez kafelka (design/logo) */
-.brand>span:last-child{min-width:0}
-.brand b{display:block;overflow:hidden;text-overflow:ellipsis;font:800 22px/1.1 var(--font);font-stretch:85%;letter-spacing:-.2px;white-space:nowrap}
-.brand small{display:block;color:var(--on-surface-var);font-size:12px;line-height:16px;white-space:nowrap}
 .btn{height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--outline);background:transparent;color:var(--on-surface);font:550 14px/1 var(--font);
   letter-spacing:.1px;display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none;text-decoration:none;white-space:nowrap;cursor:pointer;
   transition:background-color .2s,box-shadow .2s}
@@ -466,7 +461,7 @@ body>.wrap>.foot-page{margin-top:56px}
 @media (max-width:860px){
   :root{--gutter:16px;--bar-h:56px}
   .bar .btn{display:none}.brand{gap:10px}  /* the calendar is in the menu */
-  .brand b{font-size:min(20px,calc((100vw - 134px)/10.2))}.brand small{display:none}.logo{width:36px;height:36px;border-radius:10px}
+  .logo{width:36px;height:36px;border-radius:10px}
   .crumbs{margin:14px 0 12px}
   .ev{grid-template-columns:minmax(0,1fr);gap:20px}
   .poster{position:relative;top:0;aspect-ratio:4/3;border-radius:24px}
@@ -691,7 +686,7 @@ def _page(base: str, path: str, title: str, desc: str, body: str, *, image: str 
 </head>
 <body>
 <header class="bar"><div class="wrap">
-<a class="brand" href="/"><span class="logo" aria-hidden="true">{LOGO_SVG}</span><span><b>Tarnów – wydarzenia</b><small>Tarnów i 50 km dookoła</small></span></a>
+<a class="brand nz" href="/">{nawigacja.name()}</a>
 <a class="btn tonal" href="/" aria-label="Kalendarz"><span class="ms">calendar_month</span><span class="bt">Kalendarz</span></a>
 {nawigacja.sections()}
 </div></header>

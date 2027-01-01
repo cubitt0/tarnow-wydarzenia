@@ -159,9 +159,8 @@ def write_pages(out: Path, base: str, elections: list[dict] = ()) -> list[tuple[
         (root / name).write_text(body, encoding="utf-8")
     ver = lambda t: hashlib.sha1(t.encode()).hexdigest()[:10]  # noqa: E731
     page = nawigacja.fill((WEB / "wybory.html").read_text(encoding="utf-8"))
-    logo = re.search(r'class="logo"[^>]*>\s*(<svg.*?</svg>)', calendar, re.S)[1]
     url = f"{base.rstrip('/')}/{ROOT}/"
-    for key, value in {"LOGO": logo, "ICONS": ",".join(sorted(info_site.icons(js) | info_site.icons(page))), "CSS": f"/{ROOT}/strona.css?v={ver(css)}",
+    for key, value in {"ICONS": ",".join(sorted(info_site.icons(js) | info_site.icons(page))), "CSS": f"/{ROOT}/strona.css?v={ver(css)}",
                        "JS": f"/{ROOT}/strona.js?v={ver(js)}", "DATA": f"/{ROOT}/dane.json?v={ver(payload)}",
                        "NEXT": escape(json.dumps(list(elections), ensure_ascii=False, separators=(",", ":")), quote=True), "UPDATED": UPDATED, "VER": ver("".join(f.read_text(encoding="utf-8") for f in sorted((DATA / "adr").glob("*.json")))), "URL": url,
                        "TITLE": "Gdzie głosuję? Obwody i lokale wyborcze: Tarnów i powiat tarnowski",

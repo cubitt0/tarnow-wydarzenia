@@ -4,7 +4,7 @@
 .t-m{--c:var(--m);--cc:var(--k-imprezy);--ci:var(--ka-imprezy)}.t-u{--c:var(--u);--cc:var(--k-teatr);--ci:var(--ka-teatr)}
 .t-p{--c:var(--p);--cc:var(--k-spotkania);--ci:var(--ka-spotkania)}.t-f{--c:var(--f);--cc:var(--k-inne);--ci:var(--ka-inne)}
 .cp-top{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;height:64px;padding:0 24px;border-bottom:1px solid var(--outline-var)}
-.cp-home{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;min-width:0}.cp-home b{font:800 20px/1.1 var(--font);font-stretch:85%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-home{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;min-width:0}
 .cp-back{margin-left:auto}.cp-back i{font-style:normal}
 .cp-main{flex:1;min-height:0;display:grid;grid-template-columns:clamp(360px,33vw,460px) 1fr}
 .cp-side{overflow:auto;overscroll-behavior:contain;padding:22px 12px 0}.cp-hd{padding:0 12px}
@@ -46,7 +46,7 @@
 .cp-fil .ms,.cp-sw{display:none}
 @media(max-width:800px){
   .cp{--mh:36dvh;height:auto;overflow:visible;display:block}
-  .cp-top{position:sticky;top:0;z-index:8;height:56px;padding:0 16px;gap:6px;background:var(--surface)}.cp-home{gap:10px}.cp-home .logo{width:36px;height:36px;border-radius:10px}.cp-home b{font-size:min(20px,calc((100vw - 134px)/10.2))}.cp-top .cp-back,.cp-top #theme{display:none}  /* they are in the menu */
+  .cp-top{position:sticky;top:0;z-index:8;height:56px;padding:0 16px;gap:6px;background:var(--surface)}.cp-home{gap:10px}.cp-home .logo{width:36px;height:36px;border-radius:10px}.cp-top .cp-back,.cp-top #theme{display:none}  /* they are in the menu */
   .cp-main{display:flex;flex-direction:column}.cp-side{display:contents}.cp-hd{order:0;padding:14px 16px 12px;background:var(--surface)}.cp-h{font-size:40px}.pw .cp-h{font-size:34px}.cp .foot-page{order:9;margin:16px 16px 0}
   .cp-fil{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
   .cp-fil button{display:grid;grid-template:"i n" 20px "l l" 28px/auto auto;place-content:center;place-items:center;gap:4px 5px;height:66px;padding:0 2px;font-size:12px}

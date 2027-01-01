@@ -234,10 +234,10 @@ def answered(folder: Path) -> dict | None:
 
 
 # ── the files ────────────────────────────────────────────────────────────────────────────────────
-def _shell(calendar: str, css: str, js: str, payload: str) -> str:
+def _shell(css: str, js: str, payload: str) -> str:
     ver = lambda t: hashlib.sha1(t.encode()).hexdigest()[:10]  # noqa: E731
     shell = nawigacja.fill((WEB / "rada.html").read_text(encoding="utf-8"))
-    for key, value in {"LOGO": re.search(r'class="logo"[^>]*>\s*(<svg.*?</svg>)', calendar, re.S)[1], "ICONS": icons(js, shell), "CSS": f"/{ROOT}/strona.css?v={ver(css)}",
+    for key, value in {"ICONS": icons(js, shell), "CSS": f"/{ROOT}/strona.css?v={ver(css)}",
                        "JS": f"/{ROOT}/strona.js?v={ver(js)}", "DATA": f"/{ROOT}/dane.json?v={ver(payload)}"}.items():
         shell = shell.replace(f"__{key}__", value)
     return shell
@@ -280,7 +280,7 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
     for name, body in (("strona.css", css), ("strona.js", js), ("dane.json", payload), *([("okregi.json", outlines)] if districts["kad"] else []), *([("mapa-pytan.json", points), ("pytania.json", others)] if asked else [])):
         (root / name).write_text(body, encoding="utf-8")
     if not data:
-        shell = _shell(calendar, css, js, "")
+        shell = _shell(css, js, "")
         (root / "index.html").write_text(_page(shell.replace("</title>", '</title>\n<meta name="robots" content="noindex">', 1).replace('classList.add("js")', 'classList.remove("js")', 1), "Jak kto głosował? Rada Miejska w Tarnowie",
                                                "Głosowania radnych Tarnowa.", f"{base.rstrip('/')}/{ROOT}/", "<h1>Jak kto głosował?</h1><p>Zbieramy wyniki głosowań. Zajrzyj tu jutro.</p>"), encoding="utf-8")
         return []
@@ -292,7 +292,7 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
     for part in ("kontakt", "mowy"):  # loaded by a councillor's page (radny.js)
         if (folder / DIR / part).is_dir():
             shutil.copytree(folder / DIR / part, root / part)
-    shell = _shell(calendar, css, js, payload)
+    shell = _shell(css, js, payload)
     urls = []
     for path, title, desc, text, changed, weight in pages(data, beside(folder, data), asked):
         url = base.rstrip("/") + path

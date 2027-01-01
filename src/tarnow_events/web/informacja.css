@@ -2,7 +2,7 @@
    its tile and its share image. The widgets' orange gives way to the page's own colour. */
 .in{margin:0}.in-wrap,.in-main{max-width:1160px;margin:0 auto;padding:0 24px}
 .cp-top{position:sticky;top:0;z-index:8;display:flex;align-items:center;justify-content:space-between;gap:12px;height:64px;padding:0 24px;border-bottom:1px solid var(--outline-var);background:var(--surface)}
-.cp-home{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;min-width:0}.cp-home b{font:800 20px/1.1 var(--font);font-stretch:85%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-home{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;min-width:0}
 .cp-back{margin-left:auto}.cp-back i{font-style:normal}
 /* --hero: the drawing's own ground, light and dark (design/og-informacje) */
 .i-syreny{--hero:#c63327;--herod:#9a2b22;--ka-informacje:var(--ka-imprezy);--koa-informacje:var(--koa-imprezy);--k-informacje:var(--k-imprezy);--ko-informacje:var(--ko-imprezy);--kas-informacje:var(--kas-imprezy);--koas-informacje:#fff}
@@ -62,7 +62,7 @@
   /* one column: the sounds, then what to do, then the timeline */
   .in-o:has(.in-b){display:flex;flex-direction:column;gap:16px}.in-o:has(.in-b)>div{display:contents}.in-b>.dz{order:1}.in-o:has(.in-b)>.in-g>div:last-child{order:2}.in-b>:not(.dz){order:3}}
 @media(max-width:800px){
-  .in-wrap,.in-main{padding:0 16px}.cp-top{height:56px;padding:0 16px;gap:6px}.cp-home{gap:10px}.cp-home .logo{width:36px;height:36px;border-radius:10px}.cp-home b{font-size:min(20px,calc((100vw - 134px)/10.2))}.cp-top .cp-back,.cp-top #theme{display:none}  /* they are in the menu */
+  .in-wrap,.in-main{padding:0 16px}.cp-top{height:56px;padding:0 16px;gap:6px}.cp-home{gap:10px}.cp-home .logo{width:36px;height:36px;border-radius:10px}.cp-top .cp-back,.cp-top #theme{display:none}  /* they are in the menu */
   /* phones: the site's bar and the banner together a fifth of the screen (owner, 28.12.2026): the title, the drawing cut off behind it */
   .in-hero{display:flex;align-items:center;height:clamp(80px,20svh - 56px,112px);margin:0 -16px 16px;border-radius:0 0 22px 22px}
   .in-tx{position:relative;z-index:1;padding:0 0 0 20px;white-space:nowrap}.in-k,.in-s{display:none}.in-hero h1{margin:0;font-size:clamp(23px,6.9vw,29px)}

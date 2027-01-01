@@ -159,8 +159,7 @@ class _Template:
         for ext, text in (("css", css), ("js", js)):
             (self.root / f"{name}.{ext}").write_text(text, encoding="utf-8")
         page = nawigacja.fill(read(f"{name}.html"))
-        for key, value in {"LOGO": re.search(r'class="logo"[^>]*>\s*(<svg.*?</svg>)', calendar, re.S)[1],
-                           "ICONS": ",".join(sorted(assets["icons"] | icons(js) | icons(page) | {"light_mode", "dark_mode"})),
+        for key, value in {"ICONS": ",".join(sorted(assets["icons"] | icons(js) | icons(page) | {"light_mode", "dark_mode"})),
                            "CSS": f"/{ROOT}/{name}.css?v={_version(css)}", "JS": f"/{ROOT}/{name}.js?v={_version(js)}",
                            "WIDGETS": assets["js"], "DATA": data_url, "CREST": crest()}.items():
             page = page.replace(f"__{key}__", value)
