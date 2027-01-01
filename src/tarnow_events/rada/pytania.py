@@ -172,7 +172,7 @@ REJECTED = "\n\nPoprzednia odpowiedź została odrzucona: {bad}. Popraw to."
 def checked(ans: dict, text: str, answered: bool) -> tuple[dict | None, list[str]]:
     """({t, k, q, a, w, m: [[name, address]]} or None, what is wrong or was left out)."""
     say = {k: " ".join(str(ans.get(k) or "").split()) for k in ("tytul", "pytanie", "odpowiedz")}
-    say = opis.latin(say)
+    say = {k: as_typed(x, text) for k, x in opis.latin(say).items()}
     bad, known = [], opis.numbers(text)
     if not answered:
         say["odpowiedz"] = ""
@@ -469,6 +469,48 @@ def area(said: str, geo) -> list[float] | None:
         if near:
             return near[0]
     return []
+
+
+_NAME_WORD = re.compile(r"(?<!\w)[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż]{4,}(?!\w)")
+_OF_AREA = re.compile(r"\b([Oo]s\.|[Oo]siedl\w*|[Pp]ark(?:u|iem)?|[Ss]kwer\w*|[Pp]lant(?:y|ach|ami)?|[Pp]l\.|[Pp]lac(?:u|em)?|[Rr]ond\w+)\s+[„\"]?([A-ZĄĆĘŁŃÓŚŹŻ][^\W\d_]{4,})")
+
+
+def _marked(w: str, t: str) -> str:
+    """A word with the Polish marks of the same name as it is typed: "Grąbówka" and "Grabówce" give "Grabówka". Its ending and its ó
+    stay, they change with the case ("Kraków", "Krakowa"), and a mark goes only for a word typed with some other one: "Sosnina" was
+    typed in haste."""
+    n = min(len(w), len(t)) - 2
+    if n < 4 or fold(w)[:n] != fold(t)[:n] or not _alike(fold(w), fold(t)):
+        return w
+    apart = [i for i in range(n) if w[i].lower() != t[i].lower() and fold(w[i]) != "o"]
+    if not apart or any(fold(t[i]) == t[i].lower() for i in apart) and fold(t) == t.lower():
+        return w
+    return "".join(t[i] if i in apart else x for i, x in enumerate(w))
+
+
+def as_typed(text: str, typed: str, geo=None) -> str:
+    """A scan's text with the names its model misspelt written as the letter's title and the typed papers have them: "Grąbówka" for
+    Grabówka (1.1.2027), where only the Polish marks differ; and, asked of the map (geo), an estate, a park or a square the city has
+    not, a letter or two from the one that is typed after such a word. What is typed in both ways, or in neither, is left."""
+    have = dict.fromkeys(_NAME_WORD.findall(typed))
+
+    def marks(m: re.Match) -> str:
+        ways = {_marked(m[0], t) for t in have if fold(t)[:4] == fold(m[0])[:4] and _alike(fold(t), fold(m[0]))}
+        return ways.pop() if len(ways) == 1 else m[0]
+
+    text = _NAME_WORD.sub(marks, text)
+    if not geo:
+        return text
+    areas = dict.fromkeys(m[2] for m in _OF_AREA.finditer(typed))
+    for kind, said in dict.fromkeys(m.groups() for m in _OF_AREA.finditer(text)):
+        if any(_alike(fold(said), fold(t)) for t in have) or street(said):
+            continue
+        near = sorted((far, t) for t in areas if fold(t)[:1] == fold(said)[:1] and (far := _far(said, t)) <= (1 if len(said) < 9 else 2))
+        if len(near) == 1 and (not _AREA.match(f"{kind} {said}") or area(f"{kind} {said}", geo) == []):
+            t = near[0][1]
+            log.info("rada: a name read as %s is %s", said, t)
+            text = re.sub(rf"(?<!\w){re.escape(said)}(?!\w)", t, text)
+    return text
 
 
 def settled(at: list[float] | None, name: str, geo) -> list[float] | None:

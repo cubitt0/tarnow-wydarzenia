@@ -375,7 +375,7 @@ def ahead(said: str, today: str) -> bool:
 
 def checked(ans: dict, l: list[dict], text: str, days: set[str], today: str) -> tuple[dict | None, list[str]]:
     """(the page's text or None, what is wrong or was left out). days: those of the letters and answers."""
-    say = lambda x: opis.latin(" ".join(str(x or "").split()))  # noqa: E731
+    say = lambda x: pytania.as_typed(opis.latin(" ".join(str(x or "").split())), text)  # noqa: E731
     bad, known = [], opis.numbers(text)
     out = {"t": say(ans.get("tytul")).rstrip("."), "g": say(ans.get("google")).rstrip("."), "e": say(ans.get("lead")), "s": say(ans.get("wstep")), "l": []}
     given = {re.sub(r"^nr|\s", "", str(x.get("pismo") or "").lower()).lstrip("0"): x for x in ans.get("listy") or [] if isinstance(x, dict)}

@@ -452,6 +452,12 @@ def beside(store: Store, f: list) -> str:
     return "\n".join(out)
 
 
+def _as_meant(store: Store, ai, f: list, shot: bytes, text: str) -> str:
+    """A letter's photographed page with the names of streets, estates and parks that its model misread put right."""
+    geo, typed = Geocoder(store.dir), beside(store, f)
+    return pytania.as_typed(pytania.respelt(ai, shot, text, geo, lambda: typed), typed, geo)
+
+
 def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
     """A file that is only photographs of pages, read by the open model a page at a time and kept as its text; mixed: also the
     photographed pages of a file whose others have a text. None: no answer came; False: there is nothing to read."""
@@ -476,7 +482,7 @@ def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
         try:
             if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(shots)), opis.SCAN_SCHEMA, [("image/jpeg", shot)], by_hand)):
                 text = str(ans.get("tekst") or "")
-                was["p"][str(n)] = pytania.respelt(ai, shot, text, Geocoder(store.dir), lambda: beside(store, f)) if mixed else text
+                was["p"][str(n)] = _as_meant(store, ai, f, shot, text) if mixed else text
         except Later:
             store.late.add(f[0])
     if store.hold and f[0] in store.late:

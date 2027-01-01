@@ -116,6 +116,33 @@ def test_the_second_street_of_two_is_looked_at_and_a_far_one_is_read_again():
     assert pytania.told_elsewhere("Mostowskiej", "ul. Mościckiego do ul. Mostowskiej", "ul. Mościckiego") == ""
 
 
+PARK = "564. Interpelacja ws. utworzenia parku Grabówka\nRada Osiedla Zielone, mieszkańcy Krakowa i Nowodabrowskiej, sosnina, Piaskówka"
+
+
+@pytest.mark.parametrize("read, right", [
+    ("Park Grąbówka i mieszkańcy Grąbówki", "Park Grabówka i mieszkańcy Grabówki"),  # the owner's page, 1.1.2027
+    ("Nowodąbrowskiej w Krakowie, Piaskową, Kraków", None),  # typed without Polish letters; ó that changes with the case; other words
+    ("SZKOŁA Grabówka", None),
+])
+def test_a_name_gets_the_polish_marks_it_is_typed_with(read, right):
+    assert pytania.as_typed(read, PARK) == (right or read)
+
+
+def test_an_estate_the_city_has_not_is_the_one_the_letter_s_title_names():
+    for said in ("na osiedlu Zielune", "os. Zielune"):
+        assert pytania.as_typed(said, PARK, Map()) == said.replace("Zielune", "Zielone")
+        assert pytania.as_typed(said, PARK, Map(None)) == said  # the map does not answer
+    assert pytania.as_typed("na osiedlu Koszyckim", PARK, Map()) == "na osiedlu Koszyckim"
+
+
+def test_a_scan_and_a_summary_get_the_names_as_typed(store, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(rada, "beside", lambda *_: PARK)
+    monkeypatch.setattr(rada, "Geocoder", lambda _: Map())
+    assert rada._as_meant(store, Eye(None), [1, "pismo", "pdf", 1], page(), "Park Grąbówka przy ul. Polnej") == "Park Grabówka przy ul. Polnej"
+    ans = {"tytul": "Park Grąbówka", "pytanie": "Czy powstanie Park Grąbówka?", "odpowiedz": "Tak.", "temat": "zielen", "wynik": "z", "miejsca": []}
+    assert pytania.checked(ans, PARK, True)[0]["t"] == "Park Grabówka"
+
+
 def test_what_lies_beside_a_scan(store, monkeypatch):  # noqa: F811
     store.d["articles"]["x1"] = {"t": "616. Ubytki na Żurawiej", "files": [[900, "pismo", "pdf", 1], [901, "odpowiedź", "pdf", 1]]}
     monkeypatch.setattr(store, "text", lambda n, e: {901: "ulicy Żurawiej"}[n])
