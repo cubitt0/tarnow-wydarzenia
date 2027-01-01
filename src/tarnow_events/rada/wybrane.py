@@ -1,5 +1,5 @@
 """Chosen things of the council done anew, and nothing else of it (scripts/ci/plan.py).
-[build: rada=radni]: the texts about the councillors that wait to be written; [build: rada=<councillor, as in their page's address>]:
+[build: rada=radni]: the texts about the councillors, whole and by topic, that wait to be written; [build: rada=<councillor, as in their page's address>]:
 theirs, though it is fresh. [build: rada=<letter's number or page's address>]: letters to the city. Their scans are read again, then the letters' summaries, their places and the pages they are told on. What does
 not come out this time stays as it was. Whatever else waits, waits for the next whole run."""
 
@@ -94,11 +94,11 @@ def people(store, names: list[str], said: str) -> tuple[set[str], str]:
 
 def texts_of_people(store, ai, names: list[str], anew: set[str], waiting: bool) -> int:
     """The texts about the chosen councillors, and with "radni" all that wait. How many did not come out."""
-    from . import categories, persons
+    from . import categories, in_topics, persons
     left = categories(store, ai, names)  # what they are written from
-    if anew:
-        left += persons(store, ai, names, anew=anew)
-    return left + (persons(store, ai, names) if waiting else 0)
+    for write in (in_topics, persons):  # the text about a person is made from those on the topics
+        left += (write(store, ai, names, anew=anew) if anew else 0) + (write(store, ai, names) if waiting else 0)
+    return left
 
 
 def redo(store, ai, names: list[str], said: str, scan, today: str) -> dict:

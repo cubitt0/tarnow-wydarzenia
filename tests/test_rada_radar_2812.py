@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from tarnow_events import rada
-from tarnow_events.rada import dziedziny, lata, opis, osoba, radar, site, tematy, uchwaly
+from tarnow_events.rada import dziedziny, lata, opis, osoba, radar, site, tematy, uchwaly, wtemacie
 
 
 class Model:
@@ -766,6 +766,7 @@ def test_the_texts_about_people_can_be_done_alone_and_go_first(tmp_path, monkeyp
     from tarnow_events.rada import wybrane
     good = {"zdania": [{"tekst": "Wszystkie głosy nad uchwałami są policzone.", "dowody": ["F1"]}, {"tekst": "Policzone są też głosy inne niż większość.", "dowody": ["F2"]}]}
     N = ["2029-2034"]
+    monkeypatch.setattr(wtemacie, "write", lambda *a: ("Popiera remonty dróg.", []))  # the topics, written before the whole
     store, ai = away(tmp_path / "a"), Model(said=[good])
     monkeypatch.setattr(wybrane, "letters", lambda *a: pytest.fail("no letter was asked for"))
     assert rada.persons(store, ai, N, early=True) == 0 and not ai.asked  # never written: their votes are read first
@@ -788,8 +789,10 @@ def test_the_text_is_written_anew_after_each_session_and_else_stays(tmp_path, mo
     good = {"zdania": [{"tekst": "Wszystkie głosy nad uchwałami są policzone.", "dowody": ["F1"]}, {"tekst": "Policzone są też głosy inne niż większość.", "dowody": ["F2"]}, {"tekst": "Głos przeciw drodze.", "dowody": ["G1"]}]}
     bad = {"zdania": [{"tekst": "Ta osoba uważa drogi za ważne.", "dowody": ["F1"]}]}
     store, ai = away(tmp_path / "a"), Model(said=[good])
+    monkeypatch.setattr(wtemacie, "write", lambda *a: ("Popiera remonty dróg.", []))  # the topics, written before the whole
     assert rada.persons(store, ai, ["2029-2034"]) == 3 and not ai.asked  # not before every category is read
-    assert rada.categories(store, ai, ["2029-2034"]) == 0 and rada.persons(store, ai, ["2029-2034"]) == 0
+    assert rada.categories(store, ai, ["2029-2034"]) == 0 and rada.persons(store, ai, ["2029-2034"]) == 3 and not store.d["osoby"]  # nor before the topics
+    assert rada.in_topics(store, ai, ["2029-2034"]) == 0 and rada.persons(store, ai, ["2029-2034"]) == 0
     r = rada.payload(store, ["2029-2034"])["terms"][0]
     jan = r["R"][1]["o"]
     assert jan["o"].endswith("Głos przeciw drodze.") and [r["V"][n]["nr"] for n in jan["v"]] == ["2030-1/0"] and jan["d"] == "2031-03-10"
@@ -798,12 +801,12 @@ def test_the_text_is_written_anew_after_each_session_and_else_stays(tmp_path, mo
     assert rada.persons(store, ai, ["2029-2034"]) == 0 and len(ai.asked) == asked  # nothing new
     monkeypatch.setattr(rada.http, "get", lambda url: type("R", (), {"json": lambda self: {"terms": [r]}})())
     fresh = away(tmp_path / "b")
-    assert rada.categories(fresh, Model(), ["2029-2034"]) == 0
+    assert rada.categories(fresh, Model(), ["2029-2034"]) == 0 == rada.in_topics(fresh, Model(), ["2029-2034"])
     rada.recover(fresh, "https://example.org/")
     assert rada.persons(fresh, ai, ["2029-2034"]) == 0 and len(ai.asked) == asked and rada.payload(fresh, ["2029-2034"])["terms"][0]["R"][1]["o"] == jan
     t = store.d["terms"]["2029-2034"]
     t["S"].insert(0, {**t["S"][0], "rom": "2031-4", "nr": 4, "d": "2031-04-10", "pub": "2031-04-20", "s": "4-2031"})
-    assert rada.categories(store, Model(), ["2029-2034"]) == 0
+    assert rada.categories(store, Model(), ["2029-2034"]) == 0 == rada.in_topics(store, Model(), ["2029-2034"])
     assert rada.persons(store, Model(said=[None]), ["2029-2034"]) > 0  # no answer: asked again the next day
     assert rada.persons(store, Model(said=[bad]), ["2029-2034"]) > 0
     assert rada.payload(store, ["2029-2034"])["terms"][0]["R"][1]["o"] == jan  # the last one stays, with its day

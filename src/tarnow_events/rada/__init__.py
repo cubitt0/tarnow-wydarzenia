@@ -30,7 +30,7 @@ from .. import http, kolejka, strony
 from ..geo import Geocoder
 from ..own import side_by_side
 from ..progress import Progress
-from . import bip, dziedziny, lata, logo, opis, osoba, protokol, pytania, radar, sklad, sprawy, tematy, uchwaly, wybrane
+from . import bip, dziedziny, lata, logo, opis, osoba, protokol, pytania, radar, sklad, sprawy, tematy, uchwaly, wtemacie, wybrane
 from . import kontakt  # noqa: I001 - a line of its own
 from .protokol import MONTH, MONTHS, roman, slug
 
@@ -58,7 +58,7 @@ class Store:
             self.d = json.loads((folder / "stan.json").read_text())
         except (OSError, ValueError):
             self.d = {}
-        for k in ("terms", "articles", "photos", "opisy", "nagrania", "lata", "osoby", "dziedziny"):
+        for k in ("terms", "articles", "photos", "opisy", "nagrania", "lata", "osoby", "dziedziny", "tematy"):
             self.d.setdefault(k, {})
         self.d.setdefault("president", [])
 
@@ -137,10 +137,12 @@ def build(settings, ai, now: datetime) -> dict:
     store.save()
     store.attempt("the next session", lambda: ahead(store, names[0], today, store.attempt("drafts", lambda: bip.articles(drafts[names[0]]), []) if names[0] in drafts else []))
     store.attempt("files read again", lambda: again(store))
+    in_topics(store, ai, names, early=True)
     persons(store, ai, names, early=True)  # what is said of people goes before everything else (owner, 1.1.2027)
     waiting = summaries(store, ai, names)
     waiting += years(store, ai, names, today)
     waiting += categories(store, ai, names)
+    waiting += in_topics(store, ai, names)
     waiting += persons(store, ai, names)
     store.save()
     kontakt.read(store, names, today)
@@ -203,6 +205,10 @@ def recover(store: Store, base: str) -> None:
             if x := r.get("o"):
                 fresh = osoba.due(t, i)
                 store.d["osoby"].setdefault(f"{t['n']} {r['s']}", {"src": fresh if fresh and fresh.endswith(x["d"]) else "", "n": 1, "ok": True, "d": x["d"], "ai": _votes({"o": x["o"], "g": {"v": x["v"]}}, named_)})
+            if r.get("tv"):
+                texts = store.attempt(f"topics of {r['s']}", lambda r=r: http.get(f"{base.rstrip('/')}/jak-kto-glosowal/tematy/{r['s']}.json").json(), {})
+                for k, x in texts.get(t["n"], {}).items():
+                    store.d["tematy"].setdefault(f"{t['n']} {r['s']} {k}", {"src": wtemacie.due(t, i, k), "n": 1, "ok": True, "o": x})
             for y in r.get("lata", []):
                 store.d["lata"].setdefault(f"{t['n']} {r['s']} {y['y']}", {"n": 1, "ai": _votes({k: x for k, x in y.items() if k != "y"}, named_)})
     kontakt.recover(store, base, d)
@@ -650,17 +656,66 @@ def _at_once(ai) -> int:
     return 1 if opis.quick(ai) else getattr(ai, "at_once", 1)
 
 
-def notes_of(store: Store, t: dict, i: int) -> dict[str, list[dict]] | None:
+def notes_of(store: Store, t: dict, i: int, topics=dziedziny.TOPICS) -> dict[str, list[dict]] | None:
     """{category: points} for the group a member belongs to, votes by their place in t["V"]; None while some wait to be read."""
     k, who = next((k, who) for k, _, who in dziedziny.groups(t) if i in who)
     place = {key({**v, "rom": t["S"][v["s"]]["rom"]}): n for n, v in enumerate(t["V"])}
     out = {}
-    for topic in dziedziny.TOPICS:
+    for topic in topics:
         if src := dziedziny.due(t, topic, who):
             was = store.d["dziedziny"].get(f"{t['n']} {k} {topic}") or {}
             if was.get("src") != src or not was["pts"] and was["n"] < TRIES:
                 return None
             out[topic] = [{**x, "v": [place[v] for v in x["v"] if v in place]} for x in was["pts"]]
+    return out
+
+
+def in_topics(store: Store, ai, names: list[str], anew: set[str] | None = None, early: bool = False) -> int:
+    """How every member votes in every topic (wtemacie.py), each text anew when a vote is added to the topic. How many are left.
+    anew, early: as in persons()."""
+    left, jobs = 0, []
+    for name in names:
+        store.attempt(f"titles of {name}", lambda n=name: titles(store, n))
+    for t in payload(store, names)["terms"]:
+        for i, r in enumerate(t["R"]):
+            for topic in tematy.NAMES:
+                k, src = f"{t['n']} {r['s']} {topic}", wtemacie.due(t, i, topic)
+                was = store.d["tematy"].get(k) or {}
+                wanted = r["s"] in anew if anew is not None else not (was.get("src") == src and (was.get("ok") or was.get("n", 0) >= TRIES))
+                if src and wanted:
+                    notes = notes_of(store, t, i, [topic])
+                    if notes is not None or not early:
+                        jobs.append((k, src, was, t, i, topic, notes))
+    step = Progress(log, "rada: topics of the councillors", len(jobs))
+    for (k, src, was, *_), got in side_by_side(_at_once(ai), jobs, lambda j: store.attempt(f"topic {j[0]}", lambda: wtemacie.write(ai, *j[3:])) if j[6] is not None and ai.info_budget_left() else None):
+        if got is None:
+            left += 1
+            continue
+        text, gone = got
+        for g in gone:
+            log.info("rada: %s: left out: %s", k, g)
+        if not text and anew is not None and was.get("o"):
+            left += 1
+            continue
+        n = was.get("n", 0) + 1 if was.get("src") == src else 1
+        store.d["tematy"][k] = {"src": src, "n": n, "ok": bool(text), **({"o": text} if text else {"o": was["o"]} if was.get("o") else {})}
+        store.save()
+        left += not text and n < TRIES
+        step()
+    step.end()
+    return left
+
+
+def told_of(store: Store, t: dict, i: int) -> dict[str, str] | None:
+    """{topic: how this member votes in it}; None while some wait to be written."""
+    out = {}
+    for topic in tematy.NAMES:
+        if src := wtemacie.due(t, i, topic):
+            was = store.d["tematy"].get(f"{t['n']} {t['R'][i]['s']} {topic}") or {}
+            if was.get("src") != src or not was.get("ok") and was.get("n", 0) < TRIES:
+                return None
+            if was.get("o"):
+                out[topic] = wtemacie.whole(was["o"], t, i, topic)
     return out
 
 
@@ -700,9 +755,9 @@ def persons(store: Store, ai, names: list[str], anew: set[str] | None = None, ea
             else:
                 wanted = not (was.get("src") == src and (was.get("ok") or was.get("n", 0) >= TRIES))
             if src and wanted and not (early and src.split(" ")[1:] != was.get("src", "").split(" ")[1:]):
-                jobs.append((k, src, was, t, i, notes_of(store, t, i)))
+                jobs.append((k, src, was, t, i, notes_of(store, t, i), told_of(store, t, i)))
     step = Progress(log, "rada: profiles", len(jobs))
-    for (k, src, was, t, *_), got in side_by_side(_at_once(ai), jobs, lambda j: store.attempt(f"text of {j[0]}", lambda: osoba.write(ai, *j[3:])) if j[5] is not None and ai.info_budget_left() else None):
+    for (k, src, was, t, *_), got in side_by_side(_at_once(ai), jobs, lambda j: store.attempt(f"text of {j[0]}", lambda: osoba.write(ai, *j[3:])) if j[5] is not None and j[6] is not None and ai.info_budget_left() else None):
         if got is None:
             left += 1
             continue
@@ -795,6 +850,10 @@ def payload(store: Store, names: list[str]) -> dict:
         out.append({"n": name, "od": first, "I": authors, "Q": radar.asked(votes), "R": people_, "K": [{**{k: c[k] for k in ("s", "n", "sk", "typ")}, **({"lg": f} if (f := logo.of(store, c["s"])) else {})} for c in clubs],
                     "S": [{**s, **came(k, s, votes), "nag": rec(s["rom"])} for k, s in enumerate(t["S"])], "V": votes, "lag": [min(lag), round(statistics.median(lag)), max(lag)],
                     "next": [coming(store, name, n, rec(n["rom"])) for n in t.get("next", [])] if not i else [], "plan": sorted(d for y in t.get("plan", {}).values() for d in y) if not i else []})
+        for n, r in enumerate(people_):  # how they vote in each topic: shown when every topic has been written of, not by halves
+            of = {k: store.d["tematy"].get(f"{name} {r['s']} {k}") for k in tematy.NAMES}
+            if any(x and x.get("o") for x in of.values()) and all(x or not wtemacie.due(out[-1], n, k) for k, x in of.items()):
+                r["ot"] = {k: x["o"] for k, x in of.items() if x and x.get("o")}
     return {"live": LIVE, "v": opis.VERSION, **({"ik": CITY_ICON} if (store.dir / "foto" / CITY_ICON).exists() else {}), "te": [[k, n, i] for k, n, i, _ in tematy.TOPICS], "terms": out}
 
 
@@ -886,4 +945,6 @@ def load(folder: Path) -> dict | None:
                 r["o"]["o"] = said
             else:
                 r.pop("o", None)
+            if "ot" in r:
+                r["ot"] = {k: x for k in tematy.NAMES if (x := wtemacie.whole(r["ot"].get(k, ""), t, i, k))}
     return data

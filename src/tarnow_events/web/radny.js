@@ -16,7 +16,7 @@ function osobaR(r){const h=radny(r),i=R.indexOf(r),L=czesciR(r,US.filter(v=>v.g[
 const c=m.index+m[0].length,t=wybrana(L),glowa=h.slice(0,c),chip=[r.okr&&["location_on","Okręg "+r.okr],r.kom&&["groups",od(r.kom.length,"komisja","komisje","komisji")]].filter(Boolean),pod=chip.length?`<p class="rk-pod">${chip.map(([ic,n])=>`<button data-t="okreg">${ms(ic)}${n}</button>`).join("")}</p>`:"";
 RT0={r,L,glosy:h.slice(c)};
 return glowa.replace(/<a class="kl"[\s\S]*?<\/a>/,x=>x+pod)+`<div class="rk-tab" role="tablist" aria-label="Części strony">${L.map(([k,ic,d,s,n])=>`<button role="tab" id="rk-t-${k}" data-t="${k}" aria-controls="rk-p" aria-selected="${k===t}"${k===t?"":' tabindex="-1"'}><i></i>${ms(ic)}<span class="dl">${d}</span><span class="kr">${s}</span>${n?`<b>${n}</b>`:""}</button>`).join("")}</div><div class="rk-gr">${panelR(t)}</div>`}
-const panelR=t=>`<div class="rk-g" id="rk-p" role="tabpanel" aria-labelledby="rk-t-${t}" data-g="${t}">${{glosy:()=>RT0.glosy,pytania:pytaniaR,sesje:sesjeR,okreg:okregR}[t](RT0.r)}</div>`;
+const panelR=t=>`<div class="rk-g" id="rk-p" role="tabpanel" aria-labelledby="rk-t-${t}" data-g="${t}">${{glosy:()=>RT0.r.tv?RT0.glosy.replace(/<div class="tm" id="tm">[\s\S]*?<!--tm-->/,()=>tmR(RT0.r,R.indexOf(RT0.r))):RT0.glosy,pytania:pytaniaR,sesje:sesjeR,okreg:okregR}[t](RT0.r)}</div>`;
 const czekaR=r=>{const p=pobrane[konU(r)];return p===0?`<p class="rk-pus">Nie udało się tego wczytać. <button class="btn tonal" data-kr>Spróbuj ponownie</button></p>`:`<div class="rk-cze" aria-busy="true" aria-label="Wczytywanie"><i></i><i></i><i></i></div>`};
 /* questions */
 const wynR=p=>p.w||(p.fa.length?"":"b"),pasP=(p,q)=>!q||q.split(/\s+/).every(x=>nz([p.t,p.q,p.a,p.full].join(" ")).includes(x)),miej=m=>m[0]+","+m[1];

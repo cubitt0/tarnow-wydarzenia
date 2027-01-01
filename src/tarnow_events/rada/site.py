@@ -15,7 +15,7 @@ from pathlib import Path
 from .. import nawigacja
 from . import DIR, load, okregi, uwagi
 from .protokol import MONTHS
-from .tematy import TOPICS
+from .tematy import NAMES, TOPICS
 
 WEB = Path(__file__).parent.parent / "web"
 ROOT = "jak-kto-glosowal"
@@ -112,7 +112,7 @@ def pages(data: dict, more=lambda slug: "", asked_city=()):
         t = counted
         rows = [(r, [v["g"][i] for v in t["V"] if v["u"] and not v.get("taj")]) for i, r in enumerate(t["R"])]
         yield (f"{base}statystyki/", "Radni w liczbach: frekwencja i głosy | Rada Miejska w Tarnowie",
-               "Frekwencja, głosy za i przeciw, zgodność z klubem i zgłoszone projekty: wszyscy radni Tarnowa w liczbach.",
+               "Frekwencja, głosy za i przeciw, zgodność z klubem, zgłoszone projekty i pytania do miasta: wszyscy radni Tarnowa w liczbach.",
                "<h1>Radni w liczbach</h1>" + _ul(f"{_a(person(r), r['n'])}: {sum(x in 'ZPWB' for x in g)} z {sum(x != '-' for x in g)} głosowań nad uchwałami" for r, g in rows), last, "0.6")
     if asked:
         q = [(asked["V"][x["v"]]) for x in asked["Q"]]
@@ -141,7 +141,7 @@ def pages(data: dict, more=lambda slug: "", asked_city=()):
             mine = [v for v in t["V"] if v["g"][i] != "-"]
             said = [v for v in mine if v["u"] and not v.get("taj")]
             k = t["K"][r["k"]]
-            years = (f"<p>{escape(r['o']['o'])}</p>" if r.get("o") else "") + "".join(f"<h3>Rok {y['y']} w głosach</h3>" + _ul(f"{escape(x['t'])}: {escape(x['d'])}" for g in ("po", "od", "wa") for x in y.get(g, [])) for y in r.get("lata", []) if y.keys() - {"y"})
+            years = (f"<p>{escape(" ".join(r["o"][k] for k in ("o", "q") if r["o"].get(k)))}</p>" if r.get("o") else "") + "".join(f"<h3>Rok {y['y']} w głosach</h3>" + _ul(f"{escape(x['t'])}: {escape(x['d'])}" for g in ("po", "od", "wa") for x in y.get(g, [])) for y in r.get("lata", []) if y.keys() - {"y"})
             text.append(f"<h2>Kadencja {escape(t['n'].replace('-', '–'))}: {_a(club(k), k['n'])}</h2><p>Uchwały: " + ", ".join(f"{n.lower()} {sum(v['g'][i] == c for v in said)}" for c, n in ANSWERS) + ".</p>" + years
                         + _ul(f"{_a(vote(t, v), v['t'])}: {dict(ANSWERS).get(v['g'][i], 'głos tajny').lower()}" for v in [v for v in mine if v["u"]][:LISTED]))
         t, i, r = terms_of[0]
@@ -187,11 +187,12 @@ def pages(data: dict, more=lambda slug: "", asked_city=()):
                 yield (vote(t, v), f"{_short(v['t'], 70)} | Jak głosowali radni Tarnowa", _short(f"{ai.get('o') or v['t']} {day}: {_result(v)}, {_tally(v)}."), text, changed, "0.5" if v["u"] else "0.2")
 
 
-def beside(folder: Path, data: dict):
-    """more() of pages(): the district and the committees, the letters to the city with their answers, what was said at sessions."""
+def beside(folder: Path, data: dict, topics: dict[str, dict] | None = None):
+    """more() of pages(): how they vote in each topic (topics), the district and the committees, the letters to the city with their answers, what was said at sessions."""
     def text(slug: str) -> str:
         r = next((r for t in data["terms"] for r in t["R"] if r["s"] == slug), {})
-        out = (f"<h2>Okręg wyborczy nr {r['okr']}</h2>" if r.get("okr") else "") + (("<h2>Komisje</h2>" + _ul(escape(k + (f" ({f})" if f else "")) for k, f in r["kom"])) if r.get("kom") else "")
+        out = "".join(f"<h3>{escape(NAMES[k])}</h3><p>{escape(x)}</p>" for x_ in (topics or {}).get(slug, {}).values() for k, x in x_.items())
+        out = (f"<h2>Jak głosuje w każdym temacie</h2>{out}" if out else "") + (f"<h2>Okręg wyborczy nr {r['okr']}</h2>" if r.get("okr") else "") + (("<h2>Komisje</h2>" + _ul(escape(k + (f" ({f})" if f else "")) for k, f in r["kom"])) if r.get("kom") else "")
         try:
             terms = list(json.loads((folder / DIR / "kontakt" / f"{slug}.json").read_text()).values())
         except (OSError, ValueError):
@@ -256,11 +257,12 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
     if not data or not any(t["S"] for t in data["terms"]):
         data = None
     calendar = (WEB / "kalendarz.html").read_text(encoding="utf-8")
-    css = re.search(r"<style>\n?(.*?)</style>", calendar, re.S)[1] + "".join((WEB / f).read_text(encoding="utf-8") for f in ("powstaje.css", "rada.css", "radny.css", "mapapytan.css", "radastrona.css"))
+    css = re.search(r"<style>\n?(.*?)</style>", calendar, re.S)[1] + "".join((WEB / f).read_text(encoding="utf-8") for f in ("powstaje.css", "rada.css", "radny.css", "mapapytan.css", "radastrona.css", "radatematy.css"))
     js = (WEB / "rada.js").read_text(encoding="utf-8").replace("/*__MOTYW__*/", (WEB / "motyw.js").read_text(encoding="utf-8"), 1)
     js += (WEB / "radny.js").read_text(encoding="utf-8").replace("/*__SPRING__*/", re.search(r"const SPRING = \{.*?\n\};", calendar, re.S)[0], 1)
     js += (WEB / "mapapytan.js").read_text(encoding="utf-8")
     js += (WEB / "radastrona.js").read_text(encoding="utf-8")
+    js += (WEB / "radatematy.js").read_text(encoding="utf-8")
     js = js.replace("/*__AI__*/{}", json.dumps(uwagi.NOTES, ensure_ascii=False), 1)
     districts = okregi.public(data) if data else {"kad": {}}
     outlines = json.dumps(districts, ensure_ascii=False, separators=(",", ":"))
@@ -273,6 +275,14 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
         data["mp"] = {"n": sum(bool(q["m"]) for q in asked), "r": sum(not q["m"] for q in asked), "v": hashlib.sha1((points + others).encode()).hexdigest()[:8]}
     if data and (newest := answered(folder)):
         data["odp"] = newest
+    topics: dict[str, dict] = {}  # how each councillor votes in each topic: a file of its own, loaded when a reader wants it
+    for t, r in [(t, r) for t in (data or {"terms": []})["terms"] for r in t["R"] if r.get("ot")]:
+        topics.setdefault(r["s"], {})[t["n"]] = r.pop("ot")
+    files = {s: json.dumps(x, ensure_ascii=False, separators=(",", ":")) for s, x in topics.items()}
+    for t in data["terms"] if data else []:
+        for r in t["R"]:
+            if t["n"] in topics.get(r["s"], {}):
+                r["tv"] = hashlib.sha1(files[r["s"]].encode()).hexdigest()[:8]
     payload = json.dumps(data or {"terms": []}, ensure_ascii=False, separators=(",", ":"))
     root = out / ROOT
     shutil.rmtree(root, ignore_errors=True)
@@ -292,9 +302,12 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
     for part in ("kontakt", "mowy"):  # loaded by a councillor's page (radny.js)
         if (folder / DIR / part).is_dir():
             shutil.copytree(folder / DIR / part, root / part)
+    (root / "tematy").mkdir()
+    for s, body in files.items():
+        (root / "tematy" / f"{s}.json").write_text(body, encoding="utf-8")
     shell = _shell(css, js, payload)
     urls = []
-    for path, title, desc, text, changed, weight in pages(data, beside(folder, data), asked):
+    for path, title, desc, text, changed, weight in pages(data, beside(folder, data, topics), asked):
         url = base.rstrip("/") + path
         d = out / path.strip("/")
         d.mkdir(parents=True, exist_ok=True)

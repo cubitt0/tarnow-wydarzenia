@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections import Counter
 
 import httpx
 
@@ -248,6 +249,19 @@ def questions(store, name: str, people: dict[str, str], pages: dict[str, str] | 
     return out
 
 
+ASKS = {"podatki": "podatki i opłaty", "budzet": "budżet", "drogi": "drogi, chodniki i autobusy", "plany": "plany zabudowy i budowy", "nieruch": "mieszkania i działki miasta", "szkoly": "szkoły i przedszkola",
+        "pomoc": "pomoc i zdrowie", "odpady": "śmieci i zieleń", "kultura": "kulturę i sport", "rada": "sprawy osiedli"}
+ASKED = 10  # letters, for "najczęściej pyta" to mean anything
+
+
+def asks(rows: list[dict]) -> tuple[list[str], str]:
+    """(the topics of most of a member's letters, a sentence on the first of them or ""): counted, not written by the model."""
+    of = Counter(q["k"] for q in rows if q["k"])
+    top = [k for k, n in of.most_common(2) if n > 1]
+    clear = top and top[0] in ASKS and len(rows) >= ASKED and of.total() * 2 >= len(rows) and of[top[0]] >= .4 * of.total() and [*of.values()].count(of[top[0]]) == 1
+    return top, f"Miasto najczęściej pyta o {ASKS[top[0]]}." if clear else ""
+
+
 def public(store, data: dict, today: str = "9999-12-31") -> None:
     """Writes kontakt/, mowy/ and sprawy.json (the matters with a page of their own), and adds to every councillor in data: np, nm (how many letters, points of sessions), kv (the
     version of their file), okr, kom."""
@@ -282,6 +296,10 @@ def public(store, data: dict, today: str = "9999-12-31") -> None:
             if p or m:
                 files.setdefault(r["s"], {})[t["n"]] = {"p": p, "m": m}
                 r.update(np=sum(q.get("cz", 1) == 1 for q in p), nm=sum(len(s["x"]) for s in m))
+                top, say = asks(p)
+                r.update({"pk": top} if top else {})
+                if say and "o" in r:
+                    r["o"]["q"] = say
             if x := prof.get(r["n"]):
                 r.update({"okr": x["okr"]} if x["okr"] else {}, **({"kom": [[longer.get(k, k), f] for k, f in x["kom"]]} if x["kom"] else {}))
     for folder, rows in (("kontakt", files), ("mowy", whole)):

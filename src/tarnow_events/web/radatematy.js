@@ -1,0 +1,38 @@
+// ── "Zobacz według tematu" in the card "W skrócie": how one councillor votes in every topic (rada/wtemacie.py) ──
+// Joined to rada.js by site.py. The texts are in tematy/<name>.json, the questions in kontakt/<name>.json: both are loaded when the
+// topics are opened. Every change of the card is one movement, and never draws the rest of the page anew.
+KL.push("to","tt","tf","tn","tq","tg","tp");
+const TMK="podatki szkoly drogi budzet plany nieruch pomoc odpady kultura rada skargi apele".split(" "),TMI=10,TMN="Zobacz według tematu";
+let TM0=null;
+const tmSpok=matchMedia("(prefers-reduced-motion:reduce)"),tmKr="cubic-bezier(.2,0,0,1)",tmQ=s=>document.querySelector("#tm "+s);
+const tmU=r=>`${B}/tematy/${r.s}.json?v=${r.tv}`,tmD=()=>pobrane[tmU(TM0.r)]?.d?.[T.n]||{},tmJest=r=>!!pobrane[tmU(r)]?.d&&(!r.np||!!kon(r)),tmL=r=>Promise.allSettled([plikJ(tmU(r)).p,r.np?plikJ(konU(r)).p:0]);
+const tmV=k=>US.filter(v=>jawne(S[v.s])&&"ZPW".includes(v.g[TM0.i])&&v.te.includes(k)).sort((a,b)=>S[a.s].d<S[b.s].d?1:-1),tmP=k=>(kon(TM0.r)?.p||[]).filter(p=>p.k===k);
+const tmT=()=>D.te.filter(([k])=>tmV(k).length).sort((a,b)=>TMK.indexOf(a[0])-TMK.indexOf(b[0])),tmIle=(l,g)=>l.filter(v=>v.g[TM0.i]===g).length;
+const tmDalej=(l,ile,co,co2)=>`<div class="tm-d">${l>ile?`<button class="tm-p1" data-tmw="${co}">Pokaż pozostałe: ${l-ile}</button>`:""}<button class="tm-p1" data-tmz="${co2}">Zwiń listę</button></div>`;
+const tmGlosy=()=>{const all=tmV(st.tt),l=all.filter(v=>!st.tf||v.g[TM0.i]===st.tf),n=st.tn||TMI;return`<div class="tm-f" role="group" aria-label="Pokaż głosy">${[["","Wszystkie",all.length],..."ZPW".split("").map(g=>[g,G[g][0],tmIle(all,g)])].filter(x=>x[2]).map(x=>`<button data-tmf="${x[0]}" aria-pressed="${(st.tf||"")===x[0]}">${x[1]} ${x[2]}</button>`).join("")}</div><ul class="tm-v">${l.slice(0,n).map(v=>`<li><a href="${lv(v)}">${pill(v.g[TM0.i])}<span>${H(v.t)}</span><small>${data(S[v.s].d)}</small></a></li>`).join("")}</ul>${tmDalej(l.length,n,"tn","tg")}`};
+const tmPyt=()=>{const l=tmP(st.tt),n=st.tq||TMI;return`<ul class="tm-v q">${l.slice(0,n).map(p=>{const x=RB[wynR(p)],t=p.s?"a":"div";return`<li><${t}${p.s?` href="/sprawy/${p.s}/"`:""}>${x?`<span class="rk-st ${wynR(p)}">${ms(x[1])}${x[0]}</span>`:"<span></span>"}<span>${H(p.q||p.t)}</span><small>${data(p.d)}</small></${t}></li>`}).join("")}</ul>${tmDalej(l.length,n,"tq","tp")}`};
+const tmRoz=(r,ik,n,ile,co)=>`<button class="tm-r" data-tmr="${r}" aria-expanded="${!!st[r]}" aria-controls="tm-${r}">${ms(ik)}<span>${n}</span><em>${ile}</em>${ms("expand_more")}</button><div class="tm-z" id="tm-${r}"${st[r]?"":" hidden"}>${st[r]?co():""}</div>`;
+const tmKarta=([k,n,ic])=>{const l=tmV(k),q=tmP(k),o=tmD()[k],c="ZPW".split("").map(g=>[g,tmIle(l,g)]).filter(x=>x[1]);
+return`<article class="tm-k"><header>${ms(ic)}<h3 tabindex="-1">${n}</h3></header>${o?`<p>${H(o)}</p>`:l.length<3?"<p>W tym temacie było za mało głosów, żeby je podsumować.</p>":""}<div class="tm-w" aria-hidden="true">${c.map(([g,x])=>`<i class="g${g}" style="flex:${x}"></i>`).join("")}</div><div class="tm-l">${c.map(([g,x])=>`<span><i class="g${g}"></i>${G[g][0]} <b>${x}</b></span>`).join("")}</div>${tmRoz("tg","how_to_vote","Głosy w tym temacie",l.length,tmGlosy)}${q.length?tmRoz("tp","forum","Pytania do miasta",q.length,tmPyt):""}</article>`};
+const tmKafle=()=>`<div class="tm-g">${tmT().map(([k,n,ic])=>`<button data-tmk="${k}">${ms(ic)}<span><b>${H(n)}</b><small>${od(tmV(k).length,"głos","głosy","głosów")}</small></span></button>`).join("")}</div>`;
+const tmTemat=t=>{const L=tmT(),i=L.indexOf(t),a=L[(i+L.length-1)%L.length],b=L[(i+1)%L.length];return`<div class="tm-nav"><button class="tm-p1" data-tml>${ms("category")}Wszystkie tematy</button><span>${i+1} z ${L.length}</span><button class="st" data-tmk="${a[0]}" data-tmx="-1" aria-label="Poprzedni temat: ${a[1]}">${ms("arrow_back")}</button><button class="st" data-tmk="${b[0]}" data-tmx="1" aria-label="Następny temat: ${b[1]}">${ms("arrow_forward")}</button></div>${tmKarta(t)}<div class="tm-n"><button data-tmk="${a[0]}" data-tmx="-1">${ms("arrow_back")}<span><small>Poprzedni temat</small><b>${H(a[1])}</b></span></button><button data-tmk="${b[0]}" data-tmx="1"><span><small>Następny temat</small><b>${H(b[1])}</b></span>${ms("arrow_forward")}</button></div>`};
+const tmWn=()=>{const L=tmT(),t=L.find(t=>t[0]===st.tt);return t?tmTemat(L.find(x=>x===t)):tmKafle()};
+// the whole part as it stands now: also after the rest of the page is drawn anew
+function tmR(r,i){TM0={r,i};if(st.to&&!tmJest(r))tmL(r).then(()=>{const b=tmQ(".tm-i");if(b&&TM0.r===r)b.innerHTML=tmWn()});requestAnimationFrame(tmPod);
+return`<div class="tm" id="tm"><button class="tm-o" data-tmo aria-expanded="${!!st.to}" aria-controls="tm-b"><span>${st.to?"Zwiń":TMN}</span>${ms("expand_more")}</button><div class="tm-b" id="tm-b"${st.to?"":" hidden"}><div class="tm-i">${st.to?tmWn():""}</div></div></div><!--tm-->`}
+function tmPod(){const k=$(".rk-tab"),m=$("#tm");if(m)m.style.setProperty("--pod",Math.round(k?(parseFloat(getComputedStyle(k).top)||64)+k.offsetHeight:72)+"px")}
+addEventListener("resize",tmPod);
+// from the height seen now to the one that comes, also when the last movement has not ended
+function tmRuch(el,zmiana,zamknij){const h0=el.hidden?0:el.getBoundingClientRect().height;el.getAnimations().forEach(a=>a.cancel());if(!zamknij){el.hidden=false;zmiana?.()}const h1=zamknij?0:el.getBoundingClientRect().height,kon=()=>{if(zamknij)el.hidden=true};
+if(tmSpok.matches||Math.abs(h0-h1)<1)return kon();el.animate([{height:h0+"px",opacity:h0?1:.2},{height:h1+"px",opacity:h1?1:0}],{duration:Math.min(420,220+Math.abs(h1-h0)*.25),easing:tmKr}).onfinish=kon}
+const tmWjazd=(el,x)=>{if(el&&!tmSpok.matches)el.animate([{opacity:0,transform:`translateX(${x}px)`},{opacity:1,transform:"none"}],{duration:300,easing:tmKr})};
+// to the top of the part, only when it is not already seen
+const tmGora=(el=tmQ(".tm-b"),nad=0)=>{const y=el.getBoundingClientRect().top,g=(parseFloat($("#tm").style.getPropertyValue("--pod"))||132)+nad;if(y<g-2||!nad&&y>innerHeight*.55)scrollTo({top:scrollY+y-g-4,behavior:tmSpok.matches?"auto":"smooth"})};
+document.addEventListener("click",e=>{const b=e.target.closest("#tm button");if(!b||!TM0)return;const d=b.dataset,BT=tmQ(".tm-b"),IN=tmQ(".tm-i"),r=TM0.r,gotowe=f=>tmJest(r)?f():tmL(r).then(()=>{if(b.isConnected)f()});tmPod();
+if("tmo"in d){const o=b.getAttribute("aria-expanded")==="false";b.setAttribute("aria-expanded",o);b.querySelector("span").textContent=o?"Zwiń":TMN;Object.assign(st,{to:+o,tt:0,tf:0,tn:0,tq:0,tg:0,tp:0});if(o){tmL(r);tmRuch(BT,()=>{IN.innerHTML=tmKafle()})}else tmRuch(BT,null,true)}
+else if("tml"in d){st.tt=0;tmRuch(BT,()=>{IN.innerHTML=tmKafle()});tmWjazd(tmQ(".tm-g"),-36);tmGora()}
+else if(d.tmk)gotowe(()=>{Object.assign(st,{tt:d.tmk,tf:0,tn:0,tq:0,tg:0,tp:0});tmRuch(BT,()=>{IN.innerHTML=tmWn()});tmWjazd(tmQ(".tm-k"),(+d.tmx||0)*36);tmGora();tmQ("h3").focus({preventScroll:true})});
+else if(d.tmr){const o=b.getAttribute("aria-expanded")==="false",z=tmQ("#tm-"+d.tmr);b.setAttribute("aria-expanded",o);st[d.tmr]=+o;tmRuch(z,o?()=>{z.innerHTML=(d.tmr==="tg"?tmGlosy:tmPyt)()}:null,!o)}
+else if(d.tmf!=null){st.tf=d.tmf;st.tn=0;const z=tmQ("#tm-tg");tmRuch(z,()=>{z.innerHTML=tmGlosy()});z.querySelector(`[data-tmf="${d.tmf}"]`).focus({preventScroll:true})}
+else if(d.tmw){const z=b.closest(".tm-z"),n=z.querySelectorAll("li").length;st[d.tmw]=999;tmRuch(z,()=>{z.innerHTML=(d.tmw==="tn"?tmGlosy:tmPyt)()});z.querySelectorAll("li>a,li>div")[n]?.focus({preventScroll:true})}
+else if(d.tmz){const h=tmQ(`[data-tmr="${d.tmz}"]`);h.setAttribute("aria-expanded",false);st[d.tmz]=0;tmGora(h,64);tmRuch(tmQ("#tm-"+d.tmz),null,true);h.focus({preventScroll:true})}});
