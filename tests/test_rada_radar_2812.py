@@ -719,6 +719,8 @@ def test_faults_of_the_first_texts_by_category():
     for said, kept in (
         ("Nie poparła sprzeciwu wobec budowy spopielarni, a przy jej planach wstrzymała się.", "Nie poparła sprzeciwu wobec budowy spopielarni."),  # she was against the plans
         ("Jest przeciw zmianom w szkołach.", ""),
+        ("Popiera tańsze przejazdy, a przy inwestycjach drogowych był przeciw.", "Popiera tańsze przejazdy, a przy niektórych inwestycjach drogowych był przeciw."),
+        ("Popiera tańsze przejazdy, a przy obwodnicy i drogowych inwestycjach był przeciw.", "Popiera tańsze przejazdy, a przy obwodnicy i niektórych drogowych inwestycjach był przeciw."),
         ("W szkołach jest przeciw łączeniu placówek.", "Jest przeciw łączeniu placówek."),
         ("Głosuje za pomocą dla seniorów, choć prawie cała rada głosowała tak samo.", "Głosuje za wsparciem dla seniorów."),
         ("Popiera dopłaty, a wstrzymuje się przy obniżaniu ulgi śmieciowej.", "Popiera dopłaty, a wstrzymał się przy obniżaniu ulgi śmieciowej."),

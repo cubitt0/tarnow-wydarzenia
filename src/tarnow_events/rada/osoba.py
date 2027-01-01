@@ -356,6 +356,7 @@ def some(text: str) -> str:
         return text
     text = re.sub(r"(?i)(\b(?:była?|głosowała?) przeciw )(?=\w+om\b)", r"\1niektórym ", text)
     text = re.sub(r"(?i)(\bwstrzymała? się (?:[^,.;]*? (?:i|oraz) )?przy )(?=\w+ach\b)", r"\1niektórych ", text)
+    text = re.sub(r"(?i)(\bprzy (?:\w+ i )?)((?:\w+ych )?\w+ach\b[^,.;]* (?:była?|głosowała?) przeciw)", r"\1niektórych \2", text)  # one of twenty road votes
     return re.sub(r"(?i)(\bprzy )(\w+ach\b[^,.;]* wstrzymała? się)", r"\1niektórych \2", text)
 
 
@@ -482,6 +483,7 @@ UNNAMED = re.compile(r"\b(?:przy|wobec|za|przeciw) (?:jej|jego|ich|tym terenie|t
 ASIDES = re.compile(r",? (?:choć|a|tak jak|podobnie jak|ale) (?:prawie )?cała rada\b[^,.;]*", re.I)
 FIELD = re.compile(r"^W (?:szkołach|podatkach|opłatach|podatkach i opłatach|drogach|mieszkaniach|planach|pomocy|kulturze) (?=(?:jest|był|popiera|poparł|głos|wstrzym|nie ))", re.I)
 MENDED = ((ASIDES, ""), (FIELD, ""), (re.compile(r"\bza pomocą dla\b", re.I), "za wsparciem dla"),  # "głosuje za pomocą" is "votes by means of"
+          (re.compile(r"\bprzy niższej uldze na śmieci nie (poparła?) obniżki", re.I), r"nie \1 niższej ulgi na śmieci"),
           (re.compile(r" i kulturą, sportem\b"), ", kulturą i sportem"))
 HALVES = re.compile(r", (?:a|ale|lecz|natomiast) ", re.I)
 
@@ -507,6 +509,7 @@ def sound(text: str, given: list[dict], title: str = "") -> str:
     wstrzymuje się" went whole for its second half, and fourteen votes against with it (1.1.2027)."""
     wrong = lambda x: bool(NOTHING.search(x) or UNNAMED.search(x) or outvoted(REST.sub("", x), given))  # noqa: E731
     text = one_vote(not_all(mended(text), given), given, title)
+    text = some(text) if title else text
     if not wrong(text):
         return text
     halves = HALVES.split(text.rstrip("."))
