@@ -153,6 +153,39 @@ def matters(store, rows: dict[str, dict]) -> dict[str, list[dict]]:
         if k in store.d.get("sprawy_do", {}):
             top = root(store, k)
             out.setdefault(top if top in rows else k, []).append(r)
+    for l in out.values():
+        if len(l) > 1:
+            store.attempt(f"answers of {l[0]['k']}", lambda l=l: joint(store, l))
+    return out
+
+
+def joint(store, l: list[dict]) -> None:
+    """The city sometimes puts one and the same answer under two letters. It is told once, under the letter it names by its day, else
+    under the newest; the others get r["same"], that letter's name, and count as not answered on their own."""
+    told_, groups = [r for r in l if r["got"] and "#" not in r["k"]], {}
+    sizes = {r["k"]: tuple(f[3] for f in pytania.papers(r["files"])[1]) for r in told_}
+    for r in told_:
+        if list(sizes.values()).count(sizes[r["k"]]) > 1:  # only then are the files worth reading
+            text = " ".join(" ".join(store.text(f[0], f[2]) for f in pytania.papers(r["files"])[1] if f[2] in bip.TEXTS).split())
+            if text:
+                groups.setdefault(text, []).append(r)
+    for text, same in groups.items():
+        days = {_iso(m) for m in _DATE.finditer(text[:1500])}
+        named = [r for r in same if asked_on(store, r) in days]
+        of = named[0] if len(named) == 1 else same[-1]
+        for r in same:
+            if r is not of:
+                r["got"], r["same"] = False, of["k"]
+
+
+def labels(l: list[dict]) -> dict[str, str]:
+    """{a letter's name: what the model is to call it}: its number, and a letter after it when the bulletin gave one number to two."""
+    often = Counter(r["n"] for r in l)
+    seen: Counter = Counter()
+    out = {}
+    for r in l:
+        out[r["k"]] = r["n"] + (chr(97 + seen[r["n"]]) if often[r["n"]] > 1 else "")
+        seen[r["n"]] += 1
     return out
 
 
@@ -277,7 +310,8 @@ def answered_on(store, r: dict, today: str) -> str:
 
 
 def source(l: list[dict]) -> str:
-    return f"{VERSION}:" + ";".join(f"{r['k'].rpartition('#')[2] if '#' in r['k'] else ''}{','.join(str(f[0]) for f in r['files'])}" for r in l)
+    twice = "b:" if len({r["n"] for r in l}) < len(l) or any(r.get("same") for r in l) else ""  # one number or one answer given to two letters: read anew 1.1.2027
+    return f"{VERSION}:{twice}" + ";".join(f"{r['k'].rpartition('#')[2] if '#' in r['k'] else ''}{','.join(str(f[0]) for f in r['files'])}" for r in l)
 
 
 def due(store, top: str, l: list[dict]) -> str | None:
@@ -292,11 +326,12 @@ def due(store, top: str, l: list[dict]) -> str | None:
 
 def told(store, l: list[dict], today: str) -> str:
     """Every letter of the matter and its answer, the oldest first."""
-    out = []
+    out, names = [], labels(l)
     for r in l:
         only = f". Z tego pisma i z odpowiedzi opisz tylko jedną sprawę: „{r['ai']['t']}”. Pozostałe pomiń" if "#" in r["k"] else ""
         sent, got = pytania.papers(r["files"])
-        for head, files in ((f"PISMO nr {r['n']}, {day_of(asked_on(store, r))}{'' if r['got'] else ', jeszcze bez odpowiedzi'}{only}", sent), (f"ODPOWIEDŹ na nr {r['n']}" + (f", {day_of(d)}" if (d := answered_on(store, r, today)) else ""), got)):
+        n, state = names[r["k"]], "" if r["got"] else f", bez osobnej odpowiedzi: miasto dało tę samą co na nr {names[r['same']]}, pole odpowiedz zostaw puste" if r.get("same") else ", jeszcze bez odpowiedzi"
+        for head, files in ((f"PISMO nr {n}, {day_of(asked_on(store, r))}{state}{only}", sent), (f"ODPOWIEDŹ na nr {n}" + (f", {day_of(d)}" if (d := answered_on(store, r, today)) else ""), [] if r.get("same") else got)):
             for i, f in enumerate([f for f in files if f[2] in bip.TEXTS]):
                 if t := store.text(f[0], f[2]).strip():
                     out.append(f"=== {head if not i else 'ZAŁĄCZNIK'} ===\n{t}")
@@ -343,20 +378,25 @@ def checked(ans: dict, l: list[dict], text: str, days: set[str], today: str) -> 
     say = lambda x: opis.latin(" ".join(str(x or "").split()))  # noqa: E731
     bad, known = [], opis.numbers(text)
     out = {"t": say(ans.get("tytul")).rstrip("."), "g": say(ans.get("google")).rstrip("."), "e": say(ans.get("lead")), "s": say(ans.get("wstep")), "l": []}
-    given = {str(x.get("pismo") or "").strip().lstrip("0"): x for x in ans.get("listy") or [] if isinstance(x, dict)}
+    given = {re.sub(r"^nr|\s", "", str(x.get("pismo") or "").lower()).lstrip("0"): x for x in ans.get("listy") or [] if isinstance(x, dict)}
+    names = labels(l)
     for r in l:
-        x = given.get(r["n"]) or (ans["listy"][0] if len(l) == 1 and len(ans.get("listy") or []) == 1 else None)
+        n = names[r["k"]]
+        x = given.get(n) or (ans["listy"][0] if len(l) == 1 and len(ans.get("listy") or []) == 1 else None)
         if not x:
-            bad.append(f"brakuje pisma nr {r['n']}")
+            bad.append(f"brakuje pisma nr {n}")
             continue
         o = [p for p in map(say, x.get("odpowiedz") or []) if p] if r["got"] else []
         out["l"].append({"k": r["k"], "n": r["n"], "q": say(x.get("pytanie")), "o": o})
         if r["got"] and not o:
-            bad.append(f"pusta odpowiedź na pismo nr {r['n']}")
+            bad.append(f"pusta odpowiedź na pismo nr {n}")
         if "?" not in out["l"][-1]["q"]:
-            bad.append(f"w polu pytanie pisma nr {r['n']} nie ma pytania")
+            bad.append(f"w polu pytanie pisma nr {n} nie ma pytania")
+    pairs = [(x["q"], *x["o"]) for x in out["l"] if x["o"]]
+    if len(set(pairs)) < len(pairs):
+        bad.append("to samo pytanie i ta sama odpowiedź przy dwóch pismach: każde pismo ma swoje")
     fields = [("tytul", out["t"], 75), ("google", out["g"], 90), ("lead", out["e"], 190), ("wstep", out["s"], 460), *(("pytanie", x["q"], 420) for x in out["l"]), *(("odpowiedz", " ".join(x["o"]), 900) for x in out["l"] if x["o"])]
-    names = {fold(w) for r in l for n in r["kto"] for w in n.split()[1:] for w in w.split("-") if len(w) > 3}
+    people = {fold(w) for r in l for n in r["kto"] for w in n.split()[1:] for w in w.split("-") if len(w) > 3}
     for k, t, most in fields:
         if not t:
             bad.append(f"puste pole {k}")
@@ -372,7 +412,7 @@ def checked(ans: dict, l: list[dict], text: str, days: set[str], today: str) -> 
             bad.append(f"oznaczenie techniczne „{m[0]}”")
         if m := _WHO.search(t):
             bad.append(f"„{m[0]}” w polu {k}")
-        if said := names & set(re.findall(r"[a-z]+", fold(t))):
+        if said := people & set(re.findall(r"[a-z]+", fold(t))):
             bad.append(f"nazwisko w polu {k}: {', '.join(sorted(said))}")
     if bad:
         return None, bad
@@ -388,7 +428,7 @@ def checked(ans: dict, l: list[dict], text: str, days: set[str], today: str) -> 
         whole = _DATE.search(when)
         if not when or not what:
             continue
-        if not year_of(when) or len(what) > 75 or len(when) > 30 or opis.unknown(f"{when} {what}", known) or _YEARLY.search(what) or whole and _iso(whole) in days or ahead(when, today) and _DONE.search(what) or opis.foreign(what) or names & set(re.findall(r"[a-z]+", fold(what))):
+        if not year_of(when) or len(what) > 75 or len(when) > 30 or opis.unknown(f"{when} {what}", known) or _YEARLY.search(what) or whole and _iso(whole) in days or ahead(when, today) and _DONE.search(what) or opis.foreign(what) or people & set(re.findall(r"[a-z]+", fold(what))):
             bad.append(f"data „{when}: {what}”")
         elif [when, what] not in out["d"] and len(out["d"]) < 3:
             out["d"].append([when, what])
@@ -417,7 +457,7 @@ def write(store, ai, l: list[dict], today: str) -> tuple[dict | None, list[str]]
         ans = ai.ask_ours(ask(read) + (pytania.REJECTED.format(bad="; ".join(lost)[:400]) if lost else ""), SCHEMA)
         if not ans:
             return None
-        out, bad = checked(ans, l, f"{text}\n{' '.join(r['n'] for r in l)}", days, today)
+        out, bad = checked(ans, l, f"{text}\n{' '.join(labels(l).values())}", days, today)
         lost += bad
         if out:
             break
@@ -578,7 +618,9 @@ def public(store, names: list[str], people: dict[str, dict[str, str]], today: st
         by, of = {r["k"]: r for r in l}, []
         for one in x["ai"]["l"]:
             if r := by.get(one["k"]):
-                of.append({"k": r["k"], "n": r["n"], "d": asked_on(store, r), "od": answered_on(store, r, today) if one["o"] else "", "q": one["q"], "o": one["o"], "fq": r["fq"][:1], "fa": r["fa"][:1] if one["o"] else [], "l": store.d["articles"][r["a"]]["link"],
+                if r.get("same"):
+                    one = {**one, "o": []}
+                of.append({"k": r["k"], "n": r["n"], "d": asked_on(store, r), "od": answered_on(store, r, today) if one["o"] else "", "q": one["q"], "o": one["o"], "fq": r["fq"][:1], "fa": r["fa"][:1] if one["o"] or r.get("same") else [], **({"z": asked_on(store, by[r["same"]])} if r.get("same") else {}), "l": store.d["articles"][r["a"]]["link"],
                            "typ": r["typ"], "w": r["ai"]["w"], "kad": r["k"].split(" ", 1)[0], "kto": [people.get(r["k"].split(" ", 1)[0], {})[p] for p in r["kto"] if p in people.get(r["k"].split(" ", 1)[0], {})]})
         if not any(o["o"] for o in of):
             continue

@@ -301,3 +301,76 @@ def test_notes_on_ai_stand_in_one_place():
 
 def test_a_month_in_capitals_is_a_date_too():
     assert sprawy._dated("TARNÓW, DNIA 29 PAŹDZIERNIKA 2026 R.") == sprawy._dated("Tarnów, dnia 29 października 2026 r.") == "2026-10-29"
+
+
+def twins(store, answers, number="7"):
+    """A second letter about the sledge track, under the very number of the first."""
+    texts = [LETTERS["7"][2], answers[0], "Wiadomość e-mail z 18.12.2026 r. Czy abonament na tor obejmie dalsze bloki? " * 4, answers[1]]
+    for i, (a, title, pub) in enumerate((("a7", "Wniosek o remont toru na Długiej", "2026-12-08"), ("a8", "Interpelacja ws. abonamentu na tor", "2026-12-20"))):
+        store.texts.update({700 + 2 * i: texts[2 * i], 701 + 2 * i: texts[2 * i + 1]})
+        n = number if i else "7"
+        store.d["articles"][a] = {"t": f"{n}. {title}", "link": f"https://bip.example/{a}", "pub": pub, "files": [[700 + 2 * i, "pismo", "pdf", 5 + i], [701 + 2 * i, "odpowiedź", "pdf", 1]]}
+        k = pytania.key(n, title)
+        store.d["pytania"][T][k] = {"a": a, "d": pub, "kto": ["Jan Kowal"]}
+        store.d["pisma"][f"{T} {k}"] = {"src": "x", "n": 1, "ai": card("Remont toru saneczkowego" if not i else "Abonament na tor saneczkowy", SLOPE)}
+    for k in [k for k in store.d["pytania"][T] if k.startswith("9 ")]:
+        store.d["pytania"][T].pop(k)
+
+
+def each_its_own(prompt):
+    """Every letter asks something else; the one without an answer of its own gets none."""
+    names = re.findall(r"=== PISMO nr (\w+)", prompt)
+    if "abonament" not in prompt.rsplit("Dzisiaj jest", 1)[1]:
+        return plain(prompt)
+    return text_for([], liczba={"ile": "", "czego": ""}, google="Tor saneczkowy przy Długiej", listy=[{"pismo": n, "pytanie": f"Czy to jest pytanie {'pierwsze' if i == 0 else 'drugie'}?", "odpowiedz": [f"Odpowiedź {'pierwsza' if i == 0 else 'druga'}."]} for i, n in enumerate(names)])
+
+
+def abonament(prompt):
+    """Only the second letter belongs to an earlier one."""
+    return int("Abonament" in prompt.split("Inne pisma")[0])
+
+
+def the_track(store):
+    return next(x for x in sprawy.public(store, [T], {T: {"Jan Kowal": "jan-kowal"}}, TODAY) if len(x["l"]) == 2)
+
+
+def test_two_letters_under_one_number_keep_their_own_questions_and_answers(store):
+    twins(store, ["Tarnów, 11 grudnia 2026 r. Odpowiadając na pismo z dnia 2 grudnia 2026 r.: tor będzie otwarty.", "Tarnów, 29 grudnia 2026 r. Abonamentu nie będzie."])
+    run(store, Ai(same=abonament, text=each_its_own))
+    assert [(o["n"], o["q"], o["o"]) for o in the_track(store)["l"]] == [("7", "Czy to jest pytanie pierwsze?", ["Odpowiedź pierwsza."]), ("7", "Czy to jest pytanie drugie?", ["Odpowiedź druga."])]
+
+
+@pytest.mark.parametrize("number", ["7", "8"])
+def test_one_answer_put_under_two_letters_is_told_once_under_the_one_it_names(store, number):
+    twins(store, ["Tarnów, 29 grudnia 2026 r. W odpowiedzi na e-mail z dnia 18 grudnia 2026 r.: abonamentu nie będzie."] * 2, number)
+    ai = Ai(same=abonament, text=each_its_own)
+    run(store, ai)
+    first, second = the_track(store)["l"]
+    assert not first["o"] and not first["od"] and first["z"] == "2026-12-18" and first["fa"] == [701] and second["o"] and "z" not in second
+    prompt = next(p for p in ai.asked if "=== PISMO nr 7" in p and "abonamentu nie będzie" in p)
+    assert prompt.count("abonamentu nie będzie") == 1 and "bez osobnej odpowiedzi" in prompt
+    said = strony_spraw.talk(first)
+    assert "tę samą odpowiedź co do pisma z" in said and "id=701" in said and "jeszcze nie odpowiedziało" not in said
+    before = len(ai.asked)
+    run(store, ai)
+    assert len(ai.asked) == before  # written once
+
+
+def test_a_page_with_one_question_told_twice_is_written_anew_and_the_others_are_not(store):
+    run(store, Ai())
+    was = {k: x["src"] for k, x in store.d["sprawy"].items()}
+    assert was and not any(":b:" in s for s in was.values())
+    twins(store, ["Tarnów, 29 grudnia 2026 r. W odpowiedzi na e-mail z dnia 18 grudnia 2026 r.: nie."] * 2)
+    rows = sprawy.letters(store, [T])
+    k1, k2 = [k for k in rows if "-tor" in k and k.startswith(f"{T} 7 ")]
+    store.d["sprawy_do"].update({k1: {"v": "1", "do": ""}, k2: {"v": "1", "do": k1}})
+    l = sprawy.matters(store, rows)[k1]
+    store.d["sprawy"][k1] = {"src": "1:" + ";".join(",".join(str(f[0]) for f in r["files"]) for r in l), "n": 1, "ok": True, "adr": "x", "ai": {}}
+    assert sprawy.due(store, k1, l)
+
+
+def test_the_way_of_a_matter_does_not_name_its_letters_twice():
+    o = {"k": "a", "n": "1", "d": "2026-06-29", "od": "2026-07-08", "q": "Czy?", "o": ["Tak."], "kad": T, "kto": [], "fq": [], "fa": []}
+    x = {"l": [o], "d": [["czerwiec 2026", "pismo o parkingu"], ["lipiec 2026", "miasto odpowiedziało na interpelację"], ["czerwiec 2026", "remont parkingu"], ["maj 2026", "pismo mieszkańców"], ["4 lipca 2026", "spotkanie"]]}
+    said = strony_spraw.course(x, None, date(2026, 12, 31))
+    assert "pismo o parkingu" not in said and "na interpelację" not in said and all(t in said for t in ("remont parkingu", "pismo mieszkańców", "spotkanie"))

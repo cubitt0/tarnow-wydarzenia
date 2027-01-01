@@ -36,6 +36,7 @@ CONE = '<svg viewBox="0 0 64 80" aria-hidden="true"><path d="M6 78h52l-7-9H13z" 
 OUT = 'target="_blank" rel="noopener"'
 LIBRE = "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min"
 QUIET = {"uroczystosci", "kursy", "wycieczki", "kino"}  # events nobody goes to because they are near
+LETTER = re.compile(r"(?i)\b(?:pism[oa]|odpowied\w+|interpelacj\w+|zapytani[ea]|pytani[ea])\b")  # in the month of a letter or an answer: that very one, already on the way
 RESULT = {k: n for k, n, *_ in RESULTS}
 
 
@@ -106,13 +107,13 @@ def course(x: dict, who: People, today: date) -> str:
     for o in letters:
         days = (date.fromisoformat(o["od"]) - date.fromisoformat(o["d"])).days if o["od"] else None
         after = "" if days is None else "tego samego dnia" if not days else f"po {days} {'dniu' if days == 1 else 'dniach'}"
-        points.append((_key(o["d"]), "", who.face(o["kad"], o["kto"][0]) if o["kto"] else _ms("help"), _day(o["d"]), "pytanie" if one else f"pytanie, odpowiedź {after}" if after else "pytanie i odpowiedź" if o["o"] else "pytanie bez odpowiedzi"))
+        points.append((_key(o["d"]), "", who.face(o["kad"], o["kto"][0]) if o["kto"] else _ms("help"), _day(o["d"]), "pytanie" if one else f"pytanie, odpowiedź {after}" if after else "pytanie i odpowiedź" if o["o"] else "pytanie, wspólna odpowiedź" if o.get("z") else "pytanie bez odpowiedzi"))
         if one and o["od"]:
             points.append((_key(o["od"]), "", '<img class="sp-hb" src="/sprawy/herb.svg" alt="">', _day(o["od"]), f"odpowiedź {after}"))
     own, known = {p[0] for p in points}, []
     for said, what in x["d"]:
         at = when(said, now)
-        if at[0] and at not in own:
+        if at[0] and at not in own and not (not at[2] and at[:2] in {p[:2] for p in own} and LETTER.search(what)):
             known.append((at, "po" if at > now else "", _ms(next((i for r, i in SIGNS if re.search(r, what.lower())), "event")), re.sub(r"\s*(r\.|roku|rok)$", "", said), what))
     row = sorted(points + [p for p in known if not p[1]], key=lambda p: p[0]) + [(now, "dz", "dziś", "", "")] + sorted([p for p in known if p[1]], key=lambda p: p[0])
     wide = [.45 if p[1] == "dz" else 1 for p in row]
@@ -140,7 +141,7 @@ def course(x: dict, who: People, today: date) -> str:
 def talk(o: dict) -> str:
     """The question and the answer in short. Whose question it was stands beside the talk: these are not that person's own words."""
     paper = lambda f, text: f'<a class="sp-pd" href="https://bip.malopolska.pl/e,pobierz,get.html?id={f[0]}" {OUT}>{_ms("description")}{text}{_ms("open_in_new")}</a>' if f else ""  # noqa: E731
-    answer = "".join(f"<p>{_h(p)}</p>" for p in o["o"]) + paper(o["fa"], "Przeczytaj odpowiedź") if o["o"] else f'<p class="sp-cz">{_ms("schedule")}Miasto jeszcze nie odpowiedziało</p>'
+    answer = "".join(f"<p>{_h(p)}</p>" for p in o["o"]) + paper(o["fa"], "Przeczytaj odpowiedź") if o["o"] else f"<p>Miasto dołączyło do tego pisma tę samą odpowiedź co do pisma z {_h(_day(o['z']))}.</p>{paper(o['fa'], 'Przeczytaj odpowiedź')}" if o.get("z") else f'<p class="sp-cz">{_ms("schedule")}Miasto jeszcze nie odpowiedziało</p>'
     return (f'<div class="sp-tu sp-py"><div class="sp-dy"><div class="sp-kt"><b>Pytanie w skrócie</b><span>{_day(o["d"])}</span></div><p>{_h(o["q"])}</p>{paper(o["fq"], "Przeczytaj pismo")}</div><img class="sp-os-r" src="/{ROOT}/radny.svg" alt=""></div>'
             f'<div class="sp-tu sp-od"><img class="sp-hb" src="/sprawy/herb.svg" alt=""><div class="sp-dy"><div class="sp-kt"><b>Miasto Tarnów</b><span>{_day(o["od"]) if o["od"] else ""}</span></div>{answer}</div></div>')
 
