@@ -375,6 +375,22 @@ def refine(cats: list[str], ev: Event) -> list[str]:
     return out or ["inne"]
 
 
+# A training that also takes people who only come to listen and watch: a riding clinic's "Słuchacz 2 dni – 500 zł",
+# "Zapraszamy również obserwatorów".
+LISTENERS = re.compile(r"\bsluchacz\w*[^\n\d]{0,20}(?:\d{1,2} dni?\b[^\n\d]{0,10})?\d{2,4} ?zl|\d ?zl[ /–-]{0,4}sluchacz"
+                       r"|\b(?:zapraszamy|rowniez|takze|jak i|w charakterze|dla)[ *]+(?:sluchaczy|obserwator\w*)")
+
+
+def _from_text(ev: Event) -> list[str]:
+    """What the start of the description says the event is, when nothing else does. A "meeting" whose text calls it a
+    course or a training is one: "Stylizacja paznokci od podstaw" was under Spotkania. Not one that takes listeners
+    (LISTENERS): anybody may go and watch, and Kursy are off on the calendar at first (user, 1.1.2027)."""
+    head = _head(ev.description)
+    found = detect(head)[:1]
+    course = found == ["spotkania"] and is_course_title(head) and not LISTENERS.search(unidecode(ev.description or "").lower())
+    return [COURSES] if course else found
+
+
 def categorize(ev: Event, source_default: str, from_source: bool,
                venue: str | None = None, club: bool = False, kids: bool = False, only: bool = False) -> None:
     """Title wins over description: 'Koncert dla dzieci' is muzyka first, dzieci second.
@@ -399,8 +415,7 @@ def categorize(ev: Event, source_default: str, from_source: bool,
     trusted = set(cats)
     # The text only when neither the title nor the source says what it is: a match's "spotkanie" is a game,
     # not a meeting.
-    desc_cats = detect(_head(ev.description)) if not title_cats and not cats else []
-    cats += title_cats or desc_cats[:1]
+    cats += title_cats or ([] if cats else _from_text(ev))
     if source_default and source_default != "inne":
         cats.append(source_default)
         trusted.add(source_default)
@@ -437,6 +452,6 @@ def categorize(ev: Event, source_default: str, from_source: bool,
 def recategorize_unknown(ev: Event) -> None:
     """An event left in "inne" whose full description arrived later (its own page, the AI's text)."""
     if ev.categories[:1] == ["inne"] and ev.description:  # a final's "konkursy" after it stays (contest_final)
-        found = detect(_head(ev.description))[:1]
+        found = _from_text(ev)
         if found:
             ev.categories = refine(found, ev) + ev.categories[1:]

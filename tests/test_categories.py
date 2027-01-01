@@ -136,3 +136,23 @@ def test_screening_does_not_merge_with_a_play_of_the_same_name():
     kino = Event(title="LA PERRA (Kino Marzenie)", start=T, source=SourceRef("km", "K", "https://k.pl/1"),
                  town="Tarnów", location_name="Kino Marzenie", in_main=False)
     assert len(deduplicate([shop, kino], {})) == 1
+
+
+def test_a_course_told_only_by_its_text():
+    """"Mani&Gel - Stylizacja paznokci od podstaw" stood under Spotkania (user, 1.1.2027)."""
+    nails = "Mani&Gel - Stylizacja paznokci od podstaw"
+    assert cats(nails, desc="Kurs Mani&Gel. Zapraszamy na szkolenie dla początkujących.") == ["kursy"]
+    assert cats("Tygodniowa szkoła stylizacji paznokci", desc="Zapraszamy na profesjonalny, 5-dniowy kurs stylizacji paznokci!") == ["kursy"]
+    assert cats(nails, desc="Zapraszamy na warsztaty.") == ["spotkania"]
+    assert cats("Wykład o historii", desc="Po wykładzie zaprosimy na szkolenie.") == ["spotkania"]  # the title says what it is
+    assert cats("Muzyczny wieczór", ["koncerty"], desc="Kurs tańca i koncert.") == ["koncerty"]  # so does the source
+
+
+def test_a_training_that_takes_listeners_stays_a_meeting():
+    """A riding clinic: most come to watch the trainer, and Kursy are off on the calendar at first (user, 1.1.2027)."""
+    lead = "Zapraszamy na dwudniowe szkolenie z trenerem jazdy.\n\n" + "Praca w małych grupach. " * 30
+    for said in ("🐴 Jeździec - 1600 zł\n👤 Słuchacz 2 dni – 550 zł", "Słuchacz - 350 zł", "1700 zł jeździec / 500 zł słuchacz",
+                 "✅ Zapraszamy również obserwatorów", "Dzieci zapraszamy w charakterze słuchaczy."):
+        assert cats("JOE TURNER - Praca z młodym koniem", desc=lead + said) == ["spotkania"], said
+    for said in ("Cena: 850 zł od osoby", "Słuchacze studiów dostają zniżkę.", "Polecamy słuchaczom szkół."):
+        assert cats("Masaż logopedyczny", desc=lead + said) == ["kursy"], said
