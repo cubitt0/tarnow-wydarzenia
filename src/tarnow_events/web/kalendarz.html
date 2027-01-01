@@ -3336,7 +3336,9 @@ q.addEventListener("keydown", ev => { if (ev.key === "Escape") { clearSearch(); 
 const fltDlg = document.getElementById("fltDlg"), fltOpen = document.getElementById("fltOpen");
 const Q_IDEAS = ["jazz", "Dębica", "teatr", "kabaret", "Mościce", "dla dzieci"];
 let qIdea = 0;
-const hint = () => { q.placeholder = stripPhone.matches ? "Szukaj wydarzeń" : "Szukaj: " + Q_IDEAS[qIdea]; };
+const phoneNarrow = matchMedia("(max-width:383px)");  // no room there for the whole phrase
+const hint = () => { q.placeholder = !stripPhone.matches ? "Szukaj: " + Q_IDEAS[qIdea] : phoneNarrow.matches ? `Szukaj (${EVENTS.length})` : `Szukaj w ${EVENTS.length} wydarzeniach`; };
+phoneNarrow.addEventListener("change", hint);
 function placeControls() {
   document.getElementById(stripPhone.matches ? "frow" : "head").append(sBox, fltOpen);
   hint(); if (fltDlg.open) fltDlg.close();
@@ -3902,7 +3904,7 @@ applyTheme();
 {
   const g = CAL.generated ? new Date(CAL.generated) : null;
   const gs = g ? g.toLocaleString("pl-PL", {timeZone: TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
-  document.getElementById("gen").textContent = g ? `Aktualizacja: ${gs}` : "";
+  document.getElementById("gen").textContent = `${EVENTS.length} ${plural(EVENTS.length)}` + (g ? ` · Aktualizacja: ${gs}` : "");
   const h = readHash();
   let openId = null;
   if (h?.ev) { openId = h.ev; const e = BY_ID.get(openId); if (e) { state.view = "day"; state.from = state.to = e.sk < T0 && e.ek >= T0 ? T0 : e.sk; } }
