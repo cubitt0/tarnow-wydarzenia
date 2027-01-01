@@ -457,6 +457,8 @@ def test_what_the_votes_do_not_bear_out_goes_and_the_rest_stays(tmp_path):
         ("Podatek od nieruchomości: wyższe stawki od 2025 roku", "Z"), ("Podatek od nieruchomości: wyższe stawki", "P"), ("Podatek od nieruchomości od 1 stycznia 2026 r", "P"),
         ("Dopłata do śmieci: 1,9 mln zł", "Z"), ("Dopłata 5 mln zł do wywozu śmieci", "W"), ("Dopłata 3 mln zł do wywozu śmieci", "P")])]
     assert osoba.sound("Jest przeciw łączeniu szkół i przedszkoli, a przy nowej sieci szkół wstrzymuje się.", given) == "Jest przeciw łączeniu szkół i przedszkoli."
+    net = [*given[:5], {"n": 90, "t": "Nowa sieć szkół", "a": "W"}, {"n": 91, "t": "Nowa sieć przedszkoli", "a": "W"}]
+    assert osoba.sound("Był przeciw drogom i wstrzymał się przy nowej sieci szkół i przedszkoli.", net) == "Był przeciw drogom i wstrzymał się przy nowej sieci szkół i przedszkoli."
     assert osoba.sound("Popierał podwyżki podatku od nieruchomości, a był przeciw rzadszym kursom.", given) == "Był przeciw rzadszym kursom."
     assert osoba.sound("Poparł dopłaty do śmieci.", given) == "Poparł niektóre dopłaty do śmieci."
     assert osoba.sound("Nie poparł budowy spalarni śmieci.", given) == "Nie poparł budowy spalarni śmieci."
@@ -737,10 +739,26 @@ def test_what_a_person_most_often_refused_is_told_whatever_the_model_left_out():
     assert much["answer"] == "P" and much["ns"] == list(range(6))  # the budget is no matter of its own
     assert osoba.tells("Popiera drogi. Jest przeciw łączeniu szkół i przedszkoli.", much, every) and osoba.tells("Jest przeciw łączeniu szkół i nowym lokalizacjom.", much, every)
     assert not osoba.tells("Jest przeciw nowej lokalizacji liceum. Popiera łączenie szkół i przedszkoli.", much, every)
+    assert not osoba.tells("Był przeciw dodatkowej lokalizacji liceum i wstrzymał się przy nowej sieci szkół i przedszkoli.", much, every) and not osoba.tells("Jest przeciw łączeniu szkół sportowych.", much, every)
     say = lambda x: osoba.about_much(Model(said=[{"zdania": [{"tekst": x, "dowody": ["T1"]}]}]), much, "radny", every)  # noqa: E731
     assert say("Jest przeciw łączeniu szkół i przedszkoli w zespoły.") == "Jest przeciw łączeniu szkół i przedszkoli w zespoły."
     assert say("Popiera łączenie szkół i przedszkoli.") == say("Jest przeciw nowym drogom.") == ""
     assert osoba.unlike({**t, "V": V[:4]}, 0) is None
+
+
+def test_the_sentence_put_in_stands_in_the_text_with_the_one_about_the_club(monkeypatch):
+    """It was written and lost, and the club's sentence with it (1.1.2027)."""
+    V = [{**vote(n, "PPP", f"Zespół Szkolno-Przedszkolny Nr {n}: połączenie szkoły i przedszkola"), "te": ["szkoly"], "full": ""} for n in range(6)] + [{**vote(9 + n, "ZZZ", f"Nowa droga {n}"), "te": ["drogi"], "full": ""} for n in range(16)]
+    t = {"V": V, "R": [{"n": x, "s": x, "k": 0, "ty": "radny", "lata": []} for x in "ABC"], "K": [{"s": "a", "n": "A"}], "S": [{"d": f"2026-01-{n + 1:02}", "rom": str(n)} for n in range(40)]}
+    main = {"zdania": [{"tekst": "Popiera nowe drogi.", "dowody": ["F1"]}, {"tekst": "Jest przeciw łączeniu szkół sportowych.", "dowody": ["F1"]}]}
+    one = {"zdania": [{"tekst": "Jest przeciw łączeniu szkół i przedszkoli.", "dowody": ["T1"]}]}
+    monkeypatch.setattr(osoba, "tells", lambda text, much, every: "przedszkoli" in text)
+
+    class Two:
+        def ask_info(self, prompt, schema, *a, **k):
+            return one if "Napisz jedno zdanie, najwyżej" in prompt else main
+    got, _ = osoba.write(Two(), t, 0, {})
+    assert got["o"] == "Jest przeciw łączeniu szkół i przedszkoli. Popiera nowe drogi. Zawsze głosuje tak jak klub." and set(range(6)) <= set(got["v"])
 
 
 def test_the_texts_about_people_can_be_done_alone_and_go_first(tmp_path, monkeypatch):

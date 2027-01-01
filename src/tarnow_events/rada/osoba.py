@@ -405,7 +405,7 @@ def opposite(text: str, meta: list[dict], given: list[dict], least: float = .5) 
     return []
 
 
-CLAUSE = re.compile(r"[,;.]\s*|\s(?:a|ale|lecz|choć|natomiast)\s")
+CLAUSE = re.compile(r"[,;.]\s*|\s(?:a|ale|lecz|choć|natomiast)\s|\s(?:i|oraz)\s(?=(?:jest|była?|nie|popiera|poparła?|głosuje|głosowała?|wstrzym\w+|sprzeciwi\w+|odrzuc\w+)\b)")
 AGAINST_IT = re.compile(r"sprzeciw|odrzuc|odm[oó]w|stanowisko w sprawie|petycj|skarg", re.I)  # to vote for it is to say no to the thing in its title
 
 
@@ -437,6 +437,12 @@ def _of_it(stems: set[str], given: list[dict], least: int = 0) -> list[dict]:
     return [x for x in out if not RELIEF.search(x["t"])] if "wyzsz" in stems else out  # who is let off a tax says nothing of its rises
 
 
+def _head(text: str) -> str:
+    """The first thing named after the verb: "sieć" of "wstrzymał się przy nowej sieci szkół"."""
+    after = re.split(r"(?i)\b(?:przy|przeciw|za|popiera(?:ła?)?|poparła?)\s", text, maxsplit=1)[-1]
+    return next((next(iter(x)) for w in after.split() if (x := _stems(w))), "")
+
+
 BACKED = re.compile(r"(?i)((?<!\bnie )\bpoparła? )(?=\w+[yi]\b)(?!niektór)([^,.;]+)")
 
 
@@ -466,6 +472,8 @@ def outvoted(text: str, given: list[dict]) -> list[str]:
             if said_no:  # "głosuje za budową spopielarni" of one who backed the objection to it
                 return said_no
             about_it = _of_it(stems, given, len(stems) - 1 if once_ else 0)
+            if (head := _head(thing)) and (same := [x for x in about_it if _alike({head}, _matter(x["t"]))]):
+                about_it = same  # "nowa sieć szkół i przedszkoli" is not their merging
             others = [x["t"] for x in about_it if x["a"] != said[0]]
             if once_:
                 no = [x["t"] for x in about_it if x["a"] == "P"]
@@ -565,10 +573,15 @@ def unlike(t: dict, i: int) -> dict | None:
 def tells(text: str, much: dict, every: list[dict]) -> bool:
     """Does the text say how this person voted on that matter?"""
     verb = {"P": r"przeciw|nie popar|odrzuc|sprzeciwi", "W": r"wstrzym"}[much["answer"]]
-    parts = [x for x in HALVES.split(re.sub(r"(?<=[a-ząćęłńóśźż])\. ", ", a ", text)) if re.search(verb, x, re.I)]
+    parts = [x for x in CLAUSE.split(text) if re.search(verb, x, re.I)]
     parts += [y for x in parts for y in re.split(r"\s(?:i|oraz)\s", x)]  # "łączeniu szkół i dodatkowym lokalizacjom"
-    about_ = [{v["n"] for v in _of_it(_stems(x), every)} for x in parts if _stems(x)]
-    return any(len(ns & set(much["ns"])) >= max(2, len(ns) / 2) for ns in about_)
+    count = Counter(w for v in much["votes"] for w in _matter(v["t"]))
+    common = {w for w, n in count.items() if n >= len(much["ns"]) / 4} | {"placo"}
+    for x in parts:
+        stems = _stems(x)
+        if stems and all(_alike({w}, common) for w in stems) and len({v["n"] for v in _of_it(stems, every)} & set(much["ns"])) > 1:  # "szkół sportowych" are only some of the schools
+            return True
+    return False
 
 
 ONE = """Napisz jedno zdanie, najwyżej 14 słów, o tym, jak radny miasta głosuje w jednej sprawie. Przeczytają je mieszkańcy.
@@ -683,7 +696,9 @@ def write(ai, t: dict, i: int, notes: dict[str, list[dict]] | None = None) -> tu
     if best:  # first or last, in turn
         x, own, much = best[1], beside(t, i), unlike(t, i)
         if much and not tells(x["o"], much, every) and (more := about_much(ai, much, title, every)):
-            x = {"o": f"{x['o']} {more}" if begins is None else f"{more} {x['o']}", "v": list(dict.fromkeys([*much["ns"], *x["v"]]))}
+            head = more.lower().split()[:3]  # "Jest przeciw łączeniu szkół sportowych" beside "… szkół i przedszkoli": once
+            rest = " ".join(y for y in re.split(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])", x["o"]) if y.lower().split()[:3] != head)
+            x.update(o=f"{rest} {more}" if begins is None else f"{more} {rest}", v=list(dict.fromkeys([*much["ns"], *x["v"]])))
         x["o"] = f"{own} {x['o']}" if begins == 1 else f"{x['o']} {own}"
     return best and best[1], gone
 
