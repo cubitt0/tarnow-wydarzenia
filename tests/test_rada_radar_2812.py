@@ -370,9 +370,9 @@ KNOWN = {"A1": ("nieobecność na 4 ostatnich sesjach z rzędu, od 10 marca 2030
     ("Ta osoba unika sesji.", ["A1"], False), ("Głos przeciw drodze [G1].", ["G1"], True), ("Wstrzymanie się w sprawie drogi.", ["G1"], False), ("Zwykle głos przeciw drogom.", ["G1"], False),
     ("Zwykle popiera drogi.", ["P1"], True), ("Głosy koncentrowały się na budżecie.", ["P1"], False), ("Głos przeciw drodze.", ["G9"], False), ("Głos przeciw drodze.", [], False)])
 def test_a_sentence_about_a_person_stands_on_its_lines(text, named, holds):
-    sure = {"tekst": "Głos inny niż klub: 1 z 48", "dowody": ["F1"]}
+    sure = {"tekst": "Głos inny niż klub", "dowody": ["F1"]}
     out, gone = osoba.checked({"zdania": [sure, sure, {"tekst": text, "dowody": named}]}, KNOWN)
-    assert (len(gone) == 0) is holds and out["o"].startswith("Głos inny niż klub: 1 z 48.") and "[G1]" not in out["o"]
+    assert (len(gone) == 0) is holds and out["o"].startswith("Głos inny niż klub.") and "[G1]" not in out["o"]
     assert out["v"] == ([7] if holds and "G1" in named else [])
     assert osoba.checked({"zdania": [sure]}, KNOWN)[0] is None  # one sentence is not a few
 
@@ -421,7 +421,7 @@ def test_the_first_sentence_does_not_go_on_from_one_that_was_left_out():
 def test_the_verb_stands_before_against_and_for():
     for text, want in (("Przeciw był dopłacie 5 mln zł, a przy opłacie wstrzymał się.", "Był przeciw dopłacie 5 mln zł, a przy opłacie wstrzymał się."), ("Nieobecny był na 3 sesjach.", "Był nieobecny na 3 sesjach."),
                        ("Poparła szkołę, a przeciw była też podwyżce.", "Poparła szkołę, a była też przeciw podwyżce."), ("Wstrzymał się, choć klub był przeciw.", "Wstrzymał się, choć klub był przeciw."),
-                       ("Poparł drogę, a za był klub.", "Poparł drogę, a za był klub.")):
+                       ("Poparł drogę, a za był klub.", "Poparł drogę, a za był klub."), ("Wstrzymuje się przy sieci, a przeciw łączeniu szkół głosuje.", "Wstrzymuje się przy sieci, a głosuje przeciw łączeniu szkół.")):
         assert osoba.ordered(text) == want
 
 
@@ -434,12 +434,115 @@ def test_to_abstain_is_not_to_support_and_a_sentence_has_a_verb():
 
 
 def test_the_texts_begin_in_different_ways():
-    known = {"G1": ("głos", {"te": ["drogi"]})}
-    assert len({osoba.first(known, i) for i in range(9)}) == len(osoba.FIRST) == len(osoba.BEGINS)
-    assert osoba.first({**known, "A3": ("nieobecność", None)}, 1) is None and osoba.first({"S1": ("głos", None)}, 1) is None
-    for n, text in enumerate(("Wstrzymał się przy drodze.", "Klub był za drogą, a radny wstrzymał się.", "W 2025 roku był przeciw drodze.", "Inaczej niż klub poparł drogę.", "Przy drodze wstrzymał się.")):
-        assert osoba.style([text], n) == [] and any("pierwsze zdanie zacznij" in x for x in osoba.style([text], (n + 1) % 5))
+    assert len({osoba.first({}, i) for i in range(9)}) == len(osoba.FIRST) == len(osoba.BEGINS)
+    assert osoba.first({"A3": ("nieobecność", None)}, 1) is None
+    for n, text in enumerate(("Popiera łączenie szkół.", "Zwykle w sprawach szkół popiera ich łączenie.", "Jest za łączeniem szkół.", "Jest przeciw podwyżkom.", "W sprawach szkół popiera ich łączenie.")):
+        assert osoba.style([text], n) == [], text
+        assert n == 0 or any("pierwsze zdanie zacznij" in x for x in osoba.style([text], {1: 2, 2: 3, 3: 4, 4: 2}[n])), text
     assert any("po czasowniku" in x for x in osoba.style(["Dotację na remont poparł, a drogę odrzucił."]))
+
+
+def test_a_text_tells_of_directions_not_of_single_resolutions():
+    """"Głosowała za nad statutem i nad zmianą zasad Raportu": too narrow for anybody (owner, 1.1.2027)."""
+    for text in ("Poparła statut Młodzieżowej Rady.", "Poparła zmianę Raportu o stanie miasta.", "Popiera opłatę 35 zł.", "Jest przeciw planom przy ul. Komunalnej."):
+        assert osoba.narrow(text), text
+    assert not osoba.narrow("Popiera podwyżki podatków i łączenie szkół.") and not osoba.narrow("Opuściła 7 z 40 sesji.")
+
+
+def test_the_sentence_about_the_club_is_counted():
+    R = [{"n": f"Osoba {n}", "k": n // 3} for n in range(6)]
+    t = {"R": R, "K": [{"s": "a", "n": "A"}, {"s": "b", "n": "B"}], "V": [{**vote(n, "ZZZPPP", "Szkoła"), "te": ["szkoly"]} for n in range(8)] + [{**vote(9 + n, "ZZPPPP", "Droga"), "te": ["drogi"]} for n in range(2)]}
+    assert osoba.beside(t, 0) == "Zawsze głosuje tak jak klub." and osoba.beside(t, 3) == "W każdym głosowaniu jest po tej samej stronie co klub."
+    assert osoba.beside(t, 2) == "Dość często głosuje inaczej niż klub, najczęściej w sprawach dróg i autobusów."
+
+
+def test_a_motive_is_not_read_into_the_middle_of_a_word():
+    assert not lata.MOTIVE.search("W sprawach komunikacji popiera nowe linie.") and lata.MOTIVE.search("Unika głosowań.")
+
+
+def test_a_habit_is_not_told_of_one_vote_or_of_half_of_them():
+    fee, rise = {"te": ["podatki"], "ns": [1, 2], "answer": "Z", "votes": []}, {"te": ["podatki"], "ns": [3, 4], "answer": "P", "votes": []}
+    once = {"te": ["odpady"], "ns": [9], "answer": "P", "votes": []}
+    known = {"T1": ("Podatki, ZA (2 uchwał z 2026): Podwyżki podatku od nieruchomości. Opis", fee), "T2": ("Podatki, PRZECIW (1 uchwał z 2024): Podwyżka podatku od nieruchomości. Opis", rise),
+             "G1": ("głos: ZA | Szkoła", {"n": 5, "g_me": "Z", "te": ["szkoly"]})}
+    gone = lambda text, *k: osoba.checked({"zdania": [{"tekst": text, "dowody": list(k)}]}, known, "radna")[1]  # noqa: E731
+    assert osoba.once("Popiera szkołę i jest przeciw drodze.", "popiera", "radna") == "Poparła szkołę i jest przeciw drodze." and osoba.once("Głosuje za szkołą.", "popiera", "radny") == "Głosował za szkołą."
+    assert not any("po jednym" in g for g in gone("Popiera łączenie szkół.", "G1"))  # put in the past instead
+    known["T3"] = ("Odpady, PRZECIW: Mniejsza ulga. Opis", once)
+    assert osoba.once("Jest przeciw uldze.", "jest przeciw", "radny") == "Był przeciw uldze."
+    known["G2"] = ("głos: wstrzymanie się | Spopielarnia", {"n": 6, "g_me": "W", "te": ["plany"]})
+    assert "to było wstrzymanie się" in gone("Nie poparła sprzeciwu wobec spopielarni.", "G2")[0]
+    topic = {"T9": ("Kultura: 9 głosów", {"te": ["kultura"], "share": {"Z": .8, "P": 0, "W": .2}})}
+    assert osoba.rare("Wstrzymuje się przy kulturze.", {"T"}, [topic["T9"][1]]) and not osoba.rare("Popiera kulturę.", {"T"}, [topic["T9"][1]])
+
+
+def test_a_claim_is_held_against_every_vote_in_the_matter():
+    """"Jest przeciw dopłatom do śmieci" of one who refused one of three (1.1.2027)."""
+    given = [{"n": n, "t": x, "a": a} for n, (x, a) in enumerate((("Dopłata 5,35 mln zł do wywozu śmieci", "P"), ("Dopłata do śmieci: 1,9 mln zł", "Z"), ("Dopłata 3,5 mln zł do wywozu śmieci", "Z"), ("Podatek od nieruchomości: wyższe stawki", "P")))]
+    assert osoba.opposite("Jest przeciw dopłatom do wywozu śmieci.", [{"n": 0}], given) and not osoba.opposite("Popiera dopłaty do wywozu śmieci.", [{"ns": [1, 2]}], given)
+    assert not osoba.opposite("Popiera część dopłat do śmieci, a jednej był przeciw.", [{"n": 0}, {"ns": [1, 2]}], given) and not osoba.opposite("Jest przeciw podatkom.", [{"n": 3}], given)
+
+
+def test_a_vote_on_an_objection_has_its_words_ready():
+    t = "Sprzeciw wobec budowy spopielarni przy ul. Komunalnej"
+    assert "„nie poparł* sprzeciwu wobec budowy spopielarni”" in osoba.objection(t, "P") and "„wstrzymał* się przy sprzeciwie" in osoba.objection(t, "W")
+    assert "„poparł* sprzeciw wobec" in osoba.objection(t, "Z") and osoba.objection("Budowa szkoły", "P") == osoba.objection(t, "N") == ""
+
+
+def test_a_habit_is_weighed_against_every_vote_on_the_matter():
+    """Said to be for merging schools, after abstaining on nearly all of it; said to abstain on plans, after two of many (1.1.2027)."""
+    of = lambda titles, a: [{"n": n, "t": x, "a": a} for n, x in enumerate(titles)]  # noqa: E731
+    schools = of([f"Zespół Szkolno-Przedszkolny Nr {n}: połączenie szkoły i przedszkola" for n in range(5)], "W") + of(["Zmiany w planie sieci szkół"], "Z")
+    assert osoba.outvoted("Jest za łączeniem szkół i przedszkoli w zespoły.", schools) and not osoba.outvoted("Wstrzymuje się przy łączeniu szkół i przedszkoli.", schools)
+    plans = of([f"Plan zagospodarowania: rejon {n}" for n in range(6)], "Z") + of(["Zmiana planu zagospodarowania przy ul. Nowej", "Sprzeciw wobec budowy spalarni"], "W")
+    assert osoba.outvoted("Wstrzymuje się przy sprzeciwie wobec budowy spalarni i przy zmianach planów zagospodarowania.", plans)
+    assert not osoba.outvoted("Wstrzymuje się przy sprzeciwie wobec budowy spalarni, a popiera plany zagospodarowania.", plans)
+    assert osoba.outvoted("Wstrzymuje się przy sprzeciwie wobec budowy spalarni oraz zmianach planów zagospodarowania.", plans)
+    backed = of(["Sprzeciw wobec budowy spalarni", "Miejska spalarnia"], "Z")
+    assert osoba.outvoted("Głosuje za budową spalarni.", backed) and not osoba.outvoted("Jest przeciw budowie spalarni.", backed) and not osoba.outvoted("Poparł sprzeciw wobec budowy spalarni.", backed)
+    taxes = of(["Podatek od nieruchomości: wyższe stawki", "Podatek od nieruchomości: wyższe stawki od 2031 roku"], "P") + of(["Podatek od nieruchomości od 1 stycznia"], "W") + of(["Zwolnienia z podatku od nieruchomości"] * 4, "Z")
+    assert osoba.outvoted("Dba o drzewa, a przy podatkach wstrzymał się.", taxes) and osoba.outvoted("Popiera podwyżki podatków od nieruchomości.", taxes) and not osoba.outvoted("Jest przeciw podwyżkom podatków od nieruchomości.", taxes)
+    assert not osoba.outvoted("Wstrzymał się przy zmianie planu zagospodarowania.", plans)  # one vote, told as one
+
+
+def test_what_most_votes_were_against_is_not_left_out():
+    """Fifteen votes against merging schools, and the text told of one on housing allowances (1.1.2027)."""
+    known = {"T1": ("Szkoły, PRZECIW", {"te": ["szkoly"], "ns": list(range(15)), "answer": "P", "votes": []}), "T2": ("Mieszkania, PRZECIW", {"te": ["nieruch"], "ns": [20], "answer": "P", "votes": []}), "T3": ("Pomoc, ZA", {"te": ["pomoc"], "ns": list(range(30, 50)), "answer": "Z", "votes": []})}
+    assert osoba.strongest(known) == "T1" and osoba.strongest({k: known[k] for k in ("T2", "T3")}) is None
+    told = lambda *of: (say := [], osoba.checked({"zdania": [{"tekst": x, "dowody": [k]} for x, k in of]}, known, "radny", say))[0]  # noqa: E731
+    fault = lambda say: [x for x in say if "najważniejszego" in x or "jednej uchwale" in x]  # noqa: E731
+    assert len(fault(told(("Był przeciw obniżeniu dodatków.", "T2"), ("Popiera pomoc dla seniorów.", "T3")))) == 3
+    assert not fault(told(("Jest przeciw łączeniu szkół.", "T1"), ("Popiera pomoc dla seniorów.", "T3")))
+
+
+def test_a_few_votes_are_told_as_a_few():
+    """"Jest przeciw inwestycjom drogowym" of two votes, while the other road works were backed (1.1.2027)."""
+    for said, told in (("Była przeciw inwestycjom drogowym i strefie.", "Była przeciw niektórym inwestycjom drogowym i strefie."), ("Wstrzymał się przy sprzeciwie wobec spalarni oraz przy zmianach planów.", "Wstrzymał się przy sprzeciwie wobec spalarni oraz przy niektórych zmianach planów."),
+                       ("Poparł sprzeciw, a przy planach zabudowy wstrzymał się.", "Poparł sprzeciw, a przy niektórych planach zabudowy wstrzymał się."), ("Był przeciw łączeniu szkół.", "Był przeciw łączeniu szkół."), ("Jest przeciw podwyżkom.", "Jest przeciw podwyżkom."), ("Była przeciw niektórym drogom.", "Była przeciw niektórym drogom.")):
+        assert osoba.some(said) == told
+
+
+def test_who_voted_otherwise_once_does_so_usually():
+    """"Jest przeciw podwyżkom podatków" of those who had backed the first of them (1.1.2027)."""
+    votes = [{"n": n, "t": f"Podatek od nieruchomości: wyższe stawki {y}", "a": a} for n, (y, a) in enumerate(((2031, "Z"), (2032, "P"), (2033, "P"), (2034, "P")))]
+    known = {"T1": ("Podatki, PRZECIW: Podwyżki podatku", {"te": ["podatki"], "ns": [1, 2, 3], "answer": "P", "votes": []}), "F1": ("fakt", None), "T2": ("Szkoły, ZA: Szkoła", {"te": ["szkoly"], "ns": [5, 6], "answer": "Z", "votes": []}), "T3": ("Drogi, ZA: Autobusy", {"te": ["drogi"], "ns": [7, 8], "answer": "Z", "votes": []})}
+    tell = lambda votes: osoba.checked({"zdania": [{"tekst": "Jest przeciw stawkom podatku.", "dowody": ["T1"]}, {"tekst": "Głosuje za szkołami.", "dowody": ["T2"]}, {"tekst": "Popiera nowe autobusy.", "dowody": ["T3"]}]}, known, "radny", votes_=votes)[0]["o"]  # noqa: E731
+    assert tell(votes).startswith("Zwykle jest przeciw stawkom podatku. Głosuje za") and tell(votes[1:]).startswith("Jest przeciw stawkom")
+
+
+def test_to_abstain_on_an_objection_is_not_to_abstain_on_the_thing():
+    v = {"t": "Sprzeciw wobec budowy spopielarni przy ul. Komunalnej"}
+    assert osoba.sidestepped("Wstrzymuje się przy budowie spopielarni.", [(v, "W")]) and not osoba.sidestepped("Wstrzymała się przy sprzeciwie wobec budowy spopielarni.", [(v, "W")])
+    assert not osoba.sidestepped("Wstrzymuje się przy zmianach planów.", [(v, "W")])
+
+
+def test_a_long_absence_is_never_left_out():
+    known = {"A3": ("nieobecność na 11 ostatnich sesjach z rzędu, od 26 lutego 2030", None), "F1": ("fakt", None)}
+    say = []
+    osoba.checked({"zdania": [{"tekst": "Popierał szkoły.", "dowody": ["F1"]}]}, known, "radny", say)
+    assert any("nieobecności" in x for x in say)
+    say, out = [], osoba.checked({"zdania": [{"tekst": "Nieobecny na 11 ostatnich sesjach z rzędu, od 26 lutego 2030 roku.", "dowody": ["A3"]}, {"tekst": "Popierał szkoły.", "dowody": ["F1"]}]}, known, "radny")
+    assert out[0]["o"].startswith("Był nieobecny na 11 ostatnich sesjach") and not out[1]
 
 
 def test_against_the_new_is_not_against_the_old():

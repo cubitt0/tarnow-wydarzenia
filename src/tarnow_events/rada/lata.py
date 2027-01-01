@@ -74,7 +74,7 @@ _ONE = {"type": "OBJECT", "properties": {"opis": {"type": "STRING"}, "dowody": {
 SCHEMA = {"type": "OBJECT", "properties": {"skrot": {"type": "STRING"}, "popiera": _LIST, "odrzuca": _LIST, "wazne": _LIST, "zmiana": _ONE},
           "required": ["skrot", "popiera", "odrzuca", "wazne", "zmiana"]}
 COUNTED = re.compile(r"prezydent|klub|większoś|zgodnoś|rzadko głosuje|przewodnicząc", re.I)  # said by numbers only
-MOTIVE = re.compile(r"unika|lekcewa|leniw|nie przychodz|\buważa|\bchce\b|\bnienawi|skrajn|radykaln", re.I)  # no motives, no verdicts
+MOTIVE = re.compile(r"\bunika|lekcewa|leniw|nie przychodz|\buważa|\bchce\b|\bnienawi|skrajn|radykaln", re.I)  # no motives, no verdicts
 NOT_SAID = re.compile(rf"nieobecn|{MOTIVE.pattern}", re.I)
 
 

@@ -16,50 +16,50 @@ from .radar import TWIN, divided
 from .tematy import NAMES
 from .uchwaly import words
 
-VERSION = "4"
+VERSION = "5"
 LEAST = 20  # votes given, for anything to be said
 MATTERS, EACH = 12, 2  # votes that divided the council the model gets, of one topic
 MOST = 30  # votes against the club that the model gets, the rarest first
 SENTENCES = (2, 5)
-AGREED, SHARE = .9, 3  # a matter the whole council, or the whole club, voted alike on says nothing of one person: each is given those of one topic in three
+DULL = {"rada", "skargi", "apele", "inne", "budzet"}  # topics of form, or too mixed for a position
+AGREED = .9  # a matter the whole council, or the whole club, voted alike on says nothing of one person: each is given those of their own topics
 USUAL = 8  # points from the council's middle: such an attendance is not worth a sentence
 
-PROMPT = """Napisz mieszkańcom Tarnowa krótki opis osoby z Rady Miejskiej: co ją wyróżnia na tle klubu i całej rady. Opisujesz całą kadencję od {since} do {until}.
+PROMPT = """Napisz mieszkańcom Tarnowa krótki, ogólny opis tego, jak głosuje ta osoba z Rady Miejskiej. Ktoś, kto nie śledzi sesji, ma po nim znać jej stanowisko w kolejnych dziedzinach (podatki, szkoły, plany, pomoc…) i wiedzieć, czym różni się od klubu. Opisujesz całą kadencję od {since} do {until}.
 
 Dostajesz ponumerowane dane. A: obecność, F: policzone fakty, P: sprawdzone punkty z poprzednich lat, G: głosy inne niż głos większości ({whose}), T: wszystkie głosy tej osoby, dziedzina po dziedzinie, i najważniejsze sprawy w każdej, S: głosy, które najbardziej podzieliły radę, I: projekty zgłoszone przez klub.
 
 Jak wybierać:
-- Napisz od 3 do 5 zdań, razem najwyżej 80 słów. Jedno zdanie to jedna myśl, najwyżej 25 słów i najwyżej 3 sprawy.
-- {start}
-- Najpierw dwa albo trzy zdania o tym, co było inaczej niż {rest}: konkretne sprawy z G i jaki był głos. Kilka głosów w podobnej sprawie połącz. To, co cały klub głosował tak samo, zmieść w jednym, najwyżej dwóch zdaniach.
-- Sam zdecyduj, co jest warte wzmianki. Pomiń to, co można napisać o prawie każdym w radzie: że popiera większość uchwał, że głosowania dotyczyły budżetu albo osiedli. „Zmiany w budżecie” albo „plan finansowy” nic mieszkańcom nie mówią: napisz o nich tylko wtedy, gdy wiersz mówi, o co konkretnie chodziło.
-- Liczbę głosów innych niż klub podaj tylko wtedy, gdy coś mówi (bardzo dużo, prawie nic albo zero), i nigdy w pierwszym zdaniu. „Zawsze jak klub” wolno napisać tylko wtedy, gdy nie ma ani jednego innego głosu.
+- Napisz 3 albo 4 zdania, razem najwyżej 60 słów. Jedno zdanie to jedna dziedzina, najwyżej 18 słów i najwyżej 2 rzeczy, połączone ogólnym słowem.
+- W każdym takim zdaniu powiedz, jakie stanowisko w tej dziedzinie widać ze wszystkich głosów tej osoby: co w niej popiera, czemu jest przeciw, przy czym się wstrzymuje. Nie mieszaj dziedzin w jednym zdaniu.
+- W dziedzinie wybierz to, o co rada się spierała. Sprawa z dopiskiem „tak samo prawie cała rada” nic o tej osobie nie mówi: weź najwyżej jedną w całym tekście.
+- Wybierz dziedziny, w których stanowisko jest wyraźne i dużo mówi mieszkańcom, przede wszystkim te, w których rada się dzieliła albo ta osoba głosowała inaczej niż klub. W tym opisie zacznij od tych, jeśli coś w nich widać: {fields}.
+- Pisz o kierunkach, nie o pojedynczych uchwałach. Połącz podobne głosy w jedną ogólną myśl: „podwyżki podatków i opłat”, „łączenie szkół”, „pomoc dla seniorów”, „miejskie inwestycje”. Nie wyliczaj uchwał, nie podawaj ich tytułów, kwot, dat, adresów ani nazw programów i placówek.
+- Pomiń sprawy, które mieszkańcom nic nie mówią: statuty, regulaminy, raporty, składy komisji i rad, patronów, tytuły honorowe, pojedyncze skargi i petycje, plany finansowe.
+- Jedną konkretną sprawę wolno nazwać tylko wtedy, gdy jest głośna w mieście i podzieliła radę, np. spopielarnia albo obwodnica.
+- Weź co najmniej 3 różne dziedziny z T, każdą z dowodem z jej wierszy: i to, co ta osoba popiera, i to, czemu jest przeciw albo przy czym się wstrzymuje, jeśli coś takiego jest. Nie same opłaty i podatki ani same rzeczy miłe dla wszystkich.
+- O zgodności z klubem nie pisz nic: to zdanie dopisujemy sami. Nie pisz „razem z klubem” ani „tak jak klub”.
+- Jeśli w tej samej sprawie były głosy i za, i przeciw (np. jedna podwyżka odrzucona, a późniejsze poparte), powiedz o obu albo pomiń tę sprawę.
 - Porównaj obecność z resztą rady. Jeśli wyraźnie odbiega, na przykład ktoś opuścił wiele sesji z rzędu, to ważne dla mieszkańców: napisz o tym wprost, z liczbą sesji i datą. Jeśli jest zwyczajna, pomiń ją.
-- Sprawy z dopiskiem „tak samo prawie cała rada” nie wyróżniają nikogo. Napisz najwyżej o jednej z nich.
-- Pokaż pełny obraz: sprawy z co najmniej 3 różnych dziedzin, i te poparte, i te odrzucone, jeśli takie są. Nie wybieraj samych opłat i podatków ani samych spraw miłych dla wszystkich. Co najmniej jedno zdanie niech mówi o poparciu sprawy, która coś mieszkańcom dała. Weź taką, jaka jest w wierszach tej osoby, nie pierwszą z brzegu.
-- Przy opłatach, podatkach i dopłatach napisz też, czemu miały służyć, jeśli wiersz to mówi.
-- Rok głosu i rok, od którego coś obowiązuje, to dwie różne rzeczy. Nie pisz „w 2025 roku” o głosie z 2024 roku nad stawkami od 2025 roku.
 
 Jak pisać:
 {voice}
 - {first}
-- O sprawach, w których głos był taki jak klubu, zacznij od „{along}”. Każde zdanie zacznij innym słowem i zbuduj inaczej niż poprzednie.
-- Pełne zdania z czasownikiem, nie wyliczenia „Poparcie dla…”, „Głos przeciw…”.
-- Skutek głosu podaj tylko wtedy, gdy nie wynika z samej sprawy. Nigdy „co oznaczało brak…”, „oznaczało odrzucenie…”, „oznaczało pozostawienie…”: kto głosował przeciw podwyżce, ten był przeciw podwyżce, i to wystarczy.
-- Co znaczył głos, stoi w wierszu po słowie „oznaczał”. Opieraj się na tym, nie na tytule. Kto głosował przeciw uchwale „Sprzeciw wobec budowy”, o tym napisz krótko „{unbacked} sprzeciwu wobec budowy”, nic więcej, i nigdy, że był przeciw budowie albo na nią się zgodził.
-- O głosie innym niż klub pisz „inaczej niż klub”, „choć klub był za”, nie „odejście od klubu” ani „odbieganie”.
-- Naturalny szyk, najpierw czasownik: „był przeciw podwyżce”, „głosował za dopłatą”, „był nieobecny na…”. Nigdy „przeciw był podwyżce”, „przeciw głosował nad…”, „za głosował”, „nieobecny był”. Nie zaczynaj zdania od „Przeciw” ani „Za”. Sprawa stoi po czasowniku: „poparł dotację na remont”, nigdy „dotację na remont poparł”.
-- Wstrzymanie się to nie poparcie ani sprzeciw: pisz tylko „wstrzymał się przy…”.
-- „Choć” łącz tylko z tym, jak w tej samej sprawie głosował klub albo rada, nigdy z inną sprawą. Jeśli głosy były zawsze takie jak klubu, wystarczy krótkie zdanie, bez wyjaśniania i bez pełnej nazwy klubu.
-- Nie podawaj, ile głosów za było w dziedzinie („za w 57 na 61”): nic to mieszkańcom nie mówi.
-- Prosty język, bez urzędowego i bez myślników. Tytuły spraw odmieniaj naturalnie i skracaj, nie przepisuj ich w cudzysłowie.
+- Czas teraźniejszy o tym, co powtarza się w kilku głosach: „popiera”, „jest przeciw”, „wstrzymuje się przy”. O jednym głosie czas przeszły.
+- Pisz jak człowiek, który opowiada sąsiadowi, nie jak formularz. Dziedziny nie nazywaj, gdy widać ją z treści: „Popiera podwyżki podatków”, nie „W sprawach podatków popiera podwyżki podatków”. „W sprawach…” najwyżej raz w całym tekście.
+- Każde zdanie zacznij inaczej, np. „Popiera…”, „Jest za…”, „Jest przeciw…”, „Głosuje za…”, „Wstrzymuje się przy…”, „Nie poparł* …”, „Przy spornej … wstrzymał* się”.
+- Przykład tonu, z innego miasta, nie przepisuj z niego spraw: „Popiera budowę boisk i hal, także gdy wymaga to kredytu. Jest przeciw sprzedaży miejskich lasów. Głosuje za tańszymi biletami do muzeów, a przy nowej marinie wstrzymał* się.”
+- Naturalny szyk, najpierw czasownik: „jest przeciw podwyżkom”, „popiera dopłaty”. Nigdy „przeciw jest podwyżkom”, „dopłaty popiera”, „głosuje za nad…”. Nie zaczynaj zdania od „Przeciw” ani „Za”.
+- Wstrzymanie się to nie poparcie ani sprzeciw: pisz tylko „wstrzymuje się przy…”.
+- Co znaczył głos, stoi w wierszu po słowie „oznaczał”. Opieraj się na tym, nie na tytule. Kto głosował przeciw uchwale „Sprzeciw wobec budowy”, o tym napisz krótko „{unbacked} sprzeciwu wobec budowy”, nic więcej, nigdy „jest przeciw sprzeciwowi” ani że jest przeciw budowie albo się na nią zgadza.
+- Prosty język, bez urzędowego i bez myślników, pełne zdania z czasownikiem.
 
 Zasady:
-- Pisz tylko to, co jest w danych. Nie podawaj powodów ani ocen, nie zgaduj poglądów. Nigdy „uważa”, „chce”, „unika”, „lekceważy”.
-- „Zwykle”, „stale”, „konsekwentnie” wolno napisać tylko na podstawie P albo F.
-- Liczby pisz cyframi i tylko takie, które stoją w podanych wierszach. Nie licz sam: żadnego „trzykrotnie” ani „dwa razy”.
-- Nieobecność podaj jako suchy fakt, z liczbą i datą, nie jako „wyróżnia się”.
-- Każde zdanie ma „dowody”: oznaczenia wierszy, na których stoi, np. ["A2", "S5"]. Oznaczeń nie wpisuj w zdania.
+- Pisz tylko to, co jest w danych. Nie podawaj powodów ani ocen, nie zgaduj poglądów. Nigdy „uważa”, „chce”, „unika”, „lekceważy”, „dba o”.
+- „Popiera” wolno napisać, gdy w tej sprawie były co najmniej 2 głosy za, a „jest przeciw”, gdy były co najmniej 2 głosy przeciw.
+- Liczby tylko przy obecności, cyframi i takie, które stoją w wierszach. Nie licz sam.
+- Nieobecność podaj jako suchy fakt, nie jako „wyróżnia się”.
+- Każde zdanie ma „dowody”: oznaczenia wierszy, na których stoi, np. ["T2", "T14", "F2"]. Oznaczeń nie wpisuj w zdania.
 
 Osoba: {who}
 Klub: {club}
@@ -69,8 +69,8 @@ Klub: {club}
 SCHEMA = {"type": "OBJECT", "properties": {"zdania": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"tekst": {"type": "STRING"}, "dowody": {"type": "ARRAY", "items": {"type": "STRING"}}}, "required": ["tekst", "dowody"]}}}, "required": ["zdania"]}
 # how the city's own minutes title a member (titles() in __init__.py); one they never titled is written of without a sex
 VOICE = {
-    "radna": "- Miasto pisze o tej osobie „radna”. Tekst stoi pod jej nazwiskiem, więc nazwiska nie podawaj, a podmiot zwykle pomijaj: „Poparła…”, „Wstrzymała się przy opłacie miejscowej…”, „Głosowała za…”. Słowo „radna” najwyżej raz w całym tekście. Nigdy „ta osoba”.",
-    "radny": "- Miasto pisze o tej osobie „radny”. Tekst stoi pod jego nazwiskiem, więc nazwiska nie podawaj, a podmiot zwykle pomijaj: „Poparł…”, „Wstrzymał się przy opłacie miejscowej…”, „Głosował za…”. Słowo „radny” najwyżej raz w całym tekście. Nigdy „ta osoba”.",
+    "radna": "- Miasto pisze o tej osobie „radna”. Tekst stoi pod jej nazwiskiem, więc nazwiska nie podawaj, a podmiot zwykle pomijaj: „Popiera…”, „Wstrzymała się przy…”. Słowo „radna” najwyżej raz w całym tekście. Nigdy „ta osoba”.",
+    "radny": "- Miasto pisze o tej osobie „radny”. Tekst stoi pod jego nazwiskiem, więc nazwiska nie podawaj, a podmiot zwykle pomijaj: „Popiera…”, „Wstrzymał się przy…”. Słowo „radny” najwyżej raz w całym tekście. Nigdy „ta osoba”.",
     "": "- Bez nazwiska i tak, żeby pasowało do kobiety i mężczyzny: „ta osoba poparła…”, „głos tej osoby był przeciw…”. Nigdy samo „głosował”, „poparł”, „poparła”. „Ta osoba” najwyżej dwa razy w całym tekście.",
 }
 KEPT = r"pozostawieni|utrzymani|zachowani|brak"
@@ -88,6 +88,8 @@ TURNED = re.compile(r"(^|, (?:a|i|ale|oraz) |\b(?:oraz|i|a) )(przeciw|za|nieobec
 def ordered(text: str) -> str:
     """"Przeciw był dopłacie" is "Był przeciw dopłacie" (owner, 31.12.2026)."""
     out = TURNED.sub(lambda m: f"{m[1]}{m[3].lower()}{m[4]} {m[2].lower()}", text)
+    out = re.sub(r"(?i)((?:^|, (?:a|i|ale|lecz) ))((?:przeciw|za) [^,.;]+?) (głosuje|głosowała?|jest|była?)(?=[.,;]|$)", lambda m: f"{m[1]}{m[3].lower()} {m[2].lower()[0]}{m[2][1:]}", out)
+    out = re.sub(r"^Nieobecn([ya]) ", lambda m: f"Był{'a' if m[1] == 'a' else ''} nieobecn{m[1]} ", out)
     return out[:1].upper() + out[1:]
 
 
@@ -103,25 +105,26 @@ def complaint(text: str, given: list[tuple[dict, str]]) -> bool:
 
 # how a text begins and how it turns to what the club voted alike on: shared out in turn, for of 24 texts 15 began with "Przy" and
 # nearly all went on "Razem z klubem poparł" (1.1.2027). "*": an ending for the member's title
-FIRST = ("od czasownika, np. „Wstrzymał* się przy…”, „Był* przeciw…”, „Głosował* za…”", "od klubu, np. „Klub był za…, a {title} wstrzymał* się”", "od roku tego głosu, np. „W 2025 roku był* przeciw…”",
-         "od słów „Inaczej niż klub” albo „Inaczej niż większość rady”", "od słowa „Przy”, np. „Przy opłacie miejscowej wstrzymał* się…”")
-BEGINS = (r"(?:wstrzym|był|głosow|poparł|nie poparł|odrzuc)", r"(?:klub|większość|rada)", r"w (?:\w+ )?20\d\d", r"inaczej niż", r"przy ")
-ALONG = ("Tak jak klub", "Razem z klubem", "Zgodnie z klubem", "Wspólnie z klubem")
+FIRST = ("„Popiera…”", "", "„Jest za…” albo „Głosuje za…”", "od tego, czemu ta osoba jest przeciw albo przy czym się wstrzymuje, np. „Jest przeciw…”", "od dziedziny, np. „W sprawach szkół…”")
+BEGINS = (r"popiera|poparł", r"", r"(?:jest|głosuje) za ", r"(?:jest przeciw|był|wstrzym|nie popar|sprzeciwia|odrzuc|przy )", r"w (?:\w+ )?(?:sprawach|dziedzin)")
 
 
 def first(known: dict[str, tuple[str, dict | None]], i: int) -> int | None:
-    """Which of FIRST this member's text begins with; None when it begins with an absence, or nothing was voted unlike the others."""
-    return None if "A3" in known or not any(k[0] == "G" for k in known) else i % len(FIRST)
+    """Which of FIRST this member's text begins with; None when it begins with an absence."""
+    return None if "A3" in known else i % len(FIRST)
+
+
+DETAIL = re.compile(r"\bstatut|regulamin|\braport|skład(?:u|zie|em)?\b|patron|honorow|petycj|\bskarg|plan\w* pracy|prognoz|\bnr\b|\bul\.|ulic|rokiem\b|od 1 |zmian\w* (?:w )?budże|budże\w* (?:i|oraz) zmian|za budżetem", re.I)
 
 
 NOT_BACKED = re.compile(r"(?:popar|poparci|przyj[ąę]|odrzuc)\w*(?: \w+){0,2} (?:wstrzymaniem|wstrzymując) się", re.I)  # to abstain is not to support
 TAIL = re.compile(r"\b(?:poparła?|przyjęła|przyjął|odrzuciła?)(?=[.,;]|$)", re.I)  # "Dotację na remont poparł."
-VERB = re.compile(r"\b\w+(?:ł|ła|ło|ły|li)\b|\b(?:jest|są)\b", re.I)
+VERB = re.compile(r"\b\w+(?:ł|ła|ło|ły|li)\b|\b(?:jest|są|popiera|głosuje|wstrzymuje|opowiada|sprzeciwia|odrzuca|różni|zgadza|wspiera)\b", re.I)
 ASIDE = re.compile(r", (?:(?:dzięki|na|w|z|do|od|przy) )?(?:któr|gdy|choć|by |aby |żeby |co |bo |więc )[^,.;]*", re.I)  # its verb is not the sentence's own
 UNBACKED = {"radna": "nie poparła", "radny": "nie poparł", "": "ta osoba nie poparła"}
 REJECTED = "\n\nPoprzednia odpowiedź miała błędy, popraw je: {bad}"
 HABIT = re.compile(r"zwykle|zazwyczaj|\bstale\b|konsekwentn|regularn|zawsze|często", re.I)
-AWAY = re.compile(r"nieobecn|obecnoś|frekwenc|opuści|opuszcz", re.I)
+AWAY = re.compile(r"obecn[yaieoś]|frekwenc|opuści|opuszcz", re.I)
 GENDER = re.compile(r"\b(?:za)?(?:głosował|poparł|odrzucił|opuścił|wstrzymał|sprzeciwił|zgłosił|był)a?\b", re.I)
 WHO = re.compile(r"\b(?:osob[aąęy]|klub|rad[ay]|większość|miasto)\b", re.I)  # "ta osoba poparła", "klub zgłosił" say nothing of anybody's sex
 OTHERS = re.compile(r"\b(?:klub|rad[ay]|większość|miasto|prezydent)\b", re.I)
@@ -157,8 +160,8 @@ def misnamed(text: str, title: str) -> bool:
 COUNT = re.compile(r"\d+ (?:z|na|razy) \d+|\d+ razy", re.I)
 HOLLOW = re.compile(r"oznacza\w+\s+(?:\w+\s+)?(?:brak|odrzuceni|pozostawieni|utrzymani|uwzględnieni|niewprowadz)", re.I)  # "przeciw zmianom, co oznaczało ich odrzucenie"
 LEFT = re.compile(r"(?:odesz\w+|odszed\w*|odst[ąę]pi\w+|odbiega\w*) od (?:\w+ )?klub|od klubu (?:odesz|odszed)", re.I)  # nobody left the club
-CLUMSY = re.compile(r"\b(?:przeciw|za) głosował\w*(?: \w+)? nad\b|\bbo nie\b|\bbez ani jednego\b|\bnie było ani jednego\b|\b(?:za|przeciw) nad\b|\bza w \d+ (?:z|na) \d+", re.I)
-WORDS = 32  # of one sentence
+CLUMSY = re.compile(r"\b(?:przeciw|za) głosował\w*(?: \w+)? nad\b|\bbo nie\b|\bbez ani jednego\b|\bnie było ani jednego\b|\b(?:za|przeciw) nad\b|\bw (?:szkołach|podatkach|drogach|mieszkaniach|planach|środowisku|pomocy|kulturze|odpadach)\b[^.]{0,40}(?:popiera|jest|wstrzym)|\bza w \d+ (?:z|na) \d+", re.I)
+WORDS = 24  # of one sentence
 
 
 def style(kept: list[str], begins: int | None = None) -> list[str]:
@@ -167,6 +170,8 @@ def style(kept: list[str], begins: int | None = None) -> list[str]:
     bad, heads = [], Counter(re.sub(r"\d+", "", " ".join(x.split()[:2 if len(x.split()[0]) < 5 else 1])).lower().strip(", ") for x in kept)  # "W" and "Przy" begin many a good sentence
     if again := [w for w, n in heads.items() if n > 1]:
         bad.append(f"kilka zdań zaczyna się tak samo („{again[0].capitalize()}…”): zacznij każde innym słowem")
+    if len(re.findall(r"\bw (?:sprawach|dziedzin)", " ".join(kept), re.I)) > 1:
+        bad.append("„W sprawach…” stoi kilka razy: zostaw najwyżej raz, resztę powiedz wprost, np. „Popiera podwyżki podatków”")
     if len(re.findall(r"\bta osoba\b", " ".join(kept), re.I)) > 2 or len(re.findall(r"\bradn[ya]\b", " ".join(kept), re.I)) > 1:
         bad.append("ciągle powtarza się podmiot: pomiń go albo zbuduj zdanie inaczej")
     if kept and COUNT.search(kept[0]) and not AWAY.search(kept[0]):
@@ -180,17 +185,6 @@ def style(kept: list[str], begins: int | None = None) -> list[str]:
     bad += [f"brzmi jak odejście z klubu, napisz „inaczej niż klub”: {x[:90]}" for x in kept if LEFT.search(x)]
     bad += [f"za długie zdanie, podziel je albo skróć: {x[:90]}" for x in kept if len(x.split()) > WORDS]
     return bad
-
-
-def opening(known: dict[str, tuple[str, dict | None]], i: int) -> str:
-    """What the text begins with, chosen here: left to the model, two dozen texts began alike."""
-    if "A3" in known:
-        return "Zacznij od nieobecności z wiersza A3."
-    own = [k for k, (x, m) in known.items() if k[0] == "G" and m and not MONEY & set(m["te"][:1])] or [k for k in known if k[0] == "G"]
-    if own:
-        return f"Pierwsze zdanie ma być o konkretnej sprawie, najbardziej własnej dla tej osoby: wybierz z {', '.join(own[:4])}. Nie zaczynaj od liczb ani od ogólnego zdania o klubie."
-    rest = [k for k, (x, m) in known.items() if k[0] in "SI" and m and not MONEY & set(m["te"][:1])] or [k for k in known if k[0] in "ST"]
-    return f"Pierwsze zdanie ma być o konkretnej sprawie z wiersza {rest[i % len(rest)]}, a drugie krótkie: „Głos był zawsze taki jak większości klubu.”" if rest else "Zacznij od konkretnej sprawy."
 
 
 def agreed(votes: list[dict], answer: str) -> bool:
@@ -259,6 +253,9 @@ def lines(t: dict, i: int, notes: dict[str, list[dict]] | None = None) -> dict[s
     add("F", f"głosy nad uchwałami: {len(said)}, w tym za {c['Z']}, przeciw {c['P']}, wstrzymanie się {c['W']}")
     other = [v for v in said if (m := majority(v["g"], mates)) and m != v["g"][i]]
     add("F", f"głos inny niż większość {whose}: {len(other)} z {len(said)}, tak samo: {sum(majority(v['g'], mates) == v['g'][i] for v in said)}{'' if other else f', czyli zawsze tak jak większość {whose}'}")
+    unlike = Counter(k for v in other for k in v["te"][:1])
+    if other:
+        add("F", f"inaczej niż większość {whose} najczęściej w dziedzinach: {', '.join(f'{NAMES[k]} ({n})' for k, n in unlike.most_common(3))}")
     if hard := [v for v in said if split(v["g"]) and (v.get("in") or {}).get("t") == "prez"]:
         add("F", f"projekty prezydenta, które podzieliły radę: za w {sum(v['g'][i] == 'Z' for v in hard)} z {len(hard)}")
     against = Counter(k for v in said if v["g"][i] in "PW" for k in v["te"])
@@ -271,53 +268,250 @@ def lines(t: dict, i: int, notes: dict[str, list[dict]] | None = None) -> dict[s
                 add("P", f"{y['y']}, {head}{' (tak samo cały klub)' if same else ''}: {x['t']}. {x['d']}", {"te": sorted({c for n in x["v"] for c in t["V"][n]["te"]})})
     for v in sorted(other, key=lambda v: v["g"].count(v["g"][i]))[:MOST]:
         g, m = v["g"], majority(v["g"], mates)
-        add("G", f"{t['S'][v['s']]['d'][:4]}, głos: {ANSWER[g[i]]}, większość {whose}: {ANSWER[m]}{meant(v, m)}, tak samo głosowało jeszcze: {g.count(g[i]) - 1} | {v['t']}.{meant(v, v['g'][i])} {(v.get('ai') or {}).get('o', '')}", v)
-    # what the whole council or the whole club voted alike on says little of one person: each is given it from every third topic, or the
+        add("G", f"{t['S'][v['s']]['d'][:4]}, głos: {ANSWER[g[i]]}, większość {whose}: {ANSWER[m]}{meant(v, m)}, tak samo głosowało jeszcze: {g.count(g[i]) - 1} | {v['t']}.{objection(v['t'], v['g'][i]) or meant(v, v['g'][i])} {(v.get('ai') or {}).get('o', '')}", v)
+    # what the whole council or the whole club voted alike on says little of one person: each is given it from their own topics (fields), or the
     # same few matters stand in most texts (the seniors' free transport in 15 of 20, the sports school in 17 of 24, 31.12.2026)
-    given = {k for n, k in enumerate(dziedziny.TOPICS) if not (n + i) % SHARE}
+    given = set(fields(t, i))
     for topic, count, points in dziedziny.of_person(t, i, notes or {}):
-        add("T", count, {"te": [topic]})
+        if topic in DULL:
+            continue
+        mine_ = [v["g"][i] for v in said if topic in (v["te"] or [dziedziny.OTHER])]
+        add("T", count, {"te": [topic], "share": {a: mine_.count(a) / max(1, len(mine_)) for a in "ZPW"}})
         for x in points:
             of = [t["V"][n] for n in x["v"]]
             everyone = agreed(of, x["a"])
-            if topic not in given and (everyone or not alone and all(v["g"][j] in (x["a"], "N", "-", "B") for v in of for j in mates)):
+            if topic not in given and not (x["a"] != "Z" and len(x["v"]) >= MUCH) and (everyone or not alone and all(v["g"][j] in (x["a"], "N", "-", "B") for v in of for j in mates)):
                 continue
-            add("T", f"{dziedziny.TOPICS[topic]}, {dziedziny.SAID[x['a']]} ({len(x['v'])} uchwał z {', '.join(sorted({t['S'][v['s']]['d'][:4] for v in of}))}{', tak samo prawie cała rada' if everyone else ''}): {x['t']}. {x['d']}", {"te": [topic], "ns": x["v"], "answer": x["a"], "votes": of, "all": everyone})
+            add("T", f"{dziedziny.TOPICS[topic]}, {dziedziny.SAID[x['a']]} ({len(x['v'])} uchwał z {', '.join(sorted({t['S'][v['s']]['d'][:4] for v in of}))}{', tak samo prawie cała rada' if everyone else ''}): {x['t']}. {x['d']}{next((o for v in of if (o := objection(v['t'], v['g'][i]))), '')}", {"te": [topic], "ns": x["v"], "answer": x["a"], "votes": of, "all": everyone})
     against_club = {id(v) for v in other}
     for v in matters(votes, i):
         if id(v) not in against_club and (alone or given & set(v["te"] or [dziedziny.OTHER]) or any(v["g"][j] in "ZPW" and v["g"][j] != v["g"][i] for j in mates)):
             g, m = v["g"], majority(v["g"], mates)
-            add("S", f"{t['S'][v['s']]['d'][:4]}, głos: {ANSWER[g[i]]}{f' (większość {whose}: {ANSWER[m]})' if m else ''}, rada: {g.count('Z')} za, {g.count('P')} przeciw, {g.count('W')} wstrzymań | {v['t']}.{meant(v, v['g'][i])} {(v.get('ai') or {}).get('o', '')}{effects(v)}", v)
+            add("S", f"{t['S'][v['s']]['d'][:4]}, głos: {ANSWER[g[i]]}{f' (większość {whose}: {ANSWER[m]})' if m else ''}, rada: {g.count('Z')} za, {g.count('P')} przeciw, {g.count('W')} wstrzymań | {v['t']}.{objection(v['t'], v['g'][i]) or meant(v, v['g'][i])} {(v.get('ai') or {}).get('o', '')}{effects(v)}", v)
     for v in votes:
         if not alone and (v.get("in") or {}).get("t") == "klub" and v["in"]["k"] == me["k"]:
             add("I", f"{t['S'][v['s']]['d'][:4]}, projekt zgłoszony przez klub, {'przyjęty' if v['ok'] else 'odrzucony'}, głos: {ANSWER.get(v['g'][i], 'jeszcze nie w radzie')} | {v['t']}. {(v.get('ai') or {}).get('o', '')}", v)
     return out
 
 
-def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "", say: list[str] | None = None, begins: int | None = None) -> tuple[dict | None, list[str]]:
+def fields(t: dict, i: int) -> list[str]:
+    """The topics this member's text looks at first: where they voted unlike their club, then those shared out in turn, so that members of
+    a club who vote alike are not told of in the same words."""
+    mates = [j for j, r in enumerate(t["R"]) if r["k"] == t["R"][i]["k"]]
+    said = [v for v in t["V"] if v["u"] and not v.get("taj") and v["g"][i] in "ZPW"]
+    unlike = Counter(v["te"][0] for v in said if v["te"] and (m := majority(v["g"], mates)) and m != v["g"][i])
+    hard = Counter(k for v in said if split(v["g"]) for k in v["te"][:1])  # divided the council: here a position can be seen
+    turn = [k for k, _ in hard.most_common() if k not in DULL]
+    turn = turn[i % len(turn):] + turn[:i % len(turn)] if turn else []
+    return list(dict.fromkeys([k for k, n in unlike.most_common() if k not in DULL and n > 1][:2] + turn))[:4]
+
+
+FOLD = str.maketrans("ąćęłńóśźż", "acelnoszz")
+COMMON = {w[:5] for w in ("popiera", "glosuje", "przeciw", "wstrzymuje", "sprawach", "sprawie", "zmiany", "nowych", "nowej", "nowe", "miejskich", "miasta", "tarnowie", "zwykle", "wiekszosci", "takich", "takze", "uchwaly", "jest", "przy", "oraz", "tych", "choc", "przez", "tego", "rejon", "ulicy", "roku", "stycznia", "budowa")}
+ABOUT = {"podatki": "podatków i opłat", "budzet": "budżetu", "drogi": "dróg i autobusów", "plany": "planów zabudowy", "nieruch": "mieszkań i działek miasta", "szkoly": "szkół i przedszkoli",
+         "pomoc": "pomocy i zdrowia", "odpady": "śmieci i środowiska", "kultura": "kultury i sportu", "skargi": "skarg i petycji", "rada": "pracy rady i osiedli", "apele": "apeli i stanowisk"}
+
+
+def beside(t: dict, i: int) -> str:
+    """How this person votes beside their club, or the council when they have none: counted, so written here and not by the model."""
+    k = t["R"][i]["k"]
+    alone = t["K"][k]["s"] == "bez-klubu" or sum(r["k"] == k and not r.get("do") for r in t["R"]) < 3
+    mates, them = [j for j, r in enumerate(t["R"]) if alone or r["k"] == k], "większość rady" if alone else "klub"
+    both_ = [(v, v["g"][i] != m) for v in t["V"] if v["u"] and not v.get("taj") and v["g"][i] in "ZPW" and (m := majority(v["g"], mates))]
+    other = [v for v, x in both_ if x]
+    if not both_:
+        return ""
+    if not other:
+        return f"{('Zawsze głosuje tak jak', 'W każdym głosowaniu jest po tej samej stronie co')[i % 2]} {them}."
+    top = [ABOUT[x] for x, n in Counter(x for v in other for x in v["te"][:1] if x in ABOUT).most_common(2) if n > 1]
+    share = len(other) / len(both_)
+    how = ("Prawie zawsze głosuje tak jak {}", "Rzadko głosuje inaczej niż {}") if share < .025 else ("Zwykle głosuje tak jak {}", "Czasem głosuje inaczej niż {}") if share < .08 else ("Dość często głosuje inaczej niż {}",) * 2
+    say = how[i % 2].format(them)
+    return say + (f", {'najczęściej' if 'inaczej' in say else 'a inaczej najczęściej'} w sprawach {' oraz '.join(top)}" if top else "") + "."
+
+
+HABITS = (("Z", "popiera", r"\bpopiera\b|\b(?:jest|głosuje) za\b"), ("P", "jest przeciw", r"\b(?:jest|głosuje) przeciw\b|\bsprzeciwia się\b"), ("W", "wstrzymuje się", r"\bwstrzymuje się\b"))
+
+
+ONCE = {"popiera": (r"\bpopiera\b", "poparł"), "jest za": (r"\bjest za\b", "był* za"), "głosuje": (r"\bgłosuje (?=za\b|przeciw\b)", "głosował* "), "jest przeciw": (r"\bjest przeciw\b", "był* przeciw"),
+        "sprzeciwia się": (r"\bsprzeciwia się\b", "sprzeciwił* się"), "wstrzymuje się": (r"\bwstrzymuje się\b", "wstrzymał* się")}
+
+
+def once(text: str, word: str, title: str) -> str:
+    """"Jest przeciw" of one vote against is "był przeciw": true, and the sentence stays."""
+    for name in {"popiera": ("popiera", "jest za", "głosuje"), "jest przeciw": ("jest przeciw", "sprzeciwia się", "głosuje")}.get(word, (word,)):
+        said, past = ONCE[name]
+        text = re.sub(said, past.replace("*", "a" if title == "radna" else "") + ("a" if name == "popiera" and title == "radna" else ""), text, flags=re.I)
+    return text[:1].upper() + text[1:]
+
+
+def some(text: str) -> str:
+    """A few votes are not the whole matter: "była przeciw inwestycjom drogowym" of one who backed most of them is "przeciw niektórym"."""
+    if re.search(r"niektór|większoś", text, re.I):
+        return text
+    text = re.sub(r"(?i)(\b(?:była?|głosowała?) przeciw )(?=\w+om\b)", r"\1niektórym ", text)
+    text = re.sub(r"(?i)(\bwstrzymała? się (?:[^,.;]*? (?:i|oraz) )?przy )(?=\w+ach\b)", r"\1niektórych ", text)
+    return re.sub(r"(?i)(\bprzy )(\w+ach\b[^,.;]* wstrzymała? się)", r"\1niektórych \2", text)
+
+
+def objection(title: str, answer: str) -> str:
+    """How to tell of a vote on "Sprzeciw wobec …": the double "no" was told the wrong way round in every second text."""
+    m = re.match(r"sprzeciw (wobec [^.(]+?)(?: przy ul\..*)?$", title.strip(), re.I)
+    return "" if not m or answer not in "ZPW" else " O tym głosie pisz dokładnie tak: „" + {"Z": "popar*ł sprzeciw", "P": "nie popar*ł sprzeciwu", "W": "wstrzymał* się przy sprzeciwie"}[answer].replace("popar*ł", "poparł*") + f" {m[1]}”."
+
+
+def rare(text: str, kinds: set[str], meta: list[dict]) -> str:
+    """The word that tells of a habit there is one vote for: "jest przeciw" of a single vote against."""
+    if kinds & set("PF"):
+        return ""
+    if meta and all("share" in m for m in meta):  # only how many votes a topic had: most of them have to be so
+        return next((word for a, word, said in HABITS if re.search(said, text, re.I) and any(m["share"][a] < .6 for m in meta)), "")
+    n = Counter()
+    for m in meta:
+        if a := m.get("g_me") or m.get("answer"):
+            n[a] += len(m.get("ns") or [0])
+    return next((word for a, word, said in HABITS if re.search(said, text, re.I) and n[a] < (2 if a == "Z" else 3)), "")  # two votes against are no stance
+
+
+PLAIN = {"tarnow", "miasta", "miasto", "miejsk", "ulicy", "budowy", "budowa", "sprawi", "wobec", "nowy", "nowa", "nowe", "zmiana", "zmiany", "roku", "mln", "system", "budzet", "sprzec", "stanow", "od", "dla", "przy"}
+
+
+def about(title: str) -> set[str]:
+    return {w for w in words(title) if not w.isdigit()} - PLAIN
+
+
+def narrow(text: str) -> bool:
+    return bool(DETAIL.search(text) or re.search(r"\d", text)) and not AWAY.search(text)
+
+
+def opposite(text: str, meta: list[dict], given: list[dict], least: float = .5) -> list[str]:
+    """Votes of this person the sentence does not name that say the other thing of the same matter, at least that share of all: "jest
+    przeciw dopłatom" of one who refused one subsidy and backed two (1.1.2027). given: [{n, t, a}], all their votes."""
+    named = {n for m in meta for n in ([m["n"]] if "n" in m else m.get("ns", []))}
+    for a, other, said in (("Z", "P", HABITS[0][2]), ("P", "Z", HABITS[1][2])):
+        mine = [x for x in given if x["n"] in named and x["a"] == a]
+        if mine and re.search(said, text, re.I) and not any(x["n"] in named and x["a"] == other for x in given):
+            told = {w[:5] for w in words(text)}
+            against = [x for x in given if x["a"] == other and any(len(about(x["t"]) & about(m["t"])) >= 2 and {w[:5] for w in about(x["t"]) & about(m["t"])} & told for m in mine)]
+            same = [x for x in given if x["a"] == a and any(x["n"] == m["n"] or len(about(x["t"]) & about(m["t"])) >= 2 for m in mine if {w[:5] for w in about(m["t"])} & told)]
+            if same and against and len(against) >= least * (len(same) + len(against)):
+                return [x["t"] for x in against][:3]
+    return []
+
+
+CLAUSE = re.compile(r"[,;.]\s*|\s(?:a|ale|lecz|choć|natomiast)\s")
+AGAINST_IT = re.compile(r"sprzeciw|odrzuc|odm[oó]w|stanowisko w sprawie|petycj|skarg", re.I)  # to vote for it is to say no to the thing in its title
+
+
+ANY_FEE = {"wyzsz", "oplat"}  # the dearer meals of a nursery are no "podwyżki opłat za śmieci"
+RELIEF = re.compile(r"zwolnieni|\bulg|dopłat|dotacj|\btani|darmow|bezpłatn", re.I)
+
+
+def _stems(text: str) -> set[str]:
+    """The matters a text names, alike in every form: "łączeniem" and "Połączenie", "podwyżki" and "wyższe stawki"."""
+    low = re.sub(r"(?:\bul\.|\bal\.|\bulic\w*) .*", "", text.lower())  # "ul. Komunalna" is no matter of "mieszkania komunalne"
+    low = re.sub(r"\b(?:po)?łącz", "łącz", re.sub(r"\bpodwyż\w*", "wyższe", low))
+    return {w.translate(FOLD)[:5] for w in re.findall(r"[a-ząćęłńóśźż]{4,}", low) if w not in PLAIN} - COMMON
+
+
+def _matter(title: str) -> set[str]:
+    """_stems of a vote's title; new rates of a tax or a fee are its rise, though "Podatek od nieruchomości od 1 stycznia" does not say so."""
+    return _stems(title) | ({"wyzsz"} if re.match(r"(?:podatek|opłat[ay]|nowe opłaty)\b", title, re.I) and re.search(r"stawk|od \d|\d zł|nowe opłaty", title, re.I) else set())
+
+
+def _alike(a: set[str], b: set[str]) -> int:
+    return sum(any(x.startswith(y) or y.startswith(x) for y in b) for x in a)  # "plan" and "planów", "dróg" and "drogi"
+
+
+def outvoted(text: str, given: list[dict]) -> list[str]:
+    """Titles of the votes that say a habit in the sentence is not this person's: "jest za łączeniem szkół" of one who abstained
+    on fifteen of sixteen (1.1.2027). Each clause against every vote about what it names; given: as in opposite()."""
+    for part in CLAUSE.split(text):
+        said = [a for a, _, verb in HABITS if re.search(verb, part, re.I)]
+        once_ = not said and bool(re.search(r"\bwstrzymała? się\b", part, re.I))  # told as a few votes: wrong only where more were against
+        said = ["W"] if once_ else said
+        if len(said) != 1:
+            continue
+        # "przy sprzeciwie wobec spalarni oraz zmianach planów": two things, of which only the first is an objection
+        for thing in re.split(r"\s(?:i|oraz)\s" + ("" if AGAINST_IT.search(part) else r"(?=(?:przy|za|przeciw|wobec|w)\s)"), part):
+            stems = _stems(thing)
+            if not stems or AGAINST_IT.search(re.sub(r"(?i)\bsprzeciwia się\b", "", thing)):
+                continue
+            said_no = [x["t"] for x in given if said[0] != "W" and x["a"] == said[0] and re.match("sprzeciw wobec", x["t"], re.I) and _alike(stems, _stems(x["t"])) >= min(2, len(stems))]
+            if said_no:  # "głosuje za budową spopielarni" of one who backed the objection to it
+                return said_no
+            about_it = [x for x in given if not AGAINST_IT.search(x["t"]) and _alike(stems, _matter(x["t"])) >= max(min(2, len(stems)), len(stems) - 1 if once_ else 0) and _alike(stems - ANY_FEE or stems, _matter(x["t"]))]
+            if "wyzsz" in stems:  # who is let off a tax says nothing of its rises
+                about_it = [x for x in about_it if not RELIEF.search(x["t"])]
+            others = [x["t"] for x in about_it if x["a"] != said[0]]
+            if once_:
+                no = [x["t"] for x in about_it if x["a"] == "P"]
+                if len(no) > sum(x["a"] == "W" for x in about_it):
+                    return no[:3]
+            elif len(about_it) >= 3 and len(others) >= len(about_it) / 2:  # a stance is what most of the votes say
+                return others[:3]
+    return []
+
+
+def usually(text: str) -> str:
+    """"Jest przeciw podwyżkom" of one who backed one of them: "Zwykle jest przeciw podwyżkom"."""
+    out = re.sub(r"\b(?:popiera|(?:jest|głosuje) (?:za|przeciw)|sprzeciwia się)\b", lambda m: "zwykle " + m[0][0].lower() + m[0][1:], text, count=1, flags=re.I)
+    return text if HABIT.search(text) else out[:1].upper() + out[1:]
+
+
+def sidestepped(text: str, given: list[tuple[dict, str]]) -> bool:
+    """To abstain on an objection to a thing, told as to abstain on the thing."""
+    return bool(re.search(r"wstrzym", text, re.I)) and not re.search(r"sprzeciw|odrzuc|odm[oó]w|rezygn", text, re.I) and any(
+        a == "W" and re.match(r"(?:sprzeciw|stanowisko w sprawie)", v["t"], re.I) and {w[:5] for w in about(v["t"])} & {w[:5] for w in words(text)} for v, a in given)
+
+
+MUCH = 5  # votes against, or abstentions, on one matter: what a person stands for more than anything else
+
+
+def strongest(known: dict[str, tuple[str, dict | None]]) -> str | None:
+    """The line with the most votes against (or abstentions) on one matter: fifteen against merging schools were left out for one
+    on housing allowances (1.1.2027)."""
+    most = max(((len(v["ns"]), k) for k, (_, v) in known.items() if v and v.get("ns") and v.get("answer") in ("P", "W")), default=(0, ""))
+    return most[1] if most[0] >= MUCH else None
+
+
+def named_(x: dict, known: dict) -> list[str]:
+    return [k for k in dict.fromkeys(re.findall(r"[AFPGSIT]\d+", " ".join(map(str, x.get("dowody") or [])))) if k in known]
+
+
+def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "", say: list[str] | None = None, begins: int | None = None, votes_: list[dict] | None = None) -> tuple[dict | None, list[str]]:
     """(the text and its votes, what was left out): a sentence whose lines do not say it is not kept.
     title: what the minutes call this person; say: gets what only reads badly (style)."""
-    kept, votes, gone, topics, common = [], [], [], set(), 0
+    kept, mixed, votes, gone, topics, common, single = [], [], [], [], set(), 0, 0
     for x in ans.get("zdania") or []:
         text = re.sub(r"\s*[\[(](?:[AFPGSIT]\d+[,; ]*)+[\])]", "", opis.latin(re.sub(r"\s+", " ", str(x.get("tekst") or "")))).strip()
         text = ordered(text if title else nobody(text))
         mine = REST.sub("", text)
-        named = [k for k in dict.fromkeys(re.findall(r"[AFPGSIT]\d+", " ".join(map(str, x.get("dowody") or [])))) if k in known]
+        if title and (word := rare(mine, {k[0] for k in named_(x, known)}, [known[k][1] or {} for k in named_(x, known)])):
+            text = once(text, word, title)
+            mine = REST.sub("", text)
+        named = named_(x, known)
         said, kinds = " ".join(known[k][0] for k in named), {k[0] for k in named}
         meta = [known[k][1] or {} for k in named]
         answers = {m.get("g_me") or m.get("answer") for m in meta}
         numbers = set(re.findall(r"\d+", text)) - set(re.findall(r"\d+", said))
         given = [(m["vote"], m["g_me"]) for m in meta if "vote" in m] + [(v, m["answer"]) for m in meta for v in m.get("votes", [])]
-        bad = ("brak dowodów" if not named else "odwrócone znaczenie: to był głos przeciw uchwale, która sama czemuś się sprzeciwiała albo coś kończyła" if turned(text, given) else "odwrócone znaczenie: głos był przeciw zmianie, nie przeciw temu, co było" if inverted(mine, given) else "odwrócone znaczenie: głos za uznawał skargę za bezzasadną" if complaint(text, given) else "wstrzymanie się to nie poparcie ani odrzucenie" if NOT_BACKED.search(text) else "zdanie bez czasownika" if title and not VERB.search(ASIDE.sub("", text)) else "nie licz głosów sam: bez „trzykrotnie”, „trzy razy”" if TIMES.search(text) else "bełkot" if opis.babble(text) else f"liczby spoza podanych wierszy: {', '.join(sorted(numbers))}" if numbers else "powód albo ocena" if MOTIVE.search(text)
-               else "nic nie mówi o tej osobie" if EMPTY.search(text) else "zwyczaj bez P, F ani A" if HABIT.search(text) and not kinds & set("PFA") and not any(len(m.get("ns", [])) > 2 for m in meta)
-               else "obecność bez wiersza A" if AWAY.search(text) and "A" not in kinds else "nie było głosu przeciw" if kinds and kinds <= set("GSIT") and None not in answers and re.search(r"(?<!s)przeciw", mine, re.I) and "P" not in answers
+        bad = ("brak dowodów" if not named else "odwrócone znaczenie: to był głos przeciw uchwale, która sama czemuś się sprzeciwiała albo coś kończyła" if turned(text, given) else "odwrócone znaczenie: głos był przeciw zmianie, nie przeciw temu, co było" if inverted(mine, given) else "odwrócone znaczenie: głos za uznawał skargę za bezzasadną" if complaint(text, given) else "wstrzymanie się to nie poparcie ani odrzucenie" if NOT_BACKED.search(text) else "zdanie bez czasownika" if title and not VERB.search(ASIDE.sub("", text)) else "nie licz głosów sam: bez „trzykrotnie”, „trzy razy”" if TIMES.search(text) else "niezrozumiałe podwójne przeczenie: napisz, że poparto albo nie poparto sprzeciwu" if re.search(r"brak\w* sprzeciwu|przeciw sprzeciw", text, re.I) else "bełkot" if opis.babble(text) else f"liczby spoza podanych wierszy: {', '.join(sorted(numbers))}" if numbers else "powód albo ocena" if MOTIVE.search(text)
+               else "nic nie mówi o tej osobie" if EMPTY.search(text) else "zwyczaj bez P, F ani A" if HABIT.search(text) and not kinds & set("PFA") and not any("share" in m for m in meta) and not any(len(m.get("ns", [])) > 2 for m in meta)
+               else "to było wstrzymanie się: napisz „wstrzymał się” albo „wstrzymała się”, nie „nie poparł”" if re.search(r"\bnie poparła?\b", mine, re.I) and answers - {None} and "P" not in answers and not kinds & set("PF")
+               else f"„{few}” po jednym głosie: napisz w czasie przeszłym albo dodaj wiersze z innymi takimi głosami" if (few := rare(mine, kinds, meta))
+               else f"głosy tej osoby mówią co innego ({'; '.join(most)}): sprawdź, jak głosowano najczęściej, i to napisz" if (most := outvoted(mine, votes_ or [])) else f"w tej sprawie były też głosy odwrotne ({'; '.join(two)}): napisz „przeciw niektórym…” w czasie przeszłym albo pomiń" if (two := opposite(mine, meta, votes_ or [])) else "to było wstrzymanie się przy uchwale, która się sprzeciwiała, nie przy samej sprawie" if sidestepped(mine, given) else "za szczegółowo: napisz ogólnie, o jakie sprawy chodzi, bez tytułów, liczb, dat, adresów i zmian budżetu" if narrow(text) else "obecność bez wiersza A" if AWAY.search(text) and "A" not in kinds else "nie było głosu przeciw" if kinds and kinds <= set("GSIT") and None not in answers and re.search(r"(?<!s)przeciw", mine, re.I) and "P" not in answers
                else "nie było wstrzymania się" if kinds and kinds <= set("GSIT") and None not in answers and re.search(r"wstrzym", mine, re.I) and "W" not in answers else (f"zła forma: miasto pisze „{title}”, nigdy „ta osoba”" if title else "płeć w czasowniku: napisz „ta osoba poparła” albo „głos za”") if misnamed(mine if title else text, title) else "obce litery" if opis.foreign(text) else "po angielsku" if opis.english(text)
                else "tak głosowała prawie cała rada, a o jednej takiej sprawie już jest: wybierz sprawę, przy której głosowano różnie" if common and meta and all(m.get("all") for m in meta) else "")
         if bad or not text:
             gone.append(f"{bad}: {text[:110]}")
             continue
+        single += bool(named) and all(k[0] == "T" and len(m.get("ns") or []) == 1 for k, m in zip(named, meta))
         common += bool(meta) and all(m.get("all") for m in meta)
+        text = some(text) if title else text
+        text = re.sub(r"(?i)(\b(?:głosuje|głosowała?|jest|była?) za \w+ą \w+)ę\b", r"\1ą", text)  # "za tańszą komunikację"
         kept.append(text if text[-1] in ".!?" else text + ".")
+        mixed.append(bool(opposite(mine, meta, votes_ or [], .2)))
         votes += [n for m in meta for n in ([m["n"]] if "n" in m else m.get("ns", []))]
         for m in meta:  # a rise of the property tax is about money, though it is under "Mieszkania i działki" too
             of = [v["te"] for v in m["votes"]] if m.get("votes") else [m["te"]] if "te" in m else []
@@ -327,6 +521,12 @@ def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "
         kept[0] = re.sub(r"^((?:[^\s,]+ ){1,4}?)(?:też|także|również|natomiast) ", r"\1", kept[0])
     if say is not None:
         say += style(kept, begins)
+        if (top := strongest(known)) and not set(known[top][1]["ns"]) & set(votes):
+            say += [f"brakuje najważniejszego: napisz ogólnie o wierszu {top} ({len(known[top][1]['ns'])} takich głosów)"] * 2
+        say += ["całe zdanie o jednej uchwale: napisz o całej dziedzinie albo o sprawie z kilkoma głosami"] * single
+        if "A3" in known and not any(AWAY.search(x) for x in kept):
+            say += ["brakuje zdania o nieobecności z wiersza A3, z liczbą sesji i datą"] * 3  # worse than any other fault
+    kept = [usually(x) if m else x for x, m in zip(kept, mixed)]
     if BURDEN.search(" ".join(kept)) and topics and len(topics - MONEY) < BESIDES:
         return None, [*gone, "obraz jednostronny, prawie same opłaty, podatki i budżet: dodaj konkretne sprawy z co najmniej 2 innych dziedzin T, np. ze szkół, dróg, pomocy, kultury"]
     return ({"o": " ".join(kept), "v": list(dict.fromkeys(votes))} if len(kept) >= SENTENCES[0] else None), gone
@@ -339,28 +539,34 @@ def write(ai, t: dict, i: int, notes: dict[str, list[dict]] | None = None) -> tu
     at = {id(v): n for n, v in enumerate(t["V"])}
     known = {k: (text, v and ({"n": at[id(v)], "g_me": v["g"][i], "te": v["te"], "vote": v} if "g" in v else v)) for k, (text, v) in lines(t, i, notes).items()}
     begins = first(known, i)
+    every = [{"n": n, "t": v["t"], "a": v["g"][i]} for n, v in enumerate(t["V"]) if v["u"] and not v.get("taj") and v["g"][i] in "ZPW"]
     days = sorted(s["d"] for s in t["S"])
     ask = lambda most: PROMPT.format(  # noqa: E731
         since=_day(days[0]), until=_day(days[-1]), who=r["n"] + (f", {r['f']}" if r.get("f") else ""), club="bez klubu" if club["s"] == "bez-klubu" else club["n"],
-        start=opening(known, i), first="Pierwsze zdanie zacznij " + FIRST[begins].replace("*", "a" if title == "radna" else "").replace("{title}", title or "ta osoba") + "." if begins is not None else "Pierwsze zdanie nie zaczyna się od „Przy”.", along=ALONG[i % len(ALONG)], voice=VOICE[title], unbacked=UNBACKED[title],
+        fields=", ".join(NAMES[k] for k in fields(t, i)), first="Pierwsze zdanie zacznij " + (FIRST[begins] or FIRST[0]).replace("*", "a" if title == "radna" else "").replace("{title}", title or "ta osoba") + "." if begins is not None else "Zacznij od nieobecności z wiersza A3.", voice=VOICE[title], unbacked=UNBACKED[title],
         whose="rady" if any("większość rady" in x for x, _ in known.values()) else "klubu", rest="reszta rady" if any("większość rady" in x for x, _ in known.values()) else "reszta klubu albo rady", lines="\n".join(f"{k}: {opis.clip(x, most if k[0] in "SGI" else 600)}" for k, (x, _) in known.items()))
+    if top := strongest(known):
+        known[top] = (f"NAJWAŻNIEJSZE, napisz o tym: {known[top][0]}", known[top][1])
     for most in (600, 380, 240, 150):  # letters of a line: every line stays
-        given = ask(most)
+        given = ask(most).replace("ł* ", "ła " if title == "radna" else "ł ")
         if opis.tokens(given) <= opis.ROOM - 400:  # room for what has to be said again
             break
     gone: list[str] = []
     best = None  # (how much reads badly, the text)
-    for _ in range(2):  # what did not hold, or reads badly, is told once
+    for _ in range(3):  # what did not hold, or reads badly, is told twice at most
         ans = ai.ask_info(given + (REJECTED.format(bad="; ".join(gone)[:900]) if gone else ""), SCHEMA)
         if not ans:
             return None
         say: list[str] = []
-        out, new = checked(ans, known, title, say, begins)
+        out, new = checked(ans, known, title, say, begins, every)
         if out and (best is None or len(say) <= best[0]):
             best = len(say), out
         gone += new + say
         if out and not new and not say:
             break
+    if best:  # first or last, in turn
+        x, own = best[1], beside(t, i)
+        x["o"] = f"{own} {x['o']}" if begins == 1 else f"{x['o']} {own}"
     return best and best[1], gone
 
 
