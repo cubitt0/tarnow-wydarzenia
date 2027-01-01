@@ -153,6 +153,58 @@ def test_a_scan_and_a_summary_get_the_names_as_typed(store, monkeypatch):  # noq
     assert pytania.checked(ans, PARK, True)[0]["t"] == "Park Grabówka"
 
 
+@pytest.mark.parametrize("question, is_bare", [
+    ("Czy uporządkować odcinek ulicy?", True), ("Chodnik jest zniszczony. Czy nie naprawić go?", True), ("Czy pomóc mieszkańcom?", True),
+    ("Czy miasto uporządkuje odcinek ulicy?", False), ("Czy można wyznaczyć miejsca?", False), ("Czy część drzew zostanie?", False),
+    ("Kiedy i czy ilość miejsc wzrośnie?", False), ("Czy będzie można wejść?", False),
+])
+def test_a_question_with_nobody_who_would_do_it(question, is_bare):
+    assert bool(pytania.bare(question)) is is_bare
+
+
+def test_such_a_question_is_sent_back_once_and_never_costs_the_page():
+    ans = {"tytul": "Piasek na Długiej", "pytanie": "Czy uporządkować ulicę?", "odpowiedz": "Tak.", "temat": "drogi", "wynik": "z", "miejsca": []}
+    asked = []
+
+    class Twice:
+        def __init__(self, second):
+            self.second = second
+
+        def ask_info(self, prompt, *a, **k):
+            asked.append(prompt)
+            return ans if len(asked) % 2 else {**ans, "pytanie": self.second}
+
+    assert pytania.write(Twice("Czy miasto uporządkuje ulicę?"), "1. Wniosek", "Proszę o uporządkowanie ulicy.", True)[0]["q"] == "Czy miasto uporządkuje ulicę?"
+    assert "Czy miasto naprawi" in asked[1] and len(asked) == 2
+    assert pytania.write(Twice("Czy uporządkować ulicę?"), "1. Wniosek", "Proszę o uporządkowanie ulicy.", True)[0]["q"] == "Czy uporządkować ulicę?"
+
+
+class Rondo(Map):
+    def named(self, name):
+        return [{"n": "Rondo Żołnierzy Wyklętych", "k": "highway", "at": [50.01788, 20.94242]}] if name == "Rondo Żołnierzy Wyklętych" else []
+
+
+@pytest.mark.parametrize("text, ends", [
+    ("chodnika na ul. Mościckiego w Tarnowie od Ronda\nŻołnierzy Wyklętych do zbiegu z ul. Hodowlaną.", ["Rondo Żołnierzy Wyklętych", "Skrzyżowanie: Ignacego Mościckiego i Hodowlana"]),
+    ("Na ulicy Azotowej, między ulicami Witosa a Dunajcową, są dziury.", ["Skrzyżowanie: Azotowa i Wincentego Witosa", "Skrzyżowanie: Azotowa i Dunajcowa"]),
+    ("na ul. Mościckiego od Ronda Nieznanego do ul. Hodowlanej", []),  # one end is not found
+    ("na ul. Azotowej od ul. Witosa do ul. Hodowlanej", []),  # the streets do not meet
+    ("na ul. Azotowej między ul. Witosa a ul. Dunajcową i na ul. Mościckiego od ul. Wiejskiej do ul. Reymonta", []),  # two stretches
+    ("dziury na ul. Mościckiego", []),
+])
+def test_a_stretch_of_a_street_has_both_its_ends(text, ends):
+    got = pytania.stretch(text, Rondo())
+    assert [x[2] for x in got] == ends and all(20.9 < x[0] < 21.1 and 49.9 < x[1] < 50.1 for x in got)
+
+
+def test_the_ends_are_put_in_only_where_no_place_was_found(store, monkeypatch):  # noqa: F811
+    store.texts[70] = "Dziury na ul. Azotowej między ul. Witosa a ul. Dunajcową."
+    k = next(k for k in store.d["pytania"][T] if k.startswith("7 "))
+    for places, n in (([], 2), ([["Tor", "Długa"]], 1)):
+        kontakt.keep_letter(store, Map(), f"{T} {k}", {"a": "a7"}, "s", ({"m": places}, []))
+        assert len(store.d["pisma"][f"{T} {k}"]["ai"]["m"]) == n
+
+
 def test_what_lies_beside_a_scan(store, monkeypatch):  # noqa: F811
     store.d["articles"]["x1"] = {"t": "616. Ubytki na Żurawiej", "files": [[900, "pismo", "pdf", 1], [901, "odpowiedź", "pdf", 1]]}
     monkeypatch.setattr(store, "text", lambda n, e: {901: "ulicy Żurawiej"}[n])

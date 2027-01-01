@@ -375,7 +375,7 @@ def ahead(said: str, today: str) -> bool:
     return y > int(today[:4]) or y == int(today[:4]) and mon > int(today[5:7])
 
 
-def checked(ans: dict, l: list[dict], text: str, days: set[str], today: str) -> tuple[dict | None, list[str]]:
+def checked(ans: dict, l: list[dict], text: str, days: set[str], today: str, last: bool = False) -> tuple[dict | None, list[str]]:
     """(the page's text or None, what is wrong or was left out). days: those of the letters and answers."""
     say = lambda x: pytania.crossing(pytania.as_typed(opis.latin(" ".join(str(x or "").split())), text), text)  # noqa: E731
     bad, known = [], opis.numbers(text)
@@ -394,6 +394,8 @@ def checked(ans: dict, l: list[dict], text: str, days: set[str], today: str) -> 
             bad.append(f"pusta odpowiedź na pismo nr {n}")
         if "?" not in out["l"][-1]["q"]:
             bad.append(f"w polu pytanie pisma nr {n} nie ma pytania")
+        if not last and (why := pytania.bare(out["l"][-1]["q"])):
+            bad.append(why)
     pairs = [(x["q"], *x["o"]) for x in out["l"] if x["o"]]
     if len(set(pairs)) < len(pairs):
         bad.append("to samo pytanie i ta sama odpowiedź przy dwóch pismach: każde pismo ma swoje")
@@ -455,11 +457,11 @@ def write(store, ai, l: list[dict], today: str) -> tuple[dict | None, list[str]]
         if read is None:
             return None
     lost: list[str] = []
-    for _ in range(2):
+    for last in (False, True):
         ans = ai.ask_ours(ask(read) + (pytania.REJECTED.format(bad="; ".join(lost)[:400]) if lost else ""), SCHEMA)
         if not ans:
             return None
-        out, bad = checked(ans, l, f"{text}\n{' '.join(labels(l).values())}", days, today)
+        out, bad = checked(ans, l, f"{text}\n{' '.join(labels(l).values())}", days, today, last)
         lost += bad
         if out:
             break

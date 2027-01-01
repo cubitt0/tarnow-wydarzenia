@@ -169,7 +169,16 @@ SCHEMA = {"type": "OBJECT", "properties": {"tytul": _S, "temat": {"type": "STRIN
 REJECTED = "\n\nPoprzednia odpowiedź została odrzucona: {bad}. Popraw to."
 
 
-def checked(ans: dict, text: str, answered: bool) -> tuple[dict | None, list[str]]:
+_BARE = re.compile(r"\b[Cc]zy\s+(?:(?:nie|też|także|również|więc)\s+)?((?!\w*(?:ość|część|treść|sieć|pamięć|powieść|ćwierć)\b)\w{2,}ć|(?:po)?móc)(?!\w)")
+
+
+def bare(question: str) -> str:
+    """"Czy uporządkować odcinek…": nobody asks a city so (1.1.2027). What is wrong, for the model; "" when nothing is."""
+    m = _BARE.search(question)
+    return f"pytanie zaczyna się od „Czy {m[1]}”: napisz pełne pytanie do miasta, z osobą, na przykład „Czy miasto naprawi…?”" if m else ""
+
+
+def checked(ans: dict, text: str, answered: bool, last: bool = False) -> tuple[dict | None, list[str]]:
     """({t, k, q, a, w, m: [[name, address]]} or None, what is wrong or was left out)."""
     say = {k: " ".join(str(ans.get(k) or "").split()) for k in ("tytul", "pytanie", "odpowiedz")}
     say = {k: crossing(as_typed(x, text), text) for k, x in opis.latin(say).items()}
@@ -187,6 +196,8 @@ def checked(ans: dict, text: str, answered: bool) -> tuple[dict | None, list[str
             bad.append(f"obce litery w polu {k}")
     if say["pytanie"] and not say["pytanie"].endswith("?"):
         bad.append("pytanie nie kończy się znakiem zapytania")
+    if not last and (why := bare(say["pytanie"])):  # last: an awkward question is better than none
+        bad.append(why)
     result = str(ans.get("wynik") or "") if answered else ""
     if answered and result not in {r[0] for r in RESULTS}:
         bad.append("nieznany wynik")
@@ -230,11 +241,11 @@ def write(ai, title: str, text: str, answered: bool) -> tuple[dict | None, list[
         if read_ is None:
             return None
     lost: list[str] = []
-    for _ in range(2):
+    for last in (False, True):
         ans = ai.ask_info(ask(read_) + (REJECTED.format(bad="; ".join(lost)[:300]) if lost else ""), SCHEMA)
         if not ans:
             return None
-        out, bad = checked(ans, f"{title}\n{text}", answered)
+        out, bad = checked(ans, f"{title}\n{text}", answered, last)
         lost += bad
         if out:
             break
@@ -520,6 +531,40 @@ def as_typed(text: str, typed: str, geo=None) -> str:
             log.info("rada: a name read as %s is %s", said, t)
             text = re.sub(rf"(?<!\w){re.escape(said)}(?!\w)", t, text)
     return text
+
+
+_CAPS = r"[A-ZĄĆĘŁŃÓŚŹŻ][\w-]*"
+_ROAD = rf"(?:(?:gen|ks|św|bp|dr|prof|płk|mjr|kpt|[A-ZŁŚ])\.\s*)*{_CAPS}(?:\s+(?:i\s+)?{_CAPS}){{0,3}}"
+_END = rf"(?:(?:skrzyżowani\w+|zbiegu|połączenia)\s+(?:z|ze)\s+)?(?:(?:ul\.|ulic\w*|al\.|alei|aleją)\s+)?((?:[Rr]onda\s+)?{_ROAD})"
+_STRETCH = re.compile(rf"(?:\b(?:ul\.|[Uu]lic\w+|al\.|[Aa]lei)\s+)({_ROAD})[^.;:?!]{{0,40}}?\s*,?\s*(?:\bod\s+{_END}\s+do\s+{_END}|\bmiędzy\s+{_END}\s+(?:a|i)\s+{_END})")
+NEAR_END = 250  # metres from a roundabout to the nearest house of the street that leaves it
+
+
+def stretch(text: str, geo) -> list[list]:
+    """Both ends of the stretch of a street a letter is about, [[lon, lat, name]]: "ul. Mościckiego od Ronda Żołnierzy Wyklętych do
+    zbiegu z ul. Hodowlaną". [] unless the letter names one stretch and each of its ends is found."""
+    found: dict[tuple, list[list]] = {}
+    for m in _STRETCH.finditer(" ".join(re.sub(r"\s+w\s+Tarnowie\b", "", text).split())):
+        road, ends = street(m[1]), [x for x in m.groups()[1:] if x]
+        if not road:
+            continue
+        out = []
+        for end in ends:
+            if re.match(r"(?i)ronda\s", end):
+                name = "Rondo " + end.split(None, 1)[1]
+                hits = [h for h in geo.named(name) or [] if fold(h["n"]) == fold(name)]
+                at = [round(hits[0]["at"][1], 5), round(hits[0]["at"][0], 5)] if hits else None
+                if at and min(_metres(at, h) for h in _streets()[road].values()) > NEAR_END:
+                    at = None
+            else:
+                other = street(end)
+                at = point(f"{road} i {other}", "") if other and other != road else None
+                name = f"Skrzyżowanie: {road} i {other}"
+            if at:
+                out.append([*at, name])
+        found[(road, *(x[2] for x in out))] = out
+    ways = list(found.values())
+    return ways[0] if len(ways) == 1 and len(ways[0]) == 2 and ways[0][0][:2] != ways[0][1][:2] else []
 
 
 def settled(at: list[float] | None, name: str, geo) -> list[float] | None:

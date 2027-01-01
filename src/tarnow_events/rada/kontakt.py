@@ -85,6 +85,10 @@ def keep_letter(store, geo, k: str, q: dict, src: str, out: tuple | None) -> boo
     tries = was.get("n", 0) + 1 if was.get("src") == src else 1
     if out[0]:
         pytania.places(store, geo, out[0])
+        if not out[0]["m"]:  # a street too long for one pin: the two ends of the stretch the letter names
+            x = store.d["articles"][q["a"]]
+            sent = [store.attempt(f"text {f[0]}", lambda f=f: store.text(f[0], f[2])) or "" for f in pytania.papers(x["files"])[0] if f[2] in bip.TEXTS]
+            out[0]["m"] = store.attempt(f"the stretch of {k}", lambda: pytania.stretch("\n".join(sent), geo)) or []
     store.d["pisma"][k] = {"src": src, "n": tries, "ai": out[0]}
     return bool(out[0]) or tries >= TRIES
 
