@@ -1,0 +1,226 @@
+"""Chosen letters of the councillors done anew, a long run that makes way for them, street names misread on a scan (1.1.2027)."""
+
+import io
+import json
+from datetime import datetime, timezone
+
+import httpx
+import pytest
+from PIL import Image
+from test_plan import planned, push
+from test_rada_sprawy_3112 import T, TODAY, TYPED, Ai, card, run, store  # noqa: F401 - store is a fixture
+
+from tarnow_events import stages
+from tarnow_events.ai import Gemini
+from tarnow_events.kolejka import JOB, Waiting
+from tarnow_events.rada import kontakt, pytania, sprawy, uchwaly, wybrane
+
+K7, K9, K3, K5 = (f"{T} {k}" for k in ("7 wniosek-o-remont-toru-na-dlugiej", "9 zapytanie-dot-toru-saneczkowego", "3 wniosek-o-lawki-w-parku", "5 wnioski-z-iv-sesji-rm-19-czerwca-2024-r"))
+
+
+# ── street names ─────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("said, street", [
+    ("Krzyskiej", "Krzyska"), ("Krzyckiej", None), ("Polnej", "Polna"), ("Północnej", None), ("Żurawiej", "Żurawia"), ("Hodowlanej", "Hodowlana"), ("Tuwima", "Juliana Tuwima"), ("Mostowską", None),
+])
+def test_only_the_ending_of_a_street_s_name_may_differ(said, street):
+    assert pytania.street(said) == street
+
+
+def page():
+    f = io.BytesIO()
+    Image.new("RGB", (200, 300), "white").save(f, "JPEG")
+    return f.getvalue()
+
+
+class Map:
+    """What the map knows: nothing, a street of that name, or it does not answer."""
+
+    def __init__(self, hits=()):
+        self.hits, self.asked = hits, []
+
+    def named(self, name):
+        self.asked.append(name)
+        return None if self.hits is None else [{"n": n, "k": k, "at": [50, 21]} for n, k in self.hits]
+
+
+class Eye:
+    def __init__(self, name):
+        self.name, self.asked = name, []
+
+    def ask_info(self, prompt, schema, pictures, unless=None):
+        self.asked.append((prompt, len(pictures)))
+        return self.name and {"nazwa": self.name}
+
+
+READ = "Parking przy ul. Krzyckiej i przy ulicy Mostowej, za ul. Zupełnieinną. Kosze na ul. Krzyckiej."
+
+
+def test_a_street_the_city_has_not_is_looked_at_again_on_the_scan():
+    (said, like, sure), = pytania.misread(READ)
+    assert said == "Krzyckiej" and like[0] == sure == "Krzyska"
+    right = READ.replace("Krzyckiej", "Krzyskiej")
+    eye, town = Eye("ul. Krzyskiej"), Map()
+    assert pytania.respelt(eye, page(), READ, town) == right and town.asked == ["Krzycka"]
+    assert "Krzyska" in eye.asked[0][0] and eye.asked[0][1] == 2 and len(eye.asked) == 1
+    for again in ("Krzyckiej", None):  # the same once more, no answer: a single letter from one street only
+        assert pytania.respelt(Eye(again), page(), READ, town) == right
+    assert pytania.respelt(Eye("Mostowej"), page(), READ, town) == READ  # another street that is there
+    assert pytania.misread("Przy ul. Krzyskiej, na ulicy Wałowej i ul. Juliana Tuwima.") == []
+
+
+@pytest.mark.parametrize("hits", [None, [("Krzycka", "highway")]])
+def test_a_street_without_houses_or_an_unsure_map_changes_nothing(hits):
+    eye = Eye("Krzyskiej")
+    assert pytania.respelt(eye, page(), READ, Map(hits)) == READ and not eye.asked
+
+
+def test_a_name_of_another_kind_is_never_put_in_without_the_scan():
+    (_, like, sure), = pytania.misread("na ul. Kmicickiej")
+    assert "Andrzeja Kmicica" in like and not sure
+
+
+def test_two_streets_as_near_are_not_chosen_between(monkeypatch):
+    monkeypatch.setattr(pytania, "_streets", lambda: {"Krzyska": {}, "Krzywka": {}})
+    (_, like, sure), = pytania.misread("przy ul. Krzyckiej")
+    assert len(like) == 2 and not sure and pytania.respelt(Eye("Krzyckiej"), page(), "przy ul. Krzyckiej", Map()) == "przy ul. Krzyckiej"
+
+
+# ── what a run is asked for ──────────────────────────────────────────────────────────────────────
+def test_a_run_for_chosen_letters_reads_nothing_else(tmp_path):
+    _, on, got = push(tmp_path, "x [build: rada=611, rada=https://example.pl/sprawy/2026-03-24/dzikie-wysypiska/]")
+    assert on == {"city", "rada"} and got["rada_only"] == "611 https://example.pl/sprawy/2026-03-24/dzikie-wysypiska/"
+    _, on, got = push(tmp_path, "x [build: rada]")
+    assert on == {"city", "rada"} and got["rada_only"] == ""
+    for what in ("rada, rada=611", "rada=", "rada=6 11", "rada=$(id)", "ceny=1"):
+        assert planned(tmp_path, GITHUB_EVENT_NAME="workflow_dispatch", WHAT=what)[0] == 1
+
+
+def test_what_the_last_whole_reading_left_still_waits_after_a_short_run(tmp_path):
+    now = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    whole = stages.save_turn(tmp_path, "rada", {"ai_waiting": 1017, "votes": 5}, now)
+    for got in ({"only": 2, "left": 0}, {"only": 0, "error": True}):
+        after = stages.save_turn(tmp_path, "rada", got, now.replace(day=2))
+        assert {k: after[k] for k in ("done", "waiting", "stats")} == {k: whole[k] for k in ("done", "waiting", "stats")} and "error" not in after
+
+
+# ── a long run makes way ─────────────────────────────────────────────────────────────────────────
+ENV = {"GITHUB_REPOSITORY": "a/b", "GITHUB_RUN_ID": "1", "GITHUB_TOKEN": "t"}
+
+
+def github(runs, jobs, asked):
+    def get(url, **_):
+        asked.append(url)
+        body = {"jobs": [{"name": f"city / {JOB}", "status": jobs}]} if "/jobs" in url else {"workflow_runs": runs}
+        return httpx.Response(200, json=body, request=httpx.Request("GET", url))
+    return get
+
+
+HAND = {"id": 2, "status": "pending", "event": "workflow_dispatch", "display_title": "rada=611", "head_commit": {"message": "x"}}
+
+
+@pytest.mark.parametrize("run_, jobs, waits", [
+    (HAND, "pending", True), (HAND, "queued", True), (HAND, "in_progress", False), (HAND, "completed", False),
+    ({**HAND, "id": 1}, "pending", False),  # itself
+    ({**HAND, "status": "completed"}, "pending", False),
+    ({**HAND, "display_title": "rada, ceny"}, "pending", False),
+    ({**HAND, "display_title": "site", "head_commit": {"message": "x [build: rada=611]"}}, "pending", False),  # by hand: the commit's tag says nothing
+    ({**HAND, "event": "push", "display_title": "x", "head_commit": {"message": "x\n\n[build: rada=611]"}}, "pending", True),
+    ({**HAND, "event": "push", "head_commit": {"message": "explains rada=611"}}, "pending", False),
+    ({**HAND, "event": "schedule"}, "pending", False),
+])
+def test_only_a_short_run_that_waits_for_the_council_s_turn_stops_a_long_one(run_, jobs, waits):
+    assert Waiting(ENV, github([run_], jobs, []))() is waits
+
+
+def test_github_is_asked_now_and_then_and_its_silence_stops_nobody():
+    asked, now = [], [1000.0]
+    w = Waiting(ENV, github([], "", asked), lambda: now[0])
+    assert not any(w() for _ in range(50)) and len(asked) == 1
+    now[0] += 91
+    assert not w() and len(asked) == 2
+
+    def broken(url, **_):
+        raise httpx.ConnectError("x")
+    assert not Waiting(ENV, broken)() and not Waiting({}, broken)()
+
+
+def test_a_part_that_makes_way_asks_nothing_more(tmp_path):
+    g = Gemini.__new__(Gemini)
+    g._info_until, g.info_out_of_time, g.info_stop = None, False, lambda: True
+    assert not g.info_budget_left() and g.info_out_of_time
+
+
+# ── the letters ──────────────────────────────────────────────────────────────────────────────────
+class Writer(Ai):
+    """Our own model, and the one that sums a letter up."""
+    title = "Ławki nad rzeką"
+
+    def ask_info(self, prompt, schema, pictures=None, unless=None):
+        self.asked.append("SUMMARY" if not pictures else "SCAN")
+        return {"tekst": "Proszę o ławki nad rzeką. " * 12, "akapity": "druk"} if pictures else self.title and {"tytul": self.title, "temat": "drogi", "pytanie": "Czy będą ławki?", "odpowiedz": "Tak.", "wynik": "p", "miejsca": []}
+
+
+@pytest.fixture
+def done(store, monkeypatch):  # noqa: F811
+    run(store, Ai())
+    monkeypatch.setattr(store, "article", lambda i, again=False: store.d["articles"][i])
+    monkeypatch.setattr(wybrane.bip, "download", lambda n: str(n).encode())
+    monkeypatch.setattr(uchwaly, "pages_of", lambda data: [("typed", None)])
+    return store
+
+
+def test_letters_are_found_by_number_and_by_their_page(done):
+    done.d["sprawy_do"][K9] = {"v": "1", "do": K7}
+    page = done.d["sprawy"][K7]["adr"]
+    assert wybrane.chosen(done, [T], "3") == [K3] and wybrane.chosen(done, [T], f"https://x.pl/sprawy/{page}/ 3, 7") == [K7, K9, K3]
+    for nothing in ("12345", "2026-01-01/nie-ma"):
+        with pytest.raises(ValueError):
+            wybrane.chosen(done, [T], nothing)
+
+
+def test_only_the_chosen_letter_and_its_page_are_written_anew(done):
+    before, pages = json.loads(json.dumps(done.d["pisma"])), json.loads(json.dumps(done.d["sprawy"]))
+    ai = Writer()
+    got = wybrane.redo(done, ai, [T], "3", TYPED, TODAY)
+    assert got == {"only": 1, "left": 0} and done.d["pisma"][K3]["ai"]["t"] == "Ławki nad rzeką"
+    assert {k: x for k, x in done.d["pisma"].items() if k != K3} == {k: x for k, x in before.items() if k != K3}
+    assert done.d["sprawy"][K7] == pages[K7] and done.d["sprawy"][K3]["adr"] == pages[K3]["adr"] and done.d["sprawy"][K3]["src"] == pages[K3]["src"]
+    assert ai.asked.count("SUMMARY") == 1 and sum("=== PISMO nr" in p for p in ai.asked) == 1
+    ai.asked.clear()
+    assert sprawy.texts(done, ai, sprawy.letters(done, [T]), 1, TODAY, TYPED) == 0 and not ai.asked  # the next whole run has nothing to do with it
+
+
+def test_what_does_not_come_out_stays_as_it_was(done):
+    before, pages = json.loads(json.dumps(done.d["pisma"])), json.loads(json.dumps(done.d["sprawy"]))
+    ai = Writer()
+    ai.title = ""
+    with pytest.raises(ValueError):
+        wybrane.redo(done, ai, [T], "3", TYPED, TODAY)
+    assert done.d["pisma"] == before and done.d["sprawy"] == pages
+
+
+def test_a_scan_is_read_again_and_its_old_text_stays_when_it_cannot_be(done, monkeypatch):
+    f = done.d["articles"]["a3"]["files"][0]
+    path = done.dir / "protokoly" / f"{f[0]}.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("stary tekst")
+    monkeypatch.setattr(done, "text", lambda n, ext: path.read_text() if n == f[0] else done.texts[n])
+    monkeypatch.setattr(uchwaly, "pages_of", lambda data: [("", b"photo")] if data == str(f[0]).encode() else [("typed", None)])
+    done.d["seen_whole"] = [str(f[0])]
+    seen = []
+    assert not wybrane._read_again(done, None, lambda s, ai, f, mixed: seen.append(s.text(f[0], "pdf")), f)
+    assert seen == [""] and path.read_text() == "stary tekst" and done.d["seen_whole"] == [str(f[0])]
+    assert wybrane._read_again(done, None, lambda s, ai, f, mixed: path.write_text("nowy tekst") and True, f) and path.read_text() == "nowy tekst"
+
+
+def test_a_letter_with_several_matters_is_cut_anew(done):
+    was = done.d["czesci"][K5]["ai"]
+    assert was
+    ai = Writer()
+    got = wybrane.redo(done, ai, [T], "5", TYPED, TODAY)
+    assert got == {"only": 1, "left": 0} and done.d["czesci"][K5]["src"] != wybrane.AGAIN and len(done.d["czesci"][K5]["ai"]) == len(was)
+
+
+def test_a_rejected_summary_does_not_take_the_old_one_away(done):
+    assert kontakt.keep_letter(done, None, K3, {"a": "a3"}, "new", (None, ["x"])) is False
+    done.d["pisma"][K3] = {"src": "x", "n": 1, "ai": card("Ławki")}

@@ -26,10 +26,11 @@ from pathlib import Path
 
 import httpx
 
-from .. import http, strony
+from .. import http, kolejka, strony
+from ..geo import Geocoder
 from ..own import side_by_side
 from ..progress import Progress
-from . import bip, dziedziny, lata, logo, opis, osoba, protokol, radar, sklad, sprawy, tematy, uchwaly
+from . import bip, dziedziny, lata, logo, opis, osoba, protokol, pytania, radar, sklad, sprawy, tematy, uchwaly, wybrane
 from . import kontakt  # noqa: I001 - a line of its own
 from .protokol import MONTH, MONTHS, roman, slug
 
@@ -111,6 +112,12 @@ def build(settings, ai, now: datetime) -> dict:
     # give it some of that day, once (city_limit in build.yml; owner, 28.12.2026: to write the first 450 summaries).
     ai.info_daily_limit = int(os.environ.get("TE_RADA_QUICK") or 0)
     ai.info_fallback += [m for m in SECOND if m not in ai.info_fallback]
+    if only := os.environ.get("TE_RADA_ONLY", "").strip():
+        names = sorted(store.d["terms"], reverse=True)
+        got = wybrane.redo(store, ai, names, only, scan, today)
+        publish(store, names, today)
+        return got
+    ai.info_stop = kolejka.Waiting()
     if not store.d.get("live"):  # until the live page was read once, or there is none
         store.attempt("summaries of the live page", lambda: recover(store, settings.public_base_url))
     minutes = store.attempt("terms", lambda: bip.terms(bip.MINUTES), {})
@@ -140,12 +147,18 @@ def build(settings, ai, now: datetime) -> dict:
     store.attempt("pages of matters, first", lambda: sprawy.ready(store, ai, names, scan, today), 0)
     waiting += kontakt.summaries(store, ai, names, scan)
     waiting += store.attempt("pages of matters", lambda: sprawy.run(store, ai, names, scan, today), 0)
-    data = payload(store, names)
-    kontakt.public(store, data, today)
-    (store.dir / "dane.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    data = publish(store, names, today)
     t = data["terms"][0]
     return {"terms": len(names), "sessions": len(t["S"]), "votes": len(t["V"]), "summaries": sum("ai" in v for x in data["terms"] for v in x["V"]),
             "years": sum(len(r.get("lata", [])) for x in data["terms"] for r in x["R"]), "questions": len(t["Q"]), "letters": sum(map(len, store.d.get("pytania", {}).values())), "ai_waiting": waiting, "failed": len(store.failed)}
+
+
+def publish(store: Store, names: list[str], today: str) -> dict:
+    """The files the site is written from."""
+    data = payload(store, names)
+    kontakt.public(store, data, today)
+    (store.dir / "dane.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    return data
 
 
 def again(store: Store) -> None:
@@ -451,12 +464,15 @@ def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
     for n, shot in enumerate(shots, 1):
         try:
             if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(shots)), opis.SCAN_SCHEMA, [("image/jpeg", shot)], by_hand)):
-                was["p"][str(n)] = str(ans.get("tekst") or "")
+                text = str(ans.get("tekst") or "")
+                was["p"][str(n)] = pytania.respelt(ai, shot, text, Geocoder(store.dir)) if mixed else text
         except Later:
             store.late.add(f[0])
     if store.hold and f[0] in store.late:
         return None
     if len(was["p"]) < len(shots):
+        if getattr(ai, "info_out_of_time", False):
+            return None  # nobody was asked
         was["n"] += 1
         if was["n"] < TRIES:
             return None  # a page with no answer is asked for again the next day; one always refused is left out

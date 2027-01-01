@@ -78,6 +78,7 @@ class Stage:
     def __init__(self, settings, name: str, save: bool = True):
         self.settings, self.name, self.keep = settings, name, save
         self.steps, self.t0 = Steps(), time.monotonic()
+        self.partial = False  # only a few of the part's things are read: the others' pages stay on the proxy's list
         self.lane = name if name in CITY else ""  # the city's parts keep their own list of pages for the proxy
         folder = settings.cache_dir / snapshot.DIR
         self.calls = call.Calls(folder / f"calls{'-' * bool(self.lane)}{self.lane}.json" if save else None, run_key())
@@ -103,7 +104,7 @@ class Stage:
             was, now = first.get("summary") or {}, out.get("summary") or {}
             now.update({k: now[k] + was[k] for k in _PER_PASS if k in was and k in now})
         if self.keep:
-            self.save()
+            self.save(self.partial)
         return out
 
     def report(self) -> dict:
@@ -159,20 +160,23 @@ def turn(settings, part: str) -> dict:
 
 
 def save_turn(folder: Path, part: str, got: dict, now: datetime) -> dict:
-    """After an error the day it was last read stays, so that the next day's build tries again."""
+    """After an error the day it was last read stays, so that the next day's build tries again. got["only"]: a few chosen things were
+    done anew, what the last whole reading left still waits."""
     path = _turn_file(folder, part)
     try:
         was = json.loads(path.read_text())
     except (OSError, ValueError):
         was = {}
-    if got.get("error"):
+    if "only" in got:
+        new = {**was, "run": run_key()}
+    elif got.get("error"):
         new = {**was, "error": True, "run": run_key()}
     else:
         waiting = sum(int(got.get(k) or 0) for k in ("ai_waiting", "out_of_time", "left", "failed"))
         new = {"done": now.date().isoformat(), "waiting": waiting, "stats": got, "run": run_key()}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(new, ensure_ascii=False))
-    log.info("%s: %s", part, "an error: the last data stays" if new.get("error") else f"read, {new['waiting']} left for the next build")
+    log.info("%s: %s", part, "an error: the last data stays" if new.get("error") else f"read, {new.get('waiting', 0)} left for the next build")
     return new
 
 

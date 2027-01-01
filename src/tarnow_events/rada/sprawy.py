@@ -485,9 +485,9 @@ def keep(store, top: str, l: list[dict], src: str, got: tuple | None) -> bool:
     return True
 
 
-def texts(store, ai, rows: dict[str, dict], n: int, today: str, scan) -> int:
-    """Writes the matters still to be written, those with the newest letters first. How many are left."""
-    todo = [(l[-1]["d"], top, l, src) for top, l in matters(store, rows).items() if (src := due(store, top, l))]
+def texts(store, ai, rows: dict[str, dict], n: int, today: str, scan, only: set[str] | None = None) -> int:
+    """Writes the matters still to be written, those with the newest letters first; only: of these alone. How many are left."""
+    todo = [(l[-1]["d"], top, l, src) for top, l in matters(store, rows).items() if (only is None or top in only) and (src := due(store, top, l))]
     todo.sort(key=lambda x: x[:2], reverse=True)
     step, left = Progress(log, "rada: pages of matters", len(todo)), 0
     for i in range(0, len(todo), WAVE):
@@ -525,13 +525,13 @@ def same_places(old: list[dict], new: list[dict]) -> list[dict]:
 
 
 # ── letters that hold several matters ────────────────────────────────────────────────────────────
-def split(store, ai, names: list[str], n: int, scan) -> int:
-    """Cuts them into their matters, each with a short summary of its own. How many are left."""
+def split(store, ai, names: list[str], n: int, scan, only: set[str] | None = None) -> int:
+    """Cuts them into their matters, each with a short summary of its own; only: of these letters alone. How many are left."""
     kept, todo, geo, left = store.d.setdefault("czesci", {}), [], Geocoder(store.dir), 0
     for term in names:
         for k, q in store.d.get("pytania", {}).get(term, {}).items():
             x = store.d["articles"].get(q["a"])
-            if not x or not x["files"] or not BUNDLE.search(pytania.number(x["t"])[1]):
+            if not x or not x["files"] or not BUNDLE.search(pytania.number(x["t"])[1]) or only is not None and f"{term} {k}" not in only:
                 continue
             k, src = f"{term} {k}", f"{SPLIT_VERSION}:" + ",".join(str(f[0]) for f in x["files"])
             was = kept.get(k)

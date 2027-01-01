@@ -11,6 +11,8 @@ A push does what its last commit's tag says, a run by hand what its field `what`
   [build: event=<page>]    only this event, by its page's address
   [build: city]            all the city's pages; utrudnienia, budzet, syreny, powstaje, wybory, rada, ceny: one of them;
                            informacje: the first three
+  [build: rada=<letter>]   of the council only this letter to the city and its page, by its number or the page's address, read and written
+                           anew; several: rada=611, rada=268. A whole run of the council still going makes way for it
 
 Parts are joined with commas. The day's scheduled build reads every source, and those parts of the city whose turn it is:
 every CITY_DAYS days, or the day after one that left something waiting or failed. An unknown word stops the run before
@@ -41,7 +43,7 @@ class Unknown(ValueError):
 
 def parse(what: str) -> dict:
     """The words of a tag, or of the field `what`, as a plan."""
-    plan = {"events": False, "sources": [], "event": "", "city": [], "site": False, "deploy": False, "run_id": ""}
+    plan = {"events": False, "sources": [], "event": "", "city": [], "site": False, "deploy": False, "run_id": "", "rada_only": []}
     words = [w.strip() for w in what.split(",") if w.strip()]
     if not words:
         raise Unknown("nothing asked for")
@@ -54,6 +56,8 @@ def parse(what: str) -> dict:
             if plan["event"]:
                 raise Unknown("one event at a time")
             plan["event"] = value
+        elif key == "rada" and PAGE.fullmatch(value):
+            plan["rada_only"].append(value)
         elif key == "deploy" and (not value or value.isdigit()):
             plan.update(deploy=True, run_id=value)
         elif value or "=" in word:
@@ -68,6 +72,10 @@ def parse(what: str) -> dict:
             raise Unknown(f"unknown: {word!r}")
     if sum((plan["events"], bool(plan["sources"]), bool(plan["event"]))) > 1:
         raise Unknown("events, source= and event= are three ways to read the events: one of them")
+    if plan["rada_only"]:
+        if "rada" in plan["city"]:
+            raise Unknown("rada reads the whole council, rada= only some letters: one of them")
+        plan["city"] = [p for p in CITY if p in plan["city"] or p == "rada"]
     if plan["deploy"] and len(words) > 1:
         raise Unknown("deploy publishes what is finished: it goes alone")
     return plan
@@ -116,7 +124,7 @@ def main(env=os.environ) -> int:
         return 1
     reads = plan["events"] or bool(plan["sources"]) or bool(plan["event"])
     out = {"what": what, "events": reads, "sources": ",".join(plan["sources"]), "event": plan["event"], "deploy": plan["deploy"],
-           "run_id": plan["run_id"], "site": plan["site"] or reads, "city": bool(plan["city"]), **{p: p in plan["city"] for p in CITY}}
+           "run_id": plan["run_id"], "rada_only": " ".join(plan["rada_only"]), "site": plan["site"] or reads, "city": bool(plan["city"]), **{p: p in plan["city"] for p in CITY}}
     text = "".join(f"{k}={str(v).lower() if isinstance(v, bool) else v}\n" for k, v in out.items())
     print(text, end="")
     if env.get("GITHUB_OUTPUT"):

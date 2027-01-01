@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "site · events · source=<id> · event=<page> · city · utrudnienia · budzet · syreny · powstaje · wybory · rada · ceny · deploy · deploy=<run id> · tests · all; joined with commas"
+        description: "site · events · source=<id> · event=<page> · city · utrudnienia · budzet · syreny · powstaje · wybory · rada · rada=<letter's number or page> · ceny · deploy · deploy=<run id> · tests · all; joined with commas"
         type: string
         required: true
       forget:
@@ -69,6 +69,7 @@ jobs:
       wybory: ${{ steps.plan.outputs.wybory }}
       rada: ${{ steps.plan.outputs.rada }}
       ceny: ${{ steps.plan.outputs.ceny }}
+      rada_only: ${{ steps.plan.outputs.rada_only }}
       url: ${{ steps.pages.outputs.base_url }}
       config: ${{ steps.config.outputs.version }}
     steps:
@@ -142,6 +143,7 @@ jobs:
     if: needs.plan.outputs.city == 'true'
     permissions:
       contents: read
+      actions: read  # does a short run wait? (kolejka.py)
       id-token: write  # for our own AI model (city.yml)
     uses: ./.github/workflows/city.yml
     secrets: inherit
@@ -153,6 +155,7 @@ jobs:
       wybory: ${{ needs.plan.outputs.wybory == 'true' }}
       rada: ${{ needs.plan.outputs.rada == 'true' }}
       ceny: ${{ needs.plan.outputs.ceny == 'true' }}
+      rada_only: ${{ needs.plan.outputs.rada_only }}
       limit: ${{ inputs.city_limit || '' }}
       site: ${{ needs.plan.outputs.url }}
       config: ${{ needs.plan.outputs.config }}

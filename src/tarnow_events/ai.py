@@ -615,6 +615,7 @@ class Gemini:
         minutes = os.environ.get("TE_INFO_MINUTES")
         self._info_until = time.monotonic() + float(minutes) * 60 if minutes else None
         self.info_out_of_time = False
+        self.info_stop = None  # a function: True once this part is to stop before its time (kolejka.Waiting)
 
     @property
     def enabled(self) -> bool:
@@ -653,6 +654,9 @@ class Gemini:
         if self._info_until is not None and time.monotonic() > self._info_until:
             if not self.info_out_of_time:
                 log.info("AI: this part's time is up, the rest is read the next day")
+            self.info_out_of_time = True
+            return False
+        if self.info_stop and self.info_stop():
             self.info_out_of_time = True
             return False
         return self.enabled and (self.own.on or self._info_lite_left() or self._info_fallback_left())

@@ -12,6 +12,7 @@ on:
       wybory: {type: boolean, default: false}
       rada: {type: boolean, default: false}
       ceny: {type: boolean, default: false}
+      rada_only: {type: string, default: ""}  # of the council only these letters: numbers or addresses of their pages
       limit: {type: string, default: ""}  # Gemini requests for this run's parts instead of the daily allowance
       site: {type: string, required: true}
       config: {type: string, required: true}  # the version of the private configuration this run works with
@@ -26,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  actions: read  # a long run of the council looks whether a short one waits (src/tarnow_events/kolejka.py)
   id-token: write  # shows our own AI model that it is this build that asks (src/tarnow_events/own.py)
 
 jobs:
@@ -61,6 +63,8 @@ jobs:
           # Requests a day to the quick models, for each part; past them its open fallback model reads on, uncounted.
           TE_AI_INFO_DAILY_LIMIT: ${{ inputs.limit || vars.TE_AI_INFO_DAILY_LIMIT || '40' }}
           TE_RADA_QUICK: ${{ inputs.limit }}  # Jak kto głosował asks them only in a run by hand that says how many times
+          TE_RADA_ONLY: ${{ inputs.rada_only }}
+          GITHUB_TOKEN: ${{ github.token }}  # kolejka.py
           TE_INFO_MINUTES: "270"  # of a part's AI reading, within the job's time; the rest waits for the next day
           TE_PUBLIC_BASE_URL: ${{ inputs.site }}
           TE_PROXY_BUNDLE: proxy-bundle

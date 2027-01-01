@@ -253,10 +253,21 @@ def _streets() -> dict[str, dict[str, tuple[float, float]]]:
     return {k.split("|")[1]: {n.upper(): (x[1], x[2]) for n, x in v.items()} for k, v in json.loads(ADDRESSES.read_text(encoding="utf-8")).items()}
 
 
+# the endings of one name in its cases, without Polish letters, and what stands before some of them ("Górka", "Górce"; "Rynek", "Rynku")
+_ENDS = {"", *"aeiyuo", *"ej iej ego iego emu iemu ym im ymi imi ych ich ie ia iu ii em iem om iom ow ami iami ach iach owi iowi".split(),
+         *"ka ki ke ko ku ce kiem kami kach ek ga gi ge go gu dze giem eg ra re rze ry ro ru".split()}
+
+
+def _stems(w: str) -> dict[str, str]:
+    """{what may be left of a word without its ending: the ending}."""
+    return {w[:i]: w[i:] for i in range(3, len(w) + 1) if w[i:] in _ENDS}
+
+
 def _alike(a: str, b: str) -> bool:
-    """One word in two cases: "hodowlana", "hodowlanej"."""
+    """One word in two cases: "hodowlana", "hodowlanej". Only the ending may differ: "Krzycka", a misread Krzyska, was taken for
+    "Krzyża" and "Północna" for "Polna" (1.1.2027)."""
     same = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
-    return a == b or same >= max(4, min(len(a), len(b)) - 2)
+    return a == b or same >= max(4, min(len(a), len(b)) - 2) and bool(_stems(a).keys() & _stems(b).keys())
 
 
 def street(said: str) -> str | None:
@@ -280,6 +291,100 @@ def street(said: str) -> str | None:
         if hits and (len(hits) == 1 or hits[0][0] < hits[1][0]):
             return hits[0][1]
     return None
+
+
+_NAMED = re.compile(r"\b(?:[Uu]l\.|[Uu]lic(?:a|y|ę|ą|ami|ach|om)?|[Aa]l\.|[Aa]lej[aiąęe]\w*)\s+((?:[A-ZŁŚŻŹĆ]\.\s*|(?:gen|ks|św|bp|dr|prof|płk|mjr|kpt)\.\s*)*[A-ZŁŚŻŹĆÓ][\w-]+(?:\s+[A-ZŁŚŻŹĆÓ][\w-]+)?)")
+_ASKED = 4  # names on one page worth another look
+NAME = """Na zdjęciu jest strona pisma w sprawie z Tarnowa. Nazwę ulicy przeczytano na niej jako „{said}”, ale takiej ulicy w Tarnowie nie ma. Znajdź to miejsce na stronie i przeczytaj nazwę jeszcze raz, litera po literze. Podobnie nazywają się w Tarnowie: {like}.
+
+W polu nazwa przepisz samą nazwę tak, jak stoi w piśmie, w tym samym przypadku, bez słowa „ulica”. Gdy na stronie naprawdę jest inna nazwa niż te podobne, przepisz tę, która jest na stronie."""
+NAME_SCHEMA = {"type": "OBJECT", "properties": {"nazwa": {"type": "STRING"}}, "required": ["nazwa"]}
+
+
+def _apart(a: str, b: str) -> int:
+    """How many letters must be changed to make one word of the other."""
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1]
+
+
+def misread(text: str) -> list[tuple[str, list[str], str]]:
+    """Street names the city has not, each with the streets a letter or two away, and the one that is a single letter away when there
+    is only one and it is such a name too, an adjective ("" else: "Kmicickiej" was Kmiecika, not Kmicica): a scan was likely misread. A
+    name like no other is left."""
+    out: dict[str, tuple[list[str], str]] = {}
+    for m in _NAMED.finditer(text):
+        whole = " ".join(m[1].split())
+        if whole in out or any(street(x) for x in (whole, *whole.split())):
+            continue
+        said = whole.split()[0] if not re.match(r"\w+\.", whole) else whole
+        word = re.findall(r"[a-z0-9]+", fold(said))[-1]
+        if any(_alike(word, h) for name in _streets() for h in re.findall(r"[a-z0-9]+", fold(name))):
+            continue  # a part of a name, or one that two streets bear
+        near = []
+        for name in _streets():
+            last = re.findall(r"[a-z0-9]+", fold(name))[-1:]
+            if last and len(word) > 4 and last[0].isalpha():
+                far = min((_apart(s, t) for s, e in _stems(word).items() if len(s) > 3 for t, f in _stems(last[0]).items() if len(t) > 3 and bool(e) == bool(f)), default=9)
+                if far <= (1 if len(word) < 9 else 2):
+                    near.append((far, name))
+        if near:
+            near.sort()
+            out[said] = [n for _, n in near[:3]], near[0][1] if near[0][0] == 1 and (len(near) == 1 or near[1][0] > 1) and re.fullmatch(r"\w+a", near[0][1]) and said.endswith("ej") else ""
+    return [(said, like, sure) for said, (like, sure) in out.items()][:_ASKED]
+
+
+def _base(said: str) -> str:
+    """A street's name as the map has it: "Krzyckiej" → "Krzycka"."""
+    return re.sub(r"(?<=[kg])iej$|ej$", "a", said)
+
+
+def _in_case(name: str, said: str) -> str:
+    """A street's name in the case of the word it stands for: Krzyska for "Krzyckiej" is "Krzyskiej"."""
+    if name.endswith("a") and " " not in name and re.search(r"ej$", said):
+        return name[:-1] + ("iej" if name[-2] in "kg" else "ej")
+    return name
+
+
+def _on_map(said: str, geo) -> bool:
+    """Is there such a street after all, with no house on it? Also when nobody answers: then nothing is changed."""
+    hits = geo.named(_base(said))  # with "ulica" before it nothing is found
+    word = re.findall(r"[a-z0-9]+", fold(_base(said)))[-1]
+    return hits is None or any(h["k"] == "highway" and any(_alike(word, x) for x in re.findall(r"[a-z0-9]+", fold(h["n"]))) for h in hits)
+
+
+def _halves(shot: bytes) -> list[tuple[str, bytes]]:
+    """The page in two pictures, upper and lower, one reaching into the other: its letters are larger for the model."""
+    import io
+
+    from PIL import Image
+    im, out = Image.open(io.BytesIO(shot)), []
+    w, h = im.size
+    for top, end in ((0, int(h * .55)), (int(h * .45), h)):
+        f = io.BytesIO()
+        im.crop((0, top, w, end)).save(f, "JPEG", quality=90)
+        out.append(("image/jpeg", f.getvalue()))
+    return out
+
+
+def respelt(ai, shot: bytes, text: str, geo) -> str:
+    """The text of a photographed page with the street names the city has not looked at once more. The model often reads the same again
+    ("Krzyckiej" for Krzyskiej, 1.1.2027): then the one street a single letter away is meant, when there is only one."""
+    for said, like, sure in misread(text):
+        if _on_map(said, geo):
+            continue
+        got = ai.ask_info(NAME.format(said=said, like=", ".join(like)), NAME_SCHEMA, _halves(shot), lambda a: False) or {}
+        name = re.sub(r"^(?:ul\.|ulic\w+)\s*", "", " ".join(str(got.get("nazwa") or "").split())).strip(" .,„”\"")
+        if not (name and street(name) in like):
+            if not sure or street(name):  # it read another street that is there, not like this one: nobody knows
+                continue
+            name = _in_case(sure, said)
+        log.info("rada: a street read as %s is %s", said, name)
+        text = re.sub(rf"(?<!\w){re.escape(said)}(?!\w)", name, text)
+    return text
 
 
 _AREA = re.compile(r"(?i)^\s*(os\.|osiedl\w*|park(?:u|iem)?\b|skwer\w*|plant(?:y|ach|ami)?\b|pl\.|plac(?:u|em)?\b(?!\s+(?:zabaw|parking|budow|przy|przed|za|między|manewr)))\s*(.+)")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import time
@@ -829,6 +830,7 @@ def city(settings: Settings, part: str) -> dict:
     last data stays, and "error" says so."""
     route_services(settings.sources_file)
     stage = stages.Stage(settings, part)
+    stage.partial = part == "rada" and bool(os.environ.get("TE_RADA_ONLY"))
     now = datetime.now(TZ)
 
     def once() -> dict:
@@ -840,7 +842,7 @@ def city(settings: Settings, part: str) -> dict:
         stage.steps.done(stages.CITY[part])
         return got
     got = stage.run(once, again=3 if part == "ceny" else 1)  # a company leads to its lists, a list to its newest file
-    stages.save_turn(settings.cache_dir, part, got, now)
+    stages.save_turn(settings.cache_dir, part, {**got, "only": got.get("only", 0)} if stage.partial else got, now)
     if got.get("sales") == 0:  # the header leads to a page that cannot be written yet: this run publishes nothing
         raise SystemExit("ceny mieszkań: no sale was ever read")
     return got
