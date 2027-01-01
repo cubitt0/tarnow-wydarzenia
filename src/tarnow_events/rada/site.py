@@ -13,7 +13,7 @@ from html import escape
 from pathlib import Path
 
 from .. import nawigacja
-from . import DIR, load, okregi, uwagi
+from . import DIR, load, okregi, pytania, uwagi
 from .protokol import MONTHS
 from .tematy import NAMES, TOPICS
 
@@ -218,6 +218,8 @@ def questions(folder: Path, data: dict) -> list[dict]:
         for q in (q for t in terms.values() for q in t["p"]):
             one = out.setdefault(f"{q['l']}#{q.get('cz', '')}", {k: q[k] for k in ("t", "typ", "d", "l", "q", "a", "w", "m", "k", "s") if k in q} | {"w": q["w"] or ("b" if not q["fa"] else "i" if q["q"] else ""), "r": []})
             one["r"] += [s for s in (slug, *q["r"]) if s not in one["r"]]
+    for q in out.values():
+        q["m"] = pytania.exact(q["m"], q["t"], [q["q"]])
     rows = sorted(out.values(), key=lambda q: (q["d"], q["l"]), reverse=True)
     return rows if sum(bool(q["m"]) for q in rows) >= MAP_FROM else []
 

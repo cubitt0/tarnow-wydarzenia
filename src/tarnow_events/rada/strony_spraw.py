@@ -291,6 +291,8 @@ def write_pages(out: Path, base: str, folder: Path, around: dict, now: datetime)
         pages = []
     if not data or not pages:
         return []
+    for x in pages:
+        x["m"] = pytania.exact(x["m"], x["t"], [o["q"] for o in x["l"]])
     root.mkdir(parents=True)
     calendar, base = (WEB / "kalendarz.html").read_text(encoding="utf-8"), base.rstrip("/")
     css = (WEB / "sprawy" / "strona.css").read_text(encoding="utf-8")

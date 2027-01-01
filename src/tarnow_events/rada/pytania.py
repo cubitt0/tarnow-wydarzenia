@@ -316,16 +316,73 @@ _MEET = re.compile(r"(?i)\b(?:rond|skrzyżow|przejści|zbieg|sygnalizac|między)
 
 
 def _listed(title: str) -> list[str]:
-    """The streets a title lists, "al. Jana Pawła II, Słonecznej i Lwowskiej": each of them must be a street, and they must not be there
-    for the place where they meet."""
-    if _MEET.search(title):
-        return []
+    """The streets a title lists, "al. Jana Pawła II, Słonecznej i Lwowskiej": each of them must be a street."""
     for m in _LIST.finditer(title):
         parts = [re.sub(r"^(?:ul|al)\.\s*", "", p) for p in re.split(r",\s*|\s+(?:i|oraz)\s+", m[0])]
         got = [street(parts[0]) or street(parts[0].partition(" ")[2]), *map(street, parts[1:])]  # "Remont Długiej i Krótkiej"
         if all(s in _lines() for s in got):
             return list(dict.fromkeys(got))
     return []
+
+
+_NAME = r"[A-ZŁŚŻŹĆÓ][\w-]*(?:\s+[A-ZŁŚŻŹĆÓ][\w-]*)*"
+_CROSS = re.compile(rf"\b(?:[Ss]krzyżowani|[Zz]bieg|[Rr]ond)\w*\s+(?:ulic\w*\s+|ul\.\s*)?({_NAME}(?:(?:,\s*|\s+(?:i|oraz|z)\s+)(?:ulic\w*\s+|ul\.\s*)?{_NAME})+)")
+MEET = 45  # metres between the lines of two streets that still meet: a roundabout, two carriageways
+
+
+def _off(p, line) -> float:
+    """Metres from a point to a line."""
+    best, (kx, ky) = 1e9, (71500, 111320)
+    for a, b in zip(line, line[1:], strict=False):
+        dx, dy, x, y = (b[0] - a[0]) * kx, (b[1] - a[1]) * ky, (p[0] - a[0]) * kx, (p[1] - a[1]) * ky
+        k = max(0, min(1, (x * dx + y * dy) / ((dx * dx + dy * dy) or 1)))
+        best = min(best, ((x - k * dx) ** 2 + (y - k * dy) ** 2) ** .5)
+    return best
+
+
+def meet(streets: list[str]) -> list[float] | None:
+    """[lon, lat] where all these streets meet. None: they do not, or in two places far apart."""
+    first, *others = (_lines()[s][1] for s in streets)
+    found = []
+    for line in first:
+        for a, b in zip(line, line[1:], strict=False):
+            n = max(1, round(_metres(a, b) / 5))
+            for i in range(n + 1):
+                p = [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]
+                if (far := max(min(_off(p, o) for o in lines) for lines in others)) <= MEET:
+                    found.append((far, p))
+    if not found:
+        return None
+    least = min(f for f, _ in found)
+    near = [p for f, p in found if f <= least + 5]
+    at = [sum(p[k] for p in near) / len(near) for k in (0, 1)]
+    return [round(at[0], 5), round(at[1], 5)] if all(_metres(p, at) <= 2 * MEET for p in near) else None
+
+
+def crossroads(title: str, asked: list[str]) -> list | None:
+    """[lon, lat, name] of the crossing a matter is about: named in its title or, when the title speaks of one, in the question."""
+    if _MEET.search(title) or re.search(r"(?i)sygnalizac|przejści", title):
+        for text in (title, *asked):
+            for m in _CROSS.finditer(text):
+                parts = [p for p in re.split(r",\s*|\s+(?:i|oraz|z)\s+", m[1])]
+                parts = [re.sub(r"^(?:ulic\w*\s+|ul\.\s*)", "", p) for p in parts]
+                got = [street(p) for p in parts]
+                if all(s in _lines() for s in got) and len(set(got)) == len(got) and (at := meet(got)):
+                    given = all(p == s or p == _lines()[s][0] or s.endswith(" " + p) and p[-1:] == "a" for p, s in zip(parts, got, strict=True))
+                    return [*at, f"Skrzyżowanie{':' if given else ''} {', '.join(parts[:-1])} i {parts[-1]}"]
+    return None
+
+
+def exact(places: list[list], title: str = "", asked: list[str] = ()) -> list[list]:
+    """A matter's places with every crossing where the streets do meet: a pin used to stand between their nearest houses, once 640 m away
+    (1.1.2027). With no place at all: the crossing it is about."""
+    out = []
+    for lon, lat, name in places:
+        parts = re.split(r",\s*|\s+i\s+", m[1]) if (m := re.match(r"(?i)skrzyżowanie:?\s+(?:ulic\s+|ul\.\s*)?(.+)", name)) else []
+        got = [street(re.sub(r"^ul\.\s*", "", p)) for p in parts]
+        at = meet(got) if len(got) > 1 and len(set(got)) == len(got) and all(s in _lines() for s in got) else None
+        out.append([*(at or (lon, lat)), name])
+    return out or [c for c in [crossroads(title, list(asked))] if c]
 
 
 def whole(said: str, title: str = "") -> list | None:
@@ -335,7 +392,7 @@ def whole(said: str, title: str = "") -> list | None:
         return None
     for x in (said if said[:1].isupper() else "", *(m[0] for m in _NAMED.finditer(title))):
         if (one := street(x) or "") in _lines():
-            names = listed if one in (listed := _listed(title)) else [one]
+            names = listed if not _MEET.search(title) and one in (listed := _listed(title)) else [one]
             return [[_lines()[s][0] for s in names], [line for s in names for line in _lines()[s][1]]]
     return None
 
@@ -624,6 +681,8 @@ def point(where: str, name: str, geo=None) -> list[float] | None:
         if (s := street(m[1])) and (at := _streets()[s].get(re.sub(r"\s", "", m[2]).upper())):
             return list(at)
     if len(two := [s for s in map(street, re.split(r"\s+i\s+|\s*[/–]\s*|\s*,\s*|\s+z\s+(?:ul\.)?", where)) if s]) == 2 and two[0] != two[1]:
+        if all(s in _lines() for s in two) and (at := meet(two)):
+            return at
         a, b = min(((a, b) for a in _streets()[two[0]].values() for b in _streets()[two[1]].values()), key=lambda ab: _metres(*ab))
         if _metres(a, b) <= CROSS:
             return [round((a[0] + b[0]) / 2, 5), round((a[1] + b[1]) / 2, 5)]

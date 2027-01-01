@@ -67,7 +67,9 @@ def test_places_on_the_map():
     assert pytania.street("Hodowlanej") == pytania.street("ul. Hodowlana") and pytania.street("Nieistniejąca") is None
     both = pytania.point("Klikowskiej i Szujskiego", "")
     assert both and all(min(pytania._metres(both, p) for p in streets[pytania.street(s)].values()) < pytania.CROSS for s in ("Klikowska", "Szujskiego"))
-    assert pytania.point("Lwowska i Słoneczna", "") is None  # they do not meet
+    at = pytania.point("Lwowska i Słoneczna", "")  # the roundabout, far from the nearest houses of both
+    assert at and pytania._metres(at, [21.01304, 50.01421]) < 30
+    assert pytania.point("Warzywna i Orkana", "") is None  # they do not meet
     assert pytania.point("Krakowska", "") is None  # kilometres long: no one place
     town = SimpleNamespace(query=lambda q: pytania.CITY, named=lambda q: [])
     assert pytania.point("Kładka nad potokiem", "", town) is None  # the geocoder knows only the city

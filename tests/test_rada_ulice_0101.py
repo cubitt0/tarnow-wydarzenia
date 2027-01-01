@@ -53,3 +53,20 @@ def test_every_street_a_title_lists_is_on_the_map():
     for said, title, one in (("Lwowskiej", "Rondo Lwowska, Słoneczna i Orkana", "Lwowska"), ("Komunalnej", "Spopielarnia przy Komunalnej w Krzyżu", "Komunalna"),
                              ("Tuchowskiej", "Wiadukt na Tuchowskiej i uderzające ciężarówki", "Tuchowska"), ("Azotowej", "Dziury na Azotowej od Witosa do Dunajcowej", "Azotowa")):
         assert pytania.whole(said, title)[0] == [one]
+
+
+def test_a_crossing_has_a_pin_where_its_streets_meet():
+    lon, lat, name = pytania.crossroads("Rondo przy Klikowskiej, Romanowicza i Niedojadły", ["Na jakim etapie jest budowa ronda na skrzyżowaniu ulic Romanowicza, Klikowskiej i Niedojadły?"])
+    assert name == "Skrzyżowanie Romanowicza, Klikowskiej i Niedojadły" and abs(lon - 20.97085) < .0002 and abs(lat - 50.02418) < .0002
+    assert pytania.crossroads("Rondo Lwowska, Słoneczna i Orkana", [])[2] == "Skrzyżowanie: Lwowska, Słoneczna i Orkana"
+    # a street up to its crossing with one other, a question that only speaks of a crossing, two streets that meet twice
+    assert pytania.crossroads("Remont ulicy Orkana", ["Czy na skrzyżowaniu Lwowskiej i Słonecznej będzie remont?"]) is None
+    assert pytania.crossroads("Przejście przy Orkana", ["Czy remont od skrzyżowania z ulicą Lwowską do remizy?"]) is None
+    assert pytania.meet(["Klikowska", "Zagumnie"]) is None
+
+
+def test_an_old_pin_of_a_crossing_goes_to_the_crossing():
+    old = [[20.95148, 50.0175, "Skrzyżowanie: Ignacego Mościckiego i Hodowlana"], [20.94242, 50.01788, "Rondo Żołnierzy Wyklętych"]]
+    (lon, lat, _), other = pytania.exact(old)
+    assert abs(lon - 20.9592) < .0003 and abs(lat - 50.01456) < .0002 and other == old[1]
+    assert pytania.exact([], "Remont ulicy Orkana", ["Czy?"]) == []
