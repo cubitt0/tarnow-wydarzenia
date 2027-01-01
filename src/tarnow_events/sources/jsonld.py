@@ -6,8 +6,10 @@ import re
 from typing import Any
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
+from unidecode import unidecode
 
 from .. import http
+from ..geo import town_in_text
 from .base import Source, absolutize
 from .embedded_json import _strip_tz
 
@@ -51,6 +53,25 @@ def extract_jsonld_events(html: str) -> list[dict]:
     return found
 
 
+def _plain(text: Any) -> str:
+    return " ".join(re.findall(r"\w+", unidecode(str(text or "")).lower()))
+
+
+def shown_place(html: str, css: str, name: Any) -> dict | None:
+    """The place an event's page shows to its readers (place_css), when its data names another one; else None.
+    A portal keeps the words of its article and a venue picked from its own list: "Tarnowskie Centrum Kultury, Rynek 5"
+    stood above, with the venue "Gminne Centrum Kultury", Wierzchosławice, on the map and in the data, so a concert in
+    Tarnów was published 9 km away, beside its right copy (1.1.2027). The venue's street and point go with its name."""
+    node = HTMLParser(html).css_first(css)
+    text = " ".join((node.text() if node else "").split()).strip(" ,")
+    shown, given = _plain(text), _plain(name)
+    if not shown or not given or f" {given} " in f" {shown} " or f" {shown} " in f" {given} ":
+        return None
+    place, _, address = text.partition(",")
+    return {"name": place.strip(), "address": {"streetAddress": address.strip() or None,
+                                               "addressLocality": town_in_text(address)}}
+
+
 class JsonLdSource(Source):
     """Pages that embed schema.org Event JSON-LD (ticketing sites, many modern CMSes).
 
@@ -60,6 +81,7 @@ class JsonLdSource(Source):
       max_follow: cap on detail pages per run (default 80)
       naive_local: true → the times are local whatever zone they carry: an events plugin that writes "+1:00" all
         year put a summer Saturday's 09:00 tournament at 10:00 (as in embedded_json)
+      place_css: where an event's own page shows its place in words; it wins when the data names another (shown_place)
     """
 
     type = "jsonld"
@@ -91,12 +113,15 @@ class JsonLdSource(Source):
                 log.info("%s: detail %s failed: %s", self.cfg.id, url, e)
 
     def _events(self, html: str, page_url: str):
-        for node in extract_jsonld_events(html):
+        nodes = extract_jsonld_events(html)
+        for node in nodes:
             loc = node.get("location") or {}
             if isinstance(loc, list):
                 loc = loc[0] if loc else {}
             if isinstance(loc, str):
                 loc = {"name": loc}
+            if (css := self.cfg.options.get("place_css")) and len(nodes) == 1:  # one event: the page is its own
+                loc = shown_place(html, css, loc.get("name")) or loc
             addr = loc.get("address") or {}
             if isinstance(addr, str):
                 addr = {"streetAddress": addr}
