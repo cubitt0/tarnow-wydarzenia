@@ -12,6 +12,14 @@ NOTES = {
         "ogrodzenia placu zabaw; miasto nie ma teraz pieniędzy na nasadzenia, ale pomoże je zaplanować, jeśli zapłaci za nie Rada Osiedla; "
         "drzewa mogą też trafić tu w ramach nasadzeń zastępczych.",
 }
+_BOARDS = ("Nie pisz, że gabloty są własnością Rady Osiedla Mościce: miasto napisało tylko, że rada jest ich użytkownikiem i ma do nich klucze, "
+           "a wymieniono je zgodnie z jej uchwałą i z jej środków. W sprawie dostępu do gabloty trzeba zwracać się do rady.")
+NOTES |= {"566 wniosek-ws-tablicy-ogloszen-przy-ul-zbylitowskiej": _BOARDS, "586 poparcie-wniosku-ws-tablicy-ogloszeniowej-przy-ul-zbylitowsk": _BOARDS}
+
+# The place of a letter whose own words do not lead to it on the map: [[lon, lat, name]]. Only where no other was found.
+PLACES = {
+    "370 interpelacja-ws-punktu-widokowego-na-osiedlu-westerplatte": [[21.00778, 50.02784, "Punkt widokowy na osiedlu Westerplatte"]],  # OpenStreetMap
+}
 
 
 def note(name: str) -> str:

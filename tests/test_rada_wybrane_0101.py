@@ -13,7 +13,7 @@ from test_rada_sprawy_3112 import T, TODAY, TYPED, Ai, card, run, store  # noqa:
 from tarnow_events import rada, stages
 from tarnow_events.ai import Gemini
 from tarnow_events.kolejka import JOB, Waiting
-from tarnow_events.rada import kontakt, pytania, sprawy, uchwaly, wybrane
+from tarnow_events.rada import dopiski, kontakt, pytania, sprawy, uchwaly, wybrane
 
 K7, K9, K3, K5 = (f"{T} {k}" for k in ("7 wniosek-o-remont-toru-na-dlugiej", "9 zapytanie-dot-toru-saneczkowego", "3 wniosek-o-lawki-w-parku", "5 wnioski-z-iv-sesji-rm-19-czerwca-2024-r"))
 
@@ -162,7 +162,7 @@ def test_a_question_with_nobody_who_would_do_it(question, is_bare):
     assert bool(pytania.bare(question)) is is_bare
 
 
-def test_such_a_question_is_sent_back_once_and_never_costs_the_page():
+def test_such_a_question_is_sent_back_and_never_costs_the_page():
     ans = {"tytul": "Piasek na Długiej", "pytanie": "Czy uporządkować ulicę?", "odpowiedz": "Tak.", "temat": "drogi", "wynik": "z", "miejsca": []}
     asked = []
 
@@ -177,6 +177,56 @@ def test_such_a_question_is_sent_back_once_and_never_costs_the_page():
     assert pytania.write(Twice("Czy miasto uporządkuje ulicę?"), "1. Wniosek", "Proszę o uporządkowanie ulicy.", True)[0]["q"] == "Czy miasto uporządkuje ulicę?"
     assert "Czy miasto naprawi" in asked[1] and len(asked) == 2
     assert pytania.write(Twice("Czy uporządkować ulicę?"), "1. Wniosek", "Proszę o uporządkowanie ulicy.", True)[0]["q"] == "Czy uporządkować ulicę?"
+
+
+def test_an_awkward_question_gets_its_turn_after_another_fault():
+    """Letter 508: the first answer had another fault, and the awkward second one was the last."""
+    good = {"tytul": "Piasek na Długiej", "pytanie": "Czy miasto uporządkuje ulicę?", "odpowiedz": "Tak.", "temat": "drogi", "wynik": "z", "miejsca": []}
+    awkward, wrong = {**good, "pytanie": "Czy uporządkować ulicę?"}, {**good, "odpowiedz": "Za 777 zł."}
+
+    def write(*answers):
+        left = list(answers)
+        ai = type("AI", (), {"ask_info": lambda self, prompt, *a, **k: left.pop(0)})()
+        got = pytania.write(ai, "1. Wniosek", "Proszę o uporządkowanie ulicy.", True)
+        return got and got[0] and got[0]["q"], len(left)
+
+    assert write(wrong, awkward, good) == (good["pytanie"], 0)
+    assert write(wrong, awkward, wrong) == (awkward["pytanie"], 0)  # the best there was
+    assert write(wrong, awkward, None) == (awkward["pytanie"], 0)
+    assert write(good, wrong, wrong) == (good["pytanie"], 2)
+    assert write(wrong, wrong, wrong) == (None, 0) and write(wrong, None, good) == (None, 1)
+
+
+def test_a_place_found_before_stays_when_none_is_found_now(store, monkeypatch):  # noqa: F811
+    k = next(k for k in store.d["pytania"][T] if k.startswith("7 "))
+    monkeypatch.setattr(pytania, "places", lambda store, geo, ai: ai.update(m=[]))
+    monkeypatch.setattr(pytania, "settled", lambda at, name, geo: [1, 1] if "Zielone" in name else at)
+    store.texts[70] = "Tablica stoi przy ulicy Hodowlanej, na osiedlu Zielonym." + " Prosimy o pomoc." * 20
+    keep = [20.96, 50.01, "Tablica przy ulicy Hodowlanej"]
+    for had, now in (([keep], [keep]), ([[20.9, 50.0, "ul. Mostowska"]], []), ([[20.9, 50.0, "Osiedle Zielone"], keep], [keep]), ([], [])):  # not in the letter; elsewhere on the map
+        store.d["pisma"][f"{T} {k}"]["ai"]["m"] = had
+        kontakt.keep_letter(store, Map(), f"{T} {k}", {"a": "a7"}, "s", ({"m": [["x", "y"]]}, []))
+        assert store.d["pisma"][f"{T} {k}"]["ai"]["m"] == now
+
+
+def test_a_place_given_by_hand_only_where_none_was_found(store, monkeypatch):  # noqa: F811
+    k = next(k for k in store.d["pytania"][T] if k.startswith("7 "))
+    monkeypatch.setitem(dopiski.PLACES, k, [[21.0, 50.02, "Punkt widokowy"]])
+    monkeypatch.setattr(pytania, "settled", lambda at, name, geo: at)
+    for had, now in (([], [[21.0, 50.02, "Punkt widokowy"]]), ([[20.9, 50.0, "Tor"]], [[20.9, 50.0, "Tor"]])):
+        store.d["pisma"][f"{T} {k}"]["ai"]["m"] = had
+        kontakt.settle(store, Map())
+        assert store.d["pisma"][f"{T} {k}"]["ai"]["m"] == now
+    assert all(20.9 < x < 21.1 and 49.95 < y < 50.1 for at in dopiski.PLACES.values() for x, y, _ in at)
+
+
+def test_the_days_of_a_letter_and_its_answer_stand_by_them(store):  # noqa: F811
+    """"Końcem drugiego kwartału br." was told as 2025, rightly, and thrown away (letter 194)."""
+    store.d["odp_dni"] = {"71": "2025-01-09", "p70": "2024-12-23"}
+    text = kontakt.written(store, store.d["articles"]["a7"], {70: False, 71: False})
+    assert "PISMO DO MIASTA, 23 grudnia 2024: " in text and "ODPOWIEDŹ MIASTA, 9 stycznia 2025: " in text
+    store.d["odp_dni"] = {}
+    assert "ODPOWIEDŹ MIASTA: " in kontakt.written(store, store.d["articles"]["a7"], {70: False, 71: False})
 
 
 class Rondo(Map):

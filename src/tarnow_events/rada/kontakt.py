@@ -61,8 +61,10 @@ def letter_due(store, k: str, q: dict) -> str | None:
 def written(store, x: dict, read: dict) -> str | None:
     """The letter's papers and those of its answer, as one text. read: what became of its scans (scan's answer for each file);
     None: a page of one still waits."""
-    parts = []
-    for head, files in zip(("PISMO DO MIASTA", "ODPOWIEDŹ MIASTA"), pytania.papers(x["files"]), strict=True):
+    parts, days = [], store.d.get("odp_dni", {})
+    for head, by, files in zip(("PISMO DO MIASTA", "ODPOWIEDŹ MIASTA"), ("p", ""), pytania.papers(x["files"]), strict=True):
+        if files and (d := days.get(f"{by}{files[0][0]}")):  # "końcem drugiego kwartału br.": of which year
+            head += f", {sprawy.day_of(d)}"
         for n, f in enumerate(files, 1):
             if f[2] not in bip.TEXTS:
                 continue
@@ -73,6 +75,12 @@ def written(store, x: dict, read: dict) -> str | None:
     if parts and (hint := dopiski.note(pytania.key(*pytania.number(x["t"])))):
         parts.append(hint)
     return "\n\n".join(parts)
+
+
+def still(had: list[list], text: str, geo) -> list[list]:
+    """Of the places a letter had, those its text, read anew, still names and the map still has there. A place named from a misread word
+    is gone with it."""
+    return [[*at, name] for *at, name in had if pytania.told(name, text) and pytania.settled(at, name, geo) == at]
 
 
 def keep_letter(store, geo, k: str, q: dict, src: str, out: tuple | None) -> bool:
@@ -90,6 +98,8 @@ def keep_letter(store, geo, k: str, q: dict, src: str, out: tuple | None) -> boo
             x = store.d["articles"][q["a"]]
             sent = [store.attempt(f"text {f[0]}", lambda f=f: store.text(f[0], f[2])) or "" for f in pytania.papers(x["files"])[0] if f[2] in bip.TEXTS]
             out[0]["m"] = store.attempt(f"the stretch of {k}", lambda: pytania.stretch("\n".join(sent), geo)) or []
+        if not out[0]["m"] and (had := (was.get("ai") or {}).get("m")):
+            out[0]["m"] = store.attempt(f"the places {k} had", lambda: still(had, written(store, x, dict.fromkeys((f[0] for f in x["files"]), False)) or "", geo)) or []
     store.d["pisma"][k] = {"src": src, "n": tries, "ai": out[0]}
     return bool(out[0]) or tries >= TRIES
 
@@ -97,6 +107,9 @@ def keep_letter(store, geo, k: str, q: dict, src: str, out: tuple | None) -> boo
 def settle(store, geo) -> None:
     """Every place of every letter looked at again with its own name: an estate once stood on the street of the same name, 8 km away
     (30.12.2026). The answers are kept, so a build asks only about new names."""
+    for k, p in store.d.get("pisma", {}).items():
+        if p.get("ai") and not p["ai"].get("m") and (at := dopiski.PLACES.get(k.partition(" ")[2])):
+            p["ai"]["m"] = [list(x) for x in at]
     for ai in [p.get("ai") or {} for p in store.d.get("pisma", {}).values()] + [x for p in store.d.get("czesci", {}).values() for x in p["ai"]]:
         if not ai.get("m"):
             continue

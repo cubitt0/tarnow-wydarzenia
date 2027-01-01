@@ -119,6 +119,7 @@ def letters(store, ai, names: list[str], said: str, scan, today: str) -> dict:
     log.info("rada: only %s", "; ".join(ks))
     n, geo = getattr(ai, "at_once", 1), Geocoder(store.dir)
     left = [k for k in ks if not store.attempt(f"letter {k}", lambda k=k: _letter(store, ai, scan, geo, k), False)]
+    store.attempt("places of the letters", lambda: kontakt.settle(store, geo))
     store.save()
     if len(left) == len(ks):
         raise ValueError(f"no letter came out: {said}")

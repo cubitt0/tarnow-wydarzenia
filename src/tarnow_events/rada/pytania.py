@@ -167,6 +167,7 @@ _S = {"type": "STRING"}
 SCHEMA = {"type": "OBJECT", "properties": {"tytul": _S, "temat": {"type": "STRING", "enum": [k for k, *_ in tematy.TOPICS]}, "pytanie": _S, "odpowiedz": _S, "wynik": {"type": "STRING", "enum": [r[0] for r in RESULTS]},
           "miejsca": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"nazwa": _S, "adres": _S}, "required": ["nazwa", "adres"]}}},
           "required": ["tytul", "temat", "pytanie", "odpowiedz", "wynik", "miejsca"]}
+TIMES = 3  # a text is asked for: the second time often mends one fault and leaves the other (letter 508, 1.1.2027)
 REJECTED = "\n\nPoprzednia odpowiedź została odrzucona: {bad}. Popraw to."
 
 
@@ -179,8 +180,25 @@ def bare(question: str) -> str:
     return f"pytanie zaczyna się od „Czy {m[1]}”: napisz pełne pytanie do miasta, z osobą, na przykład „Czy miasto naprawi…?”" if m else ""
 
 
-def checked(ans: dict, text: str, answered: bool, last: bool = False) -> tuple[dict | None, list[str]]:
-    """({t, k, q, a, w, m: [[name, address]]} or None, what is wrong or was left out)."""
+def asked(ask, check) -> tuple[dict | None, list[str]] | None:
+    """A text written until check() finds nothing wrong, TIMES at most. ask(what was wrong so far): the model's answer; check(answer,
+    awkward): (text or None, what is wrong). One with nothing but an awkward question is kept for when no better comes. None: no answer."""
+    lost: list[str] = []
+    spare = None
+    for _ in range(TIMES):
+        ans = ask(REJECTED.format(bad="; ".join(dict.fromkeys(lost))[:400]) if lost else "")
+        if not ans:
+            return (spare, lost) if spare else None
+        out, bad = check(ans, False)
+        lost += bad
+        if out:
+            return out, lost
+        spare = check(ans, True)[0] or spare
+    return spare, lost
+
+
+def checked(ans: dict, text: str, answered: bool, awkward: bool = False) -> tuple[dict | None, list[str]]:
+    """({t, k, q, a, w, m: [[name, address]]} or None, what is wrong or was left out). awkward: a question with nobody in it will do."""
     say = {k: " ".join(str(ans.get(k) or "").split()) for k in ("tytul", "pytanie", "odpowiedz")}
     say = {k: crossing(as_typed(x, text), text) for k, x in opis.latin(say).items()}
     bad, known = [], opis.numbers(text)
@@ -197,7 +215,7 @@ def checked(ans: dict, text: str, answered: bool, last: bool = False) -> tuple[d
             bad.append(f"obce litery w polu {k}")
     if say["pytanie"] and not say["pytanie"].endswith("?"):
         bad.append("pytanie nie kończy się znakiem zapytania")
-    if not last and (why := bare(say["pytanie"])):  # last: an awkward question is better than none
+    if not awkward and (why := bare(say["pytanie"])):
         bad.append(why)
     result = str(ans.get("wynik") or "") if answered else ""
     if answered and result not in {r[0] for r in RESULTS}:
@@ -241,16 +259,7 @@ def write(ai, title: str, text: str, answered: bool) -> tuple[dict | None, list[
         read_ = step(read_) if step else opis.noted(ai, title, read_, opis.ROOM)
         if read_ is None:
             return None
-    lost: list[str] = []
-    for last in (False, True):
-        ans = ai.ask_info(ask(read_) + (REJECTED.format(bad="; ".join(lost)[:300]) if lost else ""), SCHEMA)
-        if not ans:
-            return None
-        out, bad = checked(ans, f"{title}\n{text}", answered, last)
-        lost += bad
-        if out:
-            break
-    return out, lost
+    return asked(lambda wrong: ai.ask_info(ask(read_) + wrong, SCHEMA), lambda ans, awkward: checked(ans, f"{title}\n{text}", answered, awkward))
 
 
 # ── the place on the map ─────────────────────────────────────────────────────────────────────────
