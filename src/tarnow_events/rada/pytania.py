@@ -311,30 +311,67 @@ def _apart(a: str, b: str) -> int:
     return row[-1]
 
 
-def misread(text: str) -> list[tuple[str, list[str], str]]:
-    """Street names the city has not, each with the streets a letter or two away, and the one that is a single letter away when there
-    is only one and it is such a name too, an adjective ("" else: "Kmicickiej" was Kmiecika, not Kmicica): a scan was likely misread. A
-    name like no other is left."""
-    out: dict[str, tuple[list[str], str]] = {}
+_NEXT = re.compile(r"\s+(?:i|oraz|lub)\s+([A-ZŁŚŻŹĆÓ][\w-]{3,})")
+
+
+def _unknown(text: str) -> list[str]:
+    """The street names of a text that the city has not: "Krzyckiej", and the second of "ulic Przyjaznej i Żuławskiej"."""
+    out: list[str] = []
     for m in _NAMED.finditer(text):
         whole = " ".join(m[1].split())
-        if whole in out or any(street(x) for x in (whole, *whole.split())):
-            continue
-        said = whole.split()[0] if not re.match(r"\w+\.", whole) else whole
+        said = [whole] if re.match(r"\w+\.", whole) else whole.split()[:1]
+        if street(whole) or any(street(x) for x in whole.split()):
+            said = []
+        if after := _NEXT.match(text, m.end()):
+            said += [after[1]] if not street(after[1]) else []
+        for x in said:
+            word = re.findall(r"[a-z0-9]+", fold(x))[-1]
+            if x not in out and not any(_alike(word, h) for name in _streets() for h in re.findall(r"[a-z0-9]+", fold(name))):
+                out.append(x)  # else a part of a name, or one that two streets bear
+    return out
+
+
+def _far(a: str, b: str) -> int:
+    """How many letters apart two names are without their endings, as alike as their cases make them."""
+    return min((_apart(s, t) for s, e in _stems(fold(a)).items() if len(s) > 3 for t, f in _stems(fold(b)).items() if len(t) > 3 and bool(e) == bool(f)), default=99)
+
+
+def misread(text: str) -> list[tuple[str, list[str], str]]:
+    """Street names the city has not, each with the streets most like it, and the one that is a single letter away when there is only
+    one and it is such a name too, an adjective ("" else: "Kmicickiej" was Kmiecika, not Kmicica): a scan was likely misread. A name
+    like no other is left."""
+    out = []
+    for said in _unknown(text):
         word = re.findall(r"[a-z0-9]+", fold(said))[-1]
-        if any(_alike(word, h) for name in _streets() for h in re.findall(r"[a-z0-9]+", fold(name))):
-            continue  # a part of a name, or one that two streets bear
-        near = []
-        for name in _streets():
-            last = re.findall(r"[a-z0-9]+", fold(name))[-1:]
-            if last and len(word) > 4 and last[0].isalpha():
-                far = min((_apart(s, t) for s, e in _stems(word).items() if len(s) > 3 for t, f in _stems(last[0]).items() if len(t) > 3 and bool(e) == bool(f)), default=9)
-                if far <= (1 if len(word) < 9 else 2):
-                    near.append((far, name))
-        if near:
-            near.sort()
-            out[said] = [n for _, n in near[:3]], near[0][1] if near[0][0] == 1 and (len(near) == 1 or near[1][0] > 1) and re.fullmatch(r"\w+a", near[0][1]) and said.endswith("ej") else ""
-    return [(said, like, sure) for said, (like, sure) in out.items()][:_ASKED]
+        if len(word) < 5:
+            continue
+        lasts = [(name, x[-1]) for name in _streets() if (x := re.findall(r"[a-z0-9]+", fold(name))) and x[-1].isalpha()]
+        far = sorted((_far(word, last), name) for name, last in lasts)
+        near = [(n, name) for n, name in far if n <= (1 if len(word) < 9 else 2)]
+        # Further ones too for the model to look for: "Warywskiej" was Warzywnej, not Waryńskiego (1.1.2027).
+        like = near + [(n, name) for n, name in far if (n, name) not in near and n <= 4 and fold(name.split()[-1])[:3] == word[:3]]
+        if like:
+            one = near and near[0][0] == 1 and (len(near) == 1 or near[1][0] > 1) and re.fullmatch(r"\w+a", near[0][1]) and said.endswith("ej")
+            out.append((said, [name for _, name in like[:4]], near[0][1] if one else ""))
+    return out[:_ASKED]
+
+
+def told_elsewhere(said: str, text: str, other: str) -> str:
+    """The street that a letter's title or typed answer names where its scan was read as `said`, in the words of that text: "Kmiecika"
+    for "Kmicickiej", "Mościckiego" for "Mostowskiej" (1.1.2027). "" when it names none like it, two as like, or the very same."""
+    near: dict[str, tuple[int, str]] = {}
+    here = re.findall(r"[a-z0-9]+", fold(text))
+    for x in dict.fromkeys(re.findall(r"(?<!\w)[A-ZŁŚŻŹĆÓ][\w-]{3,}", other)):
+        if x == said:
+            return ""
+        far = _far(said, x)
+        if fold(x)[:1] != fold(said)[:1] or far > (len(said) - 1) // 2 or not (name := street(x)):
+            continue
+        if far > 2 and any(_alike(fold(x), h) for h in here):  # the scan names that street too: this is another one
+            continue
+        near[name] = min(near.get(name, (99, "")), (far, x))
+    best = sorted(near.values())
+    return best[0][1] if best and (len(best) == 1 or best[0][0] < best[1][0]) else ""
 
 
 def _base(said: str) -> str:
@@ -370,18 +407,27 @@ def _halves(shot: bytes) -> list[tuple[str, bytes]]:
     return out
 
 
-def respelt(ai, shot: bytes, text: str, geo) -> str:
-    """The text of a photographed page with the street names the city has not looked at once more. The model often reads the same again
+def respelt(ai, shot: bytes, text: str, geo, other=lambda: "") -> str:
+    """The text of a photographed page with the street names the city has not put right. other(): the letter's title and its typed
+    papers; a street like it named there is the one meant. Else the scan is looked at once more; the model often reads the same again
     ("Krzyckiej" for Krzyskiej, 1.1.2027): then the one street a single letter away is meant, when there is only one."""
-    for said, like, sure in misread(text):
-        if _on_map(said, geo):
+    unknown = [x for x in _unknown(text) if not _on_map(x, geo)]
+    if not unknown:
+        return text
+    typed, near = other(), {said: (like, sure) for said, like, sure in misread(text)}
+    for said in unknown:
+        if name := told_elsewhere(said, text, typed):
+            name = _in_case(name, said) if name == street(name) else name  # "Żurawia" → "Żurawiej"; Kmiecika is a surname in its case
+        elif said not in near:
             continue
-        got = ai.ask_info(NAME.format(said=said, like=", ".join(like)), NAME_SCHEMA, _halves(shot), lambda a: False) or {}
-        name = re.sub(r"^(?:ul\.|ulic\w+)\s*", "", " ".join(str(got.get("nazwa") or "").split())).strip(" .,„”\"")
-        if not (name and street(name) in like):
-            if not sure or street(name):  # it read another street that is there, not like this one: nobody knows
-                continue
-            name = _in_case(sure, said)
+        else:
+            like, sure = near[said]
+            got = ai.ask_info(NAME.format(said=said, like=", ".join(like)), NAME_SCHEMA, _halves(shot), lambda a: False) or {}
+            name = re.sub(r"^(?:ul\.|ulic\w+)\s*", "", " ".join(str(got.get("nazwa") or "").split())).strip(" .,„”\"")
+            if not (name and street(name) in like):
+                if not sure or street(name):  # it read another street that is there, not like this one: nobody knows
+                    continue
+                name = _in_case(sure, said)
         log.info("rada: a street read as %s is %s", said, name)
         text = re.sub(rf"(?<!\w){re.escape(said)}(?!\w)", name, text)
     return text

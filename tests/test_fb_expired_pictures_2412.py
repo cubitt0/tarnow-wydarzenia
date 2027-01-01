@@ -118,6 +118,46 @@ def test_a_picture_with_a_copy_or_still_valid_stays(tmp_path, monkeypatch):
     assert source(tmp_path, monkeypatch, old, address(size="_c"))() == old
 
 
+CROP = "https://scontent.xx.fbcdn.net/v/{}?stp=c0.195.1254.865a_dst-jpg_tt6&ctp=s180x540&oh={}&oe={:08X}"
+
+
+def crop(days=3.0, sig="c"):
+    return CROP.format("1_2_n.jpg", sig, int(time.time() + days * DAY))
+
+
+def test_a_cut_out_part_of_a_photo():
+    assert mirror.cut_out(crop()) and not mirror.cut_out(address()) and not mirror.cut_out(None)
+    assert not mirror.cut_out("https://venue.example/x.jpg?stp=c0.1.2.3a")
+
+
+def test_the_lists_crop_makes_way_for_the_whole_poster(tmp_path, monkeypatch):
+    """A list's card is the middle of a square poster, its heading cut off. Once it stood in for an expired address, it
+    stayed for good (1.1.2027)."""
+    store = tmp_path / "img"
+    store.mkdir()
+    (store / "a.webp").write_bytes(b"x")
+    (store / "index.json").write_text(json.dumps({"urls": {crop(sig="z"): {"f": "a.webp", "t": 0}}}))
+    card, asked = crop(), []
+    fetch = source(tmp_path, monkeypatch, address(days=-10), card)
+
+    def page(image):
+        def read(self, event_id):
+            asked.append(event_id)
+            return image and {**json.loads((tmp_path / "facebook_pages.json").read_text())[event_id]["data"], "image": image}
+        monkeypatch.setattr(FacebookPagesSource, "_read_from_proxy", read)
+
+    page(None)
+    assert fetch() == card and not asked  # only the crop was copied: the list's fresh one, which marks it as such
+    assert fetch() == card and len(asked) == 1  # read again at the next build; nothing came: the event keeps its data
+    page(address(days=-1, sig="old"))
+    assert fetch() == card and len(asked) == 2
+    whole = address(days=3, sig="w")
+    page(whole)
+    assert fetch() == whole and len(asked) == 3
+    page(None)
+    assert fetch() == whole and len(asked) == 3  # kept for good
+
+
 def test_a_lost_cache_gets_an_expired_addresss_copy_back_from_our_site(tmp_path, site, monkeypatch):
     old = address(days=-10)
     ours = f"{BASE}/img/{mirror.file_name(old)}"

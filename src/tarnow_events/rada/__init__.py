@@ -441,6 +441,16 @@ class Later(Exception):
     """A page our own model finds written by hand, or cannot read, while others still wait for it (Store.hold)."""
 
 
+def beside(store: Store, f: list) -> str:
+    """What else tells of a letter on a scan: its title in the Bulletin and the papers put there with it that have a text."""
+    out = []
+    for x in store.d["articles"].values():
+        if any(str(g[0]) == str(f[0]) for g in x["files"]):
+            out.append(x["t"])
+            out += [store.attempt(f"text {g[0]}", lambda g=g: store.text(g[0], g[2])) or "" for g in x["files"] if str(g[0]) != str(f[0]) and g[2] in bip.TEXTS]
+    return "\n".join(out)
+
+
 def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
     """A file that is only photographs of pages, read by the open model a page at a time and kept as its text; mixed: also the
     photographed pages of a file whose others have a text. None: no answer came; False: there is nothing to read."""
@@ -465,7 +475,7 @@ def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
         try:
             if str(n) not in was["p"] and (ans := ai.ask_info(opis.SCAN.format(n=n, all=len(shots)), opis.SCAN_SCHEMA, [("image/jpeg", shot)], by_hand)):
                 text = str(ans.get("tekst") or "")
-                was["p"][str(n)] = pytania.respelt(ai, shot, text, Geocoder(store.dir)) if mixed else text
+                was["p"][str(n)] = pytania.respelt(ai, shot, text, Geocoder(store.dir), lambda: beside(store, f)) if mixed else text
         except Later:
             store.late.add(f[0])
     if store.hold and f[0] in store.late:

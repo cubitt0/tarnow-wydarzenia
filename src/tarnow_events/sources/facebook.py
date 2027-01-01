@@ -564,11 +564,14 @@ class FacebookPagesSource(FacebookSource):
         miss_days = 0 if via_proxy else self.MISS_DAYS
         # Read without a picture (before a parser fix, or the poster added later): again after 6 hours, not a week.
         data_ok = bool(rec and rec["data"])
-        # From the proxy, a copy without a picture is read again at every build: it is the proxy's copy, no request.
-        keep = (self.DETAILS_DAYS if rec["data"].get("image") else 0 if via_proxy else 0.25) if data_ok else miss_days
+        # From the proxy, a copy without a picture is read again at every build: it is the proxy's copy, no request. The
+        # list's crop in the poster's place (_living_picture) is no poster yet: it would have stayed for good.
+        cropped = data_ok and mirror.cut_out(rec["data"].get("image"))
+        poster = data_ok and bool(rec["data"].get("image")) and not cropped
+        keep = (self.DETAILS_DAYS if poster else 0 if via_proxy else 0.25) if data_ok else miss_days
         stale = rec["data"] if data_ok and not via_proxy and self.REREAD_WITHOUT_PAGE \
             and "page_owned" not in rec["data"] else None
-        if rec and not stale and (via_proxy and data_ok and rec["data"].get("image") or now - rec["t"] < 86400 * keep):
+        if rec and not stale and (via_proxy and poster or now - rec["t"] < 86400 * keep):
             return rec["data"]
         # The search counts its own reads: it must not use up the Pages' budget, nor they its. A proxy page is
         # the proxy's copy (it limits itself), not a direct read: no cap, so those Pages do not wait behind the
@@ -592,6 +595,8 @@ class FacebookPagesSource(FacebookSource):
             if stale.get("image") and not data.get("image"):
                 # The poster the proxy's copy gave: kept, not asked for again
                 data["image"] = stale["image"]
+        if cropped and (not data or not data.get("image") or mirror.expired(data["image"])):
+            data = rec["data"]  # nothing better came: the crop stays, and is tried again
         self._store[event_id] = {"t": now, "data": data}
         self._save_store()
         return data
@@ -612,8 +617,9 @@ class FacebookPagesSource(FacebookSource):
         if not mirror.expired(old) or not new or mirror.expired(new):
             return details
         if not hasattr(self, "_copied"):
-            self._copied = mirror.copied_photos(self.settings.cache_dir)
-        if mirror.fb_photo(old) in self._copied:
+            self._copied = {crops: mirror.copied_photos(self.settings.cache_dir, crops) for crops in (False, True)}
+        # Of a whole poster a copy of its crop is not enough: the list's crop then marks it as still to be read.
+        if mirror.fb_photo(old) in self._copied[mirror.cut_out(old)]:
             return details
         log.info("%s: event %s: its picture's address expired before it was copied: the list's", self.cfg.id, card["id"])
         details["image"] = new

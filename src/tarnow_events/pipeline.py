@@ -1004,6 +1004,7 @@ def build_powstaje(settings: Settings, ai, geo, now: datetime) -> dict:
 
 
 DESC_CHARS = 1200  # room for the AI's multi-source descriptions (describe.py), up to 1200
+DESC_WHOLE = DESC_CHARS + 300  # a text only this much longer is shown whole: no cut for the sake of two sentences
 # Sources the AI reads (an article, a page of events): it keeps a few of a text's sentences, the event's own page has
 # them all. Its text is read there ("auto") unless the source says otherwise (full_text: false, or a selector).
 FULL_TEXT_AUTO_TYPES = ("html_ai", "rss")
@@ -1025,11 +1026,11 @@ def full_text_specs(configs) -> dict:
 _SOURCE_CUT = re.compile(r"(\.\.\.|…|\[(…|\.\.\.)\])\s*$")
 
 
-def desc_cut(text: str | None) -> bool:
-    """Is the description incomplete (cut by us or by the source)? Then the page links to the main source with
-    "Czytaj dalej". Short texts ending in "..." are taken as style, not a cut."""
+def desc_cut(text: str | None, room: int = DESC_CHARS) -> bool:
+    """Is the description incomplete (cut by us, by the AI that shortens it or by the source)? Then the page links to the main
+    source with "Czytaj dalej". Short texts ending in "..." are taken as style, not a cut."""
     text = (text or "").strip()
-    return len(text) > DESC_CHARS or (len(text) >= 100 and bool(_SOURCE_CUT.search(text)))
+    return len(text) > room or (len(text) >= 100 and bool(_SOURCE_CUT.search(text)))
 
 
 _SENTENCE_END = re.compile(r"[.!?…\"”»)]\s*$")
@@ -1049,7 +1050,7 @@ def mark_excerpt(text: str | None) -> str | None:
 def read_more(e: Event) -> bool:
     """Link "Czytaj dalej" to the main source: the text was cut or shortened (desc_more, set before the AI
     rewrote it), the main source always wants it, or it is cut now (archived events, local previews)."""
-    return bool(e.description) and (e.desc_more or desc_cut(e.description))
+    return bool(e.description) and (e.desc_more or desc_cut(e.description, DESC_WHOLE))
 
 
 _LINK_TAIL = re.compile(r"\[[^\[\]\n]*(\]\([^()\s]*)?$")  # a cut inside "[words](address)"
@@ -1057,20 +1058,35 @@ _MD_LINK = re.compile(r"\[[^\[\]\n]{1,200}\]\(https?://[^\s()]+\)")
 LINKS_AFTER_CUT = 2
 
 
+def _whole_lines(cut: str) -> str:
+    """The cut text without what only leads to a part cut off: a heading, "W programie:"."""
+    lines = cut.rstrip().split("\n")
+    while len(lines) > 1 and (not lines[-1].strip() or lines[-1].startswith("#") or lines[-1].rstrip(" *").endswith(":")):
+        lines.pop()
+    return "\n".join(lines).rstrip()
+
+
 def short_desc(text: str | None) -> str | None:
-    """Descriptions on the page are previews: cut at a word boundary and mark the cut with "…". Never inside a
-    [words](address); the links of the part cut off (a library's "Regulamin imprez MBP", at the end of a long
-    text) stay, under it."""
+    """Descriptions on the page are previews: a long one ends with a whole paragraph or list item, when one ends in
+    the last third of the room there is ("### Makijaże do…", 1.1.2027); else it is cut at a word and "…" marks the cut.
+    Never inside a heading or a [words](address); the links of the part cut off (a library's "Regulamin imprez MBP",
+    at the end of a long text) stay, under it."""
     text = (text or "").strip()
-    if len(text) <= DESC_CHARS:
+    if len(text) <= DESC_WHOLE:
         return text or None
-    cut = text[:DESC_CHARS]
-    if " " in cut[DESC_CHARS // 2:]:
-        cut = cut[: cut.rfind(" ")]
-    if m := _LINK_TAIL.search(cut):
-        cut = cut[:m.start()]
+    cut = text[:DESC_CHARS + 1]
+    whole = _whole_lines(cut[:cut.rfind("\n")]) if "\n" in cut else ""
+    if len(whole) >= DESC_CHARS * 2 // 3:
+        cut = whole
+    else:
+        cut = cut[:DESC_CHARS]
+        if " " in cut[DESC_CHARS // 2:]:
+            cut = cut[: cut.rfind(" ")]
+        if m := _LINK_TAIL.search(cut):
+            cut = cut[:m.start()]
+        cut = whole if whole and cut[cut.rfind("\n") + 1:].startswith("#") else cut.rstrip(" ,.;:–-\n") + "…"
     links = _MD_LINK.findall(text[len(cut):])[:LINKS_AFTER_CUT]
-    return cut.rstrip(" ,.;:–-\n") + "…" + ("\n\n" + "\n\n".join(links) if links else "")
+    return cut + ("\n\n" + "\n\n".join(links) if links else "")
 
 
 def json_end(e: Event) -> str | None:

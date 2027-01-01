@@ -10,7 +10,7 @@ from PIL import Image
 from test_plan import planned, push
 from test_rada_sprawy_3112 import T, TODAY, TYPED, Ai, card, run, store  # noqa: F401 - store is a fixture
 
-from tarnow_events import stages
+from tarnow_events import rada, stages
 from tarnow_events.ai import Gemini
 from tarnow_events.kolejka import JOB, Waiting
 from tarnow_events.rada import kontakt, pytania, sprawy, uchwaly, wybrane
@@ -60,7 +60,7 @@ def test_a_street_the_city_has_not_is_looked_at_again_on_the_scan():
     assert said == "Krzyckiej" and like[0] == sure == "Krzyska"
     right = READ.replace("Krzyckiej", "Krzyskiej")
     eye, town = Eye("ul. Krzyskiej"), Map()
-    assert pytania.respelt(eye, page(), READ, town) == right and town.asked == ["Krzycka"]
+    assert pytania.respelt(eye, page(), READ, town) == right and town.asked == ["Krzycka", "Zupełnieinną"]
     assert "Krzyska" in eye.asked[0][0] and eye.asked[0][1] == 2 and len(eye.asked) == 1
     for again in ("Krzyckiej", None):  # the same once more, no answer: a single letter from one street only
         assert pytania.respelt(Eye(again), page(), READ, town) == right
@@ -83,6 +83,43 @@ def test_two_streets_as_near_are_not_chosen_between(monkeypatch):
     monkeypatch.setattr(pytania, "_streets", lambda: {"Krzyska": {}, "Krzywka": {}})
     (_, like, sure), = pytania.misread("przy ul. Krzyckiej")
     assert len(like) == 2 and not sure and pytania.respelt(Eye("Krzyckiej"), page(), "przy ul. Krzyckiej", Map()) == "przy ul. Krzyckiej"
+
+
+@pytest.mark.parametrize("said, other, right", [
+    ("Kmicickiej", "Interpelacja w sprawie nawierzchni ulicy Kmiecika\nul. Mickiewicza 2, Tarnów", "Kmiecika"),
+    ("Mostowskiej", "ścieżka na ul. Ignacego Mościckiego do ul. Hodowlaną", "Mościckiego"),
+    ("Żuławskiej", "uzupełnienia ubytków na ul. Przyjaznej i Żurawiej", "Żurawiej"),
+    ("Żuławskiej", "ulica Żurawia", "Żurawiej"),
+    ("Krzyckiej", "ulica Krzycka", None),  # the title says the same: no scan was misread
+    ("Mostowskiej", "ul. Wałowa i ul. Krakowska", None),
+])
+def test_the_letter_s_title_or_answer_names_the_street_a_scan_was_misread_as(said, other, right):
+    text = f"dziury na ul. {said}, przy ul. {said}."
+    eye = Eye(None)
+    got = pytania.respelt(eye, page(), text, Map(), lambda: other)
+    if right:
+        assert got == text.replace(said, right) and not eye.asked
+    elif said == "Mostowskiej":
+        assert got == text
+    else:
+        assert pytania.told_elsewhere(said, text, other) == ""
+
+
+def test_the_second_street_of_two_is_looked_at_and_a_far_one_is_read_again():
+    assert pytania.respelt(Eye(None), page(), "ulic Przyjaznej i Żuławskiej.", Map(), lambda: "Przyjaznej i Żurawiej") == "ulic Przyjaznej i Żurawiej."
+    text = "w rejonie ul. Warywskiej, w kierunku potoku"
+    eye = Eye("Warzywnej")
+    assert pytania.respelt(eye, page(), text, Map(), lambda: "utworzenia parku Grabówka") == text.replace("Warywskiej", "Warzywnej")
+    assert "Warzywna" in eye.asked[0][0]
+    assert pytania.respelt(Eye(None), page(), text, Map()) == text  # no answer: nobody guesses
+    # A street the scan names beside it is another one: "Mościckiego do Mostowskiej" keeps both.
+    assert pytania.told_elsewhere("Mostowskiej", "ul. Mościckiego do ul. Mostowskiej", "ul. Mościckiego") == ""
+
+
+def test_what_lies_beside_a_scan(store, monkeypatch):  # noqa: F811
+    store.d["articles"]["x1"] = {"t": "616. Ubytki na Żurawiej", "files": [[900, "pismo", "pdf", 1], [901, "odpowiedź", "pdf", 1]]}
+    monkeypatch.setattr(store, "text", lambda n, e: {901: "ulicy Żurawiej"}[n])
+    assert rada.beside(store, [900, "pismo", "pdf", 1]) == "616. Ubytki na Żurawiej\nulicy Żurawiej"
 
 
 # ── what a run is asked for ──────────────────────────────────────────────────────────────────────

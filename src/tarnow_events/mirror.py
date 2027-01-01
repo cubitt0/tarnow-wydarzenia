@@ -342,6 +342,16 @@ def expired(url: str | None, now: float | None = None) -> bool:
     return bool(m) and int(m[1], 16) <= (time.time() if now is None else now)
 
 
+_CUT_OUT = re.compile(r"(?:^|&)stp=c\d")
+
+
+def cut_out(url: str | None) -> bool:
+    """A Facebook address of a part of the photo only: a Page's list shows a square poster's middle on its cards
+    (stp=c0.195.1254.865a: After Party, 1.1.2027). Signed: the whole photo cannot be had from it."""
+    parts = urlsplit(url or "")
+    return bool(FB_CDN.search(parts.hostname or "") and _CUT_OUT.search(parts.query))
+
+
 def fb_photo(url: str | None) -> str | None:
     """The Facebook photo's file name, the same in each of its addresses; None for any other picture."""
     parts = urlsplit(url or "")
@@ -359,11 +369,12 @@ def photo_copies(urls: dict[str, dict], store: Path) -> dict[str, str]:
     return {photo: name for photo, (_, name) in best.items()}
 
 
-def copied_photos(cache_dir: Path) -> set[str]:
-    """The Facebook photos we have a copy of, under any of their addresses."""
+def copied_photos(cache_dir: Path, crops: bool = False) -> set[str]:
+    """The Facebook photos we have a whole copy of, under any of their addresses; crops: a list's crop is enough."""
     store = cache_dir / FOLDER
     try:
-        return set(photo_copies(json.loads((store / "index.json").read_text()).get("urls", {}), store))
+        urls = json.loads((store / "index.json").read_text()).get("urls", {})
+        return set(photo_copies({u: entry for u, entry in urls.items() if crops or not cut_out(u)}, store))
     except (OSError, ValueError):
         return set()
 

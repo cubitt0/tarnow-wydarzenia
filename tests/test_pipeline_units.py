@@ -491,10 +491,34 @@ def test_rss_event_given_the_front_page_finds_its_article_by_word_stems():
 
 def test_long_description_is_cut_at_a_word_with_ellipsis():
     from tarnow_events.pipeline import DESC_CHARS, short_desc
-    text = "Zapraszamy na koncert. " * 60
+    text = "Zapraszamy na koncert. " * 70
     out = short_desc(text)
     assert out.endswith("…") and len(out) <= DESC_CHARS + 1 and not out[:-1].endswith(("Zaprasz", " "))
     assert short_desc("Krótki opis.") == "Krótki opis." and short_desc("") is None
+
+
+def test_long_description_ends_with_a_whole_paragraph_or_list_item():
+    """"### Makijaże do…", the heading of a list that was cut off (1.1.2027)."""
+    from tarnow_events.pipeline import DESC_CHARS, DESC_WHOLE, read_more, short_desc
+    lead = "Uczymy się malować oko i usta. " * 32  # 992 letters
+    items = "- Makijaż dzienny, lekki i świeży\n- Makijaż wieczorowy, mocniejszy\n"
+    head = lead + "\n\n" + "Zabierz lusterko. " * 9 + "\n\n### Makijaże do wyboru\n"
+    out = short_desc(head + items * 9)
+    assert out.endswith("Zabierz lusterko.") and "###" not in out
+    out = short_desc(lead + "\n\n" + items * 12)  # a list goes on to its last whole item
+    assert out.split("\n")[-1] in items.split("\n") and DESC_CHARS - 40 < len(out) <= DESC_CHARS
+    assert short_desc(lead + "\n\n**W programie:**\n\n" + "Słowo " * 200).endswith("usta.")
+    # A heading after a short first paragraph, and a long text under it: cut in the text, as before.
+    assert short_desc("Zapraszamy.\n\n### Program\n" + "Słowo " * 400).endswith("Słowo…")
+    assert short_desc("a" * 700 + "\n\n### " + "Słowo " * 300) == "a" * 700  # never in a heading
+    # Only a little left: the whole text, and no "Czytaj dalej" for it.
+    whole = (lead + "\n\n" + items * 9)[:DESC_WHOLE]
+    assert len(whole) > DESC_CHARS and short_desc(whole) == whole.strip()
+    e = ev("Kurs", T)
+    e.description = whole
+    assert not read_more(e)
+    e.description += "Słowo " * 20
+    assert read_more(e)
 
 
 def test_ticket_link_belongs_to_the_event():

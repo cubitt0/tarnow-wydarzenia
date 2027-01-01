@@ -233,14 +233,14 @@ def test_one_series_shares_its_page_a_programme_does_not(tmp_path, monkeypatch):
 
 
 def test_cut_text_keeps_the_links_of_its_end():
-    from tarnow_events.pipeline import DESC_CHARS, short_desc
+    from tarnow_events.pipeline import DESC_CHARS, DESC_WHOLE, short_desc
 
     rules = "[Regulaminem imprez MBP (PDF 600 KB)](https://www.biblioteka.tarnow.pl/wp-content/uploads/regulamin.pdf)"
-    text = "Klub spotyka się co tydzień w filii. " * (DESC_CHARS // 36) + "\n\nProsimy o zapoznanie się z " + rules
+    text = "Klub spotyka się co tydzień w filii. " * (DESC_WHOLE // 36) + "\n\nProsimy o zapoznanie się z " + rules
     out = short_desc(text)
     assert out.endswith("…\n\n" + rules) and out.count(rules) == 1
     # Never cut inside a link: the link goes whole below the cut instead.
-    inside = "a" * (DESC_CHARS - 20) + " " + rules + " i dalej tekst."
+    inside = "a" * (DESC_CHARS - 20) + " " + rules + " i dalej tekst." + " Słowo" * 60
     out = short_desc(inside)
     assert "](" not in out.split("…")[0] and out.endswith(rules)
 
