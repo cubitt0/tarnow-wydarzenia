@@ -381,13 +381,17 @@ LISTENERS = re.compile(r"\bsluchacz\w*[^\n\d]{0,20}(?:\d{1,2} dni?\b[^\n\d]{0,10
                        r"|\b(?:zapraszamy|rowniez|takze|jak i|w charakterze|dla)[ *]+(?:sluchaczy|obserwator\w*)")
 
 
+def takes_listeners(ev: Event) -> bool:
+    return bool(LISTENERS.search(unidecode(ev.description or "").lower()))
+
+
 def _from_text(ev: Event) -> list[str]:
     """What the start of the description says the event is, when nothing else does. A "meeting" whose text calls it a
     course or a training is one: "Stylizacja paznokci od podstaw" was under Spotkania. Not one that takes listeners
     (LISTENERS): anybody may go and watch, and Kursy are off on the calendar at first (user, 1.1.2027)."""
     head = _head(ev.description)
     found = detect(head)[:1]
-    course = found == ["spotkania"] and is_course_title(head) and not LISTENERS.search(unidecode(ev.description or "").lower())
+    course = found == ["spotkania"] and is_course_title(head) and not takes_listeners(ev)
     return [COURSES] if course else found
 
 
@@ -407,7 +411,7 @@ def categorize(ev: Event, source_default: str, from_source: bool,
         title_cats.insert(0, CONTESTS)
     elif is_trip_title(ev.title):
         title_cats.insert(0, TRIPS)
-    elif is_course_title(ev.title):
+    elif is_course_title(ev.title) and not takes_listeners(ev):
         title_cats.insert(0, COURSES)
     cats: list[str] = []
     if from_source:  # the source (or the AI) already classified it

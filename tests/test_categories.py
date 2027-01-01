@@ -154,5 +154,9 @@ def test_a_training_that_takes_listeners_stays_a_meeting():
     for said in ("🐴 Jeździec - 1600 zł\n👤 Słuchacz 2 dni – 550 zł", "Słuchacz - 350 zł", "1700 zł jeździec / 500 zł słuchacz",
                  "✅ Zapraszamy również obserwatorów", "Dzieci zapraszamy w charakterze słuchaczy."):
         assert cats("JOE TURNER - Praca z młodym koniem", desc=lead + said) == ["spotkania"], said
+    horse = "ALEX JARMUŁA - szkolenie Polska Szkoła Jazdy"  # its title says so too
+    assert cats(horse, desc=lead + "Cena regularna – 900 zł\n👥 Słuchacz - 350 zł") == ["spotkania"]
+    assert cats(horse, desc=lead) == ["kursy"]
+    assert cats(horse, default="kursy", desc=lead + "Słuchacz - 350 zł") == ["kursy"]  # a source of courses only
     for said in ("Cena: 850 zł od osoby", "Słuchacze studiów dostają zniżkę.", "Polecamy słuchaczom szkół."):
         assert cats("Masaż logopedyczny", desc=lead + said) == ["kursy"], said
