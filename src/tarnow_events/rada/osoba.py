@@ -415,6 +415,8 @@ RELIEF = re.compile(r"zwolnieni|\bulg|dopłat|dotacj|\btani|darmow|bezpłatn", r
 def _stems(text: str) -> set[str]:
     """The matters a text names, alike in every form: "łączeniem" and "Połączenie", "podwyżki" and "wyższe stawki"."""
     low = re.sub(r"(?:\bul\.|\bal\.|\bulic\w*) .*", "", text.lower())  # "ul. Komunalna" is no matter of "mieszkania komunalne"
+    low = re.sub(r"\bplan(?:y|u|ów|om|em|ie|ach|ami)?\b", "plan", low)  # "planach" is no start of "planu"
+    low = re.sub(r"\bulg(?:i|ę|ą|om|ach|ami|dze)\b", "ulga", low)
     low = re.sub(r"\b(?:po)?łącz", "łącz", re.sub(r"\bpodwyż\w*", "wyższe", low))
     return {w.translate(FOLD)[:5] for w in re.findall(r"[a-ząćęłńóśźż]{4,}", low) if w not in PLAIN} - COMMON
 
@@ -476,14 +478,35 @@ def outvoted(text: str, given: list[dict]) -> list[str]:
 
 
 NOTHING = re.compile(r"\b(?:niczego|niczemu|nicz[ey]m|nikogo)\b|\bw żadn\w+ (?:dziedzin|spraw)|\bwszystkie głosy (?:oddał|był)", re.I)  # a sentence about there being nothing to say
+UNNAMED = re.compile(r"\b(?:przy|wobec|za|przeciw) (?:jej|jego|ich|tym terenie|tego terenu)\b|\bzmian\w+ w (?:szkołach|planach|podatkach|opłatach|mieście)\b", re.I)  # "przy jej planach wstrzymała się" of one who voted against them: nobody can check it, nor see what is meant
+ASIDES = re.compile(r",? (?:choć|a|tak jak|podobnie jak|ale) (?:prawie )?cała rada\b[^,.;]*", re.I)
+FIELD = re.compile(r"^W (?:szkołach|podatkach|opłatach|podatkach i opłatach|drogach|mieszkaniach|planach|pomocy|kulturze) (?=(?:jest|był|popiera|poparł|głos|wstrzym|nie ))", re.I)
+MENDED = ((ASIDES, ""), (FIELD, ""), (re.compile(r"\bza pomocą dla\b", re.I), "za wsparciem dla"),  # "głosuje za pomocą" is "votes by means of"
+          (re.compile(r" i kulturą, sportem\b"), ", kulturą i sportem"))
 HALVES = re.compile(r", (?:a|ale|lecz|natomiast) ", re.I)
 
 
-def sound(text: str, given: list[dict]) -> str:
+def mended(text: str) -> str:
+    for what, by in MENDED:
+        text = what.sub(by, text)
+    return text[:1].upper() + text[1:]
+
+
+def one_vote(text: str, given: list[dict], title: str) -> str:
+    """"Wstrzymuje się przy obniżaniu ulgi śmieciowej" of the only vote there was on it: "wstrzymał się"."""
+    for part in HALVES.split(text.rstrip(".")) if title else ():
+        said = [(a, word) for a, word, verb in HABITS[1:] if re.search(verb, part, re.I)]
+        if len(said) == 1 and (stems := _stems(part)) and not AGAINST_IT.search(re.sub(r"(?i)\bsprzeciwia się\b", "", part)) and [x["a"] for x in _of_it(stems, given)] == [said[0][0]]:
+            new = once(part, said[0][1], title)
+            text = text.replace(part, new if text.startswith(part) else new[:1].lower() + new[1:])
+    return text
+
+
+def sound(text: str, given: list[dict], title: str = "") -> str:
     """The sentence, or the half of it that this person's votes bear out, or "": "Jest przeciw łączeniu szkół, a przy nowej sieci szkół
     wstrzymuje się" went whole for its second half, and fourteen votes against with it (1.1.2027)."""
-    wrong = lambda x: bool(NOTHING.search(x) or outvoted(REST.sub("", x), given))  # noqa: E731
-    text = not_all(text, given)
+    wrong = lambda x: bool(NOTHING.search(x) or UNNAMED.search(x) or outvoted(REST.sub("", x), given))  # noqa: E731
+    text = one_vote(not_all(mended(text), given), given, title)
     if not wrong(text):
         return text
     halves = HALVES.split(text.rstrip("."))
@@ -495,7 +518,7 @@ def sound(text: str, given: list[dict]) -> str:
 def honest(text: str, t: dict, i: int) -> str:
     """A text written before, as the page shows it: without what the votes do not bear out."""
     given = votes_of(t, i)
-    return " ".join(x for x in (sound(x, given) for x in re.split(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])", text)) if x)
+    return " ".join(x for x in (sound(x, given, t["R"][i].get("ty", "") if "R" in t else "") for x in re.split(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])", text)) if x)
 
 
 def votes_of(t: dict, i: int) -> list[dict]:
@@ -524,18 +547,58 @@ def strongest(known: dict[str, tuple[str, dict | None]]) -> str | None:
     return most[1] if most[0] >= MUCH else None
 
 
+def unlike(t: dict, i: int) -> dict | None:
+    """The matter on which this person most often did not vote for, {answer, ns, votes}, counted from the titles: the model's own groups
+    hid fifteen votes against merging schools (1.1.2027). None under MUCH votes."""
+    best: list[int] = []
+    for a in "PW":
+        mine = {n: _matter(v["t"]) for n, v in enumerate(t["V"]) if v["u"] and not v.get("taj") and v["g"][i] == a and not set(v["te"][:1]) & DULL and not AGAINST_IT.search(v["t"])}
+        for stem in {x for xs in mine.values() for x in xs}:
+            if len(ns := [n for n, xs in mine.items() if stem in xs]) > len(best):
+                best, answer = ns, a
+    return {"answer": answer, "ns": best, "te": t["V"][best[0]]["te"], "votes": [t["V"][n] for n in best]} if len(best) >= MUCH else None
+
+
+def tells(text: str, much: dict, every: list[dict]) -> bool:
+    """Does the text say how this person voted on that matter?"""
+    verb = {"P": r"przeciw|nie popar|odrzuc|sprzeciwi", "W": r"wstrzym"}[much["answer"]]
+    parts = [x for x in HALVES.split(re.sub(r"(?<=[a-ząćęłńóśźż])\. ", ", a ", text)) if re.search(verb, x, re.I)]
+    parts += [y for x in parts for y in re.split(r"\s(?:i|oraz)\s", x)]  # "łączeniu szkół i dodatkowym lokalizacjom"
+    about_ = [{v["n"] for v in _of_it(_stems(x), every)} for x in parts if _stems(x)]
+    return any(len(ns & set(much["ns"])) >= max(2, len(ns) / 2) for ns in about_)
+
+
+ONE = """Napisz jedno zdanie, najwyżej 14 słów, o tym, jak radny miasta głosuje w jednej sprawie. Przeczytają je mieszkańcy.
+
+{voice}
+- Zacznij od „{start}”. Powiedz ogólnie, o co chodzi w tych uchwałach, np. „{start} podwyżkom biletów” albo „{start} sprzedaży lasów” (odmień, jak trzeba).
+- Bez nazw placówek, numerów, liczb, dat i adresów, bez powodów i ocen.
+- „dowody” to zawsze ["T1"].
+
+T1: {line}"""
+
+
+def about_much(ai, much: dict, title: str, every: list[dict]) -> str:
+    """One sentence on that matter, for a text that leaves it out; "" when none holds."""
+    line = f"{len(much['ns'])} uchwał, głos: {ANSWER[much['answer']]} | " + "; ".join(f"{v['t']}{meant(v, much['answer'])}" for v in much["votes"][:16])
+    start = {"P": "Jest przeciw", "W": "Wstrzymuje się przy"}[much["answer"]]
+    ans = ai.ask_info(ONE.format(voice=VOICE[title], start=start, line=opis.clip(line, 3000)), SCHEMA)
+    out, _ = checked({"zdania": (ans or {}).get("zdania", [])[:1]}, {"T1": (line, much)}, title, votes_=every, least=1)
+    return out["o"] if out and tells(out["o"], much, every) else ""
+
+
 def named_(x: dict, known: dict) -> list[str]:
     return [k for k in dict.fromkeys(re.findall(r"[AFPGSIT]\d+", " ".join(map(str, x.get("dowody") or [])))) if k in known]
 
 
-def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "", say: list[str] | None = None, begins: int | None = None, votes_: list[dict] | None = None) -> tuple[dict | None, list[str]]:
+def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "", say: list[str] | None = None, begins: int | None = None, votes_: list[dict] | None = None, least: int = SENTENCES[0]) -> tuple[dict | None, list[str]]:
     """(the text and its votes, what was left out): a sentence whose lines do not say it is not kept.
     title: what the minutes call this person; say: gets what only reads badly (style)."""
     kept, mixed, votes, gone, topics, common, single = [], [], [], [], set(), 0, 0
     for x in ans.get("zdania") or []:
         text = re.sub(r"\s*[\[(](?:[AFPGSIT]\d+[,; ]*)+[\])]", "", opis.latin(re.sub(r"\s+", " ", str(x.get("tekst") or "")))).strip()
         text = ordered(text if title else nobody(text))
-        text = sound(text, votes_ or []) or text  # what is wrong as a whole is refused below, with the reason
+        text = sound(text, votes_ or [], title) or text  # what is wrong as a whole is refused below, with the reason
         mine = REST.sub("", text)
         if title and (word := rare(mine, {k[0] for k in named_(x, known)}, [known[k][1] or {} for k in named_(x, known)])):
             text = once(text, word, title)
@@ -547,7 +610,7 @@ def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "
         numbers = set(re.findall(r"\d+", text)) - set(re.findall(r"\d+", said))
         given = [(m["vote"], m["g_me"]) for m in meta if "vote" in m] + [(v, m["answer"]) for m in meta for v in m.get("votes", [])]
         bad = ("brak dowodów" if not named else "odwrócone znaczenie: to był głos przeciw uchwale, która sama czemuś się sprzeciwiała albo coś kończyła" if turned(text, given) else "odwrócone znaczenie: głos był przeciw zmianie, nie przeciw temu, co było" if inverted(mine, given) else "odwrócone znaczenie: głos za uznawał skargę za bezzasadną" if complaint(text, given) else "wstrzymanie się to nie poparcie ani odrzucenie" if NOT_BACKED.search(text) else "zdanie bez czasownika" if title and not VERB.search(ASIDE.sub("", text)) else "nie licz głosów sam: bez „trzykrotnie”, „trzy razy”" if TIMES.search(text) else "niezrozumiałe podwójne przeczenie: napisz, że poparto albo nie poparto sprzeciwu" if re.search(r"brak\w* sprzeciwu|przeciw sprzeciw", text, re.I) else "bełkot" if opis.babble(text) else f"liczby spoza podanych wierszy: {', '.join(sorted(numbers))}" if numbers else "powód albo ocena" if MOTIVE.search(text)
-               else "nic nie mówi o tej osobie: pisz tylko o tym, co jest" if EMPTY.search(text) or NOTHING.search(text) else "zwyczaj bez P, F ani A" if HABIT.search(text) and not kinds & set("PFA") and not any("share" in m for m in meta) and not any(len(m.get("ns", [])) > 2 for m in meta)
+               else "nic nie mówi o tej osobie: pisz tylko o tym, co jest" if EMPTY.search(text) or NOTHING.search(text) else "nie wiadomo, o co chodzi: nazwij sprawę wprost, bez „jej”, „jego” i bez „zmian w szkołach”" if UNNAMED.search(text) else "zwyczaj bez P, F ani A" if HABIT.search(text) and not kinds & set("PFA") and not any("share" in m for m in meta) and not any(len(m.get("ns", [])) > 2 for m in meta)
                else "to było wstrzymanie się: napisz „wstrzymał się” albo „wstrzymała się”, nie „nie poparł”" if re.search(r"\bnie poparła?\b", mine, re.I) and answers - {None} and "P" not in answers and not kinds & set("PF")
                else f"„{few}” po jednym głosie: napisz w czasie przeszłym albo dodaj wiersze z innymi takimi głosami" if (few := rare(mine, kinds, meta))
                else f"głosy tej osoby mówią co innego ({'; '.join(most)}): sprawdź, jak głosowano najczęściej, i to napisz" if (most := outvoted(mine, votes_ or [])) else f"w tej sprawie były też głosy odwrotne ({'; '.join(two)}): napisz „przeciw niektórym…” w czasie przeszłym albo pomiń" if (two := opposite(mine, meta, votes_ or [])) else "to było wstrzymanie się przy uchwale, która się sprzeciwiała, nie przy samej sprawie" if sidestepped(mine, given) else "za szczegółowo: napisz ogólnie, o jakie sprawy chodzi, bez tytułów, liczb, dat, adresów i zmian budżetu" if narrow(text) else "obecność bez wiersza A" if AWAY.search(text) and "A" not in kinds else "nie było głosu przeciw" if kinds and kinds <= set("GSIT") and None not in answers and re.search(r"(?<!s)przeciw", mine, re.I) and "P" not in answers
@@ -577,9 +640,9 @@ def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "
         if "A3" in known and not any(AWAY.search(x) for x in kept):
             say += ["brakuje zdania o nieobecności z wiersza A3, z liczbą sesji i datą"] * 3  # worse than any other fault
     kept = [usually(x) if m else x for x, m in zip(kept, mixed)]
-    if BURDEN.search(" ".join(kept)) and topics and len(topics - MONEY) < BESIDES:
+    if least > 1 and BURDEN.search(" ".join(kept)) and topics and len(topics - MONEY) < BESIDES:
         return None, [*gone, "obraz jednostronny, prawie same opłaty, podatki i budżet: dodaj konkretne sprawy z co najmniej 2 innych dziedzin T, np. ze szkół, dróg, pomocy, kultury"]
-    return ({"o": " ".join(kept), "v": list(dict.fromkeys(votes))} if len(kept) >= SENTENCES[0] else None), gone
+    return ({"o": " ".join(kept), "v": list(dict.fromkeys(votes))} if len(kept) >= least else None), gone
 
 
 def write(ai, t: dict, i: int, notes: dict[str, list[dict]] | None = None) -> tuple[dict | None, list[str]] | None:
@@ -615,7 +678,9 @@ def write(ai, t: dict, i: int, notes: dict[str, list[dict]] | None = None) -> tu
         if out and not new and not say:
             break
     if best:  # first or last, in turn
-        x, own = best[1], beside(t, i)
+        x, own, much = best[1], beside(t, i), unlike(t, i)
+        if much and not tells(x["o"], much, every) and (more := about_much(ai, much, title, every)):
+            x = {"o": f"{x['o']} {more}" if begins is None else f"{more} {x['o']}", "v": list(dict.fromkeys([*much["ns"], *x["v"]]))}
         x["o"] = f"{own} {x['o']}" if begins == 1 else f"{x['o']} {own}"
     return best and best[1], gone
 

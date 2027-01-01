@@ -713,6 +713,34 @@ def test_a_broken_down_answer_is_not_kept():
     assert opis.babble("Rozbudowa dróg, miasto miasto miasto miasto") and opis.babble("słowo i " * 40) and not opis.babble("Od 1 do 1 zł, krok po kroku, dla mieszkańców.")
 
 
+def test_faults_of_the_first_texts_by_category():
+    """Read beside the votes on 1.1.2027."""
+    given = [{"n": 0, "t": "Zmiana planu zagospodarowania przy ulicy Komunalnej", "a": "P"}, {"n": 1, "t": "Niższa ulga na śmieci dla rodzin wielodzietnych", "a": "W"}]
+    for said, kept in (
+        ("Nie poparła sprzeciwu wobec budowy spopielarni, a przy jej planach wstrzymała się.", "Nie poparła sprzeciwu wobec budowy spopielarni."),  # she was against the plans
+        ("Jest przeciw zmianom w szkołach.", ""),
+        ("W szkołach jest przeciw łączeniu placówek.", "Jest przeciw łączeniu placówek."),
+        ("Głosuje za pomocą dla seniorów, choć prawie cała rada głosowała tak samo.", "Głosuje za wsparciem dla seniorów."),
+        ("Popiera dopłaty, a wstrzymuje się przy obniżaniu ulgi śmieciowej.", "Popiera dopłaty, a wstrzymał się przy obniżaniu ulgi śmieciowej."),
+    ):
+        assert osoba.sound(said, given, "radny") == kept, said
+
+
+def test_what_a_person_most_often_refused_is_told_whatever_the_model_left_out():
+    """Fifteen votes against merging schools were missing from two texts (1.1.2027)."""
+    V = [{**vote(n, "P", f"Zespół Szkolno-Przedszkolny Nr {n}: połączenie szkoły i przedszkola"), "te": ["szkoly"], "full": ""} for n in range(6)]
+    V += [{**vote(10 + n, "P", f"Zmiany w budżecie miasta {n}"), "te": ["budzet"], "full": ""} for n in range(9)] + [{**vote(30, "Z", "Nowa droga"), "te": ["drogi"], "full": ""}]
+    t = {"V": V, "R": [{"n": "A", "ty": "radny"}]}
+    much, every = osoba.unlike(t, 0), osoba.votes_of(t, 0)
+    assert much["answer"] == "P" and much["ns"] == list(range(6))  # the budget is no matter of its own
+    assert osoba.tells("Popiera drogi. Jest przeciw łączeniu szkół i przedszkoli.", much, every) and osoba.tells("Jest przeciw łączeniu szkół i nowym lokalizacjom.", much, every)
+    assert not osoba.tells("Jest przeciw nowej lokalizacji liceum. Popiera łączenie szkół i przedszkoli.", much, every)
+    say = lambda x: osoba.about_much(Model(said=[{"zdania": [{"tekst": x, "dowody": ["T1"]}]}]), much, "radny", every)  # noqa: E731
+    assert say("Jest przeciw łączeniu szkół i przedszkoli w zespoły.") == "Jest przeciw łączeniu szkół i przedszkoli w zespoły."
+    assert say("Popiera łączenie szkół i przedszkoli.") == say("Jest przeciw nowym drogom.") == ""
+    assert osoba.unlike({**t, "V": V[:4]}, 0) is None
+
+
 def test_the_texts_about_people_can_be_done_alone_and_go_first(tmp_path, monkeypatch):
     """Owner, 1.1.2027: what is wrongly said of a councillor cannot wait for hours of letters."""
     from tarnow_events.rada import wybrane
