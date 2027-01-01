@@ -409,6 +409,7 @@ FAIR = re.compile(r"\b(jarmark|kiermasz|festyn|piknik|dozynk|miasteczk)", re.I)
 FAIR_KM = 1.0
 FAIR_SPOT_KM = 0.2  # one square: the same kind of fair there is the same fair, whatever its two titles
 FAIR_HOURS = 3
+FAIR_LONG_DAYS = 7
 
 
 def same_fair(a: Event, b: Event) -> bool:
@@ -421,7 +422,7 @@ def same_fair(a: Event, b: Event) -> bool:
     if not (fa and fb):
         return False
     if {r.source_id for r in a.all_sources()} & {r.source_id for r in b.all_sources()}:
-        return False  # one source's two fairs are two
+        return _one_fair_twice(a, b, fa[1].lower() == fb[1].lower())  # one source's two fairs are two
     ta, tb = norm_town(a.town), norm_town(b.town)
     if not ta or ta != tb:
         return False
@@ -441,6 +442,14 @@ def same_fair(a: Event, b: Event) -> bool:
     if titles_match(a.title, b.title):
         return True
     return fa[1].lower() == fb[1].lower() and (placeless or spot)
+
+
+def _one_fair_twice(a: Event, b: Event, one_kind: bool) -> bool:
+    """One source's two entries of one long fair: a portal had "Kiermasz prac tarnowskich artystów" and "Świąteczny kiermasz
+    sztuki w „Artece”", both at the gallery at Wałowa 16 from 12.11 to 15.01 (1.1.2027). The same kind of fair at one
+    written address, its first and last day the same and a week or more apart: two fairs there do not share both."""
+    (af, al), (bf, bl) = _first_last(a), _first_last(b)
+    return one_kind and (af, al) == (bf, bl) and (al - af).days >= FAIR_LONG_DAYS and same_street_number(a, b)
 
 
 ON_SQUARE = re.compile(r"\b(rynek|rynku)\b(?!\s*\d)")  # not "Rynek 5", a restaurant's address
@@ -747,6 +756,14 @@ def two_shows(xs: list[Event], ys: list[Event]) -> bool:
     return False
 
 
+def _likeness(a: Event, b: Event) -> tuple[int, float]:
+    """How surely two titles are one exhibition's, to join the surest first: its own name in both, then a side that
+    gives none, last two names with nothing in common; then the titles' likeness."""
+    na, nb = _show_name(a.title), _show_name(b.title)
+    named = 0 if not (na and nb) else 1 if any(fuzz.ratio(v, w) >= 75 for v in na for w in nb) else -1
+    return named, fuzz.token_set_ratio(norm_title(a.title), norm_title(b.title))
+
+
 def _inflected_roots(a: str, b: str) -> bool:
     """A five-letter word of one title begins a longer word of the other: "Koncert kolęd Świerczkowiaków" and
     "Kolędowanie na Starówce" at the katedra at 19:00 (twoje-miasto / it.tarnow, 18.12.2026). Stems are six
@@ -880,13 +897,17 @@ def merge_spans(events: list[Event], secondhand: Set[str] = frozenset(), ai_titl
             i = parent[i]
         return i
 
-    for i in range(len(spans)):
-        for j in range(i + 1, len(spans)):
-            ri, rj = find(i), find(j)
-            if ri != rj and same_span(spans[i], spans[j]) and not two_homes(members_of[ri], members_of[rj], homes) \
-                    and not two_places(members_of[ri], members_of[rj]) and not two_shows(members_of[ri], members_of[rj]):
-                parent[rj] = ri
-                members_of[ri] += members_of.pop(rj)
+    # The surest pairs first: two_shows keeps two exhibitions of one museum apart only once both are in the groups. In
+    # the list's order the portals' "Zamek na Górze św. Marcina" joined the museum's "Przeszłość wypalona ogniem" and the
+    # portals' "Przeszłość…" the museum's "Zamek…": each page told of the other exhibition (1.1.2027).
+    pairs = [(i, j) for i in range(len(spans)) for j in range(i + 1, len(spans)) if same_span(spans[i], spans[j])]
+    pairs.sort(key=lambda p: _likeness(spans[p[0]], spans[p[1]]), reverse=True)
+    for i, j in pairs:
+        ri, rj = find(i), find(j)
+        if ri != rj and not two_homes(members_of[ri], members_of[rj], homes) \
+                and not two_places(members_of[ri], members_of[rj]) and not two_shows(members_of[ri], members_of[rj]):
+            parent[rj] = ri
+            members_of[ri] += members_of.pop(rj)
     clusters: dict[int, list[Event]] = defaultdict(list)
     for i, e in enumerate(spans):
         clusters[find(i)].append(e)

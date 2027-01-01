@@ -1,6 +1,7 @@
 """31.12.2026: two restaurants' New Year's Eves were in the town's on the Rynek; two exhibitions, two contests and three
 churches' carols were one event each."""
 from datetime import datetime
+from itertools import permutations
 
 from tarnow_events.dedup import deduplicate, two_places
 from tarnow_events.models import TZ, Event, SourceRef
@@ -75,3 +76,28 @@ def test_two_contests_giving_double_tickets():
     a = ev("moj", "Konkurs: podwójne zaproszenie na spektakl „Prawda”", (2026, 12, 29), (2026, 12, 30), all_day=True, categories=["konkursy"])
     b = ev("grupa", "Konkurs: podwójna wejściówka na koncert Małe TGD", (2026, 12, 25), (2027, 1, 10), all_day=True, categories=["konkursy"])
     assert len(deduplicate([a, b], {})) == 2
+
+
+def test_two_exhibitions_of_one_museum_in_any_order():
+    """1.1.2027: with the portals' entries before the museum's, each exhibition had the other one's links and text."""
+    at = dict(all_day=True, location_name="Muzeum Historii Tarnowa i Regionu", address="Rynek 20-21", venue="muzeum-historii")
+    events = [
+        ("office", "„Przeszłość wypalona ogniem” – wystawa archeologiczna w Muzeum Ziemi Tarnowskiej", (2026, 12, 27), (2027, 2, 28)),
+        ("office", f"{CASTLE} – wystawa czasowa w Muzeum Historii Tarnowa i Regionu", (2026, 12, 27), (2027, 3, 31)),
+        ("muzeum", CASTLE, (2026, 12, 22), (2027, 3, 31)), ("muzeum", FIRE, (2026, 10, 30), (2027, 2, 28)),
+        ("miasto", "Wystawa „Zamek na Górze św. Marcina – zabytki archeologiczne”", (2026, 12, 22), (2027, 3, 31)),
+    ]
+    for order in permutations(events):
+        out = deduplicate([ev(*e, url=f"https://{e[0]}.pl/{'fire' if 'Przeszłość' in e[1] else 'castle'}", **at) for e in order], {})
+        names = sorted(sorted(r.url.rsplit("/", 1)[1] for r in e.all_sources()) for e in out)
+        assert names == [["castle"] * 3, ["fire"] * 2], order
+
+
+def test_one_fair_a_portal_lists_twice():
+    at = dict(all_day=True, location_name="Galeria „Arteka”", address="Wałowa 16", lat=50.01397, lon=20.98714)
+    def both(second_end=(2027, 1, 15), **where):
+        return [ev("portal", "Kiermasz prac tarnowskich artystów", (2026, 11, 12), (2027, 1, 15), **at),
+                ev("portal", "Świąteczny kiermasz sztuki w „Artece”", (2026, 11, 12), second_end, **{**at, **where})]
+    assert len(deduplicate(both(), {})) == 1
+    assert len(deduplicate(both(address="Wałowa 2"), {})) == 2
+    assert len(deduplicate(both(second_end=(2026, 12, 20)), {})) == 2
