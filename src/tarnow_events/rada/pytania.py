@@ -311,14 +311,32 @@ def _lines() -> dict[str, list]:
     return json.loads(LINES.read_text(encoding="utf-8"))
 
 
+_LIST = re.compile(r"(?:\b[A-ZŁŚŻŹĆÓ][\w-]*\s+)*[A-ZŁŚŻŹĆÓ][\w-]*(?:(?:,\s*|\s+(?:i|oraz)\s+)(?:(?:ul|al)\.\s*)?[A-ZŁŚŻŹĆÓ][\w-]*(?:\s+[A-ZŁŚŻŹĆÓ][\w-]*)*)+")
+_MEET = re.compile(r"(?i)\b(?:rond|skrzyżow|przejści|zbieg|sygnalizac|między)")
+
+
+def _listed(title: str) -> list[str]:
+    """The streets a title lists, "al. Jana Pawła II, Słonecznej i Lwowskiej": each of them must be a street, and they must not be there
+    for the place where they meet."""
+    if _MEET.search(title):
+        return []
+    for m in _LIST.finditer(title):
+        parts = [re.sub(r"^(?:ul|al)\.\s*", "", p) for p in re.split(r",\s*|\s+(?:i|oraz)\s+", m[0])]
+        got = [street(parts[0]) or street(parts[0].partition(" ")[2]), *map(street, parts[1:])]  # "Remont Długiej i Krótkiej"
+        if all(s in _lines() for s in got):
+            return list(dict.fromkeys(got))
+    return []
+
+
 def whole(said: str, title: str = "") -> list | None:
-    """[name, lines] of the street a letter is about, for a street too long for one pin (1.1.2027: 89 of 228 pages had no map, half of
+    """[names, lines] of the street, or of the streets a title lists, a letter is about, for a street too long for one pin (1.1.2027: 89 of 228 pages had no map, half of
     them about a street named in the title). said: what it is about in a few words; title: where else its name may stand."""
     if (m := _ESTATE.search(title)) and fold(said)[:5] in fold(m[1]):  # an estate is never the street of its name
         return None
     for x in (said if said[:1].isupper() else "", *(m[0] for m in _NAMED.finditer(title))):
-        if (got := _lines().get(street(x) or "")):
-            return got
+        if (one := street(x) or "") in _lines():
+            names = listed if one in (listed := _listed(title)) else [one]
+            return [[_lines()[s][0] for s in names], [line for s in names for line in _lines()[s][1]]]
     return None
 
 

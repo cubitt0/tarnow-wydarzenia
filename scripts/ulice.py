@@ -3,6 +3,7 @@ Made once from OpenStreetMap (ODbL) into src/tarnow_events/web/rada/ulice.json: 
 Run it again when streets are added. answer.json: what Overpass said before, instead of asking it."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -30,12 +31,18 @@ def simpler(line: list[list[float]], off: float = 2.5) -> list[list[float]]:
     return simpler(line[:k + 2], off)[:-1] + simpler(line[k + 1:], off) if far[k] > off else [line[0], line[-1]]
 
 
+def bare(name: str) -> str:
+    return _key(re.sub(r"^(?:Aleja|Ulica) ", "", name))
+
+
 def main(said: str | None) -> None:
     data = json.loads(Path(said).read_text()) if said else httpx.post("https://overpass-api.de/api/interpreter", data={"data": ASK}, headers={"User-Agent": "events-calendar/1.0"}, timeout=120).json()
     ways, out = [w for w in data["elements"] if w.get("geometry")], {}
     for street, houses in pytania._streets().items():
-        same = [w for w in ways if _key(w["tags"]["name"]) == _key(street)] or [w for w in ways if name_matches(w["tags"]["name"], street)]
-        same = [w for w in same if min(pytania._metres([p["lon"], p["lat"]], h) for p in w["geometry"] for h in houses.values()) <= NEAR]
+        near = [w for w in ways if name_matches(w["tags"]["name"], street) or bare(w["tags"]["name"]) == bare(street)]
+        near = [w for w in near if min(pytania._metres([p["lon"], p["lat"]], h) for p in w["geometry"] for h in houses.values()) <= NEAR]
+        # the very name, then without "Aleja" (the register has "Jana Pawła II", the map also a square of that name), then one like it
+        same = [w for w in near if _key(w["tags"]["name"]) == _key(street)] or [w for w in near if bare(w["tags"]["name"]) == bare(street)] or near
         if len({_key(w["tags"]["name"]) for w in same}) > 1:  # two streets answer to it: neither is sure
             continue
         same = [w for w in same if w["tags"]["highway"] not in BY_FOOT] or same

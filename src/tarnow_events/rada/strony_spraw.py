@@ -189,8 +189,16 @@ def asked(x: dict, who: People) -> str:
 
 
 def street(x: dict) -> list | None:
-    """[name, lines] of the street a matter without a place of its own is about."""
+    """[names, lines] of the street or streets a matter without a place of its own is about."""
     return None if x["m"] else pytania.whole(x["h"], x["t"])
+
+
+def named(names: list[str]) -> str:
+    """"Ulica Długa"; "Aleja Długa, ulice Krótka i Nowa"."""
+    own = [n for n in names if re.match(r"(?:Aleja|Aleje|Plac|Osiedle|Rondo|Rynek|Bulwar|Most)\b", n)]
+    rest = [n for n in names if n not in own]
+    many = f"ulice {', '.join(rest[:-1])} i {rest[-1]}" if len(rest) > 1 else f"ulica {rest[0]}" if rest else ""
+    return ", ".join([*own, *([many] if many else [])])
 
 
 def _to(x: dict, at) -> float:
@@ -235,9 +243,12 @@ def body(x: dict, pages: list[dict], who: People, around: dict, today: date) -> 
         spot = (f'<section class="sp-mp"><div id="sp-m" data-h="{colour}" data-at="{json.dumps([m[:2] for m in x["m"]], separators=(",", ":"))}"></div><b class="sp-ad">{_h(", ".join(m[2] for m in x["m"]))}</b>'
                 f'<a class="sp-gm" href="https://www.google.com/maps/search/?api=1&amp;query={at[1]},{at[0]}" {OUT}><img src="/mapy/google.svg" alt="">Otwórz w Mapach Google</a></section>')
     elif road := street(x):
-        name = road[0] if re.match(r"(?:Aleja|Aleje|Plac|Osiedle|Rondo|Rynek|Bulwar|Most)\b", road[0]) else f"ulica {road[0]}"
+        name = named(road[0])
+        points = [p for line in road[1] for p in line]
+        lon, lat = ((min(c) + max(c)) / 2 for c in zip(*points, strict=True))
+        link = f"search/?api=1&amp;query={quote_plus(road[0][0] + ', Tarnów')}" if len(road[0]) == 1 else f"@?api=1&amp;map_action=map&amp;center={lat:.5f}%2C{lon:.5f}&amp;zoom=14"
         spot = (f'<section class="sp-mp"><div id="sp-m" data-h="{colour}" data-li="{json.dumps(road[1], separators=(",", ":"))}"></div><b class="sp-ad">{_h(name[:1].upper() + name[1:])}</b>'
-                f'<a class="sp-gm" href="https://www.google.com/maps/search/?api=1&amp;query={quote_plus(road[0] + ", Tarnów")}" {OUT}><img src="/mapy/google.svg" alt="">Otwórz w Mapach Google</a></section>')
+                f'<a class="sp-gm" href="https://www.google.com/maps/{link}" {OUT}><img src="/mapy/google.svg" alt="">Otwórz w Mapach Google</a></section>')
     media = f'<section class="sp-sz"><p>Szukaj w mediach: <b>{_h(x["h"])}</b></p><div>' + "".join(f'<a href="{u}{quote_plus(x["h"] + more)}" {OUT}><img src="/ikony/{h}.png" alt="">{n}</a>' for h, n, u, more in PAPERS) + "</div></section>"
     return (f'<div style="--h:{colour}"><nav class="sp-wr" aria-label="Okruszki"><a href="/{COUNCIL}/">Jak kto głosował</a>{_ms("chevron_right")}<a href="/{COUNCIL}/pytania/">Pytania</a><span class="sp-tz">{_ms("chevron_right")}<b aria-current="page">{_h(x["t"])}</b></span></nav>'
             f'<article class="sp-ka"><header class="sp-he"><span class="sp-he-r"><img src="/miejsca/{drawing(x)}" alt=""></span><div class="sp-he-x"><h1>{_h(x["t"])}</h1></div></header>'

@@ -5,9 +5,9 @@ from tarnow_events.rada import pytania, strony_spraw
 
 def test_a_street_too_long_for_a_pin_is_found_with_its_line():
     name, lines = pytania.whole("Alei Tarnowskich")
-    assert name == "Aleja Tarnowskich" and lines and all(len(p) == 2 and 20.8 < p[0] < 21.1 and 49.9 < p[1] < 50.1 for line in lines for p in line)
-    assert pytania.whole("Orkana")[0] == "Władysława Orkana" == pytania.whole("nawierzchnia", "Remont ulicy Orkana")[0]
-    assert pytania.whole("Czarnej Drodze")[0] == "Czarna Droga"
+    assert name == ["Aleja Tarnowskich"] and lines and all(len(p) == 2 and 20.8 < p[0] < 21.1 and 49.9 < p[1] < 50.1 for line in lines for p in line)
+    assert pytania.whole("Orkana")[0] == ["Władysława Orkana"] == pytania.whole("nawierzchnia", "Remont ulicy Orkana")[0]
+    assert pytania.whole("Czarnej Drodze")[0] == ["Czarna Droga"]
     assert pytania.whole("parkomaty", "Parkomaty bez biletu za szybę") is None and pytania.whole("Westerplatte", "Plac zabaw na osiedlu Westerplatte") is None
 
 
@@ -42,3 +42,14 @@ def test_who_asks_is_called_as_the_city_calls_them():
     assert [who.title([("k", s) for s in x]) for x in ("a", "c", "ab", "ac", "d")] == ["Radna", "Radny", "Radne", "Radni", "Radny"]
     o = {"d": "2030-01-02", "q": "Czy?", "o": ["Tak."], "od": "2030-01-09", "fq": [], "fa": [], "kad": "k"}
     assert "/radna.svg" in strony_spraw.talk({**o, "kto": ["a"]}, who) and "/radny.svg" in strony_spraw.talk({**o, "kto": ["a", "c"]}, who)
+
+
+def test_every_street_a_title_lists_is_on_the_map():
+    names, lines = pytania.whole("Jana Pawła II", "Koszty al. Jana Pawła II, Słonecznej i Lwowskiej")
+    assert names == ["Aleja Jana Pawła II", "Słoneczna", "Lwowska"] and len(lines) == sum(len(pytania.whole(s)[1]) for s in ("Jana Pawła II", "Słoneczna", "Lwowska"))
+    assert strony_spraw.named(names) == "Aleja Jana Pawła II, ulice Słoneczna i Lwowska"
+    assert pytania.whole("Krzyskiej", "Oczyszczenie chodnika przy Krzyskiej i Komunalnej")[0] == ["Krzyska", "Komunalna"]
+    # the other names: a crossing, a district, a place on the street
+    for said, title, one in (("Lwowskiej", "Rondo Lwowska, Słoneczna i Orkana", "Lwowska"), ("Komunalnej", "Spopielarnia przy Komunalnej w Krzyżu", "Komunalna"),
+                             ("Tuchowskiej", "Wiadukt na Tuchowskiej i uderzające ciężarówki", "Tuchowska"), ("Azotowej", "Dziury na Azotowej od Witosa do Dunajcowej", "Azotowa")):
+        assert pytania.whole(said, title)[0] == [one]
