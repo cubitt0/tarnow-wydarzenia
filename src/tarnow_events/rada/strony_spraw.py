@@ -11,7 +11,7 @@ import math
 import re
 import shutil
 from datetime import date, datetime
-from html import escape
+from html import escape, unescape
 from pathlib import Path
 from urllib.parse import quote_plus
 
@@ -155,6 +155,12 @@ def once(l: list[dict]) -> list[dict]:
     return out
 
 
+def longest(text: str) -> int:
+    """Signs in the longest part of a big number that stays in one line: the page makes the letters smaller for a long one, so that
+    "38 492 516,57 zł" is not cut by the edge of its box (owner, 1.1.2027)."""
+    return max(map(len, unescape(_h(text)).split(" ")))
+
+
 def talk(o: dict) -> str:
     """The question and the answer in short. Whose question it was stands beside the talk: these are not that person's own words."""
     paper = lambda f, text: f'<a class="sp-pd" href="https://bip.malopolska.pl/e,pobierz,get.html?id={f[0]}" {OUT}>{_ms("description")}{text}{_ms("open_in_new")}</a>' if f else ""  # noqa: E731
@@ -216,7 +222,7 @@ def near(x: dict, pages: list[dict], who: People, around: dict) -> str:
 
 def body(x: dict, pages: list[dict], who: People, around: dict, today: date) -> str:
     colour, note = COLOURS.get(x["r"], BLUE), escape(uwagi.NOTES["sprawa"], quote=True)
-    number = f'<section class="sp-lb"><b>{_h(x["n"][0])}</b><span>{_h(x["n"][1])}</span></section>' if x.get("n") else ""
+    number = f'<section class="sp-lb"><b style="--n:{longest(x["n"][0])}">{_h(x["n"][0])}</b><span>{_h(x["n"][1])}</span></section>' if x.get("n") else ""
     spot = ""
     if x["m"]:
         at = x["m"][0]

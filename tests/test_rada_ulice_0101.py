@@ -29,3 +29,8 @@ def test_the_same_question_and_the_same_answer_are_told_once():
     html = strony_spraw.talk({**b, "od": "2031-12-16", "fq": [], "fa": []})
     assert "Kolejne pismo z tą samą prośbą co 28 listopada 2030." in html and "Naprawiono 3 kwietnia." in html
     assert "Miasto odpowiedziało tak samo jak na pismo z 28 listopada 2030." in strony_spraw.talk({**c, "od": "2032-01-10", "fq": [], "fa": [1]})
+
+
+def test_a_long_amount_is_written_in_smaller_letters():
+    assert strony_spraw.longest("38 492 516,57 zł") == 16  # its spaces do not break
+    assert strony_spraw.longest("41") == 2
