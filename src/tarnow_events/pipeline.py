@@ -272,6 +272,25 @@ ONLINE = re.compile(r"\bonline\b|webinar|\bzoom\b|\bteams\b|livestream|transmisj
                     re.I)
 
 
+# Countries a place may be given as, as unidecode(…).lower() writes them.
+_COUNTRIES = frozenset((
+    "albania andora anglia armenia austria azerbejdzan belgia bialorus bulgaria chorwacja cypr czarnogora czechy dania "
+    "egipt estonia finlandia francja grecja gruzja hiszpania holandia irlandia islandia izrael jordania kosowo litwa "
+    "lotwa luksemburg maroko moldawia niderlandy niemcy norwegia portugalia rumunia serbia slowacja slowenia szkocja "
+    "szwajcaria szwecja tunezja turcja ukraina walia wegry wlochy").split()) | {
+    "bosnia i hercegowina", "macedonia polnocna", "wielka brytania"}
+
+
+def abroad(ev: Event) -> bool:
+    """An event whose place is another country ("Turcja", "Antalya, Turcja"). The map, asked for it in Poland, finds
+    nothing, and the team's own town was taken: Termalica's five friendlies at its camp in Turkey stood in Nieciecza, and
+    one over all the camp's days in Tarnów (1.1.2027). Not a trip, which leaves from here, nor a contest, run here for a
+    prize there; a place with an address of its own is where the address is."""
+    if is_contest(ev) or TRIPS in ev.categories:
+        return False
+    return any(unidecode(p).lower().split(",")[-1].strip() in _COUNTRIES for p in (ev.address or ev.location_name, ev.town) if p)
+
+
 def placeless_reason(ev: Event) -> str:
     """Why an event with no map point is dropped: "elsewhere" when it is online or names a city far away (a ticket
     portal's concert in Gdańsk, a webinar), "no_location" when nothing says where it is (owner, 21.12.2026: the two
@@ -656,6 +675,9 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
         # "Krakowska 5, 33-100 Tarnów" (Facebook's place for a club) → "Gold Angels": before the merge, so its
         # copy from a source that names the place joins it.
         name_address(ev)
+        if not own and abroad(ev):
+            drop(ev, "elsewhere")
+            continue
         dist = locate(ev, cfg, geo, settings.radius_km)
         if dist is None and not own and posters.place(ev):
             dist = locate(ev, cfg, geo, settings.radius_km)
