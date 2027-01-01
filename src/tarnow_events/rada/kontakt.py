@@ -15,7 +15,7 @@ from .. import http
 from ..geo import Geocoder
 from ..own import side_by_side
 from ..progress import Progress
-from . import bip, mowy, okregi, pytania, sprawy
+from . import bip, dopiski, mowy, okregi, pytania, sprawy
 from .protokol import slug
 
 log = logging.getLogger(__name__)
@@ -69,6 +69,8 @@ def written(store, x: dict, read: dict) -> str | None:
                 return None
             if t := store.text(f[0], f[2]).strip():
                 parts.append(f"=== {head}{f' {n}' if len(files) > 1 else ''}: {f[1]} ===\n{t}")
+    if parts and (hint := dopiski.note(pytania.key(*pytania.number(x["t"])))):
+        parts.append(hint)
     return "\n\n".join(parts)
 
 

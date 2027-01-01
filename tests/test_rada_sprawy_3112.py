@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from tarnow_events import rada
-from tarnow_events.rada import kontakt, logo, pytania, site, sprawy, strony_spraw, uwagi
+from tarnow_events.rada import dopiski, kontakt, logo, pytania, site, sprawy, strony_spraw, uwagi
 
 T, TODAY = "2024-2029", "2026-12-31"
 TYPED = lambda *a, **k: False  # noqa: E731 - no photographed page in any file
@@ -374,3 +374,19 @@ def test_the_way_of_a_matter_does_not_name_its_letters_twice():
     x = {"l": [o], "d": [["czerwiec 2026", "pismo o parkingu"], ["lipiec 2026", "miasto odpowiedziało na interpelację"], ["czerwiec 2026", "remont parkingu"], ["maj 2026", "pismo mieszkańców"], ["4 lipca 2026", "spotkanie"]]}
     said = strony_spraw.course(x, None, date(2026, 12, 31))
     assert "pismo o parkingu" not in said and "na interpelację" not in said and all(t in said for t in ("remont parkingu", "pismo mieszkańców", "spotkanie"))
+
+
+def test_a_note_to_a_letter_is_told_whenever_its_texts_are_written(store, monkeypatch):
+    """"Park nie powstanie": the city had not said so (1.1.2027)."""
+    k = next(k for k in store.d["pytania"][T] if k.startswith("7 "))
+    monkeypatch.setitem(dopiski.NOTES, k, "Miasto nie napisało, że tor powstanie.")
+    rows = [{"k": f"{T} {k}", "d": "2026-12-02", "got": True, "files": store.d["articles"]["a7"]["files"], "ai": store.d["pisma"][f"{T} {k}"]["ai"], "kto": []}]
+    monkeypatch.setattr(sprawy, "labels", lambda l: {r["k"]: "7" for r in l})
+    monkeypatch.setattr(sprawy, "asked_on", lambda *_: "2026-12-02")
+    monkeypatch.setattr(sprawy, "answered_on", lambda *_: "2026-12-11")
+    told = sprawy.told(store, rows, TODAY)
+    card_text = kontakt.written(store, store.d["articles"]["a7"], {70: False, 71: False})
+    for text in (told, card_text):
+        assert text.endswith("Miasto nie napisało, że tor powstanie.") and text.count("WSKAZÓWKA DO PISMA NR 7") == 1
+    assert "WSKAZÓWKA" not in kontakt.written(store, store.d["articles"]["a3"], {30: False, 31: False})
+    assert all(re.fullmatch(r"\d+ [a-z0-9-]+", name) for name in dopiski.NOTES)

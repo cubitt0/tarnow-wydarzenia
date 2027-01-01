@@ -17,7 +17,7 @@ from datetime import date
 from ..geo import Geocoder
 from ..own import side_by_side
 from ..progress import Progress
-from . import bip, opis, pytania
+from . import bip, dopiski, opis, pytania
 from .protokol import MONTHS, fold, slug
 
 log = logging.getLogger(__name__)
@@ -335,6 +335,8 @@ def told(store, l: list[dict], today: str) -> str:
             for i, f in enumerate([f for f in files if f[2] in bip.TEXTS]):
                 if t := store.text(f[0], f[2]).strip():
                     out.append(f"=== {head if not i else 'ZAŁĄCZNIK'} ===\n{t}")
+        if hint := dopiski.note(r["k"].partition(" ")[2]):
+            out.append(hint)
     return "\n\n".join(out)
 
 
