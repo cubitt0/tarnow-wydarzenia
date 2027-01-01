@@ -187,7 +187,7 @@ def body(x: dict, pages: list[dict], who: People, around: dict, today: date) -> 
         spot = (f'<section class="sp-mp"><div id="sp-m" data-h="{colour}" data-at="{json.dumps([m[:2] for m in x["m"]], separators=(",", ":"))}"></div><b class="sp-ad">{_h(", ".join(m[2] for m in x["m"]))}</b>'
                 f'<a class="sp-gm" href="https://www.google.com/maps/search/?api=1&amp;query={at[1]},{at[0]}" {OUT}><img src="/mapy/google.svg" alt="">Otwórz w Mapach Google</a></section>')
     media = f'<section class="sp-sz"><p>Szukaj w mediach: <b>{_h(x["h"])}</b></p><div>' + "".join(f'<a href="{u}{quote_plus(x["h"] + more)}" {OUT}><img src="/ikony/{h}.png" alt="">{n}</a>' for h, n, u, more in PAPERS) + "</div></section>"
-    return (f'<div style="--h:{colour}"><nav class="sp-wr" aria-label="Okruszki"><a href="/{COUNCIL}/">Jak kto głosował</a>{_ms("chevron_right")}<a href="/{COUNCIL}/mapa-pytan/">Mapa pytań</a><span class="sp-tz">{_ms("chevron_right")}<b aria-current="page">{_h(x["t"])}</b></span></nav>'
+    return (f'<div style="--h:{colour}"><nav class="sp-wr" aria-label="Okruszki"><a href="/{COUNCIL}/">Jak kto głosował</a>{_ms("chevron_right")}<a href="/{COUNCIL}/pytania/">Pytania</a><span class="sp-tz">{_ms("chevron_right")}<b aria-current="page">{_h(x["t"])}</b></span></nav>'
             f'<article class="sp-ka"><header class="sp-he"><span class="sp-he-r"><img src="/miejsca/{drawing(x)}" alt=""></span><div class="sp-he-x"><h1>{_h(x["t"])}</h1></div></header>'
             f'<section class="sp-sk"><p>{_h(x["s"])}</p></section>{course(x, who, today)}'
             f'<div class="sp-ci"><div class="sp-ro"><div class="sp-ai"><button class="ai" aria-label="{note}">{_ms("auto_awesome")}</button><p aria-hidden="true">{note}</p></div>{"".join(map(talk, x["l"]))}</div><aside class="sp-bk">{asked(x, who)}{number}{spot}{media}</aside></div></article>'
@@ -210,6 +210,11 @@ def surroundings(events, paths: dict[str, str], sites: list[dict], works: list[d
         if r.get("status") != "zakonczone" and (at := (r.get("marker") or {}).get("at")):
             out["works"].append({"title": r["title"], "at": [at], "state": f"potrwa do: {r['to_text']}" if r.get("to_text") else "trwa", "url": f"/informacje/{r['slug']}/"})
     return out
+
+
+def moved(url: str, title: str) -> str:
+    """A page that only leads to another one."""
+    return f'<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="robots" content="noindex"><title>{title}</title><link rel="canonical" href="{url}"><meta http-equiv="refresh" content="0;url={url}"><a href="{url}">{title}</a></html>'
 
 
 def write_pages(out: Path, base: str, folder: Path, around: dict, now: datetime) -> list[tuple[str, str, str, str]]:
@@ -239,7 +244,7 @@ def write_pages(out: Path, base: str, folder: Path, around: dict, now: datetime)
         shell = shell.replace(f"__{key}__", value)
     for x, text in zip(pages, bodies, strict=True):
         url = f"{base}/{ROOT}/{x['a']}/"
-        crumbs = [("Jak kto głosował", f"{base}/{COUNCIL}/"), ("Mapa pytań", f"{base}/{COUNCIL}/mapa-pytan/"), (x["t"], url)]
+        crumbs = [("Jak kto głosował", f"{base}/{COUNCIL}/"), ("Pytania", f"{base}/{COUNCIL}/pytania/"), (x["t"], url)]
         ld = json.dumps({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": i, "name": n, "item": u} for i, (n, u) in enumerate(crumbs, 1)]}, ensure_ascii=False).replace("</", "<\\/")
         page = shell.replace("<!--MAP-CSS-->", f'<link rel="stylesheet" href="{LIBRE}.css">\n' if x["m"] else "").replace("<!--MAP-JS-->", f'<script src="{LIBRE}.js" defer></script>\n' if x["m"] else "").replace("<!--LD-->", f'<script type="application/ld+json">{ld}</script>')
         for key, value in {"TITLE": x["g"], "DESC": x["e"], "URL": url}.items():
@@ -248,6 +253,5 @@ def write_pages(out: Path, base: str, folder: Path, around: dict, now: datetime)
         d.mkdir(parents=True, exist_ok=True)
         (d / "index.html").write_text(page.replace("<!--TEXT-->", text, 1), encoding="utf-8")
         urls.append((url, x["z"], "monthly", "0.6"))
-    map_ = f"{base}/{COUNCIL}/mapa-pytan/"
-    (root / "index.html").write_text(f'<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="robots" content="noindex"><title>Mapa pytań</title><link rel="canonical" href="{map_}"><meta http-equiv="refresh" content="0;url={map_}"><a href="{map_}">Mapa pytań radnych</a></html>', encoding="utf-8")
+    (root / "index.html").write_text(moved(f"{base}/{COUNCIL}/pytania/", "Pytania radnych do miasta"), encoding="utf-8")
     return urls

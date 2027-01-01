@@ -308,17 +308,19 @@ def letter(n, **more):
     return {"n": str(n), "typ": "Wniosek", "d": f"2026-10-{n:02}", "full": "x", "l": f"https://bip.pl/{n}", "fq": [n], "fa": [], "t": f"Sprawa {n}", "k": "drogi", "q": "Czy?", "a": "", "w": "", "m": [[20.99, 50.01, "Rynek"]], "r": [], **more}
 
 
-def test_the_map_has_every_question_with_a_place_once(tmp_path, monkeypatch):
+def test_every_question_stands_once_on_the_list_and_those_with_a_place_on_the_map(tmp_path, monkeypatch):
+    """459 of 826 had no place, so nobody could find them on the map (1.1.2027)."""
     d = tmp_path / rada.DIR / "kontakt"
     d.mkdir(parents=True)
     both = letter(3, fa=[9], w="p")
     (d / "anna-nowak.json").write_text(json.dumps({"2024-2029": {"p": [letter(1), letter(2, m=[]), {**both, "r": ["jan-kowal"]}], "m": []}}))
     (d / "jan-kowal.json").write_text(json.dumps({"2024-2029": {"p": [{**both, "r": ["anna-nowak"]}, letter(4, fa=[8])], "m": []}}))
     data = {"terms": [{"R": [{"s": "anna-nowak", "np": 3}, {"s": "jan-kowal", "np": 2}, {"s": "maria-wilk-sowa", "np": 1}]}]}
-    assert site.questions_map(tmp_path, data) == []  # three are no map yet
+    assert site.questions(tmp_path, data) == []  # three are no map yet
     monkeypatch.setattr(site, "MAP_FROM", 3)
-    got = site.questions_map(tmp_path, data)
-    assert [(q["t"], q["w"], q["r"]) for q in got] == [("Sprawa 4", "i", ["jan-kowal"]), ("Sprawa 3", "p", ["anna-nowak", "jan-kowal"]), ("Sprawa 1", "b", ["anna-nowak"])]
+    got = site.questions(tmp_path, data)
+    assert [(q["t"], q["w"], q["r"]) for q in got] == [("Sprawa 4", "i", ["jan-kowal"]), ("Sprawa 3", "p", ["anna-nowak", "jan-kowal"]), ("Sprawa 2", "b", ["anna-nowak"]), ("Sprawa 1", "b", ["anna-nowak"])]
+    assert [q["t"] for q in got if q["m"]] == ["Sprawa 4", "Sprawa 3", "Sprawa 1"]
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="no node")
@@ -338,3 +340,18 @@ def test_the_waiting_bars_move_from_the_first_moment():
     css = (site.WEB / "rada.css").read_text()
     delays = [float(x) for x in re.findall(r"\.pus>i:nth-child\(\d+\)\{animation-delay:(-?[\d.]+)s\}", css)]
     assert len(delays) > 10 and max(delays) <= 0
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node")
+def test_the_list_finds_a_street_in_any_form():
+    """"modrzewiowa" found one question of nine: the others say "na ulicy Modrzewiowej" (1.1.2027)."""
+    js = (site.WEB / "mapapytan.js").read_text()
+    line = next(x for x in js.splitlines() if x.startswith("const maL="))
+    out = subprocess.run(["node", "-e", f"{line}console.log(JSON.stringify([['kanalizacja na ulicy modrzewiowej','modrzewiowa'],['plac zabaw','plac'],['droga','szkola']].map(x=>maL(...x))))"], check=True, capture_output=True, text=True).stdout
+    assert json.loads(out) == [True, True, False]
+
+
+def test_the_old_address_of_the_map_still_leads_to_the_questions():
+    for f in ("rada.js", "mapapytan.js", "radny.js"):
+        assert "/mapa-pytan/" not in (site.WEB / f).read_text()
+    assert '(root / "mapa-pytan" / "index.html")' in Path(site.__file__).read_text()

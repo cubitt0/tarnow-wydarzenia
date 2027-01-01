@@ -46,8 +46,8 @@ return`<div class="ses${cz?" cz":""}"><span class="dn"><b>${d}</b><small>${M3[m-
 const lata=(l,f)=>{let y="",h="";for(const s of l){if(s.d.slice(0,4)!==y){h+=(y?f(null):"")+f(y=s.d.slice(0,4))}h+=ses1(s)}return h+(y?f(null):"")};
 function sesje(){const all=wszS();return lata(all,y=>y?`<details class="rok" data-rok="${T.n}/${y}"${st.lat?.[T.n+"/"+y]??y===all[0].d.slice(0,4)?" open":""}><summary class="rk">${y}<small>${od(all.filter(x=>x.d.startsWith(y)).length,"sesja","sesje","sesji")}</small></summary>`:"</details>")}
 // the parts of the section: address, name, icon, whether the term has anything there
-const CALE=new Set(["radar","mapa-pytan"]);  // the parts about the whole council, not one term
-const RT=()=>TT.find(t=>t.Q.length),DZ=[["radni","Radni","groups",()=>R.length],["kluby","Kluby","handshake",()=>K.length&&R.length],["statystyki","Radni w liczbach","leaderboard",()=>dosc()],["mapa-pytan","Mapa pytań","location_on",()=>D.mp],["radar","Radar polityczny","radar",()=>RT()],["sesje","Wszystkie sesje","calendar_view_day",()=>S.length]];
+const CALE=new Set(["radar","pytania"]);  // the parts about the whole council, not one term
+const RT=()=>TT.find(t=>t.Q.length),DZ=[["radni","Radni","groups",()=>R.length],["kluby","Kluby","handshake",()=>K.length&&R.length],["statystyki","Radni w liczbach","leaderboard",()=>dosc()],["pytania","Pytania","forum",()=>D.mp],["radar","Radar polityczny","radar",()=>RT()],["sesje","Wszystkie sesje","calendar_view_day",()=>S.length]];
 const tarcza=(k="")=>`<svg class="tcz ${k}" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/><circle cx="100" cy="100" r="66"/><circle cx="100" cy="100" r="36"/><path d="M100 4V196M4 100H196"/><path class="wi" d="M100 100L100 4A96 96 0 0 1 183 52Z"/><g>${[[132,72],[58,60],[150,128],[84,150],[44,112],[112,36]].map(([x,y],i)=>`<circle class="pk${i?"":" bl"}" cx="${x}" cy="${y}" r="${i?6:9}"/>`).join("")}</g><circle class="ty" cx="100" cy="100" r="9"/></svg>`;
 // everyone in the council, grouped the way the reader wants
 const GR=[["klub","Klubami"],["nazw","Alfabetycznie"],["funk","Według funkcji"]],nw=r=>r.n.split(" ").slice(1).join(" ")+r.n;
@@ -259,7 +259,7 @@ const trzymaj=()=>{const m=$("main");m.style.minHeight=Math.max(0,scrollY+innerH
 const DOSC=t=>t.S.length>2&&t.V.filter(v=>v.u&&!v.taj).length>=20,kadencje=(f=t=>t.S.length)=>{const x=TT.filter(f);return x.length<2?"":`<p class="kds" role="group" aria-label="Kadencja">${x.map(t=>`<a class="btn ${t===T?"":"tonal"}" href="?kad=${t.n}"${t===T?' aria-current="true"':""}>${lat(t.n)}</a>`).join("")}</p>`};
 const brak=()=>`<h1>Nie ma takiej strony</h1><p class="lead"><a href="${B}/">Wróć na stronę Jak kto głosował?</a></p>`;
 function strona(){const x=location.pathname.slice(B.length).split("/").filter(Boolean).map(decodeURIComponent),q=new URLSearchParams(location.search).get("kad"),ma=(f)=>{const i=TT.findIndex((t,i)=>(!q||t.n===q)&&f(t));return i<0?TT.findIndex(f):i};let i;
-const LS={radni:[t=>t.R.length,lista],kluby:[t=>t.R.length&&t.K.length,kluby],statystyki:[DOSC,liczby],sesje:[t=>t.S.length,wszs],radar:[t=>t.Q.length,radar],"mapa-pytan":[()=>D.mp,mapaP]}[x[0]];if(LS&&!x[1])return(i=ma(LS[0]))>=0?(na(i),LS[1]):brak;
+const LS={radni:[t=>t.R.length,lista],kluby:[t=>t.R.length&&t.K.length,kluby],statystyki:[DOSC,liczby],sesje:[t=>t.S.length,wszs],radar:[t=>t.Q.length,radar],pytania:[()=>D.mp,mapaP]}[x[0]];if(LS&&!x[1])return(i=ma(LS[0]))>=0?(na(i),LS[1]):brak;
 if(x[0]==="radni"&&(i=ma(t=>t.S.length&&t.R.some(r=>r.s===x[1])))>=0){na(i);return()=>osobaR(R.find(r=>r.s===x[1]))}
 if(x[0]==="kluby"&&(i=ma(t=>t.S.length&&t.K.some(k=>k.s===x[1])))>=0){na(i);return()=>klub(K.find(k=>k.s===x[1]))}
 if(x[0]==="projekty"&&(i=ma(t=>t.S.length&&t.I.some(a=>a.s===x[1])))>=0){na(i);return()=>projekty(T.I.find(a=>a.s===x[1]))}

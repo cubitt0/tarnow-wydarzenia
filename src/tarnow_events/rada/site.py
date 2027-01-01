@@ -1,4 +1,4 @@
-"""Writes /jak-kto-glosowal/ from rada/dane.json: the front page, its parts (/radni/, /kluby/, /statystyki/, /mapa-pytan/, /sesje/, /radar/) and
+"""Writes /jak-kto-glosowal/ from rada/dane.json: the front page, its parts (/radni/, /kluby/, /statystyki/, /pytania/, /sesje/, /radar/) and
 a page of every councillor, club, session and vote, and of everyone who puts drafts forward (/projekty/), each with its text (web/rada.js draws them, and goes from one to another without loading). A councillor or club of
 several terms has one page. An address once given stays: it is made of the session's number and day and the vote's title in
 the minutes."""
@@ -72,7 +72,7 @@ def icons(js: str, page: str) -> str:
 # ── the text of each page ────────────────────────────────────────────────────────────────────────
 def pages(data: dict, more=lambda slug: "", asked_city=()):
     """(address, title, description, text, day of the last change, how important) of every page. more: what the text of a councillor's page has
-    beside the votes. asked_city: the questions of the map (questions_map)."""
+    beside the votes. asked_city: every question to the city (questions)."""
     terms, now = data["terms"], data["terms"][0]
     base = f"/{ROOT}/"
     session = lambda s: f"{base}sesje/{s['s']}/"  # noqa: E731
@@ -92,7 +92,7 @@ def pages(data: dict, more=lambda slug: "", asked_city=()):
     parts = ["<h1>Jak kto głosował?</h1>", f"<p>{COUNCIL}: każda sesja, każde głosowanie i każdy radny.</p>"]
     for n in now["next"]:
         parts.append(f"<h2>Sesja nr {n['nr']}: {_day(n['d'])}</h2>" + _ul(escape(p["t"]) for p in n["p"]))
-    parts.append(_ul(_a(f"{base}{path}/", name) for path, name, there in (("radni", "Radni", seated), ("kluby", "Kluby", seated), ("statystyki", "Radni w liczbach", counted), ("mapa-pytan", "Mapa pytań do miasta", asked_city),
+    parts.append(_ul(_a(f"{base}{path}/", name) for path, name, there in (("radni", "Radni", seated), ("kluby", "Kluby", seated), ("statystyki", "Radni w liczbach", counted), ("pytania", "Pytania radnych do miasta", asked_city),
                                                                        ("radar", "Radar polityczny", asked), ("sesje", "Wszystkie sesje", voted)) if there))
     if voted:
         t = voted[0]
@@ -121,9 +121,9 @@ def pages(data: dict, more=lambda slug: "", asked_city=()):
                + _ul(_a(vote(asked, v), v["ai"].get("py") or v["t"]) for v in q), last, "0.7")
 
     if asked_city:
-        yield (f"{base}mapa-pytan/", "Mapa pytań radnych: o co pytali w Twojej okolicy? | Tarnów", "Wpisz adres i sprawdź, o co radni Tarnowa pytali miasto w Twojej okolicy: dziury, chodniki, oświetlenie, parkowanie i odpowiedzi urzędu.",
-               "<h1>O co radni pytali w Twojej okolicy?</h1><p>Radni wysyłają do miasta pytania i prośby na piśmie, a miasto musi odpowiedzieć.</p>"
-               + _ul(f"{_a(_told(q), q['t'])} ({escape(', '.join(m[2] for m in q['m']))}, {_day(q['d'])})" + escape(f": {q['q']} {q['a']}" if q["q"] else "") for q in asked_city[:MAP_TEXT]), last, "0.7")
+        yield (f"{base}pytania/", "Pytania radnych do miasta: mapa i lista | Tarnów", "O co radni Tarnowa pytali miasto: na mapie Twojej okolicy albo na liście wszystkich pytań. Dziury, chodniki, oświetlenie, szkoły i odpowiedzi urzędu.",
+               "<h1>O co radni pytają miasto?</h1><p>Radni wysyłają do miasta pytania i prośby na piśmie, a miasto musi odpowiedzieć.</p>"
+               + _ul(f"{_a(_told(q), q['t'])} ({escape(', '.join([*(m[2] for m in q['m']), _day(q['d'])]))})" + escape(f": {q['q']} {q['a']}" if q["q"] else "") for q in asked_city[:MAP_TEXT]), last, "0.7")
 
     people: dict[str, list] = {}
     clubs: dict[str, list] = {}
@@ -205,19 +205,20 @@ def beside(folder: Path, data: dict):
     return text
 
 
-def questions_map(folder: Path, data: dict) -> list[dict]:
-    """Every question to the city that is about a place, the newest first, once each: r: those who asked it."""
+def questions(folder: Path, data: dict) -> list[dict]:
+    """Every question to the city, the newest first, once each: r: those who asked it. More than half have no place (1.1.2027: 459 of 826)
+    and stand only on the list. None at all while too few have one: the map is the page's first view."""
     out: dict[str, dict] = {}
     for slug in dict.fromkeys(r["s"] for t in data["terms"] for r in t["R"] if r.get("np")):
         try:
             terms = json.loads((folder / DIR / "kontakt" / f"{slug}.json").read_text())
         except (OSError, ValueError):
             continue
-        for q in (q for t in terms.values() for q in t["p"] if q["m"]):
-            one = out.setdefault(f"{q['l']}#{q.get('cz', '')}", {k: q[k] for k in ("t", "typ", "d", "l", "q", "a", "w", "m", "k", "s") if k in q} | {"w": q["w"] or ("i" if q["fa"] else "b"), "r": []})
+        for q in (q for t in terms.values() for q in t["p"]):
+            one = out.setdefault(f"{q['l']}#{q.get('cz', '')}", {k: q[k] for k in ("t", "typ", "d", "l", "q", "a", "w", "m", "k", "s") if k in q} | {"w": q["w"] or ("b" if not q["fa"] else "i" if q["q"] else ""), "r": []})
             one["r"] += [s for s in (slug, *q["r"]) if s not in one["r"]]
     rows = sorted(out.values(), key=lambda q: (q["d"], q["l"]), reverse=True)
-    return rows if len(rows) >= MAP_FROM else []
+    return rows if sum(bool(q["m"]) for q in rows) >= MAP_FROM else []
 
 
 def answered(folder: Path) -> dict | None:
@@ -265,17 +266,18 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
     outlines = json.dumps(districts, ensure_ascii=False, separators=(",", ":"))
     if districts["kad"]:
         data.update(ok=list(districts["kad"]), okv=hashlib.sha1(outlines.encode()).hexdigest()[:8])
-    asked = questions_map(folder, data) if data else []
-    points = json.dumps(asked, ensure_ascii=False, separators=(",", ":"))
+    asked = questions(folder, data) if data else []
+    # two files: the list needs both, the map only the questions with a place
+    points, others = (json.dumps(rows, ensure_ascii=False, separators=(",", ":")) for rows in ([q for q in asked if q["m"]], [q for q in asked if not q["m"]]))
     if asked:
-        data["mp"] = {"n": len(asked), "v": hashlib.sha1(points.encode()).hexdigest()[:8]}
+        data["mp"] = {"n": sum(bool(q["m"]) for q in asked), "r": sum(not q["m"] for q in asked), "v": hashlib.sha1((points + others).encode()).hexdigest()[:8]}
     if data and (newest := answered(folder)):
         data["odp"] = newest
     payload = json.dumps(data or {"terms": []}, ensure_ascii=False, separators=(",", ":"))
     root = out / ROOT
     shutil.rmtree(root, ignore_errors=True)
     root.mkdir(parents=True)
-    for name, body in (("strona.css", css), ("strona.js", js), ("dane.json", payload), *([("okregi.json", outlines)] if districts["kad"] else []), *([("mapa-pytan.json", points)] if asked else [])):
+    for name, body in (("strona.css", css), ("strona.js", js), ("dane.json", payload), *([("okregi.json", outlines)] if districts["kad"] else []), *([("mapa-pytan.json", points), ("pytania.json", others)] if asked else [])):
         (root / name).write_text(body, encoding="utf-8")
     if not data:
         shell = _shell(calendar, css, js, "")
@@ -298,6 +300,10 @@ def write_pages(out: Path, base: str, folder: Path) -> list[tuple[str, str, str,
         d.mkdir(parents=True, exist_ok=True)
         (d / "index.html").write_text(_page(shell, title, desc, url, text), encoding="utf-8")
         urls.append((url, changed, "weekly" if weight >= "0.6" else "monthly", weight))
+    if asked:  # its address until 1.1.2027
+        from .strony_spraw import moved
+        (root / "mapa-pytan").mkdir()
+        (root / "mapa-pytan" / "index.html").write_text(moved(f"{base.rstrip('/')}/{ROOT}/pytania/", "Pytania radnych do miasta"), encoding="utf-8")
     return urls
 
 
