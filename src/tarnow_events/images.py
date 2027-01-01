@@ -33,7 +33,7 @@ from . import contest, documents, http
 from .categorize import TRIPS, is_contest
 from .dedup import link_key
 from .mdtext import CONTACT
-from .geo import FAR_CITIES, canonical_town, known_place, norm_town, place_named, town_in_text, town_named
+from .geo import FAR_CITIES, canonical_town, distance_from_tarnow, known_place, norm_town, place_named, town_in_text, town_named
 from .models import Event, SourceRef
 from .pictures import MAX_IMAGES, embedded_ref, img_attr, is_svg, logo_like, named_after, same_picture, unwrap_resizer
 from .sources.base import document_links, is_machine_url, untrack
@@ -830,7 +830,7 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                   max_checks: int = 400, full_text: dict | None = None, homes: dict[str, str] | None = None,
                   ai_only: set[str] | frozenset[str] = frozenset(),
                   articles: set[str] | frozenset[str] = frozenset(),
-                  resellers: set[str] | frozenset[str] = frozenset()) -> dict:
+                  resellers: set[str] | frozenset[str] = frozenset(), radius_km: float = float("inf")) -> dict:
     """Fill ev.image and ev.tickets from the events' pages, and complete cut descriptions of the sources in
     full_text ({source id: spec of full_text()}). Links to pages that are gone are replaced (drop_dead_links;
     homes: {source id: its listing page}). ai_only: sources whose page text is never shown as it is
@@ -1241,6 +1241,10 @@ def enrich_images(events: list[Event], cache_dir: Path, listing_urls: set[str], 
                     ev.lat, ev.lon = point if len(point) == 2 else (None, None)
                     need_place = False
                     placed += 1
+                elif entry.get("p") and len(entry["p"]) == 5 and distance_from_tarnow(*entry["p"][3:]) > radius_km:
+                    # The place has a name, and the page's own coordinates of it lie far away: "FFw Tarnow", the fire
+                    # station of a Tarnow in Germany (1.1.2027). The pipeline decides (stated_far).
+                    ev.lat, ev.lon = entry["p"][3:]
         if small and not ev.image:  # the page had no picture of its own: the thumbnail stays
             ev.image = small
     # Cut descriptions completed from the event's own page, when that page is about this event and says more.

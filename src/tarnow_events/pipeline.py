@@ -315,6 +315,22 @@ def prize_elsewhere(ev: Event, cfg: SourceConfig) -> bool:
     return True
 
 
+def stated_far(ev: Event, geo: Geocoder, radius_km: float) -> float | None:
+    """How far away the event is by the coordinates its own page states, when that is past the radius (enrich_images
+    set them; a source's own far pin never gets there). None: near, or the page names a place of ours or an address
+    with a house number here: then those coordinates are wrong, and go."""
+    if ev.lat is None or ev.lon is None or (dist := distance_from_tarnow(ev.lat, ev.lon)) <= radius_km:
+        return None
+    here = known_place(ev.location_name) or known_place(ev.address)
+    if not here and ev.address and re.search(r"[^\W\d]{3}.*\d", ev.address):
+        pt = geo.query(", ".join(p for p in (ev.address, ev.town) if p))
+        here = pt and distance_from_tarnow(*pt) <= radius_km
+    if not here:
+        return dist
+    ev.lat = ev.lon = None
+    return None
+
+
 def locate(ev: Event, cfg: SourceConfig, geo: Geocoder, radius_km: float) -> float | None:
     """Fill lat/lon and return distance from Tarnów, or None when the place is unknowable."""
     if ev.lat is not None and ev.lon is not None and not in_poland(ev.lat, ev.lon):
@@ -703,7 +719,8 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
                               homes={c.id: c.options.get("homepage") or c.url for c in configs
                                      if c.options.get("homepage") or not is_machine_url(c.url)},
                               ai_only=always,
-                              articles={c.id for c in configs if c.type == "rss"}, resellers=resellers)
+                              articles={c.id for c in configs if c.type == "rss"}, resellers=resellers,
+                              radius_km=settings.radius_km)
     for e in [e for e in merged if is_contest(e) and e.priority < OWN_PRIORITY]:
         contest.end_by_results(e)
         # its own page says it closed before, its text that it is over, for one school's pupils or no contest at all
@@ -724,6 +741,10 @@ def _merge(settings: Settings, got: dict, stage) -> dict:
     relocated = [e for e in merged if e.lat is None or distance_from_tarnow(e.lat, e.lon) > settings.radius_km]
     gone: set[int] = set()
     for e in relocated:
+        if e.priority < OWN_PRIORITY and (far := stated_far(e, geo, settings.radius_km)):
+            gone.add(id(e))
+            drop(e, "too_far", far)
+            continue
         dist = locate(e, cfg_by_id[e.source.source_id], geo, settings.radius_km)
         if dist is None and e.priority < OWN_PRIORITY and posters.place(e):
             dist = locate(e, cfg_by_id[e.source.source_id], geo, settings.radius_km)
