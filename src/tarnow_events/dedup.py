@@ -169,16 +169,36 @@ def two_contests(a: Event, b: Event) -> bool:
     return not any(s in text for s in na or nb)
 
 
+def _own_article(url: str) -> str | None:
+    """The key of an article's own address ("aktualnosci/kolejny-raz-gramy-razem-z-…", "artykul,1,476"); None for a
+    listing's ("/wydarzenia", "/kalendarz") or a front page, which every event read from it shares."""
+    u = norm_url(url)
+    slug = u.rsplit("/", 1)[-1] if "/" in u else ""
+    return u if len(slug) >= 20 or re.search(r"\d", slug) else None
+
+
+def links_its_article(a: Event, b: Event) -> bool:
+    """One source's entry links the article the other was read from: it.tarnow's "Bazarek na Burku" gives the Town Hall's
+    "Pierwszy bazarek w 2027 roku" as the event's page, and the Town Hall's news, read by itself, stood beside it (3.01,
+    both at 9:00; 1.1.2027). An article may tell of several events, so the hour must agree and the titles share a name."""
+    if a.source.source_id == b.source.source_id or not (a.in_main and b.in_main):
+        return False
+    if a.venue and b.venue and a.venue != b.venue:
+        return False
+    if not a.all_day and not b.all_day and abs((a.start - b.start).total_seconds()) > TIME_TOLERANCE_MIN * 60:
+        return False
+    linked = any((page := _own_article(x.source.url)) and page in {norm_url(r.url) for r in y.all_sources()}
+                 for x, y in ((a, b), (b, a)))
+    return linked and bool(_name_words(a.title) & _name_words(b.title))
+
+
 def same_article_twice(a: Event, b: Event) -> bool:
     """One source's article read twice into two entries: the same article (not a site's front page), the same venue,
     the same day and time, and a word of the title in common. A mall's article on the charity's final gave "35. Finał
     WOŚP w Gemini Park Tarnów" and "35. Finał Wielkiej Orkiestry Świątecznej Pomocy", both all day on 31.01 at the
     mall (21.12.2026)."""
-    ua, ub = norm_url(a.source.url), norm_url(b.source.url)
-    slug = ua.rsplit("/", 1)[-1] if "/" in ua else ""
-    # An article's own address ("aktualnosci/kolejny-raz-gramy-razem-z-…", "artykul,1,476"), not a listing's
-    # ("/wydarzenia", "/kalendarz"), which every event read from it shares.
-    if ua != ub or not (len(slug) >= 20 or re.search(r"\d", slug)):
+    article = _own_article(a.source.url)
+    if not article or article != norm_url(b.source.url):
         return False
     if a.all_day != b.all_day or (not a.all_day and a.start != b.start):
         return False
@@ -207,7 +227,7 @@ def same_event(a: Event, b: Event) -> bool:
         return False
     # it.tarnow links the organiser's Facebook event and the Facebook source reads it: whatever the
     # two titles say ("Oczami i sercem - wernisaż…" / "Wernisaż: Oczami i sercem. Dwa spojrzenia…").
-    if fb_events(a) & fb_events(b):
+    if fb_events(a) & fb_events(b) or links_its_article(a, b):
         return True
     if same_slot(a, b) or same_venue_day(a, b) or same_fair(a, b) or same_town_party(a, b) or same_stream(a, b) or same_stadium_day(a, b):
         return True
@@ -325,13 +345,18 @@ def same_venue_text(a: Event, b: Event) -> bool:
     return bool(_venue_names(a) & _venue_names(b))
 
 
+# Between two places in one name: "Kościół św. Anny / Kościół parafialny", "Plac targowy Burek i Plac Łazienny". Not the
+# "i" inside a name ("Centrum Kultury i Promocji").
+_TWO_PLACES = re.compile(r"\s/\s|\s(?:i|oraz)\s(?=(?:plac|rynek|ulica|park|kosciol)\b|(?:pl|ul)\.)")
+
+
 def _venue_names(e: Event) -> set[frozenset[str]]:
     """Each place the event's venue names ("Kościół św. Anny na Bocheńcu / Kościół parafialny w Jadownikach": the walk's
     end and its start), as its words in any order, without the town: "Sanktuarium św. Jakuba Starszego Apostoła" is
     "Sanktuarium św. Jakuba Apostoła Starszego w Brzesku" (28.12.2026). Three words or more that are no small ones:
     "Dom Kultury" or "Kościół parafialny" is in every town."""
     out = set()
-    for name in re.split(r"\s/\s", (e.location_name or "").split(",")[0]):
+    for name in _TWO_PLACES.split(unidecode((e.location_name or "").split(",")[0]).lower()):
         words = [w for w in _venue_key(name).split() if len(w) >= 3 and w != "tarnow" and not _town_stem(w[:6])]
         if len(set(words)) >= 3:
             out.add(frozenset(words))
