@@ -128,6 +128,16 @@ def test_a_name_gets_the_polish_marks_it_is_typed_with(read, right):
     assert pytania.as_typed(read, PARK) == (right or read)
 
 
+@pytest.mark.parametrize("said, right", [
+    ("od Ronda Żołnierzy Wyklętych do zbiegu z Hodowlana zalegał piasek", "od Ronda Żołnierzy Wyklętych do zbiegu z Hodowlaną zalegał piasek"),
+    ("Czy do zbiegu z ul. Hodowlana?", "Czy do zbiegu z ul. Hodowlaną?"),
+    ("skrzyżowanie Mościckiego z Hodowlana", "skrzyżowanie Mościckiego z Hodowlaną"),
+    ("skrzyżowanie z Wilsona", None), ("zbieg z Krzyska", None), ("skrzyżowanie z Czarna Droga", None), ("ulica Hodowlana", None), ("Przy Mościckiego jest Hodowlana", None),
+])
+def test_the_case_of_a_street_at_a_crossing(said, right):
+    assert pytania.crossing(said, "do zbiegu z ul. Hodowlaną, ul. Wilsona, Czarną Drogą") == (right or said)
+
+
 def test_an_estate_the_city_has_not_is_the_one_the_letter_s_title_names():
     for said in ("na osiedlu Zielune", "os. Zielune"):
         assert pytania.as_typed(said, PARK, Map()) == said.replace("Zielune", "Zielone")

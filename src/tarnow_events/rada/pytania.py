@@ -172,7 +172,7 @@ REJECTED = "\n\nPoprzednia odpowiedź została odrzucona: {bad}. Popraw to."
 def checked(ans: dict, text: str, answered: bool) -> tuple[dict | None, list[str]]:
     """({t, k, q, a, w, m: [[name, address]]} or None, what is wrong or was left out)."""
     say = {k: " ".join(str(ans.get(k) or "").split()) for k in ("tytul", "pytanie", "odpowiedz")}
-    say = {k: as_typed(x, text) for k, x in opis.latin(say).items()}
+    say = {k: crossing(as_typed(x, text), text) for k, x in opis.latin(say).items()}
     bad, known = [], opis.numbers(text)
     if not answered:
         say["odpowiedz"] = ""
@@ -486,6 +486,15 @@ def _marked(w: str, t: str) -> str:
     if not apart or any(fold(t[i]) == t[i].lower() for i in apart) and fold(t) == t.lower():
         return w
     return "".join(t[i] if i in apart else x for i, x in enumerate(w))
+
+
+_CROSSING = re.compile(r"(?i:\b(?:zbieg|skrzyżowani|połączeni|styk)\w*)\s+(?:(?:ul\.|ulic\w*)\s+)?(?:[A-ZĄĆĘŁŃÓŚŹŻ][\w.]*\s+){0,3}z\s+(?:(?:ul\.|ulicą)\s+)?([A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż]{3,}a)(?!\w|\s+[A-ZĄĆĘŁŃÓŚŹŻ])")
+
+
+def crossing(text: str, typed: str) -> str:
+    """"do zbiegu z Hodowlana" → "z Hodowlaną", when the letter has the word so (1.1.2027). "z Wilsona" is a surname's own case; a name of two
+    words ("Czarna Droga") is left."""
+    return _CROSSING.sub(lambda m: m[0][:-1] + "ą" if re.search(rf"(?<!\w){m[1][:-1]}ą(?!\w)", typed) else m[0], text)
 
 
 def as_typed(text: str, typed: str, geo=None) -> str:
