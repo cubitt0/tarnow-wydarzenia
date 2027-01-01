@@ -16,7 +16,7 @@ from .radar import TWIN, divided
 from .tematy import NAMES
 from .uchwaly import words
 
-VERSION = "3"
+VERSION = "4"
 LEAST = 20  # votes given, for anything to be said
 MATTERS, EACH = 12, 2  # votes that divided the council the model gets, of one topic
 MOST = 30  # votes against the club that the model gets, the rarest first
@@ -42,12 +42,15 @@ Jak wybierać:
 
 Jak pisać:
 {voice}
-- Każde zdanie zacznij innym słowem i zbuduj inaczej niż poprzednie. Zaczynaj też od sprawy, od miejsca, od klubu albo od roku.
+- {first}
+- O sprawach, w których głos był taki jak klubu, zacznij od „{along}”. Każde zdanie zacznij innym słowem i zbuduj inaczej niż poprzednie.
 - Pełne zdania z czasownikiem, nie wyliczenia „Poparcie dla…”, „Głos przeciw…”.
 - Skutek głosu podaj tylko wtedy, gdy nie wynika z samej sprawy. Nigdy „co oznaczało brak…”, „oznaczało odrzucenie…”, „oznaczało pozostawienie…”: kto głosował przeciw podwyżce, ten był przeciw podwyżce, i to wystarczy.
 - Co znaczył głos, stoi w wierszu po słowie „oznaczał”. Opieraj się na tym, nie na tytule. Kto głosował przeciw uchwale „Sprzeciw wobec budowy”, o tym napisz krótko „{unbacked} sprzeciwu wobec budowy”, nic więcej, i nigdy, że był przeciw budowie albo na nią się zgodził.
 - O głosie innym niż klub pisz „inaczej niż klub”, „choć klub był za”, nie „odejście od klubu” ani „odbieganie”.
-- Naturalny szyk, najpierw czasownik: „był przeciw podwyżce”, „głosował za dopłatą”, „był nieobecny na…”. Nigdy „przeciw był podwyżce”, „przeciw głosował nad…”, „za głosował”, „nieobecny był”. Nie zaczynaj zdania od „Przeciw” ani „Za”. Jeśli głosy były zawsze takie jak klubu, wystarczy krótkie zdanie, bez wyjaśniania i bez pełnej nazwy klubu.
+- Naturalny szyk, najpierw czasownik: „był przeciw podwyżce”, „głosował za dopłatą”, „był nieobecny na…”. Nigdy „przeciw był podwyżce”, „przeciw głosował nad…”, „za głosował”, „nieobecny był”. Nie zaczynaj zdania od „Przeciw” ani „Za”. Sprawa stoi po czasowniku: „poparł dotację na remont”, nigdy „dotację na remont poparł”.
+- Wstrzymanie się to nie poparcie ani sprzeciw: pisz tylko „wstrzymał się przy…”.
+- „Choć” łącz tylko z tym, jak w tej samej sprawie głosował klub albo rada, nigdy z inną sprawą. Jeśli głosy były zawsze takie jak klubu, wystarczy krótkie zdanie, bez wyjaśniania i bez pełnej nazwy klubu.
 - Nie podawaj, ile głosów za było w dziedzinie („za w 57 na 61”): nic to mieszkańcom nie mówi.
 - Prosty język, bez urzędowego i bez myślników. Tytuły spraw odmieniaj naturalnie i skracaj, nie przepisuj ich w cudzysłowie.
 
@@ -66,8 +69,8 @@ Klub: {club}
 SCHEMA = {"type": "OBJECT", "properties": {"zdania": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"tekst": {"type": "STRING"}, "dowody": {"type": "ARRAY", "items": {"type": "STRING"}}}, "required": ["tekst", "dowody"]}}}, "required": ["zdania"]}
 # how the city's own minutes title a member (titles() in __init__.py); one they never titled is written of without a sex
 VOICE = {
-    "radna": "- Miasto pisze o tej osobie „radna”. Tekst stoi pod jej nazwiskiem, więc nazwiska nie podawaj, a podmiot zwykle pomijaj: „Poparła…”, „Przy opłacie miejscowej wstrzymała się…”, „Razem z klubem głosowała za…”. Słowo „radna” najwyżej raz w całym tekście. Nigdy „ta osoba”.",
-    "radny": "- Miasto pisze o tej osobie „radny”. Tekst stoi pod jego nazwiskiem, więc nazwiska nie podawaj, a podmiot zwykle pomijaj: „Poparł…”, „Przy opłacie miejscowej wstrzymał się…”, „Razem z klubem głosował za…”. Słowo „radny” najwyżej raz w całym tekście. Nigdy „ta osoba”.",
+    "radna": "- Miasto pisze o tej osobie „radna”. Tekst stoi pod jej nazwiskiem, więc nazwiska nie podawaj, a podmiot zwykle pomijaj: „Poparła…”, „Wstrzymała się przy opłacie miejscowej…”, „Głosowała za…”. Słowo „radna” najwyżej raz w całym tekście. Nigdy „ta osoba”.",
+    "radny": "- Miasto pisze o tej osobie „radny”. Tekst stoi pod jego nazwiskiem, więc nazwiska nie podawaj, a podmiot zwykle pomijaj: „Poparł…”, „Wstrzymał się przy opłacie miejscowej…”, „Głosował za…”. Słowo „radny” najwyżej raz w całym tekście. Nigdy „ta osoba”.",
     "": "- Bez nazwiska i tak, żeby pasowało do kobiety i mężczyzny: „ta osoba poparła…”, „głos tej osoby był przeciw…”. Nigdy samo „głosował”, „poparł”, „poparła”. „Ta osoba” najwyżej dwa razy w całym tekście.",
 }
 KEPT = r"pozostawieni|utrzymani|zachowani|brak"
@@ -98,6 +101,23 @@ def complaint(text: str, given: list[tuple[dict, str]]) -> bool:
     return bool(of) and bool(re.search(r"\bzasadn", text, re.I)) and ("P" not in of or bool(re.search(r"\b(?:klub|rada|większość)\b[^.;]*\bzasadn", text, re.I)))
 
 
+# how a text begins and how it turns to what the club voted alike on: shared out in turn, for of 24 texts 15 began with "Przy" and
+# nearly all went on "Razem z klubem poparł" (1.1.2027). "*": an ending for the member's title
+FIRST = ("od czasownika, np. „Wstrzymał* się przy…”, „Był* przeciw…”, „Głosował* za…”", "od klubu, np. „Klub był za…, a {title} wstrzymał* się”", "od roku tego głosu, np. „W 2025 roku był* przeciw…”",
+         "od słów „Inaczej niż klub” albo „Inaczej niż większość rady”", "od słowa „Przy”, np. „Przy opłacie miejscowej wstrzymał* się…”")
+BEGINS = (r"(?:wstrzym|był|głosow|poparł|nie poparł|odrzuc)", r"(?:klub|większość|rada)", r"w (?:\w+ )?20\d\d", r"inaczej niż", r"przy ")
+ALONG = ("Tak jak klub", "Razem z klubem", "Zgodnie z klubem", "Wspólnie z klubem")
+
+
+def first(known: dict[str, tuple[str, dict | None]], i: int) -> int | None:
+    """Which of FIRST this member's text begins with; None when it begins with an absence, or nothing was voted unlike the others."""
+    return None if "A3" in known or not any(k[0] == "G" for k in known) else i % len(FIRST)
+
+
+NOT_BACKED = re.compile(r"(?:popar|poparci|przyj[ąę]|odrzuc)\w*(?: \w+){0,2} (?:wstrzymaniem|wstrzymując) się", re.I)  # to abstain is not to support
+TAIL = re.compile(r"\b(?:poparła?|przyjęła|przyjął|odrzuciła?)(?=[.,;]|$)", re.I)  # "Dotację na remont poparł."
+VERB = re.compile(r"\b\w+(?:ł|ła|ło|ły|li)\b|\b(?:jest|są)\b", re.I)
+ASIDE = re.compile(r", (?:(?:dzięki|na|w|z|do|od|przy) )?(?:któr|gdy|choć|by |aby |żeby |co |bo |więc )[^,.;]*", re.I)  # its verb is not the sentence's own
 UNBACKED = {"radna": "nie poparła", "radny": "nie poparł", "": "ta osoba nie poparła"}
 REJECTED = "\n\nPoprzednia odpowiedź miała błędy, popraw je: {bad}"
 HABIT = re.compile(r"zwykle|zazwyczaj|\bstale\b|konsekwentn|regularn|zawsze|często", re.I)
@@ -105,7 +125,7 @@ AWAY = re.compile(r"nieobecn|obecnoś|frekwenc|opuści|opuszcz", re.I)
 GENDER = re.compile(r"\b(?:za)?(?:głosował|poparł|odrzucił|opuścił|wstrzymał|sprzeciwił|zgłosił|był)a?\b", re.I)
 WHO = re.compile(r"\b(?:osob[aąęy]|klub|rad[ay]|większość|miasto)\b", re.I)  # "ta osoba poparła", "klub zgłosił" say nothing of anybody's sex
 OTHERS = re.compile(r"\b(?:klub|rad[ay]|większość|miasto|prezydent)\b", re.I)
-REST = re.compile(r"(?i)(?<=klub), któr\w+ [^,.;]*|,?\s*(?:(?:podczas |wtedy )?gdy|kiedy|choć|mimo że|\ba)\s+(?:cały |cała )?(?:większość|reszta|klub|rada)\b[^.,;]*")  # how the others voted, not this person
+REST = re.compile(r"(?i)^(?:większość )?(?:klubu?|rada|rady)\b[^,.;]*, (?:a|ale) |(?<=klub), któr\w+ [^,.;]*|,?\s*(?:(?:podczas |wtedy )?gdy|kiedy|choć|mimo że|\ba)\s+(?:cały |cała )?(?:większość|reszta|klub|rada)\b[^.,;]*")  # how the others voted, not this person
 EMPTY = re.compile(r"koncentrowa|skupia|większość uchwał", re.I)
 BURDEN = re.compile(r"podwyż|opłat|podat|dopłat", re.I)
 MONEY = {"podatki", "budzet"}  # a text that names little else makes a club look as if it wanted nothing but charges
@@ -134,14 +154,14 @@ def misnamed(text: str, title: str) -> bool:
         m[0].lower().endswith("a") != (title == "radna") for m in GENDER.finditer(text))
 
 
-COUNT = re.compile(r"\d+ (?:z|na|razy) \d+|\d+ razy|(?:inaczej|inny) niż (?:większość )?(?:klub|rad)", re.I)
+COUNT = re.compile(r"\d+ (?:z|na|razy) \d+|\d+ razy", re.I)
 HOLLOW = re.compile(r"oznacza\w+\s+(?:\w+\s+)?(?:brak|odrzuceni|pozostawieni|utrzymani|uwzględnieni|niewprowadz)", re.I)  # "przeciw zmianom, co oznaczało ich odrzucenie"
 LEFT = re.compile(r"(?:odesz\w+|odszed\w*|odst[ąę]pi\w+|odbiega\w*) od (?:\w+ )?klub|od klubu (?:odesz|odszed)", re.I)  # nobody left the club
-CLUMSY = re.compile(r"\b(?:przeciw|za) głosował\w*(?: \w+)? nad\b|\bbo nie\b|\bbez ani jednego\b|\bza w \d+ (?:z|na) \d+", re.I)
+CLUMSY = re.compile(r"\b(?:przeciw|za) głosował\w*(?: \w+)? nad\b|\bbo nie\b|\bbez ani jednego\b|\bnie było ani jednego\b|\b(?:za|przeciw) nad\b|\bza w \d+ (?:z|na) \d+", re.I)
 WORDS = 32  # of one sentence
 
 
-def style(kept: list[str]) -> list[str]:
+def style(kept: list[str], begins: int | None = None) -> list[str]:
     """What reads badly though it is true: told once, and never a reason to go without a text. Every text of 31.12.2026 said "Ta osoba"
     at the head of nearly each sentence and half of them opened with the same count."""
     bad, heads = [], Counter(re.sub(r"\d+", "", " ".join(x.split()[:2 if len(x.split()[0]) < 5 else 1])).lower().strip(", ") for x in kept)  # "W" and "Przy" begin many a good sentence
@@ -152,6 +172,9 @@ def style(kept: list[str]) -> list[str]:
     if kept and COUNT.search(kept[0]) and not AWAY.search(kept[0]):
         bad.append("pierwsze zdanie mówi o liczbie głosów albo ogólnie o klubie: zacznij od konkretnej sprawy")
     bad += [f"nienaturalny szyk, zacznij od czasownika („był przeciw…”, „głosował za…”): {x[:90]}" for x in kept if re.match(r"(?:przeciw|za)\b", x, re.I)]
+    if kept and begins is not None and not re.match(BEGINS[begins], kept[0], re.I):
+        bad.append(f"pierwsze zdanie zacznij {FIRST[begins].split(', np.')[0]}")
+    bad += [f"sprawa ma stać po czasowniku („poparł dotację”, nie „dotację poparł”): {x[:90]}" for x in kept if TAIL.search(x)]
     bad += [f"puste „co oznaczało”, usuń je: {x[:90]}" for x in kept if HOLLOW.search(x)]
     bad += [f"niezręcznie albo puste liczby, napisz prościej: {x[:90]}" for x in kept if CLUMSY.search(x)]
     bad += [f"brzmi jak odejście z klubu, napisz „inaczej niż klub”: {x[:90]}" for x in kept if LEFT.search(x)]
@@ -167,7 +190,7 @@ def opening(known: dict[str, tuple[str, dict | None]], i: int) -> str:
     if own:
         return f"Pierwsze zdanie ma być o konkretnej sprawie, najbardziej własnej dla tej osoby: wybierz z {', '.join(own[:4])}. Nie zaczynaj od liczb ani od ogólnego zdania o klubie."
     rest = [k for k, (x, m) in known.items() if k[0] in "SI" and m and not MONEY & set(m["te"][:1])] or [k for k in known if k[0] in "ST"]
-    return f"Pierwsze zdanie ma być o konkretnej sprawie z wiersza {rest[i % len(rest)]}, a drugie o tym, że głosy były zawsze takie jak większości klubu." if rest else "Zacznij od konkretnej sprawy."
+    return f"Pierwsze zdanie ma być o konkretnej sprawie z wiersza {rest[i % len(rest)]}, a drugie krótkie: „Głos był zawsze taki jak większości klubu.”" if rest else "Zacznij od konkretnej sprawy."
 
 
 def agreed(votes: list[dict], answer: str) -> bool:
@@ -271,7 +294,7 @@ def lines(t: dict, i: int, notes: dict[str, list[dict]] | None = None) -> dict[s
     return out
 
 
-def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "", say: list[str] | None = None) -> tuple[dict | None, list[str]]:
+def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "", say: list[str] | None = None, begins: int | None = None) -> tuple[dict | None, list[str]]:
     """(the text and its votes, what was left out): a sentence whose lines do not say it is not kept.
     title: what the minutes call this person; say: gets what only reads badly (style)."""
     kept, votes, gone, topics, common = [], [], [], set(), 0
@@ -285,7 +308,7 @@ def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "
         answers = {m.get("g_me") or m.get("answer") for m in meta}
         numbers = set(re.findall(r"\d+", text)) - set(re.findall(r"\d+", said))
         given = [(m["vote"], m["g_me"]) for m in meta if "vote" in m] + [(v, m["answer"]) for m in meta for v in m.get("votes", [])]
-        bad = ("brak dowodów" if not named else "odwrócone znaczenie: to był głos przeciw uchwale, która sama czemuś się sprzeciwiała albo coś kończyła" if turned(text, given) else "odwrócone znaczenie: głos był przeciw zmianie, nie przeciw temu, co było" if inverted(mine, given) else "odwrócone znaczenie: głos za uznawał skargę za bezzasadną" if complaint(text, given) else "nie licz głosów sam: bez „trzykrotnie”, „trzy razy”" if TIMES.search(text) else "bełkot" if opis.babble(text) else f"liczby spoza podanych wierszy: {', '.join(sorted(numbers))}" if numbers else "powód albo ocena" if MOTIVE.search(text)
+        bad = ("brak dowodów" if not named else "odwrócone znaczenie: to był głos przeciw uchwale, która sama czemuś się sprzeciwiała albo coś kończyła" if turned(text, given) else "odwrócone znaczenie: głos był przeciw zmianie, nie przeciw temu, co było" if inverted(mine, given) else "odwrócone znaczenie: głos za uznawał skargę za bezzasadną" if complaint(text, given) else "wstrzymanie się to nie poparcie ani odrzucenie" if NOT_BACKED.search(text) else "zdanie bez czasownika" if title and not VERB.search(ASIDE.sub("", text)) else "nie licz głosów sam: bez „trzykrotnie”, „trzy razy”" if TIMES.search(text) else "bełkot" if opis.babble(text) else f"liczby spoza podanych wierszy: {', '.join(sorted(numbers))}" if numbers else "powód albo ocena" if MOTIVE.search(text)
                else "nic nie mówi o tej osobie" if EMPTY.search(text) else "zwyczaj bez P, F ani A" if HABIT.search(text) and not kinds & set("PFA") and not any(len(m.get("ns", [])) > 2 for m in meta)
                else "obecność bez wiersza A" if AWAY.search(text) and "A" not in kinds else "nie było głosu przeciw" if kinds and kinds <= set("GSIT") and None not in answers and re.search(r"(?<!s)przeciw", mine, re.I) and "P" not in answers
                else "nie było wstrzymania się" if kinds and kinds <= set("GSIT") and None not in answers and re.search(r"wstrzym", mine, re.I) and "W" not in answers else (f"zła forma: miasto pisze „{title}”, nigdy „ta osoba”" if title else "płeć w czasowniku: napisz „ta osoba poparła” albo „głos za”") if misnamed(mine if title else text, title) else "obce litery" if opis.foreign(text) else "po angielsku" if opis.english(text)
@@ -303,7 +326,7 @@ def checked(ans: dict, known: dict[str, tuple[str, dict | None]], title: str = "
     if kept:  # the sentence before it may have been left out: "Wstrzymał się też przy apelu" cannot be the first
         kept[0] = re.sub(r"^((?:[^\s,]+ ){1,4}?)(?:też|także|również|natomiast) ", r"\1", kept[0])
     if say is not None:
-        say += style(kept)
+        say += style(kept, begins)
     if BURDEN.search(" ".join(kept)) and topics and len(topics - MONEY) < BESIDES:
         return None, [*gone, "obraz jednostronny, prawie same opłaty, podatki i budżet: dodaj konkretne sprawy z co najmniej 2 innych dziedzin T, np. ze szkół, dróg, pomocy, kultury"]
     return ({"o": " ".join(kept), "v": list(dict.fromkeys(votes))} if len(kept) >= SENTENCES[0] else None), gone
@@ -315,10 +338,11 @@ def write(ai, t: dict, i: int, notes: dict[str, list[dict]] | None = None) -> tu
     title = r.get("ty", "")
     at = {id(v): n for n, v in enumerate(t["V"])}
     known = {k: (text, v and ({"n": at[id(v)], "g_me": v["g"][i], "te": v["te"], "vote": v} if "g" in v else v)) for k, (text, v) in lines(t, i, notes).items()}
+    begins = first(known, i)
     days = sorted(s["d"] for s in t["S"])
     ask = lambda most: PROMPT.format(  # noqa: E731
         since=_day(days[0]), until=_day(days[-1]), who=r["n"] + (f", {r['f']}" if r.get("f") else ""), club="bez klubu" if club["s"] == "bez-klubu" else club["n"],
-        start=opening(known, i), voice=VOICE[title], unbacked=UNBACKED[title],
+        start=opening(known, i), first="Pierwsze zdanie zacznij " + FIRST[begins].replace("*", "a" if title == "radna" else "").replace("{title}", title or "ta osoba") + "." if begins is not None else "Pierwsze zdanie nie zaczyna się od „Przy”.", along=ALONG[i % len(ALONG)], voice=VOICE[title], unbacked=UNBACKED[title],
         whose="rady" if any("większość rady" in x for x, _ in known.values()) else "klubu", rest="reszta rady" if any("większość rady" in x for x, _ in known.values()) else "reszta klubu albo rady", lines="\n".join(f"{k}: {opis.clip(x, most if k[0] in "SGI" else 600)}" for k, (x, _) in known.items()))
     for most in (600, 380, 240, 150):  # letters of a line: every line stays
         given = ask(most)
@@ -331,7 +355,7 @@ def write(ai, t: dict, i: int, notes: dict[str, list[dict]] | None = None) -> tu
         if not ans:
             return None
         say: list[str] = []
-        out, new = checked(ans, known, title, say)
+        out, new = checked(ans, known, title, say, begins)
         if out and (best is None or len(say) <= best[0]):
             best = len(say), out
         gone += new + say

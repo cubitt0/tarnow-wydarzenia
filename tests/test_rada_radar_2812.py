@@ -425,6 +425,23 @@ def test_the_verb_stands_before_against_and_for():
         assert osoba.ordered(text) == want
 
 
+def test_to_abstain_is_not_to_support_and_a_sentence_has_a_verb():
+    """Live on 1.1.2027: "lokalizację liceum poparł wstrzymaniem się", "Za dopłatą do śmieci, dzięki której opłaty miały pozostać"."""
+    gone = lambda text: osoba.checked({"zdania": [{"tekst": text, "dowody": ["F1"]}]}, {"F1": ("fakt", None)}, "radny")[1]  # noqa: E731
+    assert "nie poparcie" in gone("Szkołę poparł wstrzymaniem się, gdy klub był przeciw.")[0]
+    assert "bez czasownika" in gone("Za dopłatą do śmieci, dzięki której opłaty miały pozostać bez zmian.")[0]
+    assert not gone("Poparł dopłatę do śmieci, dzięki której opłaty miały pozostać bez zmian.") and not gone("Poparł szkołę, a przy drodze wstrzymał się.")
+
+
+def test_the_texts_begin_in_different_ways():
+    known = {"G1": ("głos", {"te": ["drogi"]})}
+    assert len({osoba.first(known, i) for i in range(9)}) == len(osoba.FIRST) == len(osoba.BEGINS)
+    assert osoba.first({**known, "A3": ("nieobecność", None)}, 1) is None and osoba.first({"S1": ("głos", None)}, 1) is None
+    for n, text in enumerate(("Wstrzymał się przy drodze.", "Klub był za drogą, a radny wstrzymał się.", "W 2025 roku był przeciw drodze.", "Inaczej niż klub poparł drogę.", "Przy drodze wstrzymał się.")):
+        assert osoba.style([text], n) == [] and any("pierwsze zdanie zacznij" in x for x in osoba.style([text], (n + 1) % 5))
+    assert any("po czasowniku" in x for x in osoba.style(["Dotację na remont poparł, a drogę odrzucił."]))
+
+
 def test_against_the_new_is_not_against_the_old():
     v = {"t": "Zmiany w statutach osiedli", "ai": {"za": "nowe zasady", "pr": "pozostawienie dotychczasowych zasad"}}
     assert osoba.inverted("Głosował przeciw pozostawieniu dotychczasowych zasad.", [(v, "P")]) and not osoba.inverted("Głosował przeciw nowym zasadom.", [(v, "P")])
@@ -445,6 +462,7 @@ def test_how_the_club_voted_is_not_taken_for_the_person_s_own_vote():
     out = lambda text, k: osoba.checked({"zdania": [{"tekst": text, "dowody": [k]}]}, known)[1]  # noqa: E731
     assert not out("Ta osoba głosowała za zasadami, gdy większość klubu wstrzymała się od głosu.", "G1")
     assert not out("Ta osoba wstrzymała się przy planie, podczas gdy większość klubu głosowała przeciw.", "G2")
+    assert not out("Klub był przeciw, a ta osoba wstrzymała się przy planie.", "G2") and out("Klub był za, a ta osoba głosowała przeciw planowi.", "G2")
     assert out("Ta osoba wstrzymała się przy zasadach, gdy większość klubu głosowała za.", "G1") and out("Ta osoba głosowała przeciw planowi, gdy klub był za.", "G2")
 
 
