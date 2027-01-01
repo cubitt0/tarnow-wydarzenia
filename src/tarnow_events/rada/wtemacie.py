@@ -19,13 +19,17 @@ SENTENCES = 3
 FEW = 3  # votes against or abstentions that a text may not leave out
 
 # what the council votes on every year and everybody asks about: told by the votes, not by the model (1.1.2027: one backed the rates of
-# 2025 and refused the next two, and no sentence of the model's said both). {topic: (the resolution, its name after "poparł",
-# "był przeciw", "przy" and, the second time, after the same three)}
+# 2025 and refused the next two, and no sentence of the model's said both). {topic: [(the resolution, the same told by the model, its name
+# after "poparł", "był przeciw", "przy" and, the second time, after the same three, the word before the year)]}
+_YEARLY = r"^\W*(?:\[\w+\]\s*)?"
 YEARLY = {
-    "podatki": (re.compile(r"^\W*(?:\[\w+\]\s*)?podatek od nieruchomości na terenie", re.I), {"Z": "nowe stawki podatku od nieruchomości", "P": "nowym stawkom podatku od nieruchomości", "W": "nowych stawkach podatku od nieruchomości"}, {"Z": "stawki", "P": "stawkom", "W": "stawkach"}),
-    "budzet": (re.compile(r"^\W*(?:\[\w+\]\s*)?uchwała budżetowa\b", re.I), {"Z": "budżet miasta", "P": "budżetowi miasta", "W": "budżecie miasta"}, {"Z": "budżet", "P": "budżetowi", "W": "budżecie"}),
+    "podatki": [(re.compile(_YEARLY + r"podatek od nieruchomości na terenie", re.I), re.compile(r"podat\w+ od nieruchomości", re.I),
+                 ("nowe stawki podatku od nieruchomości", "nowym stawkom podatku od nieruchomości", "nowych stawkach podatku od nieruchomości"), ("stawki", "stawkom", "stawkach"), "na")],
+    "budzet": [(re.compile(_YEARLY + r"uchwała budżetowa\b", re.I), re.compile(r"budże\w+ (?:miasta |tarnowa |miasta tarnowa )?na (?:rok )?20\d\d|plan\w* finansow", re.I),
+                ("budżet miasta", "budżetowi miasta", "budżecie miasta"), ("budżet", "budżetowi", "budżecie"), "na"),
+               (re.compile(_YEARLY + r"udzielenie prezydentowi\b.*absolutorium", re.I), re.compile(r"absolutori|wotum", re.I),
+                ("absolutorium dla prezydenta", "absolutorium dla prezydenta", "absolutorium dla prezydenta"), ("absolutorium",) * 3, "za")],
 }
-AGAIN = {"podatki": re.compile(r"podat\w+ od nieruchomości", re.I), "budzet": re.compile(r"budże\w+ (?:miasta |tarnowa |miasta tarnowa )?na (?:rok )?20\d\d|plan\w* finansow", re.I)}  # the same told by the model
 DAY = re.compile(r",? (?:od|z|do) (?:dnia )?\d{1,2} [a-ząćęłńóśźż]+ \d{4}(?: roku| r\.)?")  # "od 1 września 2026 roku" in every sentence
 
 PROMPT = """Napisz mieszkańcom Tarnowa, jak ta osoba z Rady Miejskiej głosuje w jednym temacie: {topic}. Tekst stoi na jej stronie pod nagłówkiem z nazwą tematu, więc nazwy tematu nie powtarzaj.
@@ -37,7 +41,7 @@ Jak wybierać:
 - Najpierw to, co widać w wielu głosach, potem najważniejsze wyjątki. Powiedz i o tym, co ta osoba popiera, i o tym, czemu była przeciw albo przy czym się wstrzymała, jeśli coś takiego jest.
 - Wybierz to, co najwięcej zmienia w życiu mieszkańców. Pomiń statuty, regulaminy, składy komisji i sprawy formalne, chyba że nic innego nie ma.
 - Nazwij sprawy konkretnie, ale po ludzku: „podwyżka podatku od nieruchomości na 2026 rok”, „łączenie szkół i przedszkoli”, „darmowe przejazdy dla seniorów”. Nie przepisuj tytułów uchwał, nie podawaj adresów ani długich list.
-- Gdy w tej samej sprawie były głosy i za, i przeciw, powiedz o obu, np. „Poparł* niższe ceny biletów, ale był* przeciw nowym strefom”.
+- Gdy w tej samej sprawie były głosy i za, i przeciw, powiedz o obu, np. „Poparł* niższe ceny biletów, ale był* przeciw nowym strefom”. Tak samo, gdy o jednej rzeczy było kilka uchwał, np. raz o jej budowie, a raz o sprzeciwie wobec niej.
 - Dat i lat nie podawaj. Kwotę podaj tylko wtedy, gdy to cena albo opłata dla mieszkańca.
 - Zmiany budżetu w ciągu roku pomiń, chyba że nic innego nie ma.
 - O klubie i reszcie rady nie pisz nic.
@@ -58,6 +62,7 @@ Zasady:
 
 {begun}{lines}"""
 BEGUN = "Tekst zaczyna się już od zdania: „{said}” Tej sprawy nie powtarzaj, napisz o innych.\n\n"
+DOES = re.compile(r"\b(?:przyzna|ustali|wprowadzi|przekaza|utworzy|zmieni|obniży|podnios|podniós|ogłosi|zdecydowa)(?:ł|ła)\b", re.I)  # a member votes, the council decides
 NO = r"przeciw|nie popar|odrzuc|wstrzym"
 YES = r"\bpopiera|(?<!nie )\bpoparł|\b(?:jest|głos\w+|był\w*) za\b"
 
@@ -68,22 +73,23 @@ def votes_of(t: dict, i: int, topic: str) -> list[int]:
 
 
 def yearly(t: dict, i: int, topic: str) -> tuple[str, list[int]]:
-    """(the sentence on the matter voted every year, or "", its votes)."""
-    if topic not in YEARLY:
-        return "", []
-    what, first, next_ = YEARLY[topic]
-    by: dict[str, list[int]] = {}
-    ns = [n for n in votes_of(t, i, topic) if what.search(t["V"][n]["full"]) and t["V"][n]["ok"]]
-    for n in sorted(ns, key=lambda n: t["S"][t["V"][n]["s"]]["d"]):
-        day, named = t["S"][t["V"][n]["s"]]["d"], re.search(r"20\d\d", t["V"][n]["full"])
-        by.setdefault(t["V"][n]["g"][i], []).append(int(named[0]) if named else int(day[:4]) + (day[5:7] > "06"))  # voted in autumn, for the year to come
+    """(the sentences on the matters voted every year, or "", their votes)."""
+    out, all_ = [], []
     girl = "a" if t["R"][i].get("ty") == "radna" else ""
-    say = []
-    for a, years in by.items():
-        name = f"{(next_ if say else first)[a]} na {', '.join(map(str, years[:-1]))}{' i ' if len(years) > 1 else ''}{years[-1]} rok"
-        say.append({"Z": f"poparł{girl} {name}", "P": f"był{girl} przeciw {name}", "W": f"wstrzymał{girl} się przy {name}"}[a])
-    text = "".join((", ale " if k == 1 else ", a potem ") + x if k else x for k, x in enumerate(say))
-    return (text[:1].upper() + text[1:] + "." if text else ""), ns
+    for what, _, first, next_, when in YEARLY.get(topic, []):
+        by: dict[str, list[int]] = {}
+        ns = [n for n in votes_of(t, i, topic) if what.search(t["V"][n]["full"]) and t["V"][n]["ok"]]
+        for n in sorted(ns, key=lambda n: t["S"][t["V"][n]["s"]]["d"]):
+            day, named = t["S"][t["V"][n]["s"]]["d"], re.search(r"20\d\d", t["V"][n]["full"])
+            by.setdefault(t["V"][n]["g"][i], []).append(int(named[0]) if named else int(day[:4]) + (day[5:7] > "06"))  # voted in autumn, for the year to come
+        say = []
+        for a, years in by.items():
+            name = f"{(next_ if say else first)['ZPW'.index(a)]} {when} {', '.join(map(str, years[:-1]))}{' i ' if len(years) > 1 else ''}{years[-1]} rok"
+            say.append({"Z": f"poparł{girl} {name}", "P": f"był{girl} przeciw {name}", "W": f"wstrzymał{girl} się przy {name}"}[a])
+        text = "".join((", ale " if k == 1 else ", a potem ") + x if k else x for k, x in enumerate(say))
+        out += [text[:1].upper() + text[1:] + "."] if text else []
+        all_ += ns
+    return " ".join(out), all_
 
 
 def whole(text: str, t: dict, i: int, topic: str) -> str:
@@ -92,9 +98,13 @@ def whole(text: str, t: dict, i: int, topic: str) -> str:
     return " ".join(x for x in (said, osoba.honest(text.removeprefix(said).strip(), t, i)) if x)
 
 
+def again(text: str, topic: str) -> bool:
+    return any(said.search(text) for _, said, *_ in YEARLY.get(topic, []))
+
+
 def plainer(text: str, topic: str, said: str) -> str:
     """Without days, and without a sentence on what yearly() has told."""
-    kept = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])", DAY.sub("", text)) if not (said and AGAIN[topic].search(x))]
+    kept = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])", DAY.sub("", text)) if not (said and again(x, topic))]
     return " ".join(kept)
 
 
@@ -139,27 +149,28 @@ def write(ai, t: dict, i: int, topic: str, notes: dict[str, list[dict]]) -> tupl
     """(the text or "", what was left out); None when no answer came."""
     title, every = t["R"][i].get("ty", ""), osoba.votes_of(t, i)
     known = lines(t, i, topic, notes)
-    c = Counter(t["V"][n]["g"][i] for n in votes_of(t, i, topic))
-    said, _ = yearly(t, i, topic)
+    said, told = yearly(t, i, topic)
+    c = Counter(t["V"][n]["g"][i] for n in votes_of(t, i, topic) if n not in told)
     if top := osoba.strongest(known):
         known[top] = (f"NAJWAŻNIEJSZE, napisz o tym: {known[top][0]}", known[top][1])
     for most in (480, 300, 200, 130):  # letters of a line: every line stays
-        given = PROMPT.format(topic=NAMES[topic], voice=osoba.VOICE[title], unbacked=osoba.UNBACKED[title], howmany="Napisz 1 zdanie." if c.total() < 6 or said and c.total() < 12 else "Napisz 2 albo 3 zdania, razem najwyżej 45 słów.",
+        given = PROMPT.format(topic=NAMES[topic], voice=osoba.VOICE[title], unbacked=osoba.UNBACKED[title], howmany="Napisz 1 zdanie." if c.total() < 6 else "Napisz 2 albo 3 zdania, razem najwyżej 45 słów.",
                               begun=BEGUN.format(said=said) if said else "", lines="\n".join(f"{k}: {opis.clip(x, most)}" for k, (x, _) in known.items())).replace("ł*", "ła" if title == "radna" else "ł")
         if opis.tokens(given) <= opis.ROOM - 400:
             break
     gone: list[str] = []
     best = None  # (how much reads badly, the text)
-    for _ in range(3):
+    for _ in range(4):
         ans = ai.ask_info(given + (osoba.REJECTED.format(bad="; ".join(gone)[:900]) if gone else ""), osoba.SCHEMA)
         if not ans:
             return None
+        ans["zdania"] = [x for x in ans.get("zdania") or [] if not (said and again(str(x.get("tekst")), topic))]  # told already
         say: list[str] = []
         out, new = osoba.checked(ans, known, title, say, None, every, least=1, topic=True)
         if out:
             out["o"] = plainer(out["o"], topic, said)
         if out and out["o"]:
-            say += lacks(f"{said} {out['o']}", c)
+            say += lacks(out["o"], c) + (["ta osoba tylko głosuje: napisz „poparł” albo „popiera”, nie „przyznał”, „ustalił”, „wprowadził”"] if DOES.search(out["o"]) else [])
             if best is None or len(say) < best[0]:
                 best = len(say), out["o"]
         gone += new + say

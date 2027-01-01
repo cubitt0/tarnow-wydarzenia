@@ -544,9 +544,12 @@ def usually(text: str) -> str:
 
 
 def sidestepped(text: str, given: list[tuple[dict, str]]) -> bool:
-    """To abstain on an objection to a thing, told as to abstain on the thing."""
-    return bool(re.search(r"wstrzym", text, re.I)) and not re.search(r"sprzeciw|odrzuc|odm[oó]w|rezygn", text, re.I) and any(
-        a == "W" and re.match(r"(?:sprzeciw|stanowisko w sprawie)", v["t"], re.I) and {w[:5] for w in about(v["t"])} & {w[:5] for w in words(text)} for v, a in given)
+    """To abstain on an objection to a thing, or on refusing a petition for it, told as to abstain on the thing."""
+    if not re.search(r"wstrzym", text, re.I) or re.search(r"sprzeciw|odrzuc|odm[oó]w|rezygn|petycj|wnios", text, re.I):
+        return False
+    said = {w[:5] for w in words(text)}
+    shared = lambda v: len({w[:5] for w in about(v["t"])} & said)  # noqa: E731
+    return any(a == "W" and (re.match(r"(?:sprzeciw|stanowisko w sprawie)", v["t"], re.I) and shared(v) or re.search(r"odrzuceni\w+ (?:petycji|wniosku)", v["t"], re.I) and shared(v) > 1) for v, a in given)
 
 
 MUCH = 5  # votes against, or abstentions, on one matter: what a person stands for more than anything else

@@ -165,3 +165,21 @@ def test_nothing_on_a_councillors_page_stands_outside_a_card():
     page = js[js.index("\nfunction radny(r)"):js.index("\n// ── the radar")]
     tabs = (web / "radny.js").read_text()
     assert 'class="sek"' not in page and 'class="sek"' not in tabs and page.count("kar(ms(") == 4 and tabs.count("kar(ms(") == 4
+
+
+def test_the_discharge_of_the_president_is_told_year_by_year():
+    """"Nie poparł absolutorium" of one who backed the one before it (1.1.2027)."""
+    vote = lambda s, a, y: {"s": s, "u": True, "ok": True, "g": a, "te": ["budzet"], "t": "Absolutorium", "full": f"[7] Udzielenie Prezydentowi Miasta absolutorium z tytułu wykonania budżetu za rok {y}"}  # noqa: E731
+    t = {"S": [{"d": "2031-05-10"}, {"d": "2030-06-17"}], "R": [{"ty": "radny"}], "V": [vote(0, "P", 2030), vote(1, "Z", 2029)]}
+    assert wtemacie.yearly(t, 0, "budzet")[0] == "Poparł absolutorium dla prezydenta za 2029 rok, ale był przeciw absolutorium za 2030 rok."
+    assert wtemacie.plainer("Nie poparł wotum zaufania. Popiera dotacje.", "budzet", "x") == "Popiera dotacje."
+
+
+def test_a_member_votes_and_does_not_decide():
+    assert wtemacie.DOES.search("Przyznał także stypendia.") and wtemacie.DOES.search("Ustaliła opłaty.") and not wtemacie.DOES.search("Poparł zmiany i ustalenie opłat.")
+
+
+def test_to_abstain_on_refusing_a_petition_is_not_to_abstain_on_what_it_asks():
+    v = {"t": "Odrzucenie petycji o darmową pierwszą godzinę parkowania"}
+    assert osoba.sidestepped("Wstrzymał się przy darmowej pierwszej godzinie parkowania.", [(v, "W")]) and not osoba.sidestepped("Wstrzymał się przy petycji o darmową godzinę parkowania.", [(v, "W")])
+    assert not osoba.sidestepped("Wstrzymał się przy niektórych zmianach strefy parkowania.", [(v, "W")])  # another matter with one word the same
