@@ -1,0 +1,31 @@
+"""A question about a whole street has the street on its map, and a page tells each thing once (owner, 1.1.2027)."""
+
+from tarnow_events.rada import pytania, strony_spraw
+
+
+def test_a_street_too_long_for_a_pin_is_found_with_its_line():
+    name, lines = pytania.whole("Alei Tarnowskich")
+    assert name == "Aleja Tarnowskich" and lines and all(len(p) == 2 and 20.8 < p[0] < 21.1 and 49.9 < p[1] < 50.1 for line in lines for p in line)
+    assert pytania.whole("Orkana")[0] == "Władysława Orkana" == pytania.whole("nawierzchnia", "Remont ulicy Orkana")[0]
+    assert pytania.whole("Czarnej Drodze")[0] == "Czarna Droga"
+    assert pytania.whole("parkomaty", "Parkomaty bez biletu za szybę") is None and pytania.whole("Westerplatte", "Plac zabaw na osiedlu Westerplatte") is None
+
+
+def test_the_distance_is_to_the_street_not_to_its_ends():
+    x = {"m": [], "h": "Orkana", "t": ""}
+    a, b = strony_spraw.street(x)[1][0][:2]
+    assert strony_spraw._to(x, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) < 5
+    assert strony_spraw.street({"m": [[21.0, 50.0, "tu"]], "h": "Orkana", "t": ""}) is None
+
+
+def test_the_same_question_and_the_same_answer_are_told_once():
+    one = {"d": "2030-11-28", "q": "Czy miasto sprawdzi nawierzchnię ulicy Długiej od stacji do remizy i sfrezuje ją dla bezpieczeństwa kierowców i rowerzystów?", "o": ["Ulica nie wymaga naprawy."]}
+    two = {"d": "2031-11-27", "q": one["q"].replace("sfrezuje", "naprawi"), "o": ["Naprawiono 3 kwietnia."]}
+    three = {"d": "2032-01-02", "q": "Ile kosztowałby remont?", "o": ["Ulica nie wymaga naprawy."]}
+    a, b, c = strony_spraw.once([one, two, three])
+    assert a == one and b["qz"] == "2030-11-28" and b["o"] and "qz" not in c and c["o"] == [] and c["oz"] == "2030-11-28"
+    other = {**two, "q": one["q"], "o": ["Naprawiono 4 kwietnia."]}
+    assert "oz" not in strony_spraw.once([two, other])[1]  # two repairs on two days
+    html = strony_spraw.talk({**b, "od": "2031-12-16", "fq": [], "fa": []})
+    assert "Kolejne pismo z tą samą prośbą co 28 listopada 2030." in html and "Naprawiono 3 kwietnia." in html
+    assert "Miasto odpowiedziało tak samo jak na pismo z 28 listopada 2030." in strony_spraw.talk({**c, "od": "2032-01-10", "fq": [], "fa": [1]})

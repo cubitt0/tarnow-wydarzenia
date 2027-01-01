@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote_plus
 
 from .. import nawigacja, venues
-from . import DIR, load, uwagi
+from . import DIR, load, pytania, uwagi
 from .protokol import MONTHS, fold
 from .pytania import RESULTS
 
@@ -138,11 +138,28 @@ def course(x: dict, who: People, today: date) -> str:
             f"{items}</ol>")
 
 
+def _same(a: str, b: str, least: float) -> bool:
+    """Two texts of nearly the same words, and of the same numbers."""
+    a, b = (set(re.findall(r"\w+", t.lower())) for t in (a, b))
+    return bool(a) and len(a & b) >= least * len(a | b) and {w for w in a if w[0].isdigit()} == {w for w in b if w[0].isdigit()}
+
+
+def once(l: list[dict]) -> list[dict]:
+    """The letters, each thing said once: the same request sent again, or the same answer given to two, is told by the day of the first
+    (1.1.2027: one page had the same question twice, another the same answer)."""
+    out = []
+    for o in l:
+        q = next((p for p in out if not p.get("qz") and _same(p["q"], o["q"], .85)), None)
+        a = next((p for p in out if p["o"] and o["o"] and _same(" ".join(p["o"]), " ".join(o["o"]), .97)), None)
+        out.append({**o, **({"qz": q["d"]} if q else {}), **({"o": [], "oz": a["d"]} if a else {})})
+    return out
+
+
 def talk(o: dict) -> str:
     """The question and the answer in short. Whose question it was stands beside the talk: these are not that person's own words."""
     paper = lambda f, text: f'<a class="sp-pd" href="https://bip.malopolska.pl/e,pobierz,get.html?id={f[0]}" {OUT}>{_ms("description")}{text}{_ms("open_in_new")}</a>' if f else ""  # noqa: E731
-    answer = "".join(f"<p>{_h(p)}</p>" for p in o["o"]) + paper(o["fa"], "Przeczytaj odpowiedź") if o["o"] else f"<p>Miasto dołączyło do tego pisma tę samą odpowiedź co do pisma z {_h(_day(o['z']))}.</p>{paper(o['fa'], 'Przeczytaj odpowiedź')}" if o.get("z") else f'<p class="sp-cz">{_ms("schedule")}Miasto jeszcze nie odpowiedziało</p>'
-    return (f'<div class="sp-tu sp-py"><div class="sp-dy"><div class="sp-kt"><b>Pytanie w skrócie</b><span>{_day(o["d"])}</span></div><p>{_h(o["q"])}</p>{paper(o["fq"], "Przeczytaj pismo")}</div><img class="sp-os-r" src="/{ROOT}/radny.svg" alt=""></div>'
+    answer = "".join(f"<p>{_h(p)}</p>" for p in o["o"]) + paper(o["fa"], "Przeczytaj odpowiedź") if o["o"] else f"<p>Miasto odpowiedziało tak samo jak na pismo z {_h(_day(o['oz']))}.</p>{paper(o['fa'], 'Przeczytaj odpowiedź')}" if o.get("oz") else f"<p>Miasto dołączyło do tego pisma tę samą odpowiedź co do pisma z {_h(_day(o['z']))}.</p>{paper(o['fa'], 'Przeczytaj odpowiedź')}" if o.get("z") else f'<p class="sp-cz">{_ms("schedule")}Miasto jeszcze nie odpowiedziało</p>'
+    return (f'<div class="sp-tu sp-py"><div class="sp-dy"><div class="sp-kt"><b>Pytanie w skrócie</b><span>{_day(o["d"])}</span></div><p>{f"Kolejne pismo z tą samą prośbą co {_h(_day(o['qz']))}." if o.get("qz") else _h(o["q"])}</p>{paper(o["fq"], "Przeczytaj pismo")}</div><img class="sp-os-r" src="/{ROOT}/radny.svg" alt=""></div>'
             f'<div class="sp-tu sp-od"><img class="sp-hb" src="/sprawy/herb.svg" alt=""><div class="sp-dy"><div class="sp-kt"><b>Miasto Tarnów</b><span>{_day(o["od"]) if o["od"] else ""}</span></div>{answer}</div></div>')
 
 
@@ -159,11 +176,29 @@ def asked(x: dict, who: People) -> str:
     return f'<section class="sp-rd"><h2>{"Radni" if len(rows) > 1 else "Radny"}</h2>{out}</section>'
 
 
+def street(x: dict) -> list | None:
+    """[name, lines] of the street a matter without a place of its own is about."""
+    return None if x["m"] else pytania.whole(x["h"], x["t"])
+
+
+def _to(x: dict, at) -> float:
+    """Metres from a matter's places, or from its street, to a point."""
+    if x["m"]:
+        return min(_m(m, at) for m in x["m"])
+    best = 1e9
+    for line in (street(x) or ("", []))[1]:
+        for a, b in zip(line, line[1:], strict=False):
+            dx, dy = (b[0] - a[0]) * .643, b[1] - a[1]  # a degree of longitude is .643 of one of latitude here
+            k = max(0, min(1, (((at[0] - a[0]) * .643) * dx + (at[1] - a[1]) * dy) / ((dx * dx + dy * dy) or 1)))
+            best = min(best, _m((a[0] + k * (b[0] - a[0]), a[1] + k * (b[1] - a[1])), at))
+    return best
+
+
 def near(x: dict, pages: list[dict], who: People, around: dict) -> str:
     """Everything the site knows nearby, in a container of its own: a box for every kind."""
-    if not x["m"]:
+    if not x["m"] and not street(x):
         return ""
-    dist = lambda at: min(_m(m, at) for m in x["m"])  # noqa: E731
+    dist = lambda at: _to(x, at)  # noqa: E731
     row = lambda url, sign, title, small, end: f'<a href="{escape(url, quote=True)}">{sign}<span><b>{_h(title)}</b><small>{_h(small)}</small></span><em>{end}</em></a>'  # noqa: E731
     box = lambda title, rows, more="": f'<section class="sp-gr{more}"><h3>{title}</h3><div>{"".join(rows)}</div></section>' if rows else ""  # noqa: E731
     others = sorted(((min(dist(m) for m in y["m"]), y) for y in pages if y["m"] and y["a"] != x["a"]), key=lambda p: p[0])
@@ -187,11 +222,15 @@ def body(x: dict, pages: list[dict], who: People, around: dict, today: date) -> 
         at = x["m"][0]
         spot = (f'<section class="sp-mp"><div id="sp-m" data-h="{colour}" data-at="{json.dumps([m[:2] for m in x["m"]], separators=(",", ":"))}"></div><b class="sp-ad">{_h(", ".join(m[2] for m in x["m"]))}</b>'
                 f'<a class="sp-gm" href="https://www.google.com/maps/search/?api=1&amp;query={at[1]},{at[0]}" {OUT}><img src="/mapy/google.svg" alt="">Otwórz w Mapach Google</a></section>')
+    elif road := street(x):
+        name = road[0] if re.match(r"(?:Aleja|Aleje|Plac|Osiedle|Rondo|Rynek|Bulwar|Most)\b", road[0]) else f"ulica {road[0]}"
+        spot = (f'<section class="sp-mp"><div id="sp-m" data-h="{colour}" data-li="{json.dumps(road[1], separators=(",", ":"))}"></div><b class="sp-ad">{_h(name[:1].upper() + name[1:])}</b>'
+                f'<a class="sp-gm" href="https://www.google.com/maps/search/?api=1&amp;query={quote_plus(road[0] + ", Tarnów")}" {OUT}><img src="/mapy/google.svg" alt="">Otwórz w Mapach Google</a></section>')
     media = f'<section class="sp-sz"><p>Szukaj w mediach: <b>{_h(x["h"])}</b></p><div>' + "".join(f'<a href="{u}{quote_plus(x["h"] + more)}" {OUT}><img src="/ikony/{h}.png" alt="">{n}</a>' for h, n, u, more in PAPERS) + "</div></section>"
     return (f'<div style="--h:{colour}"><nav class="sp-wr" aria-label="Okruszki"><a href="/{COUNCIL}/">Jak kto głosował</a>{_ms("chevron_right")}<a href="/{COUNCIL}/pytania/">Pytania</a><span class="sp-tz">{_ms("chevron_right")}<b aria-current="page">{_h(x["t"])}</b></span></nav>'
             f'<article class="sp-ka"><header class="sp-he"><span class="sp-he-r"><img src="/miejsca/{drawing(x)}" alt=""></span><div class="sp-he-x"><h1>{_h(x["t"])}</h1></div></header>'
             f'<section class="sp-sk"><p>{_h(x["s"])}</p></section>{course(x, who, today)}'
-            f'<div class="sp-ci"><div class="sp-ro"><div class="sp-ai"><button class="ai" aria-label="{note}">{_ms("auto_awesome")}</button><p aria-hidden="true">{note}</p></div>{"".join(map(talk, x["l"]))}</div><aside class="sp-bk">{asked(x, who)}{number}{spot}{media}</aside></div></article>'
+            f'<div class="sp-ci"><div class="sp-ro"><div class="sp-ai"><button class="ai" aria-label="{note}">{_ms("auto_awesome")}</button><p aria-hidden="true">{note}</p></div>{"".join(map(talk, once(x["l"])))}</div><aside class="sp-bk">{asked(x, who)}{number}{spot}{media}</aside></div></article>'
             f"{near(x, pages, who, around)}</div>")
 
 
@@ -247,7 +286,7 @@ def write_pages(out: Path, base: str, folder: Path, around: dict, now: datetime)
         url = f"{base}/{ROOT}/{x['a']}/"
         crumbs = [("Jak kto głosował", f"{base}/{COUNCIL}/"), ("Pytania", f"{base}/{COUNCIL}/pytania/"), (x["t"], url)]
         ld = json.dumps({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": i, "name": n, "item": u} for i, (n, u) in enumerate(crumbs, 1)]}, ensure_ascii=False).replace("</", "<\\/")
-        page = shell.replace("<!--MAP-CSS-->", f'<link rel="stylesheet" href="{LIBRE}.css">\n' if x["m"] else "").replace("<!--MAP-JS-->", f'<script src="{LIBRE}.js" defer></script>\n' if x["m"] else "").replace("<!--LD-->", f'<script type="application/ld+json">{ld}</script>')
+        page = shell.replace("<!--MAP-CSS-->", f'<link rel="stylesheet" href="{LIBRE}.css">\n' if 'id="sp-m"' in text else "").replace("<!--MAP-JS-->", f'<script src="{LIBRE}.js" defer></script>\n' if 'id="sp-m"' in text else "").replace("<!--LD-->", f'<script type="application/ld+json">{ld}</script>')
         for key, value in {"TITLE": x["g"], "DESC": x["e"], "URL": url}.items():
             page = page.replace(f"__{key}__", escape(value, quote=True))
         d = root / x["a"]

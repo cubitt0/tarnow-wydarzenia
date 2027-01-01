@@ -27,6 +27,7 @@ PAGE = "strona"  # a summary taken back from the live page
 TRIES = 3
 LOOK_FOR = 150  # days in which a letter without an answer is looked at again each time
 ADDRESSES = Path(__file__).parent.parent / "web" / "wybory" / "adr" / "126301.json"
+LINES = Path(__file__).parent.parent / "web" / "rada" / "ulice.json"  # scripts/ulice.py
 CITY = geography.KNOWN_TOWNS["tarnow"]
 WITHIN = 9.0  # km from the city's centre
 SHORT = 450  # metres: a street longer than that has no one place to mark
@@ -284,7 +285,8 @@ def _alike(a: str, b: str) -> bool:
 def street(said: str) -> str | None:
     """The one street of the city meant by "Tuwima" or "Hodowlanej": every word of it, the last one the same."""
     estate = re.match(r"(?i)\s*(?:os\.|osiedl)", said)  # "Osiedle Nauczycielskie" is not Nauczycielska street, 8 km away
-    said = re.sub(r"^\s*(?:(?:ul|al|os|pl)\.|ulic\w+|alej\w+|osiedl\w+|plac\w*)\s*", "", said, flags=re.I)
+    said = re.sub(r"^\s*(?:(?:ul|al|os|pl)\.|ulic\w+|alej\w+|alei\b|osiedl\w+|plac\w*)\s*", "", said, flags=re.I)
+    said = re.sub(r"\bDrodze\b", "Droga", said)  # "przy Czarnej Drodze": too far from "Droga" to be taken for it by its letters
     words = re.findall(r"[a-z0-9]+", fold(said))
     if not words:
         return None
@@ -301,6 +303,22 @@ def street(said: str) -> str | None:
         hits.sort()
         if hits and (len(hits) == 1 or hits[0][0] < hits[1][0]):
             return hits[0][1]
+    return None
+
+
+@lru_cache(1)
+def _lines() -> dict[str, list]:
+    return json.loads(LINES.read_text(encoding="utf-8"))
+
+
+def whole(said: str, title: str = "") -> list | None:
+    """[name, lines] of the street a letter is about, for a street too long for one pin (1.1.2027: 89 of 228 pages had no map, half of
+    them about a street named in the title). said: what it is about in a few words; title: where else its name may stand."""
+    if (m := _ESTATE.search(title)) and fold(said)[:5] in fold(m[1]):  # an estate is never the street of its name
+        return None
+    for x in (said if said[:1].isupper() else "", *(m[0] for m in _NAMED.finditer(title))):
+        if (got := _lines().get(street(x) or "")):
+            return got
     return None
 
 
