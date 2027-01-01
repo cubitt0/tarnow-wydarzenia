@@ -1,5 +1,6 @@
 """/jak-kto-glosowal/: long papers read in parts, the year in a member's votes, the radar's questions. Every name is made up."""
 
+import inspect
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -710,6 +711,29 @@ def test_a_vote_against_is_never_a_lack_of_objection_to_the_thing():
 
 def test_a_broken_down_answer_is_not_kept():
     assert opis.babble("Rozbudowa dróg, miasto miasto miasto miasto") and opis.babble("słowo i " * 40) and not opis.babble("Od 1 do 1 zł, krok po kroku, dla mieszkańców.")
+
+
+def test_the_texts_about_people_can_be_done_alone_and_go_first(tmp_path, monkeypatch):
+    """Owner, 1.1.2027: what is wrongly said of a councillor cannot wait for hours of letters."""
+    from tarnow_events.rada import wybrane
+    good = {"zdania": [{"tekst": "Wszystkie głosy nad uchwałami są policzone.", "dowody": ["F1"]}, {"tekst": "Policzone są też głosy inne niż większość.", "dowody": ["F2"]}]}
+    N = ["2029-2034"]
+    store, ai = away(tmp_path / "a"), Model(said=[good])
+    monkeypatch.setattr(wybrane, "letters", lambda *a: pytest.fail("no letter was asked for"))
+    assert rada.persons(store, ai, N, early=True) == 0 and not ai.asked  # never written: their votes are read first
+    assert wybrane.redo(store, ai, N, "radni", None, "2031-04-01") == {"only": 1, "left": 0}
+    asked = len(ai.asked)
+    assert len(store.d["osoby"]) == 3 and wybrane.redo(store, ai, N, "radni", None, "2031-04-01")["left"] == 0 and len(ai.asked) == asked  # none waits
+    wybrane.redo(store, ai, N, "https://x.pl/jak-kto-glosowal/radni/jan-kowal/", None, "2031-04-01")
+    assert len(ai.asked) > asked  # one, though it is fresh
+    texts = {k: dict(x) for k, x in store.d["osoby"].items()}
+    bad = {"zdania": [{"tekst": "Ta osoba uważa drogi za ważne.", "dowody": ["F1"]}]}
+    assert wybrane.redo(store, Model(said=[bad]), N, "jan-kowal", None, "2031-04-01")["left"] == 1 and store.d["osoby"] == texts  # the one it had stays
+    assert wybrane.people(store, N, "radni, jan-kowal 611 2031-01-01/droga") == ({"jan-kowal"}, "611 2031-01-01/droga")
+    monkeypatch.setattr(osoba, "VERSION", "new")
+    assert rada.persons(store, ai, N, early=True) == 0 and all(x["src"].startswith("new ") for x in store.d["osoby"].values())  # a better prompt: before anything else
+    source = inspect.getsource(rada.build)
+    assert source.index("persons(store, ai, names, early=True)") < source.index("summaries(store, ai, names)")
 
 
 def test_the_text_is_written_anew_after_each_session_and_else_stays(tmp_path, monkeypatch):

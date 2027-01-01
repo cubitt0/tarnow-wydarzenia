@@ -132,6 +132,10 @@ def test_a_run_for_chosen_letters_reads_nothing_else(tmp_path):
         assert planned(tmp_path, GITHUB_EVENT_NAME="workflow_dispatch", WHAT=what)[0] == 1
 
 
+def test_a_run_for_the_councillors_texts_alone(tmp_path):
+    assert push(tmp_path, "x [build: rada=radni]")[2]["rada_only"] == "radni" and push(tmp_path, "x [build: rada=jan-kowal, rada=611]")[2]["rada_only"] == "jan-kowal 611"
+
+
 def test_what_the_last_whole_reading_left_still_waits_after_a_short_run(tmp_path):
     now = datetime(2027, 1, 1, tzinfo=timezone.utc)
     whole = stages.save_turn(tmp_path, "rada", {"ai_waiting": 1017, "votes": 5}, now)

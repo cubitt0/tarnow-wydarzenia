@@ -137,6 +137,7 @@ def build(settings, ai, now: datetime) -> dict:
     store.save()
     store.attempt("the next session", lambda: ahead(store, names[0], today, store.attempt("drafts", lambda: bip.articles(drafts[names[0]]), []) if names[0] in drafts else []))
     store.attempt("files read again", lambda: again(store))
+    persons(store, ai, names, early=True)  # what is said of people goes before everything else (owner, 1.1.2027)
     waiting = summaries(store, ai, names)
     waiting += years(store, ai, names, today)
     waiting += categories(store, ai, names)
@@ -676,9 +677,11 @@ def titles(store: Store, name: str) -> None:
                 p["ty"] = best[0]
 
 
-def persons(store: Store, ai, names: list[str]) -> int:
+def persons(store: Store, ai, names: list[str], anew: set[str] | None = None, early: bool = False) -> int:
     """The few sentences about every member (osoba.py), anew after each session whose minutes came out. Until then, and when
-    the model gives none that hold, the last text stays, with the day it speaks of. How many are left."""
+    the model gives none that hold, the last text stays, with the day it speaks of. How many are left.
+    anew: only these members (by their pages' addresses), though their texts are fresh. early: only the texts of sessions already
+    written of, which a better prompt or check wants anew: nothing else has to be read for them, so they go before everything."""
     left, jobs = 0, []
     for name in names:
         store.attempt(f"titles of {name}", lambda n=name: titles(store, n))
@@ -686,7 +689,11 @@ def persons(store: Store, ai, names: list[str]) -> int:
         for i, r in enumerate(t["R"]):
             k, src = f"{t['n']} {r['s']}", osoba.due(t, i)
             was = store.d["osoby"].get(k) or {}
-            if src and not (was.get("src") == src and (was.get("ok") or was.get("n", 0) >= TRIES)):
+            if anew is not None:
+                wanted = r["s"] in anew
+            else:
+                wanted = not (was.get("src") == src and (was.get("ok") or was.get("n", 0) >= TRIES))
+            if src and wanted and not (early and src.split(" ")[1:] != was.get("src", "").split(" ")[1:]):
                 jobs.append((k, src, was, t, i, notes_of(store, t, i)))
     step = Progress(log, "rada: profiles", len(jobs))
     for (k, src, was, t, *_), got in side_by_side(_at_once(ai), jobs, lambda j: store.attempt(f"text of {j[0]}", lambda: osoba.write(ai, *j[3:])) if j[5] is not None and ai.info_budget_left() else None):
@@ -696,6 +703,9 @@ def persons(store: Store, ai, names: list[str]) -> int:
         out, gone = got
         for g in gone:
             log.info("rada: %s: left out: %s", k, g)
+        if not out and anew is not None and was.get("ai"):  # the text it had stays, and is not asked for again by itself
+            left += 1
+            continue
         n = was.get("n", 0) + 1 if was.get("src") == src else 1
         new = {"d": src.split(" ")[-1], "ai": _votes({"o": out["o"], "g": {"v": out["v"]}}, lambda n, t=t: key({**t["V"][n], "rom": t["S"][t["V"][n]["s"]]["rom"]}))} if out else {x: was[x] for x in ("d", "ai") if x in was}
         store.d["osoby"][k] = {"src": src, "n": n, "ok": bool(out), **new}

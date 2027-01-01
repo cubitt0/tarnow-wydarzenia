@@ -1,5 +1,5 @@
 """Does a short run wait for this long one? The council's runs go one at a time (they share one cache), and a whole one takes hours: when
-one for chosen letters ([build: rada=…]) waits behind it, the long run stops asking, saves what it has and makes way. What it did not get to
+one for a chosen part ([build: rada=…]) waits behind it, the long run stops asking, saves what it has and makes way. What it did not get to
 is left for the next whole run, as when its time is up."""
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ class Waiting:
                 if run["status"] == "completed" or str(run["id"]) == self.run or not SHORT.search(self._asked_for(run)):
                     continue
                 if any(j["name"].endswith(JOB) and j["status"] not in ("completed", "in_progress") for j in self._ask(f"runs/{run['id']}/jobs?per_page=50")["jobs"]):
-                    log.info("run %s waits for chosen letters only: this one makes way", run["id"])
+                    log.info("run %s waits for a chosen part only: this one makes way", run["id"])
                     self.said = True
                     break
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:

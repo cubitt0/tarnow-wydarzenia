@@ -11,6 +11,8 @@ A push does what its last commit's tag says, a run by hand what its field `what`
   [build: event=<page>]    only this event, by its page's address
   [build: city]            all the city's pages; utrudnienia, budzet, syreny, powstaje, wybory, rada, ceny: one of them;
                            informacje: the first three
+  [build: rada=radni]      of the council only the texts about the councillors that wait to be written; rada=<councillor, as in
+                           their page's address>: theirs alone, though it is fresh
   [build: rada=<letter>]   of the council only this letter to the city and its page, by its number or the page's address, read and written
                            anew; several: rada=611, rada=268. A whole run of the council still going makes way for it
 
@@ -74,7 +76,7 @@ def parse(what: str) -> dict:
         raise Unknown("events, source= and event= are three ways to read the events: one of them")
     if plan["rada_only"]:
         if "rada" in plan["city"]:
-            raise Unknown("rada reads the whole council, rada= only some letters: one of them")
+            raise Unknown("rada reads the whole council, rada= only some of it: one of them")
         plan["city"] = [p for p in CITY if p in plan["city"] or p == "rada"]
     if plan["deploy"] and len(words) > 1:
         raise Unknown("deploy publishes what is finished: it goes alone")

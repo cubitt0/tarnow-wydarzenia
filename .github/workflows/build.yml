@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "site · events · source=<id> · event=<page> · city · utrudnienia · budzet · syreny · powstaje · wybory · rada · rada=<letter's number or page> · ceny · deploy · deploy=<run id> · tests · all; joined with commas"
+        description: "site · events · source=<id> · event=<page> · city · utrudnienia · budzet · syreny · powstaje · wybory · rada · rada=radni (the texts about the councillors) · rada=<councillor> · rada=<letter's number or page> · ceny · deploy · deploy=<run id> · tests · all; joined with commas"
         type: string
         required: true
       forget:
