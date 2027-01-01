@@ -76,28 +76,40 @@ def full_dates(text: str | None) -> list[date]:
 
 
 def right_year(item: dict, headline: str | None, text: str | None, published: float | None) -> dict:
-    """A weekly notice's event that the AI put a year too early, on its day this time; else the item as it was.
+    """A weekly notice's event that the AI put in a wrong year, on its day this time; else the item as it was.
     "W niedzielę 27.12." has no year, and a parish wrote "piątek, 1 stycznia … Nowy Rok Pański 2026" in its notice for
     27.12.2026: both came back as a year before, and is_report left them out as long past (26.12.2026).
     Counted from the day in the notice's headline, else from the day it came out: the same day a year later has to
-    follow within NOTICE_DAYS. Not when the text itself gives the day with the earlier year (an old notice, a memory)."""
+    follow within NOTICE_DAYS. Not when the text itself gives the day with the earlier year (an old notice, a memory).
+    A headline far ahead of the day it came out has a wrong year of its own, and its events are a year too late: a
+    parish's "27. 12. 2027" of December 2026 put a Mass on 31.12.2027 (2.1.2027)."""
     start, _ = to_datetime(item.get("start"))
     said = full_dates(headline)
     if start is None or not (said or published):
         return item
-    since = said[0] if said else datetime.fromtimestamp(published, TZ).date()
+    came = datetime.fromtimestamp(published, TZ).date() if published else None
+    since = said[0] if said else came
+    step = 1
+    if said and came and (since - came).days > NOTICE_DAYS:
+        step = -1
+        try:
+            since = since.replace(year=since.year - 1)
+        except ValueError:
+            return item
+        if abs((since - came).days) > NOTICE_DAYS:
+            return item  # not a year off: some other day
     try:
-        later = start.date().replace(year=start.year + 1)
+        right = start.date().replace(year=start.year + step)
     except ValueError:  # 29 February
         return item
-    if not 0 <= (later - since).days <= NOTICE_DAYS or start.date() in full_dates(text):
+    if not 0 <= (right - since).days <= NOTICE_DAYS or start.date() in full_dates(text):
         return item
 
     def moved(v):
-        return re.sub(r"^\d{4}", lambda y: str(int(y[0]) + 1), str(v))
+        return re.sub(r"^\d{4}", lambda y: str(int(y[0]) + step), str(v))
     out = {**item, "start": moved(item["start"])}
     end, _ = to_datetime(item.get("end"))
-    if end is not None and end.date() < later:
+    if end is not None and (end.date() < right if step == 1 else end.date() >= start.date()):
         out["end"] = moved(item["end"])
     return out
 
@@ -370,7 +382,7 @@ class RssSource(Source):
                 headline = next((a[0] for a in articles if a[1] == article), "")
                 fixed = right_year(item, headline, said, self._published.get(article or ""))
                 if fixed is not item:
-                    log.info("%s: %s: %s read a year too early, now %s", self.cfg.id, item.get("title"),
+                    log.info("%s: %s: %s read in a wrong year, now %s", self.cfg.id, item.get("title"),
                              item.get("start"), fixed["start"])
                     item = fixed
             if item.get("_read") and undated(item.get("start"), item["_read"], said, item):

@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import ssl
 import threading
 import time
 import zipfile
@@ -478,6 +479,21 @@ def _proxied_get(url: str, params: dict | None, insecure: bool) -> httpx.Respons
                             else "proxy: no copy of this page yet (asked for it)")
 
 
+def trusted() -> ssl.SSLContext:
+    """The usual authorities, with the intermediate certificates in certs/ that some sites forget to send: browsers find
+    them by themselves, we do not (a dance school's new certificate, 31.12.2026). Still a checked connection."""
+    global _trusted
+    if _trusted is None:
+        ctx = httpx.create_ssl_context()
+        for pem in sorted((Path(__file__).parent / "certs").glob("*.pem")):
+            ctx.load_verify_locations(cafile=str(pem))
+        _trusted = ctx
+    return _trusted
+
+
+_trusted: ssl.SSLContext | None = None
+
+
 def client() -> httpx.Client:
     global _client
     if _client is None:
@@ -486,6 +502,7 @@ def client() -> httpx.Client:
             timeout=httpx.Timeout(30.0, connect=15.0),
             follow_redirects=True,
             http2=False,
+            verify=trusted(),
         )
     return _client
 
@@ -545,7 +562,7 @@ def _get(
                 resp = _proxied_get(url, params, insecure)
             elif bare or insecure:
                 base = {"User-Agent": BROWSER_HEADERS["User-Agent"]} if bare else dict(BROWSER_HEADERS)
-                resp = httpx.get(url, params=params, follow_redirects=True, timeout=30, verify=not insecure,
+                resp = httpx.get(url, params=params, follow_redirects=True, timeout=30, verify=False if insecure else trusted(),
                                  headers={**base, **(headers or {})})
             else:
                 resp = client().get(url, params=params, headers=headers)

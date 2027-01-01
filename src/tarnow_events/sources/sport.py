@@ -64,12 +64,16 @@ class NinetyMinutSource(Source):
         re.S,
     )
     WHEN = re.compile(r"(\d{1,2})\s+([a-ząćęłńóśźż]+)(?:\s+(\d{4}))?,?\s*(\d{1,2}:\d{2})?", re.I)
+    SEASON = re.compile(r"\b(20\d\d)/(20\d\d)\b")  # the page's heading: "IV liga 2026/2027, grupa: małopolska"
 
     def fetch(self):
         text = http.get(self.cfg.url).content.decode("iso-8859-2", errors="replace")
         teams = self.cfg.options.get("home_teams", {})
         league = self.cfg.options.get("league", "")
         today = date.today()
+        # The days have no year, the page's heading has the season's two: August is in the first, March in the second. By
+        # the nearest day alone, last autumn's matches stood in the next August once it was January (1.1.2027).
+        season = next(((int(a), int(b)) for a, b in self.SEASON.findall(_clean(text)) if int(b) == int(a) + 1), None)
         for home, score, away, when in self.ROW.findall(text):
             home, away, when = _clean(home), _clean(away), _clean(when)
             if home not in teams or not when:
@@ -81,7 +85,9 @@ class NinetyMinutSource(Source):
             day, year, hm = int(m.group(1)), m.group(3), m.group(4)
             if year:
                 y = int(year)
-            else:  # no year: the date nearest to today within a season (-6 / +8 months)
+            elif season:
+                y = season[month < 7]
+            else:  # no year nor season: the date nearest to today within a season (-6 / +8 months)
                 y = today.year
                 if (date(y, month, 1) - today).days < -183:
                     y += 1

@@ -150,12 +150,15 @@ def keep_announced(sources, stats: dict, by_source: dict, previous: dict, cache_
         own_way = hasattr(src, "look_up")
         if not (own_way or cfg.type in TYPES) or cfg.id not in by_source or not (stats.get(cfg.id) or {}).get("ok"):
             continue
-        before = (rec.get("events") or []) if rec.get("cfg", settings_key(cfg)) == settings_key(cfg) else []
-        off = _off_list(cfg, before, by_source[cfg.id], today, shared=not own_way)
+        before, same = rec.get("events") or [], rec.get("cfg", settings_key(cfg)) == settings_key(cfg)
+        off = _off_list(cfg, before if same else [], by_source[cfg.id], today, shared=not own_way)
         back = []
         if own_way or cfg.type == "jsonld":  # read whole without the AI, through the source's own rules
             had = {seen_key(src, p) for p in off}
-            back = [p for p in _off_list(cfg, _gone(cfg, archived), by_source[cfg.id], today, shared=not own_way)
+            # After a change of the settings the last build's too, read anew under the new ones: a show in April, its page
+            # still there, went from the site because another option had been added to its source (2.1.2027).
+            lost = [*([] if same else before), *_gone(cfg, archived)]
+            back = [p for p in _off_list(cfg, lost, by_source[cfg.id], today, shared=not own_way)
                     if seen_key(src, p) not in had]
         jobs = [(src, rec.get("t", 0), p, False) for p in off] + [(src, 0, p, True) for p in back]
         looked += len(jobs)

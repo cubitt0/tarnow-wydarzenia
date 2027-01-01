@@ -34,6 +34,8 @@ class TribeSource(Source):
     Option skip_categories: the site's categories (name or slug) that hold no events: a municipal calendar's "Ważne
     daty" lists the holidays themselves ("Sylwester 2026/2027", "Wigilia Bożego Narodzenia"). An entry is left out
     when every category it has is one of them.
+
+    Option skip_urls: regex of the addresses of entries left out: one with a day its organiser's page does not have.
     """
 
     type = "tribe"
@@ -49,12 +51,15 @@ class TribeSource(Source):
             "page": 1,
         }
         skip = {unidecode(str(c)).lower().strip() for c in self.cfg.options.get("skip_categories") or []}
+        skip_urls = re.compile(u) if (u := self.cfg.options.get("skip_urls")) else None
         for _ in range(40):  # hard page cap
             data = http.get(base, params=params, headers={"Accept": "application/json"}).json()
             for item in data.get("events", []):
                 cats = [c for c in item.get("categories") or [] if isinstance(c, dict)]
                 if skip and cats and all({unidecode(str(c.get(k) or "")).lower().strip() for k in ("name", "slug")} & skip
                                          for c in cats):
+                    continue
+                if skip_urls and skip_urls.search(item.get("url") or ""):
                     continue
                 venue = item.get("venue") or {}
                 if isinstance(venue, list):
