@@ -25,3 +25,8 @@
 .zlo.dwa.trzy{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:1000px){.zlo.dwa.trzy{grid-template-columns:1fr}}.rnk .wa small{white-space:nowrap}
 .skr-k .skr-h+.ryr{margin:0;padding:0;border:0}
 .rdy>.dow>summary{display:inline-flex;align-items:center;gap:6px;list-style:none}.rdy>.dow>summary::-webkit-details-marker{display:none}
+/* every other part of the page: the same card, white inside (kar) */
+.jg .kar{margin-top:28px;padding:16px 28px 28px;border-radius:28px;background:var(--surface-c)}.kar-b{--surface-c:var(--surface-c-lowest)}.kar-b>:first-child{margin-top:0!important}.kar-b>.pods{margin:0 0 16px!important}.kar-b .zrd{margin:22px 0 0;padding:16px 0 0;border-top:1px solid var(--outline-var)}
+.kar .rdz,.kar .rdm{grid-template-columns:repeat(auto-fit,minmax(245px,1fr))}.kar .szt.rdf,.kar .rdq,.kar .rk-fil,.kar .rk-fd{margin-inline:0;padding-inline:0;border-radius:0;background:none}.kar .szt.rdf,.kar .rk-fil{padding-top:0}.kar .rk-fd,.kar .rdq{padding-bottom:4px}.kar .rk-oso [aria-current],.kar .rk-okr button:not([aria-pressed=true]){background:var(--surface-c-highest)}.kar .rk-st:not(.z,.n),.kar .rk-cyt,.kar .rk-s>i.x{background:var(--surface-c-highest)}
+@media(max-width:700px){.jg .kar{padding:14px 14px 16px}.kar .rdz,.kar .rdm{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.kar .rdw{margin-inline:0}}

@@ -156,3 +156,12 @@ def test_what_is_voted_every_year_is_told_by_the_votes_and_always_shown():
 def test_days_go_and_so_does_what_has_been_told():
     assert wtemacie.plainer("Jest przeciw łączeniu szkół od 1 września 2026 roku. Popiera dopłaty.", "szkoly", "") == "Jest przeciw łączeniu szkół. Popiera dopłaty."
     assert wtemacie.plainer("Popiera podatek od nieruchomości. Jest przeciw nowym opłatom.", "podatki", "Poparł…") == "Jest przeciw nowym opłatom."
+
+
+def test_nothing_on_a_councillors_page_stands_outside_a_card():
+    """Owner, 1.1.2027: "everything should always be in container"."""
+    web = Path(rada.__file__).parents[1] / "web"
+    js = (web / "rada.js").read_text()
+    page = js[js.index("\nfunction radny(r)"):js.index("\n// ── the radar")]
+    tabs = (web / "radny.js").read_text()
+    assert 'class="sek"' not in page and 'class="sek"' not in tabs and page.count("kar(ms(") == 4 and tabs.count("kar(ms(") == 4
