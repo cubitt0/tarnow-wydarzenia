@@ -131,6 +131,8 @@ class RssSource(Source):
         "html_links" when `url` is a news page with no feed: its links matching `follow` (regex) are the
         items, and each one's page is read for the text (fetch_full is implied)
       follow: (html_links) regex for the article links on the page
+      list_selector: (html_links) CSS selector for the links themselves, where the menu's addresses look like the
+        articles' (everything is /strona/…)
       article_selector: CSS selector for the article on its page (fetch_full), so menus do not use up the
         6000 characters sent along
       only_titles: regex (case and Polish letters ignored); only items whose headline matches it are read, so a
@@ -165,7 +167,8 @@ class RssSource(Source):
                                   for p in http.get(page, bare=True).json()], merged=bool(opts.get("pages")))
         elif opts.get("format") == "html_links":
             feed = _html_links_feed([(page, http.get(page, insecure=bool(opts.get("insecure_tls"))).text)
-                                     for page in [self.cfg.url, *opts.get("pages", [])]], opts["follow"])
+                                     for page in [self.cfg.url, *opts.get("pages", [])]], opts["follow"],
+                                    opts.get("list_selector"))
         else:
             feed = feedparser.parse(http.get(self.cfg.url, insecure=bool(opts.get("insecure_tls"))).content)
         cutoff = datetime.now(TZ) - timedelta(days=int(opts.get("max_age_days", 30)))
@@ -646,17 +649,17 @@ def text_matches(pattern: re.Pattern, text: str) -> bool:
     return bool(pattern.search(unidecode(text).lower()))
 
 
-def _html_links_feed(pages: list[tuple[str, str]], follow: str):
+def _html_links_feed(pages: list[tuple[str, str]], follow: str, selector: str | None = None):
     """News pages with no feed (format: html_links; `url` and its `pages`, as (address, html)) → feed entries:
-    each link matching `follow`, with its headline and the card's picture (as media_content, so feed_picture takes
-    it): diecezjatarnow's cards show the course's photo while its own page answers 404 (18.12.2026). The text is read
+    each link matching `follow` (and `selector`), with its headline and the card's picture (as media_content, so
+    feed_picture takes it): diecezjatarnow's cards show the course's photo while its own page answers 404 (18.12.2026). The text is read
     from the article itself (fetch_full); a page with a bigger picture replaces a thumbnail (images.py: TINY)."""
     from types import SimpleNamespace
 
     pattern = re.compile(follow)
     entries: dict[str, dict] = {}
     for base, html in pages:
-        for a in HTMLParser(html).css("a[href]"):
+        for a in HTMLParser(html).css(selector or "a[href]"):
             href = absolutize(a.attributes.get("href"), base)
             if not href or not pattern.search(href):
                 continue

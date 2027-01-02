@@ -1372,6 +1372,16 @@ def test_html_links_feed_takes_article_links():
         ("Recital organowy", "https://www.tarnow.pl/Dla-mieszkancow/Aktualnosci/Kultura/Recital")]
 
 
+def test_html_links_feed_leaves_the_menu_out():
+    """2.1.2027: a municipality's menu and its news have addresses of one shape (/strona/…)."""
+    from tarnow_events.sources.rss import _html_links_feed
+    page = """<nav><a href="/strona/historia-gminy">Historia gminy</a></nav>
+      <h2 class="card-title"><a href="/strona/koncert-noworoczny">Koncert noworoczny</a></h2>"""
+    feed = _html_links_feed([("https://gmina.example/aktualnosci", page)], r"/strona/", "h2.card-title a[href]")
+    assert [(e["title"], e["link"]) for e in feed.entries] == [
+        ("Koncert noworoczny", "https://gmina.example/strona/koncert-noworoczny")]
+
+
 def test_html_links_feed_keeps_the_cards_picture():
     """A list whose cards show the event's photo (lazy-loaded) while the event's own page answers 404: the card's
     picture is the item's, also when the picture is a link of its own before the headline's."""
