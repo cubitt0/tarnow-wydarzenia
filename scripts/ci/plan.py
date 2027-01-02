@@ -9,7 +9,8 @@ A push does what its last commit's tag says, a run by hand what its field `what`
   [build: events]          every source read
   [build: source=<id>]     only this source; also type:<type>, group:<group>; several: source=a, source=b
   [build: event=<page>]    only this event, by its page's address
-  [build: city]            all the city's pages; utrudnienia, budzet, syreny, powstaje, wybory, rada, ceny: one of them;
+  [build: city]            all the city's pages; utrudnienia, budzet, syreny, powstaje, wybory, rada, ceny, parkowanie: one of
+                           them;
                            informacje: the first three
   [build: rada=radni]      of the council only the texts about the councillors, whole and by topic, that wait; rada=<councillor, as in
                            their page's address>: theirs alone, though it is fresh
@@ -30,7 +31,7 @@ import urllib.request
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-CITY = ("utrudnienia", "budzet", "syreny", "powstaje", "wybory", "rada", "ceny")
+CITY = ("utrudnienia", "budzet", "syreny", "powstaje", "wybory", "rada", "ceny", "parkowanie")
 TOGETHER = {"city": CITY, "informacje": ("utrudnienia", "budzet", "syreny")}  # a word for several of them
 CITY_DAYS = 3
 TAG = re.compile(r"\[build(?:\s*:([^\]\n]*))?\]", re.I)

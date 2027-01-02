@@ -881,7 +881,7 @@ def city(settings: Settings, part: str) -> dict:
         got = {"utrudnienia": lambda: build_informacje(settings, ai, geo, now), "budzet": lambda: build_miasto(settings, ai, now, "budzet"),
                "syreny": lambda: build_miasto(settings, ai, now, "syreny"), "powstaje": lambda: build_powstaje(settings, ai, geo, now),
                "wybory": lambda: build_wybory(settings, now), "rada": lambda: build_rada(settings, ai, now),
-               "ceny": lambda: build_ceny(settings, now)}[part]()
+               "ceny": lambda: build_ceny(settings, now), "parkowanie": lambda: build_parkowanie(settings, now)}[part]()
         stage.steps.done(stages.CITY[part])
         return got
     got = stage.run(once, again=3 if part == "ceny" else 1)  # a company leads to its lists, a list to its newest file
@@ -1033,6 +1033,19 @@ def build_ceny(settings: Settings, now: datetime) -> dict:
         return ceny.build(settings, now, beside if beside.is_dir() else settings.cache_dir)
     except Exception:  # noqa: BLE001
         log.exception("ceny mieszkań: ostatnie dane")
+        return {"error": True}
+
+
+def build_parkowanie(settings: Settings, now: datetime) -> dict:
+    """/strefa-parkowania/ (parkowanie.py): the paid parking zone's boundary, prices and meters. No AI."""
+    from . import parkowanie
+    from .informacje import load_config
+    if not load_config(settings.sources_file).get("boards"):
+        return {}
+    try:
+        return parkowanie.build(settings, now)
+    except Exception:  # noqa: BLE001
+        log.exception("strefa parkowania: ostatnie dane")
         return {"error": True}
 
 
@@ -1431,6 +1444,11 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         planer.add_to_sitemap(out, ceny.write_pages(out, settings.public_base_url, ceny.load(stages.city_dir(settings, "ceny")), datetime.now(TZ).date(), sites))
     except Exception:  # noqa: BLE001
         log.exception("ceny mieszkań: strona pominięta w tej aktualizacji")
+    try:
+        from . import parkowanie
+        planer.add_to_sitemap(out, parkowanie.write_pages(out, settings.public_base_url, parkowanie.load(stages.city_dir(settings, "parkowanie")), datetime.now(TZ).date()))
+    except Exception:  # noqa: BLE001
+        log.exception("strefa parkowania: strona pominięta w tej aktualizacji")
     try:  # the matters the councillors asked about, each with what is near it
         from . import powstaje
         from .rada import strony_spraw

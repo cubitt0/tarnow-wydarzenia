@@ -44,7 +44,7 @@ def test_every_day_has_its_drawing():
 
 def test_on_every_page():
     pages = [nawigacja.fill((WEB / f).read_text(encoding="utf-8")) for f in
-             ("ceny.html", "informacja.html", "powstaje.html", "rada.html", "sprawy/strona.html", "utrudnienia.html", "wybory.html")]
+             ("ceny.html", "informacja.html", "parkowanie.html", "powstaje.html", "rada.html", "sprawy/strona.html", "utrudnienia.html", "wybory.html")]
     pages += [seo._page("https://x.pl", "404.html", "t", "d", "b", noindex=True), nawigacja.filled((WEB / "kalendarz.html").read_text(encoding="utf-8"))]
     for page in pages:
         assert page.count('class="nz-n"') == 2 and page.count(">Tarnów – wydarzenia</span>") == 2  # the header and the phones' menu

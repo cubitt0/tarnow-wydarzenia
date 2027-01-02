@@ -12,6 +12,7 @@ on:
       wybory: {type: boolean, default: false}
       rada: {type: boolean, default: false}
       ceny: {type: boolean, default: false}
+      parkowanie: {type: boolean, default: false}
       rada_only: {type: string, default: ""}  # of the council only these letters: numbers or addresses of their pages
       limit: {type: string, default: ""}  # Gemini requests for this run's parts instead of the daily allowance
       site: {type: string, required: true}
@@ -24,6 +25,7 @@ on:
       wybory: {value: "${{ jobs.wybory.result }}"}
       rada: {value: "${{ jobs.rada.result }}"}
       ceny: {value: "${{ jobs.ceny.result }}"}
+      parkowanie: {value: "${{ jobs.parkowanie.result }}"}
 
 permissions:
   contents: read
@@ -126,4 +128,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60  # no AI: the register of prices and the developers' lists
     concurrency: {group: city-ceny, queue: max}
+    steps: *part
+
+  parkowanie:
+    name: Strefa parkowania
+    if: inputs.parkowanie
+    runs-on: ubuntu-latest
+    timeout-minutes: 30  # no AI: a few pages and the streets
+    concurrency: {group: city-parkowanie, queue: max}
     steps: *part

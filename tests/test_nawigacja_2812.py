@@ -11,7 +11,7 @@ def links(html):
 def test_the_menu_and_the_footer_have_the_same_sections():
     *sections, weather = links(nawigacja.footer())
     contact, *sections = sections  # the way to write to us has a box of its own, above the links
-    assert links(nawigacja.menu()) == [*sections, contact] and len(sections) == 10 and "forms.gle" in contact
+    assert links(nawigacja.menu()) == [*sections, contact] and len(sections) == 11 and "forms.gle" in contact
     assert weather == "https://open-meteo.com/"  # their licence asks for it
     assert 'id="gen"' not in nawigacja.footer() and 'id="gen"' in nawigacja._page() and "<kbd>" not in nawigacja.footer()
 
@@ -37,7 +37,7 @@ def test_every_template_of_a_whole_page_takes_them():
     """A new page writer has to use them too; the only exceptions are the instant redirects, of a moved event and of /sprawy/."""
     src = nawigacja.PAGE.parent.parent
     writers = {str(f.relative_to(src)): f.read_text() for f in [*src.rglob("*.py"), *src.glob("web/*.html"), *src.glob("web/sprawy/*.html")] if "<!doctype html" in f.read_text().lower()}
-    assert set(writers) == {"seo.py", "site.py", "web/kalendarz.html", "web/powstaje.html", "web/wybory.html", "web/rada.html", "web/ceny.html", "web/sprawy/strona.html", "rada/strony_spraw.py",
+    assert set(writers) == {"seo.py", "site.py", "web/kalendarz.html", "web/powstaje.html", "web/wybory.html", "web/rada.html", "web/ceny.html", "web/parkowanie.html", "web/sprawy/strona.html", "rada/strony_spraw.py",
                             "web/utrudnienia.html", "web/informacja.html"}
     for name, text in writers.items():
         assert ("nawigacja.footer()" in text and "nawigacja.menu()" in text) or ("__FOOTER__" in text and "__MENU__" in text) or name in ("web/kalendarz.html", "rada/strony_spraw.py"), name
