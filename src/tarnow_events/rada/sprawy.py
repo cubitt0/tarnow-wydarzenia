@@ -626,7 +626,7 @@ def public(store, names: list[str], people: dict[str, dict[str, str]], today: st
         if not any(o["o"] for o in of):
             continue
         last = [r["ai"] for r in l if r["k"] in {o["k"] for o in of}]
-        out.append({"a": x["adr"], **{k: pytania.mended(x["ai"][k]) if k in "tges" else x["ai"][k] for k in ("t", "g", "e", "s", "d", "h", "r")}, **({"n": x["ai"]["n"]} if x["ai"].get("n") else {}), "k": next((r["k"] for r in reversed(last) if r["k"]), ""), "w": next((o["w"] for o in reversed(of) if o["w"]), "i"),
+        out.append({"a": x["adr"], **{k: pytania.mended(x["ai"][k]) if k in "tges" else x["ai"][k] for k in ("t", "g", "e", "s", "h", "r")}, "d": [[when, pytania.mended(what)] for when, what in x["ai"]["d"]], **({"n": x["ai"]["n"]} if x["ai"].get("n") else {}), "k": next((r["k"] for r in reversed(last) if r["k"]), ""), "w": next((o["w"] for o in reversed(of) if o["w"]), "i"),
                     "m": next((r["m"] for r in reversed(last) if r["m"]), []), "l": of, "z": max(max(o["d"], o["od"]) for o in of)})
     out.sort(key=lambda x: (x["z"], x["a"]), reverse=True)
     return out

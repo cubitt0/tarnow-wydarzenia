@@ -253,8 +253,14 @@ _THINGS = {**dict.fromkeys("remont chodnik parking projekt próg plac asfalt ł�
 _NO_PLAN = re.compile(r"(?P<in>(?:^|[.,;:–]\s+)(?:(?:a|ale|bo|i|że|lecz|ponieważ)\s+)?(?:\w+[yiae]\s+)?(?P<of>" + "|".join(_THINGS) + r")\b[^.,;:–]{0,90}?)\s+nie ma (?P<where>w budżecie(?: miasta)?(?: na (?:20\d\d|ten|bieżący) rok)?)(?=\s*(?:[.,;:!]|$)|\s+(?:i|ale|na dzień)\b)", re.I)
 
 
+# "z Spokojnej", "w wrześniu": before two consonants it is "ze" and "we" ("z szansą": sz is one; "z SP 10": said letter by letter)
+_ZE = re.compile(r"(\bz|(?:^|(?<=[.?!] )|(?<=„))Z)(?= [SsŚśZzŹźŻż](?!z[aeiouyóąę])[bcćdfghjklłmnńprstwzżź])")
+_WE = re.compile(r"\b([Ww])(?= [WwFf][bcćdfghjklłmnńprstwzżź])")
+
+
 def mended(text: str) -> str:
-    """A slip of the model that came back on seven pages, put right where a page is made (2.1.2027)."""
+    """Slips of the model that came back on several pages, put right where a page is made (2.1.2027)."""
+    text = _WE.sub(r"\1e", _ZE.sub(r"\1e", text)).replace("nie zgoda na", "niezgoda na")
     return _NO_PLAN.sub(lambda m: f"{m['in']} nie jest ujęt{_THINGS[m['of'].lower()]} {m['where']}", text)
 
 
