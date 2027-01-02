@@ -59,9 +59,10 @@ fetch(document.body.dataset.json).then(r => r.json()).then(DANE => {
     if (!map?.getSource("b") || map.getZoom() < 15.6 || !LOT.length) return;
     try { const r = await fetch(LIVE + "/miejsca"); if (r.ok) map.getSource("b")?.setData(FC((await r.json()).b.map(([x, y, o]) => pt([x, y], {o})))); } catch {}
   }
-  function lots(p) { const x = LOT.map(x => ({...x, d: far(x.at, p)})).filter(x => x.free > 2 && x.d < 600).sort((a, b) => a.d - b.d)[0]; return x ? `<button type="button" class="sp-ro" data-lot="${H(x.n)}"><span class="ms">local_parking</span><span><b>${H(x.n)}</b>najbliżej wolne miejsca, ${dist(x.d)}</span><em>${x.free}</em></button>` : ""; }
+  const lead = (at, to = "") => `<a href="https://www.google.com/maps/dir/?api=1&destination=${at[1]},${at[0]}" target="_blank" rel="noopener"${to ? ` aria-label="Prowadź: ${to}"` : ""}><span class="ms">navigation</span>Prowadź</a>`;
+  const ride = (on, ic, b, t, at) => `<div class="sp-ro sp-rd"><button type="button" ${on}>${ic}<span><b>${b}</b>${t}</span></button>${lead(at, b)}</div>`;  // a place to drive to: itself shows it on the map
+  function lots(p) { const x = LOT.map(x => ({...x, d: far(x.at, p)})).filter(x => x.free > 2 && x.d < 1000).sort((a, b) => a.d - b.d)[0]; return x ? ride(`data-lot="${H(x.n)}"`, `<em>${x.free}</em>`, H(x.n), `najbliższe wolne miejsca, ${dist(x.d)}`, x.at) : ""; }
   const popup = (at, html) => { pop?.remove(); pop = new maplibregl.Popup({offset: 14, closeButton: false}).setLngLat(at).setHTML(html).addTo(map); };
-  const lead = at => `<a href="https://www.google.com/maps/dir/?api=1&destination=${at[1]},${at[0]}" target="_blank" rel="noopener"><span class="ms">navigation</span>Prowadź</a>`;
   function lot(n) {
     const x = LOT.find(x => x.n === n); if (!x || !map) return; if (phone()) $(".cp-map").scrollIntoView({block: "center"});
     map.easeTo({center: x.at, zoom: 16.3, duration: 600}); popup(x.at, `<b>${H(x.n)}</b>${x.free} ${form(x.free, "wolne miejsce", "wolne miejsca", "wolnych miejsc")} z ${x.all}, stan z ${STAN}${lead(x.at)}`);
@@ -78,15 +79,22 @@ fetch(document.body.dataset.json).then(r => r.json()).then(DANE => {
   const od = $("#od"), inp = $("#q"); let map = null, me = null, marks = [];
   const row = ({ic, b, t, go, c = ""}) => `<${go ? 'button type="button"' : "div"} class="sp-ro ${c}"${go ? ` data-go="${go}"` : ""}><span class="ms">${ic}</span><span><b>${b}</b>${t}</span>${go ? `<span class="ms sp-go">location_on</span>` : ""}</${go ? "button" : "div"}>`;
   function outside(p) { const [n, d, at] = Object.entries(S).filter(([, s]) => s.o && s.r && !s.w).map(([n, s]) => [n, ...near(p, s.o)]).sort((a, b) => a[1] - b[1])[0]; return row({ic: "directions_walk", b: H(PL(n)), t: `najbliżej poza strefą, ${dist(d)}`, go: at, c: "sp-ok"}); }
-  function meter(p) { const [n, x, y, d] = DANE.meters.map(m => [...m, far(m.slice(1), p)]).sort((a, b) => a[3] - b[3])[0] || []; return d < 500 ? row({ic: "point_of_sale", b: "Parkomat: " + H(n), t: `najbliższy, ${dist(d)}`, go: [x, y]}) : ""; }
-  function prices(left) { const L = [[30, "30 min"], [60, "1 godz."], [120, "2 godz."], [180, "3 godz."]].filter(x => x[0] < left).slice(0, 3); L.push([left, "do " + clock(TO)]); return `<dl style="grid-template-columns:repeat(${L.length},1fr)">${L.map(([m, t]) => `<div><dt>${t}</dt><dd>${zl(cost(m))}</dd></div>`).join("")}</dl>`; }
-  function say({ok, h, ad, wy, more = ""}) { od.hidden = false; od.innerHTML = `<button class="sp-od-x" type="button" aria-label="Zamknij"><span class="ms">close</span></button><div class="sp-od-t">${SIGN(ok)}<div><h2>${h}</h2><span class="sp-ad">${ad}</span><span class="sp-wy">${wy}</span></div></div>${more}`; }
+  function meter(p) { const [n, x, y, d] = DANE.meters.map(m => [...m, far(m.slice(1), p)]).sort((a, b) => a[3] - b[3])[0] || []; return d < 500 ? ride(`data-go="${x},${y}"`, `<i class="sp-m"></i>`, "Parkomat: " + H(n), `najbliższy, ${dist(d)}`, [x, y]) : ""; }
+  function prices(left) { const L = [[30, "30 min"], [60, "1 godz."], [120, "2 godz."], [180, "3 godz."]].filter(x => !left || x[0] < left).slice(0, 3); L.push(left ? [left, "do " + clock(TO)] : [180, "3 godz."]); return `<dl style="grid-template-columns:repeat(${L.length},1fr)">${L.map(([m, t]) => `<div><dt>${t}</dt><dd>${zl(cost(m))}</dd></div>`).join("")}</dl>`; }
+  // one who pays at the place asked about needs first how to pay and how much: these two cards then stand right beneath the answer
+  const CARDS = [...$("#re").children], [PAY, COST] = ["#jak", "#ile"].map(s => $(s).closest("section"));
+  function first(pay, cost) {
+    const on = pay !== undefined; $("#jak").innerHTML = pay || ""; $("#ile").innerHTML = cost || ""; $("#jakw").textContent = pay ? "Albo w aplikacji:" : "W parkomacie albo w aplikacji:";
+    if (on !== ($("#naj").children.length > 0)) on ? $("#naj").append(PAY, COST) : $("#re").append(...CARDS);
+  }
+  const top = () => { $(".cp-main").classList.add("sp-sz"); $(".sp-q").scrollIntoView({block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); };  // after a search the answer is at the top of the screen
+  function say({ok, h, ad, wy, more = "", pay, cost}) { first(pay, cost); od.hidden = false; od.innerHTML = `<button class="sp-od-x" type="button" aria-label="Zamknij"><span class="ms">close</span></button><div class="sp-od-t">${SIGN(ok)}<div><h2>${h}</h2><span class="sp-ad">${ad}</span><span class="sp-wy">${wy}</span></div></div>${more}`; }
   function answer(n, at, lab) {
     const w = when(), ad = H(lab), live = `<div id="spl">${lots(at)}</div>`; at0 = at; state0 = w.t || "pay";
     if (!inZone(n, at)) return say({ok: 0, h: "Nie płacisz", ad, wy: `Poza strefą płatnego parkowania. Strefa zaczyna się ${dist(near(at, [DANE.ring, ...DANE.ext])[0])} stąd.`});
     const f = freeHour(n, at), fr = f ? row({ic: "timer", b: "Pierwsza godzina za darmo", t: "weź z parkomatu bilet zerowy, dalej płatne jak wszędzie", c: "sp-ok"}) : "";
-    if (!w.pay) say({ok: 1, h: "Teraz nie płacisz", ad, wy: "To miejsce jest w strefie. " + w.t, more: fr + live});
-    else say({ok: 1, h: f ? "Płacisz po godzinie" : "Tak, tu płacisz", ad, wy: `Dziś płatne do ${clock(TO)}.`, more: (f ? fr : prices(w.left)) + live + meter(at) + outside(at)});
+    if (!w.pay) say({ok: 1, h: "Teraz nie płacisz", ad, wy: "To miejsce jest w strefie. " + w.t, more: live + fr, pay: meter(at), cost: f ? "" : `<p class="sp-m">Teraz za darmo. W płatnych godzinach postój kosztuje:</p>` + prices()});
+    else say({ok: 1, h: f ? "Płacisz po godzinie" : "Tak, tu płacisz", ad, wy: `Dziś płatne do ${clock(TO)}.`, more: fr + live, pay: meter(at), cost: (f ? "" : prices(w.left)) + outside(at)});
   }
   function verdict(n, at, lab) { again = () => answer(n, at, lab); again(); show(at, n, inZone(n, at)); }
   function street(n) {
@@ -166,23 +174,23 @@ fetch(document.body.dataset.json).then(r => r.json()).then(DANE => {
   }
   const where = x => { const s = S[x.n]; return (x.k ? inZone(x.n, place(x.n, x.k)) : s.p && !s.o) ? "w strefie" : !x.k && s.p ? "częściowo" : "poza strefą"; };
   function draw() { cur = -1; sug = find(inp.value); $("#qx").hidden = !inp.value; if (!inp.value.trim()) return shut(); box.hidden = false; inp.setAttribute("aria-expanded", "true"); box.innerHTML = sug.map((x, i) => `<li role="option" id="s${i}" data-i="${i}">${H(PL(x.n) + (x.k ? " " + x.k : ""))}<small>${where(x)}</small></li>`).join("") || `<li class="sp-no">Nie ma takiej ulicy w Tarnowie</li>`; }
-  function pick(x) { if (!x) return; me = null; shut(); inp.blur(); if (x.k) address(x.n, x.k); else { inp.value = x.n; $("#qx").hidden = false; street(x.n); } }
+  function pick(x) { if (!x) return; me = null; shut(); inp.blur(); if (x.k) address(x.n, x.k); else { inp.value = x.n; $("#qx").hidden = false; street(x.n); } top(); }
   inp.oninput = draw; inp.onfocus = () => inp.value && od.hidden && draw();
   inp.onkeydown = e => {
     if (e.key === "Enter") { e.preventDefault(); if (box.hidden) draw(); pick(sug[Math.max(0, cur)]); } else if (e.key === "Escape") shut();
     else if (/^Arrow(Up|Down)$/.test(e.key) && sug.length) { e.preventDefault(); cur = (cur + (e.key === "ArrowDown" ? 1 : -1) + sug.length) % sug.length; [...box.children].forEach((l, i) => { l.classList.toggle("on", i === cur); l.setAttribute("aria-selected", i === cur); }); box.children[cur].scrollIntoView({block: "nearest"}); inp.setAttribute("aria-activedescendant", "s" + cur); }
   };
-  function clear() { od.hidden = true; od.innerHTML = ""; inp.value = ""; $("#qx").hidden = true; me = again = at0 = null; shut(); show(); map?.fitBounds(B, {...fit(), duration: 0}); }
+  function clear() { first(); $(".cp-main").classList.remove("sp-sz"); od.hidden = true; od.innerHTML = ""; inp.value = ""; $("#qx").hidden = true; me = again = at0 = null; shut(); show(); map?.fitBounds(B, {...fit(), duration: 0}); }
   const toast = t => { const e = $("#toast"); e.textContent = t; e.classList.add("show"); setTimeout(() => e.classList.remove("show"), 3500); };
   $("#qx").onclick = () => { clear(); inp.focus(); };
-  $(".sp-loc").onclick = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { inp.value = ""; $("#qx").hidden = true; here([p.coords.longitude, p.coords.latitude], p.coords.accuracy); }, () => toast("Nie znamy Twojego położenia. Wpisz ulicę."), {enableHighAccuracy: true, timeout: 10000}) : toast("Wpisz ulicę");
+  $(".sp-loc").onclick = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { inp.value = ""; $("#qx").hidden = true; here([p.coords.longitude, p.coords.latitude], p.coords.accuracy); top(); }, () => toast("Nie znamy Twojego położenia. Wpisz ulicę."), {enableHighAccuracy: true, timeout: 10000}) : toast("Wpisz ulicę");
   document.addEventListener("click", e => {
     const l = e.target.closest("#sug [data-i]"); if (l) return pick(sug[l.dataset.i]); if (!e.target.closest(".sp-q")) shut();
     const b = e.target.closest("[data-a],[data-nr],[data-at],[data-go],[data-s],[data-lot],.sp-od-x"); if (!b) return; const d = b.dataset;
-    if (b.matches(".sp-od-x")) clear(); else if (d.a) { const [n, k] = d.a.split("|"); address(n, k); } else if (d.lot) lot(d.lot); else if (d.nr) { inp.value = d.nr + " "; inp.focus(); }
-    else if (d.at) { const [n, p] = d.at.split("|"); verdict(n, p.split(",").map(Number), PL(n)); }
+    if (b.matches(".sp-od-x")) clear(); else if (d.a) { const [n, k] = d.a.split("|"); address(n, k); top(); } else if (d.lot) lot(d.lot); else if (d.nr) { inp.value = d.nr + " "; inp.focus(); }
+    else if (d.at) { const [n, p] = d.at.split("|"); verdict(n, p.split(",").map(Number), PL(n)); top(); }
     else if (d.go) { if (phone()) $(".cp-map").scrollIntoView({block: "center"}); map?.easeTo({center: d.go.split(",").map(Number), zoom: 16.5, duration: 700}); }
-    else if (d.s) { me = null; inp.value = d.s; $("#qx").hidden = false; verdict(d.s, mid(long(S[d.s].f)), PL(d.s)); scrollTo({top: 0}); $(".cp-side").scrollTop = 0; }
+    else if (d.s) { me = null; inp.value = d.s; $("#qx").hidden = false; verdict(d.s, mid(long(S[d.s].f)), PL(d.s)); top(); }
   });
   const look = () => { if (!document.hidden && Date.now() / 1000 - (live.t || 0) > 300) live().then(bays); };  // the count is made anew every five minutes
   freeDay(); live(); setInterval(() => { look(); freeDay(); if (!document.hidden && again && state0 !== (when().t || "pay")) again(); }, 60000);

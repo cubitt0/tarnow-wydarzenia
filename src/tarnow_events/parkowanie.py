@@ -442,11 +442,11 @@ def cards(state: dict, today: date) -> str:
     months = "stycznia lutego marca kwietnia maja czerwca lipca sierpnia września października listopada grudnia".split()
     return "".join([
         _card("local_parking", "Wolne miejsca teraz", '<div id="wl"></div>', ' id="wlk" hidden'),
-        _card("payments", "Ile się płaci", f'<table class="sp-ce"><tr><th>Godzina</th><th>Zwykle</th><th>Karta<br>Premium</th><th>Premium i bilet<br>okresowy</th></tr>{table}</table>'
+        _card("payments", "Ile się płaci", f'<div id="ile"></div><table class="sp-ce"><tr><th>Godzina</th><th>Zwykle</th><th>Karta<br>Premium</th><th>Premium i bilet<br>okresowy</th></tr>{table}</table>'
               f'<p class="sp-m">Liczy się każda minuta, najmniej {_zl(state["min"])}. Ceny z Tarnowską Kartą Miejską są tylko w parkomacie. Karta Standard z biletem okresowym daje ceny jak Premium.</p>'),
         _card("schedule", "Kiedy się płaci", f"<p><b>Od poniedziałku do {last}, {_clock(a)}–{_clock(b)}.</b></p><p>{free} postój jest bezpłatny.</p>"),
         _card("timer", "Pierwsza godzina za darmo", f'<p>Na tych ulicach, ale trzeba wziąć z parkomatu bilet zerowy.</p><ul class="sp-ul">{"".join(first)}</ul>'),
-        _card("smartphone", "Jak zapłacić", '<p>W parkomacie albo w aplikacji:</p><ul class="sp-ul">' + "".join(f"<li>{_away(u, _app(n), _ms('open_in_new'))}</li>" for n, u in state["apps"]) + "</ul>"
+        _card("smartphone", "Jak zapłacić", '<div id="jak"></div><p id="jakw">W parkomacie albo w aplikacji:</p><ul class="sp-ul">' + "".join(f"<li>{_away(u, _app(n), _ms('open_in_new'))}</li>" for n, u in state["apps"]) + "</ul>"
               + ('<p class="sp-m">W aplikacji banku poszukaj parkingów w usługach albo płatnościach i sprawdź, czy na liście miast jest Tarnów.</p>' if any(n in BANKS for n, _ in state["apps"]) else "")
               + '<p><b>Płacisz telefonem? Połóż za przednią szybą naklejkę albo kartkę z nazwą aplikacji.</b></p>'),
         _card("receipt_long", "Kara za brak biletu", f'<div class="sp-ka"><div><b>{state["fine"][0]} zł</b><span>zapłacone do {state["fine"][2]} dni</span></div><div><b>{state["fine"][1]} zł</b><span>zapłacone później</span></div></div>'),

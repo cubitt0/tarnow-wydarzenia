@@ -149,13 +149,21 @@ def test_the_page(tmp_path):
     assert "__" not in page.replace("__proto__", "") and "/*__" not in (out / "strefa-parkowania/strona.js").read_text()
     assert "3,90\u00a0zł" in page and "8:00–18:00" in page and 'data-s="Nowa"' in page and "od al. Solidarności do ul. Słowackiego" in page
     assert "<span>SkyCash<small>Także w aplikacji banku: mBank, Pekao</small></span>" in page and "<span>Flowbird</span>" in page and "za przednią szybą" in page
-    for icon in ("point_of_sale", "timer", "directions_walk", "local_parking", "navigation"):  # those of the script
+    for icon in ("timer", "directions_walk", "local_parking", "navigation"):  # those of the script
         assert icon in page.split("icon_names=")[1].split('"')[0], icon
     assert data["streets"]["Krakowska"]["a"]["20"] and len(data["streets"]) > 600 and data["st"] == [390, 460, 540, 390]
     import re
     for host in re.findall(r'src="/ikony/([^"]+)\.png"', page):
         assert (P.WEB / "ikony" / f"{host}.png").exists(), host
     assert all('target="_blank"' in a for a in re.findall(r'<a [^>]*href="https?://[^>]*>', page.split('<div id="re">')[1].split("<footer")[0]))
+
+
+def test_what_a_search_brings_to_the_top_has_its_places(tmp_path):
+    """After a search the cards on paying and on prices move beneath the answer (parkowanie.js): the script finds them by these."""
+    P.write_pages(tmp_path, "https://x.pl", P.load(tmp_path), date(2027, 1, 4))
+    page = (tmp_path / P.ROOT / "index.html").read_text(encoding="utf-8")
+    assert page.index('id="od"') < page.index('id="naj"') < page.index('id="re"') < page.index('id="ile"') < page.index('id="jak"')
+    assert all(page.count(f'id="{x}"') == 1 for x in ("naj", "ile", "jak", "jakw"))
 
 
 def test_it_is_in_the_sitemap_and_in_the_phones_menu_only(tmp_path):
