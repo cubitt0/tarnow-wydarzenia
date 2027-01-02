@@ -152,8 +152,9 @@ def keep_point(store, k: str, todo: list, got: tuple | None) -> bool:
     return done
 
 
-def summaries(store, ai, names: list[str], scan) -> int:
-    """Writes those missing, of the newest letters and sessions first, each saved at once. How many are left."""
+def summaries(store, ai, names: list[str], scan, meanwhile=None) -> int:
+    """Writes those missing, of the newest letters and sessions first, each saved at once. meanwhile: what is done before the pages put
+    off are read, if there are any. How many are left."""
     todo = []
     for name in names:
         for k, q in store.d.get("pytania", {}).get(name, {}).items():
@@ -180,9 +181,14 @@ def summaries(store, ai, names: list[str], scan) -> int:
     jobs, late = [(k, is_letter, x) for _, is_letter, k, x in todo], []
 
     def waves():
-        for store.hold, some in ((True, jobs), (False, late)):
-            for i in range(0, len(some), WAVE):
-                yield some[i:i + WAVE]
+        store.hold = True
+        for i in range(0, len(jobs), WAVE):
+            yield jobs[i:i + WAVE]
+        if late and meanwhile:
+            meanwhile()
+        store.hold = False
+        for i in range(0, len(late), WAVE):
+            yield late[i:i + WAVE]
     for wave in waves():
         if not ai.info_budget_left():
             left += len(wave)

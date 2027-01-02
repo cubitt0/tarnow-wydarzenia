@@ -120,7 +120,7 @@ def test_what_is_read_already_has_its_pages_before_the_letters_still_to_be_read(
     sprawy.ready(store, ai, [T], TYPED, TODAY)
     assert sprawy.public(store, [T], {}, TODAY) and not any(p.startswith("Radny albo radna Tarnowa zgłosili") for p in ai.asked)
     src = (Path(sprawy.__file__).parent / "__init__.py").read_text()
-    assert src.index("sprawy.ready(") < src.index("kontakt.summaries(") < src.index("sprawy.run(")
+    assert src.index("sprawy.ready(") < src.index("kontakt.summaries(") < src.index("waiting += matters()")
 
 
 def test_a_letter_with_several_matters_is_cut_after_all_the_others(store):

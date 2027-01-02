@@ -148,8 +148,11 @@ def build(settings, ai, now: datetime) -> dict:
     kontakt.read(store, names, today)
     # first the pages of what is already read: hundreds of letters took the whole of a build's time and no page came out (31.12.2026)
     store.attempt("pages of matters, first", lambda: sprawy.ready(store, ai, names, scan, today), 0)
-    waiting += kontakt.summaries(store, ai, names, scan)
-    waiting += store.attempt("pages of matters", lambda: sprawy.run(store, ai, names, scan, today), 0)
+    def matters() -> int:
+        return store.attempt("pages of matters", lambda: sprawy.run(store, ai, names, scan, today), 0)
+    # and before the handwritten pages too: with the models elsewhere silent, each took an hour and nothing else came out (2.1.2027)
+    waiting += kontakt.summaries(store, ai, names, scan, meanwhile=matters)
+    waiting += matters()
     data = publish(store, names, today)
     t = data["terms"][0]
     return {"terms": len(names), "sessions": len(t["S"]), "votes": len(t["V"]), "summaries": sum("ai" in v for x in data["terms"] for v in x["V"]),
@@ -469,6 +472,8 @@ def scan(store: Store, ai, f: list | None, mixed: bool = False) -> bool | None:
     photographed pages of a file whose others have a text. None: no answer came; False: there is nothing to read."""
     if not f or f[2] != "pdf":
         return False
+    if store.hold and f[0] in store.late:
+        return None  # put off already: not asked for again until its time comes
     whole = store.d.setdefault("seen_whole", [])  # the files with a text that have no such page left
     if store.text(f[0], f[2]).strip() and (not mixed or str(f[0]) in whole):
         return False
