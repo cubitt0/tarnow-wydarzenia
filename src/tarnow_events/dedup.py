@@ -363,6 +363,12 @@ def _venue_names(e: Event) -> set[frozenset[str]]:
     return out
 
 
+def _street_numbers(e: Event) -> set[tuple[str, str]]:
+    """The street numbers of the event's address, else those its place is written as: a search result gives
+    "Krakowska 2, Tarnów" for a name and no address, and a club's dance went into the party at number 8 (2.1.2027)."""
+    return addresses(norm_place(e.address)) or addresses(norm_place(e.location_name))
+
+
 def same_slot(a: Event, b: Event) -> bool:
     if a.all_day or b.all_day or not (a.in_main and b.in_main):
         return False  # cinemas run several screenings at once, in different halls
@@ -370,7 +376,7 @@ def same_slot(a: Event, b: Event) -> bool:
         # Two drawn venues (venues.py) are two buildings, however close: Piwnica „Przepraszam”'s Sylwester at
         # 21:50 is not the Rynek's at 22:00, 30 m away (14.12.2026).
         return False
-    aa, ab = addresses(norm_place(a.address)), addresses(norm_place(b.address))
+    aa, ab = _street_numbers(a), _street_numbers(b)
     if aa and ab and not aa & ab:
         return False  # Blue Velvet (Krakowska 8) and Gold Angels (Krakowska 5) face each other across the street
     gap = abs((a.start - b.start).total_seconds())
