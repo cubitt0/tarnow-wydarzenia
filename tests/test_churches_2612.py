@@ -138,6 +138,31 @@ def test_a_known_church_has_its_own_address_whatever_the_ai_gave():
         assert other == ("ul. Traugutta 1", 50.00941)
 
 
+def test_a_basilica_told_in_short_is_the_town_s_own():
+    """2.1.2027: one procession and one concert stood twice, at "Bazylika Mniejsza" in the middle of the town and at the
+    parish's own address."""
+    def parish(sid, town, name, address):
+        return SourceConfig(sid, sid, "rss", "https://x.example", town=town, location={"name": name, "address": address})
+
+    configs = [parish("parafia-dabrowa-tarnowska", "Dąbrowa Tarnowska", "Kościół Najświętszej Maryi Panny Szkaplerznej", "ul. Zamkowa 3"),
+               parish("parafia-katedra", "Tarnów", "Bazylika Narodzenia Najświętszej Maryi Panny", "pl. Katedralny 1"),
+               parish("parafia-misjonarze", "Tarnów", "Kościół Świętej Rodziny", "ul. Krakowska 41"),
+               SourceConfig("county", "county", "html_ai", "https://x.example", town="Dąbrowa Tarnowska")]
+
+    def at(place, town="Dąbrowa Tarnowska"):
+        e = event("county", town=town, location_name=place, address=place, lat=50.1747, lon=20.9866)
+        churches.own_address([e], configs)
+        return e.address
+
+    for place in ("Bazylika Mniejsza", "Bazylika w Dąbrowie Tarnowskiej", "Bazylika Mniejsza pw. NMP Szkaplerznej",
+                  "Bazylika Mniejsza pw. NMP Szkaplerznej / Starostwo Powiatowe / Rynek"):
+        assert at(place) == "ul. Zamkowa 3"
+    # another church, another town's, a town with more than one parish: as they were
+    for place, town in (("Kościół Wszystkich Świętych", "Dąbrowa Tarnowska"), ("Kościół parafialny", "Dąbrowa Tarnowska"),
+                        ("Bazylika w Bochni", "Dąbrowa Tarnowska"), ("Bazylika Mniejsza", "Tarnów"), ("Bazylika Mniejsza", "Bochnia")):
+        assert at(place, town) == place
+
+
 def test_a_church_is_never_a_drawn_venue_by_its_address():
     e = event("school", town="Tarnów", location_name="Kościół Świętej Anny", address="ul. Traugutta 1")
     hall = event("school", town="Tarnów", location_name="Sala widowiskowa", address="ul. Traugutta 1")

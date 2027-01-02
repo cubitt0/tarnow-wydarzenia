@@ -208,10 +208,12 @@ def close(e: Event, last: date) -> None:
     e.contest = {**(e.contest or {}), "nd": 1}
 
 
-def _ends(e: Event, last: date) -> None:
+def _ends(e: Event, last: date, today: date | None = None) -> None:
     e.end = datetime.combine(last, time() if e.all_day else time(23, 59), TZ)
-    if e.start > e.end:  # closed before the day we read of it
-        e.start = datetime.combine(last, time(), TZ)
+    if e.start > e.end:  # closed before the day we read of it, or its first day is the show's: one enters it already now
+        # (a carollers' review of 24.01, entries to 11.01, was listed on 11.01 alone, the last day to enter, 2.1.2027)
+        e.start = datetime.combine(min(last, today or datetime.now(TZ).date()), time(), TZ)
+        e.contest = {**(e.contest or {}), "ua": 1}  # the day it was announced is not known: none is told (finish)
 
 
 def end_from_page(e: Event, text: str | None) -> bool:
@@ -281,6 +283,14 @@ def social(e: Event, icon: str, words: str) -> list[str]:
     return [words, link, caption]
 
 
+_CLOSES = re.compile(r"\b(koniec|termin|ostatni dzien)\b.*\b(zglosz|nadsyl|przyjm|nabor|zapis|sklad)|^zgloszenia do\b")
+
+
+def _closes(d: str, what: str, last: str | None) -> bool:
+    """This date of the timeline is the last day of entries, given with its hour ("do 11 stycznia do godz. 15:00")."""
+    return bool(last) and len(d) > 10 and d[:10] == last and bool(_CLOSES.search(unidecode(what).lower()))
+
+
 def finish(events: list[Event]) -> None:
     """Every contest's timeline as both pages draw it: its dates in order, the last day of entries marked (added when
     the text named none), at most MAX_DATES; a date of its own on which the same source reports an event (the final in
@@ -295,22 +305,26 @@ def finish(events: list[Event]) -> None:
         c = dict(e.contest or {})
         last = None if open_ended(e) else deadline(e).isoformat()
         points = [list(p[:2]) for p in c.get("tl") or []]
-        if last and not any(d == last for d, _ in points):  # a final at 16:00 that day is no deadline
+        if any(_closes(d, what, last) for d, what in points):  # the deadline stood twice, with its hour and without (2.1.2027)
+            points = [p for p in points if p != [last, "koniec zgłoszeń"]]
+        elif last and not any(d == last for d, _ in points):  # a final at 16:00 that day is no deadline
             points.append([last, "koniec zgłoszeń"])
         # No date before the deadline in the text: the day it was announced (its start, a post's publication day) opens
         # the timeline (user, 21.12.2026: the city's town-hall contest showed its deadline alone).
         first = e.start.astimezone(TZ).date().isoformat()
-        if first < last and not any(d[:10] < last for d, _ in points) if last else not any(d[:10] <= first for d, _ in points):
+        if c.get("ua"):
+            pass
+        elif first < last and not any(d[:10] < last for d, _ in points) if last else not any(d[:10] <= first for d, _ in points):
             points.append([first, "ogłoszenie"])
         mine = {r.source_id for r in e.all_sources()}
         out = []
         for d, what in sorted(points, key=lambda p: _sort_key(p[0]))[:MAX_DATES]:
-            uid = None
-            if len(d) >= 10 and d != last and what != "ogłoszenie":  # neither the last day of entries nor its announcement is an event
+            uid, closes = None, d == last or _closes(d, what, last)
+            if len(d) >= 10 and not closes and what != "ogłoszenie":  # neither the last day of entries nor its announcement is an event
                 day = date.fromisoformat(d[:10])
                 hits = [o for o in by_day.get(day, []) if mine & {r.source_id for r in o.all_sources()} and o.uid]
                 uid = hits[0].uid if len(hits) == 1 else None
-            out.append([d, what, uid, int(d == last)])
+            out.append([d, what, uid, int(closes)])
         c["tl"] = out
         if c.get("how"):
             c["how"] = [[h[0], *social(e, h[0], h[1])] for h in c["how"]]

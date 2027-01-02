@@ -208,6 +208,35 @@ def test_contest_timeline_marks_the_deadline_and_links_its_final():
     assert bare.contest == {"tl": [["2026-12-20", "ogłoszenie", None, 0], ["2026-12-23", "koniec zgłoszeń", None, 1]]}
 
 
+def test_a_deadline_with_its_hour_stands_once():
+    """2.1.2027: "do 11 stycznia do godz. 15:00" was told twice under one day, also once saved like that."""
+    from tarnow_events import contest
+    e = ev("Przegląd Grup Kolędniczych", cats=["konkursy"], start=datetime(2027, 1, 11, tzinfo=TZ), end=datetime(2027, 1, 11, 23, 59, tzinfo=TZ))
+    want = [["2027-01-11T15:00", "koniec zgłoszeń", None, 1], ["2027-01-24", "konkursowe prezentacje", None, 0]]
+    for tl in ([["2027-01-11T15:00", "koniec zgłoszeń"], ["2027-01-24", "konkursowe prezentacje"]],
+               [["2027-01-11", "koniec zgłoszeń", None, 1], ["2027-01-11T15:00", "koniec zgłoszeń", None, 0],
+                ["2027-01-24", "konkursowe prezentacje", None, 0]]):
+        e.contest = {"tl": tl}
+        contest.finish([e])
+        assert e.contest["tl"] == want
+
+
+def test_a_contest_known_by_its_show_is_open_before_its_deadline():
+    """2.1.2027: entries to 11.01 for a review of 24.01 were listed on 11.01 alone, when it is too late to prepare."""
+    from datetime import date
+    from tarnow_events import contest
+
+    def told(today):
+        e = ev("Przegląd Grup Kolędniczych", cats=["konkursy"], start=datetime(2027, 1, 24, tzinfo=TZ), end=None)
+        contest._ends(e, date(2027, 1, 11), today)
+        contest.finish([e])
+        return e.start.date(), contest.deadline(e), e.contest["tl"]
+
+    only = [["2027-01-11", "koniec zgłoszeń", None, 1]]      # no made-up "ogłoszenie"
+    assert told(date(2027, 1, 2)) == (date(2027, 1, 2), date(2027, 1, 11), only)
+    assert told(date(2027, 1, 20)) == (date(2027, 1, 11), date(2027, 1, 11), only)  # closed
+
+
 def test_contest_boxes_on_the_event_page():
     from datetime import date
     from tarnow_events import contest

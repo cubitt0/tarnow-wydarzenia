@@ -49,8 +49,27 @@ _CALLED = {
 }
 
 
+# A dedication in short: "Bazylika Mniejsza pw. NMP Szkaplerznej".
+_SHORT = ((re.compile(r"\bnmp\b"), "najswietszej maryi panny"), (re.compile(r"\bnspj\b"), "najswietszego serca pana jezusa"))
+# A basilica with no dedication: "Bazylika Mniejsza", "Bazylika w Dąbrowie Tarnowskiej". Not "Kościół parafialny": the
+# town may have a second parish that we do not read.
+_BASILICA = re.compile(r"bazylika(?: mniejsza)?(?: we? (?P<town>[a-z -]+))?")
+
+
+def _the_parish(place: str, town: str | None, parishes: dict[str, tuple[str | None, str | None]]) -> str | None:
+    """The one parish of a town whose basilica the place gives without its dedication: a county's "Bazylika Mniejsza" had
+    the town centre's pin, and its procession and concert stood beside the parish's own (2.1.2027)."""
+    m = _BASILICA.fullmatch(place.strip())
+    if not m or not town or (m["town"] and m["town"][:5] != norm_town(town)[:5]):
+        return None
+    here = [sid for sid, (t, _) in parishes.items() if norm_town(t) == norm_town(town)]
+    return here[0] if len(here) == 1 else None
+
+
 def _named(place: str, sid: str, name: str | None) -> bool:
     """The place (ascii, lower case) names this church, by its dedication or what it is called."""
+    for short, whole in _SHORT:
+        place = short.sub(whole, place)
     saint = re.sub(r"^(kosciol|bazylika)\s+", "", unidecode(name or "").lower())
     return bool(saint and saint in place) or bool(sid in _CALLED and re.search(_CALLED[sid], place))
 
@@ -113,6 +132,8 @@ def own_address(events: list[Event], configs) -> int:
         if not cfg or cfg.type not in AI_READ or not e.town or not _CHURCH.search(place) or _BESIDE.search(place):
             continue
         at = [sid for sid, (town, name) in parishes.items() if norm_town(town) == norm_town(e.town) and _named(place, sid, name)]
+        if not at and (only := _the_parish(place, e.town, parishes)):
+            at = [only]
         address = (by_id[at[0]].location or {}).get("address") if len(at) == 1 else None
         if address and address != e.address:
             e.address, e.lat, e.lon = address, None, None
