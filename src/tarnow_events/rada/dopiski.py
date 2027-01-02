@@ -19,10 +19,13 @@ NOTES |= {
     # "hurtownia i torownia": no such word in any of its papers (2.1.2027)
     "481 interpelacja-ws-utrzymania-chodnika-i-montazu-progu-zwalniaj": "Przy Urwanej 3 działa hurtownia łożysk. Innych firm pismo nie nazywa.",
     "508 interpelacja-ws-organizacji-ruchu-na-rondzie-tymczasowym-na-":
-        "Radny prosił o zawrotkę na al. Jana Pawła II, a miasto oceniło zawrotkę w ciągu ul. Słonecznej. W punkcie 3 radny pytał o możliwe zmiany tymczasowe, termin ich "
+        "Radny prosił o zawrotkę na al. Jana Pawła II, tak pisz w pytaniu. Miasto i audytor ocenili co innego: zawrotkę w ciągu ul. Słonecznej, tak pisz w odpowiedzi i w datach. "
+        "O zawrotce na al. Jana Pawła II miasto nic nie napisało, więc nie pisz, że ją oceniono. W punkcie 3 radny pytał o możliwe zmiany tymczasowe, termin ich "
         "wprowadzenia i plan konsultacji z mieszkańcami: miasto napisało, że nie planuje zmian, więc ten punkt zostawia bez odpowiedzi. Napisz o tym w odpowiedzi. "
         "Ulica nazywa się Orkana: pisz „z ul. Orkana”, nie „z Orkaną”.",
-    "672 wniosek-o-naprawe-nawierzchni-dojazdu-do-marketu-auchan-od-o": "Poprawne formy to „na dojeździe” i „o zapadliskach”.",
+    "672 wniosek-o-naprawe-nawierzchni-dojazdu-do-marketu-auchan-od-o":
+        "Koleiny i zapadnięcia nie powstały po zgłoszeniach: po zgłoszeniach o uszkodzonych samochodach miasto tymczasowo zalało je asfaltem. O pozostałych zapadliskach "
+        "miasto nic nie napisało: dodaj to w odpowiedzi. Poprawne formy to „na dojeździe” i „o zapadliskach”.",
 }
 
 # The place of a letter whose own words do not lead to it on the map: [[lon, lat, name]]. Only where no other was found.
