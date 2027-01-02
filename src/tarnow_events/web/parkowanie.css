@@ -45,3 +45,5 @@
 .sp-lg i.sp-m,.dk .sp-lg i.sp-m{width:20px;height:20px;margin:0 3px;border-radius:6px;background:#00339a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Cpath d='M8 4.8H14A1.2 1.2 0 0 1 15.2 6V12A1.2 1.2 0 0 1 14 13.2H12V17.4H10V13.2H8A1.2 1.2 0 0 1 6.8 12V6A1.2 1.2 0 0 1 8 4.8ZM8.6 6.6V9H13.4V6.6Z' fill='%23fff' fill-rule='evenodd'/%3E%3C/svg%3E") center/contain;box-shadow:none}.sp-tb .sp-go{margin-left:auto}#sug .sp-no{cursor:default;font-weight:500}#spl:empty{display:none}
 .sp-src .fav{width:14px;height:14px;margin:0 4px 0 1px;border-radius:3px;vertical-align:-2px}
 .sp-kr .sp-ul+p{margin-top:18px}
+/* a day free of charge */
+.sp-wo{margin:0 0 18px;padding:18px 20px 19px;border-radius:24px;background:#18733d;color:#fff}.sp-wo b{display:block;font:900 clamp(34px,3vw,42px)/.95 var(--font);font-stretch:76%;text-transform:uppercase;letter-spacing:-.3px}.sp-wo span{display:block;margin-top:9px;font:550 16px/1.4 var(--font)}

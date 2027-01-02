@@ -16,11 +16,18 @@ fetch(document.body.dataset.json).then(r => r.json()).then(DANE => {
   const FIXED = ["1-1", "1-6", "5-1", "5-3", "8-15", "11-1", "11-11", "12-24", "12-25", "12-26"];
   function holiday(d) { const n = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - easter(d.getFullYear())) / 864e5); return FIXED.includes(d.getMonth() + 1 + "-" + d.getDate()) || n === 0 || n === 1 || n === 60; }  // Easter, its Monday, Corpus Christi
   const paid = d => (d.getDay() || 7) <= DANE.days && !holiday(d);
+  function next(d) { const n = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); let k = 1; while (!paid(n)) { n.setDate(n.getDate() + 1); k++; } return [n, k]; }  // the next day one pays, and in how many days
+  // a whole day free of charge, a weekend or a holiday: said above everything else
+  const ON = ["w niedzielę", "w poniedziałek", "we wtorek", "w środę", "w czwartek", "w piątek", "w sobotę"];
+  function freeDay() {
+    const d = now(), e = $("#wolne"), day = paid(d) ? "" : d.toDateString(); if (e.dataset.d === day) return; e.dataset.d = day; e.hidden = !day; if (!day) return; const [n, k] = next(d);
+    e.innerHTML = `<b>Dziś nie płacisz</b><span>${holiday(d) ? "Jest święto" : "Jest weekend"}, parkowanie w strefie jest za darmo. Znowu płatne ${k === 1 ? "jutro, " : ""}${ON[n.getDay()]}${k === 1 ? "," : ""} od\u00a0${clock(FROM)}.</span>`;
+  }
   function when() {
     const d = now(), m = d.getHours() * 60 + d.getMinutes(), on = paid(d);
     if (on && m >= FROM && m < TO) return {pay: 1, left: TO - m};
     if (on && m < FROM) return {t: `Dziś płatne od ${clock(FROM)}.`};
-    const n = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); let k = 1; while (!paid(n)) { n.setDate(n.getDate() + 1); k++; }
+    const [n, k] = next(d);
     return {t: `${on ? `Po ${clock(TO)}` : holiday(d) ? "W święta" : d.getDay() === 6 ? "W soboty" : "W niedziele"} się nie płaci. Znowu płatne ${k === 1 ? "jutro" : "od " + OD[n.getDay()]} od ${clock(FROM)}.`};
   }
   const cost = m => { let c = 0; for (let h = 0; m > 0; h++, m -= 60) c += DANE.st[Math.min(h, 3)] * Math.min(m, 60) / 60; return Math.max(DANE.min, Math.round(c)); }, zl = g => (g / 100).toFixed(2).replace(".", ",") + " zł";
@@ -178,6 +185,6 @@ fetch(document.body.dataset.json).then(r => r.json()).then(DANE => {
     else if (d.s) { me = null; inp.value = d.s; $("#qx").hidden = false; verdict(d.s, mid(long(S[d.s].f)), PL(d.s)); scrollTo({top: 0}); $(".cp-side").scrollTop = 0; }
   });
   const look = () => { if (!document.hidden && Date.now() / 1000 - (live.t || 0) > 300) live().then(bays); };  // the count is made anew every five minutes
-  live(); setInterval(() => { look(); if (!document.hidden && again && state0 !== (when().t || "pay")) again(); }, 60000);
-  document.addEventListener("visibilitychange", look);
+  freeDay(); live(); setInterval(() => { look(); freeDay(); if (!document.hidden && again && state0 !== (when().t || "pay")) again(); }, 60000);
+  document.addEventListener("visibilitychange", () => { look(); freeDay(); });
 });
