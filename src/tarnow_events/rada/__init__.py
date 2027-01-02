@@ -147,6 +147,7 @@ def build(settings, ai, now: datetime) -> dict:
     store.save()
     kontakt.read(store, names, today)
     # first the pages of what is already read: hundreds of letters took the whole of a build's time and no page came out (31.12.2026)
+    store.hold = True  # a page our own model cannot read waits here as well, until kontakt.summaries has done the rest
     store.attempt("pages of matters, first", lambda: sprawy.ready(store, ai, names, scan, today), 0)
     def matters() -> int:
         return store.attempt("pages of matters", lambda: sprawy.run(store, ai, names, scan, today), 0)
