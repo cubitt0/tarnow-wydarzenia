@@ -253,16 +253,44 @@ def parts(text: str, most: int) -> list[str]:
     return [*out, "\n".join(now)]
 
 
-def noted(ai, title: str, text: str, room: int) -> str | None:
+def noted(ai, title: str, text: str, room: int, prompt: str = NOTES) -> str | None:
     """A long document read whole, a part at a time: the facts and amounts of each."""
-    pieces, out = parts(text, room - tokens(NOTES) - 200), []
+    pieces, out = parts(text, room - tokens(prompt) - 200), []
     for n, piece in enumerate(pieces, 1):
-        ans = ai.ask_info(NOTES.format(n=n, all=len(pieces), title=title[:300], text=piece), NOTES_SCHEMA)
+        ans = ai.ask_info(prompt.format(n=n, all=len(pieces), title=title[:300], text=piece), NOTES_SCHEMA)
         if ans is None:
             return None
         out.append("\n".join([f"=== Z części {n} z {len(pieces)} ===", *(str(f) for f in (ans.get("fakty") or [])[:12]),
                               *(f"{k.get('nazwa')}: {k.get('kwota')} zł" for k in (ans.get("kwoty") or [])[:15])]))
     return "\n\n".join(out)
+
+
+PAPER = """To jest część {n} z {all} długiego pisma w sprawie, o którą radny pytał miasto Tarnów: „{title}”. Wypisz z niej to, co potrzebne, żeby potem wyjaśnić mieszkańcom, co miasto odpowiedziało i dlaczego.
+
+- fakty: najwyżej 12 najważniejszych zdań: co miasto albo autor opinii ustalił, co zaleca albo odradza i dlaczego. Nazwy ulic i miejsc, liczby i daty dokładnie z tekstu.
+- kwoty: najwyżej 15 najważniejszych pozycji z kwotą w złotych dokładnie taką jak w tekście.
+Tylko to, co jest w tekście. Jeśli część nic nie wnosi (podpisy, puste tabele, formularze z samymi liczbami), zostaw puste listy.
+
+{text}"""
+_HEAD = re.compile(r"(?m)^(?==== .+ ===$)")
+WHOLE = 2500  # characters of a paper's beginning: the city's letter itself, what comes after it is mostly attachments
+
+
+def shorter(ai, title: str, text: str, room: int) -> str | None:
+    """Several papers, each under its "=== … ===", made to fit: the longest ones are noted after their beginnings, the others stay as they
+    are, and so do all the headings. Noted as one text the letters lost their numbers, and the model could not tell whose was which (letters
+    462 and 508, 2.1.2027). None: no answer came. What cannot be made to fit comes back longer than room."""
+    papers, done = [p for p in _HEAD.split(text) if p.strip()], set()
+    while tokens("".join(papers)) > room:
+        i = max((i for i in range(len(papers)) if i not in done and len(papers[i]) > 2 * WHOLE), key=lambda i: tokens(papers[i]), default=None)
+        if i is None:
+            break
+        done.add(i)
+        cut = papers[i].rfind("\n", 0, WHOLE) + 1 or WHOLE
+        if (said := noted(ai, title, papers[i][cut:], ROOM, PAPER)) is None:
+            return None
+        papers[i] = f"{papers[i][:cut]}{said.replace('=== Z', '(Z').replace(' ===', ')')}\n\n"
+    return "".join(papers)
 
 
 def quick(ai) -> bool:

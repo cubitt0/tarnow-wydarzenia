@@ -121,3 +121,29 @@ def test_the_notes_stand_under_the_letters_own_names():
     for n in ("481", "508", "672"):
         name = next(k for k in dopiski.NOTES if k.startswith(f"{n} "))
         assert dopiski.note(name).startswith(f"=== WSKAZÓWKA DO PISMA NR {n}")
+
+
+def test_long_papers_keep_the_letters_apart():
+    """Two letters and an answer with pages of tables: only the tables are noted, the numbers, both letters and the note stay (2.1.2027)."""
+    from tarnow_events.rada import opis
+    table = "\n".join(f"Wlot {i}: {i * 7} 0.{i} {i * 3}" for i in range(2500))
+    text = ("=== PISMO nr 62, 1 maja 2026 ===\nProszę o wyjazd w lewo.\n\n=== ODPOWIEDŹ na nr 62 ===\nNie ma takich planów.\n\n=== PISMO nr 88, 2 maja 2026 ===\nProszę o zawrotkę.\n\n"
+            f"=== ODPOWIEDŹ na nr 88 ===\nZawrotki nie będzie.\n{'Miasto przekazuje raport. ' * 110}\n{table}\n\n=== WSKAZÓWKA DO PISMA NR 88 (nie cytuj jej) ===\nTo ważne.")
+
+    class Notes:
+        def __init__(self, answer):
+            self.asked, self.answer = [], answer
+
+        def ask_info(self, prompt, schema):
+            self.asked.append(prompt)
+            return self.answer
+
+    ai = Notes({"fakty": ["Audytor odradza zawrotkę."], "kwoty": []})
+    out = opis.shorter(ai, "Rondo", text, 6000)
+    assert opis.tokens(out) <= 6000 and "Audytor odradza zawrotkę." in out and "Wlot 2400" not in out and ai.asked
+    assert [ln for ln in out.split("\n") if ln.startswith("===")] == [ln for ln in text.split("\n") if ln.startswith("===")]
+    for said in ("Proszę o wyjazd w lewo.", "Nie ma takich planów.", "Proszę o zawrotkę.", "Zawrotki nie będzie.", "To ważne."):
+        assert said in out
+    assert not any("Proszę o wyjazd" in p or "To ważne" in p for p in ai.asked)
+    assert opis.shorter(Notes(None), "Rondo", text, 6000) is None  # no answer: asked again in a later build
+    assert opis.shorter(Notes(None), "Rondo", "=== PISMO nr 62 ===\nKrótko.", 6000).strip().endswith("Krótko.")  # short enough: as it was

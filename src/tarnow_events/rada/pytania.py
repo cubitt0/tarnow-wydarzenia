@@ -337,7 +337,7 @@ def write(ai, title: str, text: str, answered: bool) -> tuple[dict | None, list[
     ask = lambda t: PROMPT.format(topics=", ".join(f"{k} ({n})" for k, n, *_ in tematy.TOPICS), results="\n".join(f"  {k}: {why}" for k, _, _, why in RESULTS),  # noqa: E731
                                   none="" if answered else NO_ANSWER, title=title[:300], text=t)
     read_ = text
-    for step in (opis.once, None, None):  # a letter with long papers attached is read in parts
+    for step in (opis.once, lambda t: opis.shorter(ai, title, t, opis.ROOM - 200 - opis.tokens(ask(""))), None, None):  # a letter with long papers attached is read in parts
         if opis.tokens(ask(read_)) <= opis.ROOM - 200:
             break
         read_ = step(read_) if step else opis.noted(ai, title, read_, opis.ROOM)

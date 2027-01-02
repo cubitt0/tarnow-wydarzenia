@@ -454,7 +454,7 @@ def write(store, ai, l: list[dict], today: str) -> tuple[dict | None, list[str]]
     text = told(store, l, today)
     days = {d for r in l for d in (r["d"], asked_on(store, r), answered_on(store, r, today)) if d}
     ask, read = (lambda t: PROMPT.format(today=day_of(today), text=t)), text
-    for step in (opis.once, None, None):
+    for step in (opis.once, lambda t: opis.shorter(ai, l[0]["ai"]["t"], t, opis.ROOM - 1200 - opis.tokens(ask(""))), None, None):
         if opis.tokens(ask(read)) <= opis.ROOM - 1200:
             break
         read = step(read) if step else opis.noted(ai, l[0]["ai"]["t"], read, opis.ROOM)
