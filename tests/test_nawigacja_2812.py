@@ -11,7 +11,7 @@ def links(html):
 def test_the_menu_and_the_footer_have_the_same_sections():
     *sections, weather = links(nawigacja.footer())
     contact, *sections = sections  # the way to write to us has a box of its own, above the links
-    assert links(nawigacja.menu()) == [*sections, contact] and len(sections) == 11 and "forms.gle" in contact
+    assert links(nawigacja.menu()) == [*sections, contact] and len(sections) == 12 and "forms.gle" in contact
     assert weather == "https://open-meteo.com/"  # their licence asks for it
     assert 'id="gen"' not in nawigacja.footer() and 'id="gen"' in nawigacja._page() and "<kbd>" not in nawigacja.footer()
 

@@ -15,7 +15,7 @@ from html import escape
 
 from unidecode import unidecode
 
-from . import archive, call, churches, contest, dawne, fbpages, http, nawigacja, nazwa, planer, promo, quality, snapshot, stages, submissions
+from . import archive, call, churches, contest, dawne, fbpages, http, nawigacja, nazwa, planer, promo, quality, snapshot, stages, submissions, zasady
 from .address_names import name_address
 from .ai import gemini
 from .audience import display as audience_display, tag_audiences
@@ -1457,6 +1457,11 @@ def write_outputs(settings: Settings, events: list[Event], configs: list[SourceC
         planer.add_to_sitemap(out, strony_spraw.write_pages(out, settings.public_base_url, stages.city_dir(settings, "rada"), around, datetime.now(TZ)))
     except Exception:  # noqa: BLE001
         log.exception("sprawy: strony pominięte w tej aktualizacji")
+    try:
+        planer.add_to_sitemap(out, zasady.write_page(out, settings.public_base_url))
+        zasady.mark_pages(out, settings.public_base_url)  # last: every page is written by now
+    except Exception:  # noqa: BLE001
+        log.exception("zasady korzystania: pominięte w tej aktualizacji")
     return pic_stats
 
 

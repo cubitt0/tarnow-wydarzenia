@@ -27,7 +27,7 @@ from .audience import ICONS as AUD_ICONS, display as audience_display
 from .howto import app_icon
 from .ical_out import event_ics
 from .mdtext import LINK, _contacts as md_contacts, desc_html as md_desc, plain as md_plain
-from . import churches, fbpages, nawigacja
+from . import churches, fbpages, nawigacja, zasady
 from .models import CATEGORIES, TZ, Event
 from .places import holiday_note, place
 from .prices import Price, price_parts, shown_price
@@ -194,6 +194,7 @@ _ICON_NAMES = ",".join(sorted({*ICONS.values(), *AUD_ICONS, "calendar_month", "c
                                "share", "featured_seasonal_and_gifts", "edit_note", "sms", "chat", "thumb_up",
                                "photo_camera", "storefront", "radio", "link", "assignment", "description", "savings",
                                "inventory_2", "how_to_vote", "category", "rule", "handshake",
+                               "check_circle", "block", "gavel", "travel_explore", "groups",  # the terms of use (zasady.py)
                                "air", "thermostat", "water_drop"}))  # the weather line (kalendarz.html WX)
 FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
          '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
@@ -1361,5 +1362,5 @@ def write_seo(out: Path, base: str, events: list[Event], now: datetime, archived
                      + (f"<changefreq>{freq}</changefreq>" if freq else "") + f"<priority>{prio}</priority></url>")
     lines.append("</urlset>")
     (out / "sitemap.xml").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {base}/sitemap.xml\n", encoding="utf-8")
+    zasady.write_files(out, base)  # robots.txt, tdmrep.json
     return {**paths, **show_paths}
