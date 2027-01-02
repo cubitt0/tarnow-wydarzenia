@@ -167,6 +167,7 @@ LEFT = re.compile(r"(?:odesz\w+|odszed\w*|odst[ąę]pi\w+|odbiega\w*) od (?:\w+ 
 CLUMSY = re.compile(r"\b(?:przeciw|za) głosował\w*(?: \w+)? nad\b|\bbo nie\b|\bbez ani jednego\b|\bnie było ani jednego\b|\b(?:za|przeciw) nad\b|\bw (?:szkołach|podatkach|drogach|mieszkaniach|planach|środowisku|pomocy|kulturze|odpadach)\b[^.]{0,40}(?:popiera|jest|wstrzym)|\bza w \d+ (?:z|na) \d+", re.I)
 TWICE = re.compile(r"\b(\w{8})\w*\b.*\b\1", re.I)  # "przy spopielarni nie poparła sprzeciwu wobec budowy spopielarni"
 WORDS = 24  # of one sentence
+SENTENCE = re.compile(r"(?<=[.!?])(?<!\b[A-Z]\.)(?<!\bim\.)(?<!\bul\.)(?<!\bal\.)\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])")  # "Szpitala im. E. Szczeklika" is no end of one
 
 
 def style(kept: list[str], begins: int | None = None) -> list[str]:
@@ -189,6 +190,7 @@ def style(kept: list[str], begins: int | None = None) -> list[str]:
     bad += [f"puste „co oznaczało”, usuń je: {x[:90]}" for x in kept if HOLLOW.search(x)]
     bad += [f"niezręcznie albo puste liczby, napisz prościej: {x[:90]}" for x in kept if CLUMSY.search(x)]
     bad += [f"brzmi jak odejście z klubu, napisz „inaczej niż klub”: {x[:90]}" for x in kept if LEFT.search(x)]
+    bad += [f"ta sama sprawa w dwóch zdaniach, powiedz o niej raz: {x[:90]}" for x in twice(kept)]
     bad += [f"za długie zdanie, podziel je albo skróć: {x[:90]}" for x in kept if len(x.split()) > WORDS]
     return bad
 
@@ -493,7 +495,14 @@ ASIDES = re.compile(r",? (?:choć|a|tak jak|podobnie jak|ale) (?:prawie )?cała 
 FIELD = re.compile(r"^W (?:szkołach|podatkach|opłatach|podatkach i opłatach|drogach|mieszkaniach|planach|pomocy|kulturze) (?=(?:jest|był|popiera|poparł|głos|wstrzym|nie ))", re.I)
 MENDED = ((ASIDES, ""), (FIELD, ""), (re.compile(r"\bza pomocą dla\b", re.I), "za wsparciem dla"),  # "głosuje za pomocą" is "votes by means of"
           (re.compile(r"\bprzy niższej uldze na śmieci nie (poparła?) obniżki", re.I), r"nie \1 niższej ulgi na śmieci"),
-          (re.compile(r" i kulturą, sportem\b"), ", kulturą i sportem"))
+          (re.compile(r" i kulturą, sportem\b"), ", kulturą i sportem"),
+          # the model's own slips, found on the page on 2.1.2027
+          (re.compile(r"\b(popiera(?:ła?)?|poparła?) apelu\b", re.I), r"\1 apel"), (re.compile(r"\brzadszych odbiorów\b(?=.*śmieci)", re.I), "rzadszym odbiorom"), (re.compile(r"\bnowym sieci\b"), "nowej sieci"),
+          (re.compile(r"\b(osób|osobom) nie(?:pełno)?sprawn(ych|ym)\b", re.I), r"\1 niepełnosprawn\2"), (re.compile(r"\bdla nie(?:pełno)?sprawnych\b", re.I), "dla osób niepełnosprawnych"),
+          (re.compile(r"^Zgadzają się\b"), "Zgadza się"), (re.compile(r"\bw (jednym|innym|innych|niektórych) głos(ie|ach)\b"), lambda m: f"w {m[1]} głosowani{'u' if m[2] == 'ie' else 'ach'}"),
+          (re.compile(r"(?<=podwyżce opłaty za śmieci), (?:bo|któr\w+) utrzym\w+ [^,.;]*", re.I), ""),  # a rise does not keep a fee where it was
+          (re.compile(r", (?:bo|więc|dlatego) [^,.;]*"), ""),  # why, and what came of it, is not in the votes
+          (re.compile(r" im\. [A-Z]\.$"), "."), (re.compile(r"^(?:odrzuca|odrzuciła?) (?=darmow)", re.I), lambda m: f"{m[0]}petycje o "), (re.compile(r"^Utrzymuje diety\b"), "Popiera utrzymanie diet"))
 HALVES = re.compile(r", (?:a|ale|lecz|natomiast) ", re.I)
 
 
@@ -501,6 +510,55 @@ def mended(text: str) -> str:
     for what, by in MENDED:
         text = what.sub(by, text)
     return text[:1].upper() + text[1:]
+
+
+def _told(text: str) -> tuple[str, frozenset[str]]:
+    """(how they voted, on what) of half a sentence; on nothing when it names several matters."""
+    kind = next((a for a, verb in (("W", r"wstrzym"), ("P", r"przeciw|nie popar|odrzuc"), ("Z", r"popiera|popar|\bza\b|wspiera")) if re.search(verb, re.sub(r"(?i)sprzeciw", "", text), re.I)), "")
+    return kind, frozenset() if re.search(r",|\s(?:i|oraz)\s", text) else frozenset(_stems(re.sub(r"(?i)\b(?:wstrzym\w+ się|nie|popar\w+|popiera\w*|wspiera\w*|głosuje|głosował\w*|był\w*|ta osoba)\b", "", text)))
+
+
+def twice(sentences: list[str]) -> list[str]:
+    """The sentences half of which an earlier one has told: the same vote on the same matter."""
+    seen, out = set(), []
+    for x in sentences:
+        halves = {h for y in HALVES.split(x.rstrip(".")) if len((h := _told(y))[1]) > 1 and h[0]}
+        if halves & seen:
+            out.append(x)
+        seen |= halves
+    return out
+
+
+def told_once(sentences: list[str]) -> list[str]:
+    """Without the half an earlier sentence has told: "wstrzymała się przy sprzeciwie wobec budowy" stood twice in one text (2.1.2027)."""
+    out: list[str] = []
+    for x in sentences:
+        if twice([*out, x])[-1:] == [x]:
+            before = {_told(y) for z in out for y in HALVES.split(z.rstrip("."))}
+            left = [y for y in HALVES.split(x.rstrip(".")) if not _told(y)[1] or _told(y) not in before]
+            x = f"{left[0][:1].upper()}{left[0][1:]}." if len(left) == 1 and VERB.search(left[0]) else "" if not left else x
+        out.append(x)
+    return [x for x in out if x]
+
+
+TAX = re.compile(r"(przeciw (?:wyższym|nowym) stawkom podatku od nieruchomości)(?! (?:na|od) )", re.I)
+UNFOUNDED = re.compile(r"(przeciw uznaniu skarg\w*[^,.;]* za )(?=zasadn)", re.I)
+
+
+def placed(text: str, t: dict, i: int) -> str:
+    """What only the votes themselves tell: the years of the tax rates refused, beside the ones backed ("popiera podwyżki podatku, ale był
+    przeciw wyższym stawkom"); that a complaint was held unfounded; the past tense for one who has left the council."""
+    mine = [v for v in t["V"] if v.get("u") and v["g"][i] == "P"]
+    if TAX.search(text) and (years := sorted({int(t["S"][v["s"]]["d"][:4]) + (t["S"][v["s"]]["d"][5:7] > "06") for v in mine if v["ok"] and re.search(r"podatek od nieruchomości na terenie", v["full"], re.I)})):
+        text = TAX.sub(lambda m: f"{m[1]} na {', '.join(map(str, years[:-1]))}{' i ' if len(years) > 1 else ''}{years[-1]} rok", text)
+    if UNFOUNDED.search(text) and any("skarg" in v["full"].lower() and "bezzasadn" in str((v.get("ai") or {}).get("za")) for v in mine):
+        text = UNFOUNDED.sub(r"\1bez", text)
+    if t["R"][i].get("do"):
+        girl = t["R"][i].get("ty") == "radna"
+        for word, (said, past) in ONCE.items():
+            text = re.sub(said, lambda m, p=past.replace("*", "a" if girl else "") + ("a" if word == "popiera" and girl else ""): p[:1].upper() + p[1:] if m[0][0].isupper() else p, text, flags=re.I)
+        text = re.sub(r"\bjest po tej samej stronie\b", f"był{'a' if girl else ''} po tej samej stronie", text)
+    return text
 
 
 def one_vote(text: str, given: list[dict], title: str) -> str:
@@ -530,7 +588,8 @@ def sound(text: str, given: list[dict], title: str = "") -> str:
 def honest(text: str, t: dict, i: int) -> str:
     """A text written before, as the page shows it: without what the votes do not bear out."""
     given = votes_of(t, i)
-    return " ".join(x for x in (sound(x, given, t["R"][i].get("ty", "") if "R" in t else "") for x in re.split(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])", text)) if x)
+    said = told_once([x for x in (sound(x, given, t["R"][i].get("ty", "") if "R" in t else "") for x in SENTENCE.split(text)) if x])
+    return placed(" ".join(said), t, i) if "R" in t and "S" in t else " ".join(said)
 
 
 def votes_of(t: dict, i: int) -> list[dict]:
@@ -702,7 +761,7 @@ def write(ai, t: dict, i: int, notes: dict[str, list[dict]] | None = None, told:
         x, own, much = best[1], beside(t, i), unlike(t, i)
         if much and not tells(x["o"], much, every) and (more := about_much(ai, much, title, every)):
             head = more.lower().split()[:3]  # "Jest przeciw łączeniu szkół sportowych" beside "… szkół i przedszkoli": once
-            rest = " ".join(y for y in re.split(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])", x["o"]) if y.lower().split()[:3] != head)
+            rest = " ".join(y for y in SENTENCE.split(x["o"]) if y.lower().split()[:3] != head)
             x.update(o=f"{rest} {more}" if begins is None else f"{more} {rest}", v=list(dict.fromkeys([*much["ns"], *x["v"]])))
         x["o"] = f"{own} {x['o']}" if begins == 1 else f"{x['o']} {own}"
     return best and best[1], gone

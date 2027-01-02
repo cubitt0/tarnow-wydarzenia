@@ -104,7 +104,7 @@ def again(text: str, topic: str) -> bool:
 
 def plainer(text: str, topic: str, said: str) -> str:
     """Without days, and without a sentence on what yearly() has told."""
-    kept = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])", DAY.sub("", text)) if not (said and again(x, topic))]
+    kept = [x for x in osoba.SENTENCE.split(DAY.sub("", text)) if not (said and again(x, topic))]
     return " ".join(kept)
 
 
@@ -181,4 +181,4 @@ def write(ai, t: dict, i: int, topic: str, notes: dict[str, list[dict]]) -> tupl
     text, much = best[1], osoba.unlike(t, i, topic)
     if much and not osoba.tells(f"{said} {text}", much, every) and (more := osoba.about_much(ai, much, title, every)):
         text = f"{more} {text}"
-    return " ".join(re.split(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])", text)[:SENTENCES + 1]), gone
+    return " ".join(osoba.SENTENCE.split(text)[:SENTENCES + 1]), gone
