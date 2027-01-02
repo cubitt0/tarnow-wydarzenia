@@ -121,8 +121,8 @@ class Source:
             # The AI gave the last day the first day's hour: "19–20 grudnia, Start: godz. 14:00" came back as ending
             # on the 20th at 14:00, the hour the programme began (20.12.2026). The text names no end: the whole day.
             end_dt = datetime.combine(end_dt.date() + timedelta(days=1), time(), tzinfo=end_dt.tzinfo)
-        if end_dt is not None and end_dt < start_dt:
-            end_dt = None
+        if end_dt is not None and (end_dt < start_dt or end_dt == start_dt and not (start_all_day if all_day is None else all_day)):
+            end_dt = None  # a timed end equal to the start is a form's default: the event was over as it began (2.01.2027)
         loc = self.cfg.location or {}
         # The source's default address belongs to its default place: an event elsewhere (a branch at another
         # building) keeps no address rather than the default one, and is geocoded by its own name.

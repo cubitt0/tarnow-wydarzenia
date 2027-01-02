@@ -1140,6 +1140,18 @@ def majority_hour(primary: Event, cluster: list[Event]) -> None:
         primary.end += moved
 
 
+def _end_for(primary: Event, other: Event) -> datetime | None:
+    """The other source's end, for an event that has none. An all-day end is the last day itself, at 00:00: taken as it
+    is by an event with an hour, a concert at 18:00 was over since the midnight before it (2.01.2027). Of that day alone,
+    or of one night told as two days, it says nothing of the hour; of several days, it is the midnight after the last."""
+    if primary.all_day or not other.all_day or not other.end:
+        return other.end
+    last = other.end.astimezone(TZ).date()
+    if last <= primary.day or _one_night(other.start, other.end, primary.start):
+        return None
+    return datetime.combine(last + timedelta(days=1), time(), tzinfo=TZ)
+
+
 def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: Set[str] = frozenset(),
         resellers: Set[str] = frozenset()) -> Event:
     cluster = sorted(cluster, key=lambda e: _rank(e, secondhand), reverse=True)
@@ -1168,7 +1180,7 @@ def merge(cluster: list[Event], secondhand: Set[str] = frozenset(), ai_titled: S
             if f == "description" and retold:
                 continue
             if getattr(primary, f) in (None, "") and getattr(other, f) not in (None, ""):
-                setattr(primary, f, getattr(other, f))
+                setattr(primary, f, _end_for(primary, other) if f == "end" else getattr(other, f))
         if "stadio" in _place_stems(primary) and None not in (primary.lat, primary.lon, other.lat, other.lon) \
                 and _at_town_centre(primary.lat, primary.lon) and "stadio" in _place_stems(other):
             primary.lat, primary.lon = other.lat, other.lon  # its name was not on the geocoder's map: no stadium is on the square

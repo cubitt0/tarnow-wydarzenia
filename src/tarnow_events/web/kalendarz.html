@@ -2074,7 +2074,7 @@ function titleFor(total) {
     kicker = "Miesiąc"; main = `${MONTHS[mon(state.from)]} ${state.from.slice(0, 4)}`;
   }
   if (!state.q && state.view !== "month" && state.to < T && state.to.slice(0, 4) !== T.slice(0, 4)) main += " " + state.to.slice(0, 4);  // a day of last year
-  t.innerHTML = `<span class="k">${esc(kicker)}</span>${main}`;
+  t.innerHTML = `<span class="k">${esc(kicker)}</span> ${main}`;
   m.textContent = `${total} ${plural(total)}`;
   const hd = document.getElementById("head");  // phones: a picked day needs no title, its tile above says it
   hd.classList.toggle("s", !!state.q); hd.classList.toggle("d", !state.q && state.view === "day");

@@ -40,6 +40,8 @@ def restore(d: dict) -> Event:
     d = {k: v for k, v in d.items() if k in Event.__dataclass_fields__}  # fields dropped since are ignored
     d["start"] = datetime.fromisoformat(d["start"])
     d["end"] = datetime.fromisoformat(d["end"]) if d.get("end") else None
+    if d["end"] and not d.get("all_day") and d["end"] <= d["start"]:
+        d["end"] = None  # saved before 2.01.2027 with an all-day copy's end (dedup._end_for)
     d["source"] = SourceRef(**d["source"])
     d["sources"] = [SourceRef(**r) for r in d.get("sources") or []]
     d["source_texts"] = [tuple(t) for t in d.get("source_texts") or []]
