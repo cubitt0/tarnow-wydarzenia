@@ -73,8 +73,8 @@ def _letter(store, ai, scan, geo, k: str) -> bool:
     if len(text) < 200:
         return False
     was = deepcopy(store.d.setdefault("pisma", {}).get(k))
-    src = f"{pytania.VERSION}:" + ",".join(str(f[0]) for f in x["files"])
-    done = kontakt.keep_letter(store, geo, k, q, src, store.attempt(f"summary of {k}", lambda: pytania.write(ai, title, text, bool(pytania.papers(x["files"])[1]))))
+    src = kontakt.source(store, q)
+    done = kontakt.keep_letter(store, geo, k, q, src, store.attempt(f"summary of {k}", lambda: pytania.write(ai, title, text, bool(pytania.own(store, x["files"])[1]))))
     if done and store.d["pisma"][k]["ai"]:
         return True
     if was:
@@ -118,6 +118,7 @@ def letters(store, ai, names: list[str], said: str, scan, today: str) -> dict:
     ks = chosen(store, names, said)
     log.info("rada: only %s", "; ".join(ks))
     n, geo = getattr(ai, "at_once", 1), Geocoder(store.dir)
+    store.attempt("answers of other letters", lambda: pytania.strays(store))
     left = [k for k in ks if not store.attempt(f"letter {k}", lambda k=k: _letter(store, ai, scan, geo, k), False)]
     store.attempt("places of the letters", lambda: kontakt.settle(store, geo))
     store.save()

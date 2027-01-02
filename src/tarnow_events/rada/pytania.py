@@ -103,7 +103,7 @@ def read(store, names: list[str], today: str) -> None:
     for _, a in listed:
         x = store.d["articles"].get(a["id"])
         old = was.get(a["id"])
-        if x and old and (old["d"] != a["d"] or not papers(x["files"])[1] and x["pub"] >= since):
+        if x and old and (old["d"] != a["d"] or not own(store, x["files"])[1] and x["pub"] >= since):
             look.append(a["id"])
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(lambda i: store.attempt(f"article {i}", lambda: store.article(i, again=True)), dict.fromkeys(look)))
@@ -134,6 +134,54 @@ def papers(files: list[list]) -> tuple[list[list], list[list]]:
     for f in files:
         (got if "odpow" in fold(f[1]) else sent).append(f)
     return sent, got
+
+
+_OFFICE = re.compile(r"\bKRM\W{0,3}0003\.(\d+)\.20\d\d")
+_ANY = re.compile(r"ponow|wnios|interp|zapyt|spraw|sesj|dotyc|ulic|miast|tarnow|radn")
+
+
+def letters_named(answer: str) -> set[str]:
+    """The letters an answer names by their numbers in the council's office (KRM.0003.652.2026)."""
+    return {n.lstrip("0") for n in _OFFICE.findall(answer)}
+
+
+def _about(title: str, answer: str) -> bool:
+    """Does an answer speak of what a letter's title names? A third of its words is enough, and a title of one word tells too little."""
+    words = {w[:5] for w in re.findall(r"[a-z]{5,}", fold(title)) if not _ANY.match(w)}
+    have = {w[:5] for w in re.findall(r"[a-z]{5,}", fold(answer))}
+    return len(words) < 2 or 3 * len(words & have) >= len(words)
+
+
+def strays(store) -> None:
+    """store.d["cudze"] = {an answer's file: the letter it belongs to}. The bulletin once had the answer about a handrail (652) under the
+    letter about a crossing (651) as well, and 651 was summed up from it (2.1.2027). A file is another letter's only when that letter has
+    the very same answer, the answer names that one's number and not this one's, and says nothing of what this letter's title names."""
+    sizes: dict = {}
+    for term, qs in store.d.get("pytania", {}).items():
+        for k, q in qs.items():
+            for f in papers((store.d["articles"].get(q["a"]) or {}).get("files") or [])[1]:
+                if f[2] in bip.TEXTS:
+                    sizes.setdefault((f[2], f[3]), []).append((f"{term} {k}", f))
+    found = {}
+    for same in sizes.values():
+        if len({k for k, _ in same}) < 2:  # only then are the files worth reading
+            continue
+        texts = {f[0]: " ".join((store.attempt(f"text {f[0]}", lambda f=f: store.text(f[0], f[2])) or "").split()) for _, f in same}
+        for k, f in same:
+            title, n = k.split(" ", 2)[2].replace("-", " "), k.split(" ")[1]
+            named = letters_named(texts[f[0]])
+            of = next((o for o, g in same if o != k and texts[g[0]] == texts[f[0]] and o.split(" ")[1] in named), None)
+            if of and n not in named and not _about(title, texts[f[0]]):
+                found[str(f[0])] = of
+    for f in found.keys() - store.d.get("cudze", {}).keys():
+        log.info("rada: the answer %s is that of %s", f, found[f])
+    store.d["cudze"] = found
+
+
+def own(store, files: list[list]) -> tuple[list[list], list[list]]:
+    """papers(), without the answers to other letters."""
+    sent, got = papers(files)
+    return sent, [f for f in got if str(f[0]) not in store.d.get("cudze", {})]
 
 
 # ── the summary ──────────────────────────────────────────────────────────────────────────────────
@@ -174,10 +222,40 @@ REJECTED = "\n\nPoprzednia odpowiedź została odrzucona: {bad}. Popraw to."
 _BARE = re.compile(r"\b[Cc]zy\s+(?:(?:nie|też|także|również|więc)\s+)?((?!\w*(?:ość|część|treść|sieć|pamięć|powieść|ćwierć)\b)\w{2,}ć|(?:po)?móc)(?!\w)")
 
 
+# "Czy przy schodach zamontować poręcz?": the same, farther on. Not when something before it already has a person or opens a clause of its own
+_LATER = re.compile(r"\b(?!\w*(?:ość|część|treść|sieć|pamięć|powieść|ćwierć|pięć|sześć|[wj]ięć|płeć|chęć|dość|choć|przejść|odpowiedź)\b)\w{2,}ć(?!\w)")
+_PERSON = re.compile(r"(?i)\b(?:można|da(?:dzą)?|m[oó][gż]\w*|ma|mają|miał\w*|będ\w+|powin\w+|trzeba|należy|warto|wolno|mus\w+|zosta\w+|jest|są|był\w*|zaczn\w+|pozwal\w+|uda\w*|chc\w+|zamierza\w*|\w+uj[eą]|\w+on[oey]|"
+                     r"żeby|aby|by|jak|jeśli|skoro|któr\w+|gdzie|kiedy|ile)\b")
+# "Czy zajmie się przejściem…?": who will? Only the first question: after "Czy miasto naprawi…?" the next one may begin with "Czy wymieni…?"
+_WHO = re.compile(r"(?i)^\W*czy\s+((?:zajmie|podejmie|naprawi|wykona|zamontuje|wprowadzi|wymieni|(?:wy|z)buduje|przeprowadzi|utworzy|stworzy|rozważy|dopuści|doświetli|ustawi|wyznaczy|zorganizuje|zapewni|wyremontuje|dokończy|"
+                  r"przeanalizuje|sprawdzi|usunie|oczyści|załata|odnowi|postawi|posadzi|przywróci|wydłuży|zlikwiduje|uwzględni|zleci)(?:\s+się)?)(?!\w)")
+_BODY = re.compile(r"(?i)\b(?:miasto|urząd|prezydent|zarząd|gmina|spółka|spółdzielnia|rada|straż|policja|mpk|zdik|mpec|dyrekcja|szkoła|ktoś)\b")
+
+
 def bare(question: str) -> str:
     """"Czy uporządkować odcinek…": nobody asks a city so (1.1.2027). What is wrong, for the model; "" when nothing is."""
-    m = _BARE.search(question)
-    return f"pytanie zaczyna się od „Czy {m[1]}”: napisz pełne pytanie do miasta, z osobą, na przykład „Czy miasto naprawi…?”" if m else ""
+    full = "napisz pełne pytanie do miasta, z osobą, na przykład „Czy miasto naprawi…?”"
+    if m := _BARE.search(question):
+        return f"pytanie zaczyna się od „Czy {m[1]}”: {full}"
+    parts = re.findall(r"[^?]+\?", question)
+    for p in parts:
+        if re.match(r"(?i)\W*czy\b", p) and (m := _LATER.search(p)) and not _PERSON.search(p[:m.start()]) and not _BODY.search(p[:m.start()]):
+            return f"w pytaniu „Czy… {m[0]}” nie wiadomo, kto ma to zrobić: {full}"
+    if parts and (m := _WHO.match(parts[0])) and not _BODY.search(parts[0]):
+        return f"w pytaniu „Czy {m[1]}…” nie wiadomo, kto ma to zrobić: {full}"
+    return ""
+
+
+# "Nowy chodnik nie ma w budżecie": what there is none of stands in another case. {its first noun as it must not stand: the ending}
+_THINGS = {**dict.fromkeys("remont chodnik parking projekt próg plac asfalt łącznik most mostek park".split(), "y"),
+           **dict.fromkeys("budowa przebudowa rozbudowa wymiana inwestycja naprawa modernizacja nawierzchnia droga ścieżka kładka kanalizacja".split(), "a"),
+           **dict.fromkeys("zadanie oświetlenie boisko przejście odwodnienie rondo".split(), "e")}
+_NO_PLAN = re.compile(r"(?P<in>(?:^|[.,;:–]\s+)(?:(?:a|ale|bo|i|że|lecz|ponieważ)\s+)?(?:\w+[yiae]\s+)?(?P<of>" + "|".join(_THINGS) + r")\b[^.,;:–]{0,90}?)\s+nie ma (?P<where>w budżecie(?: miasta)?(?: na (?:20\d\d|ten|bieżący) rok)?)(?=\s*(?:[.,;:!]|$)|\s+(?:i|ale|na dzień)\b)", re.I)
+
+
+def mended(text: str) -> str:
+    """A slip of the model that came back on seven pages, put right where a page is made (2.1.2027)."""
+    return _NO_PLAN.sub(lambda m: f"{m['in']} nie jest ujęt{_THINGS[m['of'].lower()]} {m['where']}", text)
 
 
 def asked(ask, check) -> tuple[dict | None, list[str]] | None:

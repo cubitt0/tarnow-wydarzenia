@@ -15,6 +15,15 @@ NOTES = {
 _BOARDS = ("Nie pisz, że gabloty są własnością Rady Osiedla Mościce: miasto napisało tylko, że rada jest ich użytkownikiem i ma do nich klucze, "
            "a wymieniono je zgodnie z jej uchwałą i z jej środków. W sprawie dostępu do gabloty trzeba zwracać się do rady.")
 NOTES |= {"566 wniosek-ws-tablicy-ogloszen-przy-ul-zbylitowskiej": _BOARDS, "586 poparcie-wniosku-ws-tablicy-ogloszeniowej-przy-ul-zbylitowsk": _BOARDS}
+NOTES |= {
+    # "hurtownia i torownia": no such word in any of its papers (2.1.2027)
+    "481 interpelacja-ws-utrzymania-chodnika-i-montazu-progu-zwalniaj": "Przy Urwanej 3 działa hurtownia łożysk. Innych firm pismo nie nazywa.",
+    "508 interpelacja-ws-organizacji-ruchu-na-rondzie-tymczasowym-na-":
+        "Radny prosił o zawrotkę na al. Jana Pawła II, a miasto oceniło zawrotkę w ciągu ul. Słonecznej. W punkcie 3 radny pytał o możliwe zmiany tymczasowe, termin ich "
+        "wprowadzenia i plan konsultacji z mieszkańcami: miasto napisało, że nie planuje zmian, więc ten punkt zostawia bez odpowiedzi. Napisz o tym w odpowiedzi. "
+        "Ulica nazywa się Orkana: pisz „z ul. Orkana”, nie „z Orkaną”.",
+    "672 wniosek-o-naprawe-nawierzchni-dojazdu-do-marketu-auchan-od-o": "Poprawne formy to „na dojeździe” i „o zapadliskach”.",
+}
 
 # The place of a letter whose own words do not lead to it on the map: [[lon, lat, name]]. Only where no other was found.
 PLACES = {

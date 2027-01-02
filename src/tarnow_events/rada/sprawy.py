@@ -156,11 +156,14 @@ def matters(store, rows: dict[str, dict]) -> dict[str, list[dict]]:
     for l in out.values():
         if len(l) > 1:
             store.attempt(f"answers of {l[0]['k']}", lambda l=l: joint(store, l))
+        for r in l:  # an answer to a letter of another matter is none
+            if r["got"] and not pytania.own(store, r["files"])[1]:
+                r["got"], r["stray"] = False, True
     return out
 
 
 def joint(store, l: list[dict]) -> None:
-    """The city sometimes puts one and the same answer under two letters. It is told once, under the letter it names by its day, else
+    """The city sometimes puts one and the same answer under two letters. It is told once, under the letter it names by its number or its day, else
     under the newest; the others get r["same"], that letter's name, and count as not answered on their own."""
     told_, groups = [r for r in l if r["got"] and "#" not in r["k"]], {}
     sizes = {r["k"]: tuple(f[3] for f in pytania.papers(r["files"])[1]) for r in told_}
@@ -171,7 +174,8 @@ def joint(store, l: list[dict]) -> None:
                 groups.setdefault(text, []).append(r)
     for text, same in groups.items():
         days = {_iso(m) for m in _DATE.finditer(text[:1500])}
-        named = [r for r in same if asked_on(store, r) in days]
+        numbers = pytania.letters_named(text)
+        named = [r for r in same if r["n"] in numbers] or [r for r in same if asked_on(store, r) in days]
         of = named[0] if len(named) == 1 else same[-1]
         for r in same:
             if r is not of:
@@ -614,14 +618,15 @@ def public(store, names: list[str], people: dict[str, dict[str, str]], today: st
         by, of = {r["k"]: r for r in l}, []
         for one in x["ai"]["l"]:
             if r := by.get(one["k"]):
-                if r.get("same"):
+                if r.get("same") or r.get("stray"):
                     one = {**one, "o": []}
-                of.append({"k": r["k"], "n": r["n"], "d": asked_on(store, r), "od": answered_on(store, r, today) if one["o"] else "", "q": one["q"], "o": one["o"], "fq": r["fq"][:1], "fa": r["fa"][:1] if one["o"] or r.get("same") else [], **({"z": asked_on(store, by[r["same"]])} if r.get("same") else {}), "l": store.d["articles"][r["a"]]["link"],
+                one = {**one, "q": pytania.mended(one["q"]), "o": [pytania.mended(p) for p in one["o"]]}
+                of.append({"k": r["k"], "n": r["n"], "d": asked_on(store, r), "od": answered_on(store, r, today) if one["o"] else "", "q": one["q"], "o": one["o"], "fq": r["fq"][:1], "fa": r["fa"] if one["o"] or r.get("same") else [], **({"z": asked_on(store, by[r["same"]])} if r.get("same") else {}), "l": store.d["articles"][r["a"]]["link"],
                            "typ": r["typ"], "w": r["ai"]["w"], "kad": r["k"].split(" ", 1)[0], "kto": [people.get(r["k"].split(" ", 1)[0], {})[p] for p in r["kto"] if p in people.get(r["k"].split(" ", 1)[0], {})]})
         if not any(o["o"] for o in of):
             continue
         last = [r["ai"] for r in l if r["k"] in {o["k"] for o in of}]
-        out.append({"a": x["adr"], **{k: x["ai"][k] for k in ("t", "g", "e", "s", "d", "h", "r")}, **({"n": x["ai"]["n"]} if x["ai"].get("n") else {}), "k": next((r["k"] for r in reversed(last) if r["k"]), ""), "w": next((o["w"] for o in reversed(of) if o["w"]), "i"),
+        out.append({"a": x["adr"], **{k: pytania.mended(x["ai"][k]) if k in "tges" else x["ai"][k] for k in ("t", "g", "e", "s", "d", "h", "r")}, **({"n": x["ai"]["n"]} if x["ai"].get("n") else {}), "k": next((r["k"] for r in reversed(last) if r["k"]), ""), "w": next((o["w"] for o in reversed(of) if o["w"]), "i"),
                     "m": next((r["m"] for r in reversed(last) if r["m"]), []), "l": of, "z": max(max(o["d"], o["od"]) for o in of)})
     out.sort(key=lambda x: (x["z"], x["a"]), reverse=True)
     return out

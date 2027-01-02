@@ -48,12 +48,18 @@ def speeches(store, name: str) -> list[dict]:
 
 
 # ── the summaries ────────────────────────────────────────────────────────────────────────────────
+def source(store, q: dict) -> str:
+    """The files a letter's summary is of, in the bulletin's order, without an answer that belongs to another letter."""
+    files = store.d["articles"][q["a"]]["files"]
+    return f"{pytania.VERSION}:" + ",".join(str(f[0]) for f in files if str(f[0]) not in store.d.get("cudze", {}))
+
+
 def letter_due(store, k: str, q: dict) -> str | None:
     """The files a summary still to be written is of."""
-    files = store.d["articles"][q["a"]]["files"]
-    src = f"{pytania.VERSION}:" + ",".join(str(f[0]) for f in files)
+    files = [f for l in pytania.own(store, store.d["articles"][q["a"]]["files"]) for f in l]
+    src = source(store, q)
     was = store.d.setdefault("pisma", {}).get(k)
-    if not files or was and (was["src"] == src and (was["ai"] or was["n"] >= TRIES) or was["src"] == PAGE and bool(was["ai"]["w"]) == bool(pytania.papers(files)[1])):
+    if not files or was and (was["src"] == src and (was["ai"] or was["n"] >= TRIES) or was["src"] == PAGE and bool(was["ai"]["w"]) == bool(pytania.own(store, files)[1])):
         return None
     return src
 
@@ -62,7 +68,7 @@ def written(store, x: dict, read: dict) -> str | None:
     """The letter's papers and those of its answer, as one text. read: what became of its scans (scan's answer for each file);
     None: a page of one still waits."""
     parts, days = [], store.d.get("odp_dni", {})
-    for head, by, files in zip(("PISMO DO MIASTA", "ODPOWIEDŹ MIASTA"), ("p", ""), pytania.papers(x["files"]), strict=True):
+    for head, by, files in zip(("PISMO DO MIASTA", "ODPOWIEDŹ MIASTA"), ("p", ""), pytania.own(store, x["files"]), strict=True):
         if files and (d := days.get(f"{by}{files[0][0]}")):  # "końcem drugiego kwartału br.": of which year
             head += f", {sprawy.day_of(d)}"
         for n, f in enumerate(files, 1):
@@ -156,6 +162,7 @@ def summaries(store, ai, names: list[str], scan, meanwhile=None) -> int:
     """Writes those missing, of the newest letters and sessions first, each saved at once. meanwhile: what is done before the pages put
     off are read, if there are any. How many are left."""
     todo = []
+    store.attempt("answers of other letters", lambda: pytania.strays(store))
     for name in names:
         for k, q in store.d.get("pytania", {}).get(name, {}).items():
             if q["a"] in store.d["articles"] and (src := letter_due(store, f"{name} {k}", q)):
@@ -174,7 +181,7 @@ def summaries(store, ai, names: list[str], scan, meanwhile=None) -> int:
         if text is None:
             return None
         title = pytania.number(art["t"])[1]
-        return store.attempt(f"summary of {k}", lambda: pytania.write(ai, title, text, bool(pytania.papers(art["files"])[1]))) if len(text) > 200 else (None, ["a letter without text"])
+        return store.attempt(f"summary of {k}", lambda: pytania.write(ai, title, text, bool(pytania.own(store, art["files"])[1]))) if len(text) > 200 else (None, ["a letter without text"])
     store.attempt("places of the letters", lambda: settle(store, geo))
     # The scans of the next letters are read first, together: one model reads pages, another writes, and changing them takes time
     # Handwritten pages go to a bigger model elsewhere, which can take an hour over one: last, so that nothing waits for them (30.12.2026)
@@ -253,12 +260,14 @@ def questions(store, name: str, people: dict[str, str], pages: dict[str, str] | 
             continue
         n, title = pytania.number(x["t"])
         ai = (store.d.get("pisma", {}).get(f"{name} {k}") or {}).get("ai")
-        sent, got = pytania.papers(x["files"])
+        sent, got = pytania.own(store, x["files"])
+        if ai and not got and ai["w"]:  # summed up from an answer that belongs to another letter
+            ai = {**ai, "a": "", "w": ""}
         if ai and got and not ai["w"]:  # the answer has come, the summary not yet
             ai = None
         day = next((d for f in sent if (d := store.d.get("odp_dni", {}).get(f"p{f[0]}"))), "")  # the letter's own, as on its matter's page
         one = {"n": n, "typ": pytania.kind(title), "d": day or x["pub"] or q["d"], "full": title, "l": x["link"], "fq": [f[0] for f in sent], "fa": [f[0] for f in got],
-               **(ai or {"t": pytania.plain(title), "k": (pytania.tematy.of(title, "") or [""])[0], "q": "", "a": "", "w": "", "m": []})}
+               **({**ai, **{f: pytania.mended(ai[f]) for f in ("t", "q", "a")}} if ai else {"t": pytania.plain(title), "k": (pytania.tematy.of(title, "") or [""])[0], "q": "", "a": "", "w": "", "m": []})}
         parts = (store.d.get("czesci", {}).get(f"{name} {k}") or {}).get("ai") if sprawy.BUNDLE.search(title) else None
         rows = [{**one, **p, "w": p["w"] if got else "", "a": p["a"] if got else "", "cz": i, **({"s": s} if (s := pages.get(f"{name} {k}#{i}")) else {})} for i, p in enumerate(parts, 1)] if parts else [{**one, **({"s": s} if (s := pages.get(f"{name} {k}")) else {})}]
         for s in who:
